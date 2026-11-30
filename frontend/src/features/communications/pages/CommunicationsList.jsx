@@ -14,7 +14,7 @@ import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { OutlookMailBridgeModal } from '../components/OutlookMailBridgeModal';
 import { TextMessageThreadModal } from '../components/TextMessageThreadModal';
-import { AppleSyncLimitationsPanel, UnmatchedCommunicationsQueue } from '../components/UnmatchedCommunicationsQueue';
+import { UnmatchedCommunicationsQueue } from '../components/UnmatchedCommunicationsQueue';
 import { communicationService } from '../../../services/communicationService';
 
 export function CommunicationsList() {
@@ -374,9 +374,6 @@ export function CommunicationsList() {
           </div>
         }
       />
-
-      {/* C. Apple iPhone / Messages Sync Limitations Informational Panel */}
-      <AppleSyncLimitationsPanel />
 
       {/* Communications Section Tabs */}
       <Tabs
