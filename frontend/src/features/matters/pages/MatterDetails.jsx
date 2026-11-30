@@ -550,12 +550,12 @@ export function MatterDetails() {
   const relatedCasesColumns = [
     {
       key: 'caseNumber',
-      label: 'Related Matter ID / Case #',
+      label: 'Related Case #',
       sortable: true,
       render: (_, row) => (
         <div>
-          <span className="text-xs font-bold text-[#06244B] block">{row.relatedMatterId}</span>
-          <span className="text-[11px] font-mono text-[#667085]">Case #: {row.caseNumber}</span>
+          <span className="text-xs font-bold font-mono text-[#A4432B] block">{row.caseNumber}</span>
+          <span className="text-[10px] text-[#667085]">Linked Client Case</span>
         </div>
       ),
     },
