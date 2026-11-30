@@ -6,6 +6,7 @@ import { formatCurrency } from '../../../utils/formatCurrency';
 import { useToast } from '../../../components/ui/Toast';
 import { calculateSettlement, formatFeeRateDisplay } from '../../../utils/settlementCalculations';
 import { piService } from '../../../services/piService';
+import { expenseService } from '../../../services/expenseService';
 
 export function SettlementStatementModal({
   isOpen,
@@ -56,30 +57,79 @@ export function SettlementStatementModal({
     if (effectiveMatterId) {
       setLoading(true);
       let cancelled = false;
-      piService
-        .getSettlements(effectiveMatterId)
-        .then((res) => {
+      Promise.all([
+        piService.getSettlements(effectiveMatterId).catch(() => []),
+        piService.getLiens(effectiveMatterId).catch(() => []),
+        expenseService.getExpenses({ matterId: effectiveMatterId }).catch(() => ({ expenses: [] })),
+      ])
+        .then(([res, dbLiens, expRes]) => {
           if (cancelled) return;
           const latest = Array.isArray(res) ? res[0]?.versions?.[0] : null;
+
+          const rawExpenses = expRes?.expenses || (Array.isArray(expRes) ? expRes : []);
+          const eligibleExpenses = rawExpenses.filter((e) => {
+            const s = String(e?.status || '').toUpperCase();
+            return s !== 'DRAFT' && s !== 'VOID' && s !== 'VOIDED' && s !== 'REJECTED' && s !== 'DELETED';
+          });
+          const mappedExpenses = eligibleExpenses.map((e) => {
+            const name = e.vendorName ? `${e.category || 'Expense'}: ${e.vendorName}` : (e.category || 'Case Expense');
+            return {
+              id: e.id,
+              label: name,
+              description: name,
+              amount: Number(e.amount || 0),
+              status: e.status || 'POSTED',
+            };
+          });
+
+          const rawLiens = Array.isArray(dbLiens) ? dbLiens : (dbLiens?.data || []);
+          const eligibleLiens = rawLiens.filter((l) => {
+            const s = String(l?.status || '').toUpperCase();
+            return s !== 'REJECTED' && s !== 'DISPUTED' && s !== 'VOID' && s !== 'UNAPPROVED' && s !== 'EXCLUDED';
+          });
+          const mappedLiens = eligibleLiens.map((l) => ({
+            id: l.id,
+            holder: l.lienholderName || l.provider?.providerName || 'Healthcare Lien',
+            originalAmount: Number(l.assertedAmount || l.originalAmount || 0),
+            negotiatedAmount: Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0),
+            amount: Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0),
+            status: l.status || 'APPROVED',
+          }));
+
+          if (mappedExpenses.length > 0) {
+            setCosts(mappedExpenses);
+          } else if (latest) {
+            const savedCosts = Number(latest.totalLitigationCosts ?? 0);
+            setCosts(savedCosts > 0 ? [{ id: 'saved-cost', label: 'Itemized Case Costs', description: 'Itemized Case Costs', amount: savedCosts }] : []);
+          } else {
+            setCosts([]);
+          }
+
+          if (mappedLiens.length > 0) {
+            setLiens(mappedLiens);
+          } else if (latest) {
+            const savedLiens = Number(latest.totalMedicalLiens ?? 0);
+            setLiens(
+              savedLiens > 0
+                ? [{ id: 'saved-lien', holder: 'Healthcare Liens', negotiatedAmount: savedLiens, originalAmount: savedLiens, amount: savedLiens }]
+                : []
+            );
+          } else {
+            setLiens([]);
+          }
+
           if (latest) {
             const savedGross = Number(latest.grossSettlementAmount ?? 0);
             const savedPct = Number(latest.contingencyFeePercentage ?? 33.33);
             const isExact = Boolean(latest.notes?.includes('1/3 (Exact)')) || latest.feeBasis === 'EXACT_ONE_THIRD';
             setGrossSettlement(savedGross);
             setFeeSelection(isExact ? 'exact_one_third' : String(savedPct));
-            const savedCosts = Number(latest.totalLitigationCosts ?? 0);
-            const savedLiens = Number(latest.totalMedicalLiens ?? 0);
-            setCosts(savedCosts > 0 ? [{ id: 'saved-cost', label: 'Itemized Case Costs', amount: savedCosts }] : []);
-            setLiens(
-              savedLiens > 0
-                ? [{ id: 'saved-lien', holder: 'Healthcare Liens', negotiatedAmount: savedLiens, originalAmount: savedLiens }]
-                : []
-            );
           } else {
             setGrossSettlement(0);
-            setFeeSelection('33.33');
-            setCosts([]);
-            setLiens([]);
+            const matterPct = matter?.contingencyPercentage !== null && matter?.contingencyPercentage !== undefined
+              ? String(Number(matter.contingencyPercentage))
+              : '33.33';
+            setFeeSelection(matterPct);
           }
         })
         .catch((err) => {

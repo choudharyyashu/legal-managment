@@ -108,7 +108,7 @@ export function ClosingStatementModal({
               <div className="pl-3 border-l-2 border-slate-300 space-y-1 text-[11px]">
                 {caseExpenses.map((exp, idx) => (
                   <div key={idx} className="flex justify-between text-slate-600">
-                    <span>{exp.description}</span>
+                    <span>{exp.description || exp.label || 'Case Expense'}</span>
                     <span className="font-medium text-slate-800">{formatCurrency(exp.amount)}</span>
                   </div>
                 ))}
@@ -124,8 +124,8 @@ export function ClosingStatementModal({
               <div className="pl-3 border-l-2 border-slate-300 space-y-1 text-[11px]">
                 {medicalLiens.map((lien, idx) => (
                   <div key={idx} className="flex justify-between text-slate-600">
-                    <span>{lien.holder}</span>
-                    <span className="font-medium text-slate-800">{formatCurrency(lien.amount)}</span>
+                    <span>{lien.holder || lien.lienholderName || 'Medical Provider'}</span>
+                    <span className="font-medium text-slate-800">{formatCurrency(lien.negotiatedAmount ?? lien.amount ?? 0)}</span>
                   </div>
                 ))}
               </div>

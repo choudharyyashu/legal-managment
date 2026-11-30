@@ -25,6 +25,7 @@ import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
 import { piService } from '../../../services/piService';
+import { expenseService } from '../../../services/expenseService';
 
 export function SettlementCalculator() {
   const { addToast } = useToast();
@@ -95,10 +96,65 @@ export function SettlementCalculator() {
     Promise.all([
       piService.getSettlements(activeCaseId).catch(() => []),
       piService.getLiens(activeCaseId).catch(() => []),
+      expenseService.getExpenses({ matterId: activeCaseId }).catch(() => ({ expenses: [] })),
     ])
-      .then(([settlements, dbLiens]) => {
+      .then(([settlements, dbLiens, expRes]) => {
         if (cancelled) return;
         const latestVersion = Array.isArray(settlements) ? settlements[0]?.versions?.[0] : null;
+
+        // 1. Authoritative itemized posted expenses from billing records
+        const rawExpenses = expRes?.expenses || (Array.isArray(expRes) ? expRes : []);
+        const eligibleExpenses = rawExpenses.filter((e) => {
+          const s = String(e?.status || '').toUpperCase();
+          return s !== 'DRAFT' && s !== 'VOID' && s !== 'VOIDED' && s !== 'REJECTED' && s !== 'DELETED';
+        });
+        const mappedExpenses = eligibleExpenses.map((e) => {
+          const name = e.vendorName ? `${e.category || 'Expense'}: ${e.vendorName}` : (e.category || 'Case Expense');
+          return {
+            id: e.id,
+            description: name,
+            label: name,
+            category: e.category,
+            vendor: e.vendorName,
+            amount: Number(e.amount || 0),
+            status: e.status || 'POSTED',
+          };
+        });
+
+        // 2. Authoritative approved liens from lien register
+        const rawLiens = Array.isArray(dbLiens) ? dbLiens : (dbLiens?.data || []);
+        const eligibleLiens = rawLiens.filter((l) => {
+          const s = String(l?.status || '').toUpperCase();
+          return s !== 'REJECTED' && s !== 'DISPUTED' && s !== 'VOID' && s !== 'UNAPPROVED' && s !== 'EXCLUDED';
+        });
+        const mappedLiens = eligibleLiens.map((l) => ({
+          id: l.id,
+          holder: l.lienholderName || l.provider?.providerName || 'Medical Provider',
+          originalAmount: Number(l.assertedAmount || l.originalAmount || 0),
+          negotiatedAmount: Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0),
+          amount: Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0),
+          status: l.status || 'APPROVED',
+        }));
+
+        // Populate itemized costs: prefer database posted expenses over draft summary
+        if (mappedExpenses.length > 0) {
+          setCaseExpenses(mappedExpenses);
+        } else if (latestVersion) {
+          const savedCosts = Number(latestVersion.totalLitigationCosts ?? 0);
+          setCaseExpenses(savedCosts > 0 ? [{ id: 'saved-cost', description: 'Saved Litigation Costs', label: 'Saved Litigation Costs', amount: savedCosts }] : []);
+        } else {
+          setCaseExpenses([]);
+        }
+
+        // Populate itemized liens: prefer database approved liens (with live negotiated payoff) over draft summary
+        if (mappedLiens.length > 0) {
+          setMedicalLiens(mappedLiens);
+        } else if (latestVersion) {
+          const savedLiens = Number(latestVersion.totalMedicalLiens ?? 0);
+          setMedicalLiens(savedLiens > 0 ? [{ id: 'saved-lien', holder: 'Saved Medical Liens', amount: savedLiens, negotiatedAmount: savedLiens }] : []);
+        } else {
+          setMedicalLiens([]);
+        }
 
         if (latestVersion) {
           const savedGross = Number(latestVersion.grossSettlementAmount ?? 0);
@@ -113,27 +169,12 @@ export function SettlementCalculator() {
               Math.abs(savedFee - exactThirdFee) < 0.005 &&
               Math.abs(savedFee - pctFee) >= 0.01);
 
-          setGrossRecovery(savedGross);
+          if (savedGross > 0) setGrossRecovery(savedGross);
           setFeeRate(savedPct);
           setFeeRateOption(isExact ? 'exact' : 'standard');
 
-          const savedCosts = Number(latestVersion.totalLitigationCosts ?? 0);
-          const savedLiens = Number(latestVersion.totalMedicalLiens ?? 0);
           const savedOther = Number(latestVersion.otherDeductions ?? 0) + Number(latestVersion.totalClientAdvances ?? 0);
-
-          setCaseExpenses(savedCosts > 0 ? [{ description: 'Saved Litigation Costs', amount: savedCosts }] : []);
-          setMedicalLiens(savedLiens > 0 ? [{ holder: 'Saved Medical Liens', amount: savedLiens, negotiatedAmount: savedLiens }] : []);
           setOtherDeductions(savedOther > 0 ? [{ description: 'Saved Other Deductions', amount: savedOther }] : []);
-        } else if (Array.isArray(dbLiens) && dbLiens.length > 0) {
-          const mappedLiens = dbLiens.map((l) => ({
-            id: l.id,
-            holder: l.lienholderName || 'Medical Provider',
-            originalAmount: Number(l.assertedAmount || 0),
-            negotiatedAmount: Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0),
-            amount: Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0),
-            status: l.status,
-          }));
-          setMedicalLiens(mappedLiens);
         }
       })
       .catch(() => {
@@ -171,7 +212,7 @@ export function SettlementCalculator() {
   const handleAddExpense = (e) => {
     e.preventDefault();
     if (!newExpenseDesc || !newExpenseAmt) return;
-    setCaseExpenses(prev => [...prev, { description: newExpenseDesc, amount: Number(newExpenseAmt) }]);
+    setCaseExpenses(prev => [...prev, { description: newExpenseDesc.trim(), label: newExpenseDesc.trim(), amount: Number(newExpenseAmt) }]);
     setNewExpenseDesc('');
     setNewExpenseAmt('');
     addToast('Case expense item added to ledger.', 'success');

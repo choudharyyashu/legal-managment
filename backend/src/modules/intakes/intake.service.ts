@@ -466,27 +466,36 @@ export class IntakeService {
 
     const { cleanSummary } = stripPiMetadataBlock(intake.matterSummary);
 
-    // Provision new client record using ClientService
-    const client = await ClientService.createClient(
-      {
-        name: intake.prospectiveClient,
-        type: input.clientType,
-        primaryContact: intake.contactPerson || undefined,
-        email: intake.email,
-        phone: intake.phone,
-        assignedAttorneyId: input.assignedAttorneyId || context.userId,
-        status: 'Active',
-        portalAccessEnabled: false,
-        notes: `Converted from Intake ${intake.intakeNumber}.${cleanSummary ? ` Summary: ${cleanSummary}` : ''}`,
+    // Deduplication & idempotency check: verify if a client was already provisioned for this intake
+    let client: any = await prisma.client.findFirst({
+      where: {
+        notes: { contains: `Converted from Intake ${intake.intakeNumber}` },
       },
-      {
-        userId: context.userId,
-        userName: context.userName || 'Legal Staff',
-        userRole: context.userRole,
-        ipAddress: context.ipAddress,
-        userAgent: context.userAgent,
-      }
-    );
+    });
+
+    if (!client) {
+      // Provision new client record using ClientService
+      client = await ClientService.createClient(
+        {
+          name: intake.prospectiveClient,
+          type: input.clientType,
+          primaryContact: intake.contactPerson || undefined,
+          email: intake.email,
+          phone: intake.phone,
+          assignedAttorneyId: input.assignedAttorneyId || context.userId,
+          status: 'Active',
+          portalAccessEnabled: false,
+          notes: `Converted from Intake ${intake.intakeNumber}.${cleanSummary ? ` Summary: ${cleanSummary}` : ''}`,
+        },
+        {
+          userId: context.userId,
+          userName: context.userName || 'Legal Staff',
+          userRole: context.userRole,
+          ipAddress: context.ipAddress,
+          userAgent: context.userAgent,
+        }
+      );
+    }
 
     const updatedIntake = await prisma.intake.update({
       where: { id: intake.id },
@@ -500,6 +509,23 @@ export class IntakeService {
         convertedClient: { select: { id: true, clientNumber: true, name: true } },
         convertedMatter: { select: { id: true, matterNumber: true, title: true } },
       },
+    });
+
+    await createAuditLog({
+      userId: context.userId,
+      userName: context.userName || 'Legal Staff',
+      userRole: context.userRole,
+      action: 'INTAKE_CONVERTED_TO_CLIENT',
+      resourceType: 'INTAKE',
+      resourceId: intake.id,
+      details: {
+        intakeNumber: intake.intakeNumber,
+        clientId: client.id,
+        clientNumber: client.clientNumber,
+        clientName: client.name,
+      },
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent,
     });
 
     return { client, intake: this.formatResponse(updatedIntake) };
@@ -528,7 +554,7 @@ export class IntakeService {
 
     let clientId = input.clientId || intake.convertedClientId;
     if (!clientId) {
-      // Auto-create client first if needed
+      // Auto-create or resolve client first if needed
       const clientRes = await this.convertToClient(id, { clientType: 'Individual' }, context);
       clientId = clientRes.client.id;
     }
@@ -544,38 +570,50 @@ export class IntakeService {
         ? `${intake.prospectiveClient} v. ${intake.adverseParties}`.slice(0, 250)
         : `${intake.prospectiveClient} - Legal Matter`;
 
-    const matter = await MatterService.createMatter(
-      {
-        title: input.title?.trim() || defaultTitle,
+    const targetTitle = input.title?.trim() || defaultTitle;
+
+    // Deduplication & idempotency check: verify if matter was already opened for this client with matching title
+    let matter: any = await prisma.matter.findFirst({
+      where: {
         clientId: clientId as string,
-        practiceAreaId: resolvedPracticeAreaId,
-        responsibleAttorneyId: input.responsibleAttorneyId,
-        assignedStaffId: input.assignedStaffId || undefined,
-        billingType: input.billingType,
-        hourlyRate: input.hourlyRate ?? undefined,
-        flatFeeAmount: input.flatFeeAmount ?? undefined,
-        contingencyPercentage: input.contingencyPercentage ?? undefined,
-        budget: input.budget ?? Number(intake.disputeAmount || 0),
-        status: input.status || 'Active',
-        openDate: input.openDate,
-        statuteOfLimitations: input.statuteOfLimitations ?? undefined,
-        nextCourtDate: input.nextCourtDate ?? undefined,
-        courtName: input.courtName !== undefined ? input.courtName : intake.jurisdictionVenue,
-        judge: input.judge ?? undefined,
-        caseDocketNumber: input.caseDocketNumber ?? undefined,
-        assignedStaffRole: 'paralegal',
-        isEthicalWallEnabled: input.isEthicalWallEnabled ?? false,
-        ethicalWallExcludedRole: input.ethicalWallExcludedRole ?? undefined,
-        description: input.description?.trim() || cleanSummary || intake.matterSummary,
+        title: targetTitle,
       },
-      {
-        userId: context.userId,
-        userName: context.userName || 'Legal Staff',
-        userRole: context.userRole,
-        ipAddress: context.ipAddress,
-        userAgent: context.userAgent,
-      }
-    );
+    });
+
+    if (!matter) {
+      matter = await MatterService.createMatter(
+        {
+          title: targetTitle,
+          clientId: clientId as string,
+          practiceAreaId: resolvedPracticeAreaId,
+          responsibleAttorneyId: input.responsibleAttorneyId,
+          assignedStaffId: input.assignedStaffId || undefined,
+          billingType: input.billingType,
+          hourlyRate: input.hourlyRate ?? undefined,
+          flatFeeAmount: input.flatFeeAmount ?? undefined,
+          contingencyPercentage: input.contingencyPercentage ?? undefined,
+          budget: input.budget ?? Number(intake.disputeAmount || 0),
+          status: input.status || 'Active',
+          openDate: input.openDate,
+          statuteOfLimitations: input.statuteOfLimitations ?? undefined,
+          nextCourtDate: input.nextCourtDate ?? undefined,
+          courtName: input.courtName !== undefined ? input.courtName : intake.jurisdictionVenue,
+          judge: input.judge ?? undefined,
+          caseDocketNumber: input.caseDocketNumber ?? undefined,
+          assignedStaffRole: 'paralegal',
+          isEthicalWallEnabled: input.isEthicalWallEnabled ?? false,
+          ethicalWallExcludedRole: input.ethicalWallExcludedRole ?? undefined,
+          description: input.description?.trim() || cleanSummary || intake.matterSummary,
+        },
+        {
+          userId: context.userId,
+          userName: context.userName || 'Legal Staff',
+          userRole: context.userRole,
+          ipAddress: context.ipAddress,
+          userAgent: context.userAgent,
+        }
+      );
+    }
 
     const updatedIntake = await prisma.intake.update({
       where: { id: intake.id },
@@ -590,6 +628,24 @@ export class IntakeService {
         convertedClient: { select: { id: true, clientNumber: true, name: true } },
         convertedMatter: { select: { id: true, matterNumber: true, title: true } },
       },
+    });
+
+    await createAuditLog({
+      userId: context.userId,
+      userName: context.userName || 'Legal Staff',
+      userRole: context.userRole,
+      action: 'INTAKE_CONVERTED_TO_MATTER',
+      resourceType: 'INTAKE',
+      resourceId: intake.id,
+      details: {
+        intakeNumber: intake.intakeNumber,
+        clientId: clientId as string,
+        matterId: matter.id,
+        matterNumber: matter.matterNumber,
+        matterTitle: matter.title,
+      },
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent,
     });
 
     // Emit MATTER_CREATED_FROM_INTAKE event for CAT-010 auto-drafting
@@ -745,5 +801,84 @@ export class IntakeService {
     );
 
     return { success: true, intakeId: intake.id, rescheduledDate: data.consultationDate };
+  }
+
+  /**
+   * Safe administrative synchronization: Links an existing client and/or matter to an intake record
+   * without creating duplicate records or bypassing conflict clearance requirements.
+   */
+  static async linkExistingConversion(
+    intakeIdOrNumber: string,
+    params: { clientId: string; matterId?: string },
+    context: { userId: string; userName?: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ): Promise<IntakeResponse> {
+    const intake = await this.getIntakeByIdOrNumber(intakeIdOrNumber);
+
+    if (!this.isConflictClearedForConversion(intake.conflictStatus)) {
+      throw AppError.badRequest(
+        `Cannot link conversion: Intake conflict status is '${intake.conflictStatus}'. Conflict clearance required.`,
+        'CONFLICT_NOT_CLEARED'
+      );
+    }
+
+    const client = await prisma.client.findUnique({
+      where: { id: params.clientId },
+      select: { id: true, clientNumber: true, name: true }
+    });
+    if (!client) {
+      throw AppError.notFound(`Target client '${params.clientId}' was not found.`, 'CLIENT_NOT_FOUND');
+    }
+
+    let matter: any = null;
+    if (params.matterId) {
+      matter = await prisma.matter.findUnique({
+        where: { id: params.matterId },
+        select: { id: true, matterNumber: true, title: true, clientId: true }
+      });
+      if (!matter) {
+        throw AppError.notFound(`Target matter '${params.matterId}' was not found.`, 'MATTER_NOT_FOUND');
+      }
+      if (matter.clientId !== client.id) {
+        throw AppError.badRequest(
+          `Target matter '${matter.matterNumber}' belongs to client '${matter.clientId}', not '${client.id}'.`,
+          'CLIENT_MATTER_MISMATCH'
+        );
+      }
+    }
+
+    const updated = await prisma.intake.update({
+      where: { id: intake.id },
+      data: {
+        convertedToClient: true,
+        convertedClientId: client.id,
+        convertedMatterId: matter ? matter.id : intake.convertedMatterId,
+      },
+      include: {
+        practiceArea: true,
+        reviewedByUser: true,
+        convertedClient: { select: { id: true, clientNumber: true, name: true } },
+        convertedMatter: { select: { id: true, matterNumber: true, title: true } },
+      },
+    });
+
+    await createAuditLog({
+      userId: context.userId,
+      userName: context.userName || 'Legal Staff',
+      userRole: context.userRole,
+      action: 'INTAKE_CONVERSION_LINKED',
+      resourceType: 'INTAKE',
+      resourceId: intake.id,
+      details: {
+        intakeNumber: intake.intakeNumber,
+        clientId: client.id,
+        clientNumber: client.clientNumber,
+        matterId: matter?.id || null,
+        matterNumber: matter?.matterNumber || null,
+      },
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent,
+    });
+
+    return this.formatResponse(updated);
   }
 }
