@@ -812,71 +812,91 @@ export class IntakeService {
     params: { clientId: string; matterId?: string },
     context: { userId: string; userName?: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<IntakeResponse> {
-    const intake = await this.getIntakeByIdOrNumber(intakeIdOrNumber);
-
-    if (!this.isConflictClearedForConversion(intake.conflictStatus)) {
-      throw AppError.badRequest(
-        `Cannot link conversion: Intake conflict status is '${intake.conflictStatus}'. Conflict clearance required.`,
-        'CONFLICT_NOT_CLEARED'
-      );
-    }
-
-    const client = await prisma.client.findFirst({
-      where: {
-        OR: [{ id: params.clientId }, { clientNumber: params.clientId }],
-      },
-      select: { id: true, clientNumber: true, name: true },
-    });
-    if (!client) {
-      throw AppError.notFound(`Target client '${params.clientId}' was not found.`, 'CLIENT_NOT_FOUND');
-    }
-
-    let matter: any = null;
-    if (params.matterId) {
-      matter = await prisma.matter.findFirst({
+    const updated = await prisma.$transaction(async (tx) => {
+      const intake = await tx.intake.findFirst({
         where: {
-          OR: [{ id: params.matterId }, { matterNumber: params.matterId }],
+          OR: [{ id: intakeIdOrNumber }, { intakeNumber: intakeIdOrNumber }],
         },
-        select: { id: true, matterNumber: true, title: true, clientId: true },
+        include: {
+          practiceArea: true,
+          reviewedByUser: true,
+          convertedClient: { select: { id: true, clientNumber: true, name: true } },
+          convertedMatter: { select: { id: true, matterNumber: true, title: true } },
+        },
       });
-      if (!matter) {
-        throw AppError.notFound(`Target matter '${params.matterId}' was not found.`, 'MATTER_NOT_FOUND');
+      if (!intake) {
+        throw AppError.notFound(`Intake '${intakeIdOrNumber}' was not found.`, 'INTAKE_NOT_FOUND');
       }
-      if (matter.clientId !== client.id) {
+
+      if (!this.isConflictClearedForConversion(intake.conflictStatus)) {
         throw AppError.badRequest(
-          `Target matter '${matter.matterNumber}' belongs to client '${matter.clientId}', not '${client.id}'.`,
-          'CLIENT_MATTER_MISMATCH'
+          `Cannot link conversion: Intake conflict status is '${intake.conflictStatus}'. Conflict clearance required.`,
+          'CONFLICT_NOT_CLEARED'
         );
       }
-    }
 
-    // Safety guard: prevent accidental cross-linking if already converted to a different record
-    if (intake.convertedClientId && intake.convertedClientId !== client.id) {
-      throw AppError.conflict(
-        `Intake '${intake.intakeNumber}' is already converted to a different client ('${intake.convertedClientId}').`,
-        'INTAKE_CLIENT_CONFLICT'
-      );
-    }
-    if (intake.convertedMatterId && matter && intake.convertedMatterId !== matter.id) {
-      throw AppError.conflict(
-        `Intake '${intake.intakeNumber}' is already converted to a different matter ('${intake.convertedMatterId}').`,
-        'INTAKE_MATTER_CONFLICT'
-      );
-    }
+      const client = await tx.client.findFirst({
+        where: {
+          OR: [{ id: params.clientId }, { clientNumber: params.clientId }],
+        },
+        select: { id: true, clientNumber: true, name: true },
+      });
+      if (!client) {
+        throw AppError.notFound(`Target client '${params.clientId}' was not found.`, 'CLIENT_NOT_FOUND');
+      }
 
-    const updated = await prisma.intake.update({
-      where: { id: intake.id },
-      data: {
-        convertedToClient: true,
-        convertedClientId: client.id,
-        convertedMatterId: matter ? matter.id : intake.convertedMatterId,
-      },
-      include: {
-        practiceArea: true,
-        reviewedByUser: true,
-        convertedClient: { select: { id: true, clientNumber: true, name: true } },
-        convertedMatter: { select: { id: true, matterNumber: true, title: true } },
-      },
+      let matter: any = null;
+      if (params.matterId) {
+        matter = await tx.matter.findFirst({
+          where: {
+            OR: [{ id: params.matterId }, { matterNumber: params.matterId }],
+          },
+          select: { id: true, matterNumber: true, title: true, clientId: true },
+        });
+        if (!matter) {
+          throw AppError.notFound(`Target matter '${params.matterId}' was not found.`, 'MATTER_NOT_FOUND');
+        }
+        if (matter.clientId !== client.id) {
+          throw AppError.badRequest(
+            `Target matter '${matter.matterNumber}' belongs to client '${matter.clientId}', not '${client.id}'.`,
+            'CLIENT_MATTER_MISMATCH'
+          );
+        }
+      }
+
+      // Safety guard: prevent accidental cross-linking if already converted to a different record
+      if (intake.convertedClientId && intake.convertedClientId !== client.id) {
+        throw AppError.conflict(
+          `Intake '${intake.intakeNumber}' is already converted to a different client ('${intake.convertedClientId}').`,
+          'INTAKE_CLIENT_CONFLICT'
+        );
+      }
+      if (intake.convertedMatterId && matter && intake.convertedMatterId !== matter.id) {
+        throw AppError.conflict(
+          `Intake '${intake.intakeNumber}' is already converted to a different matter ('${intake.convertedMatterId}').`,
+          'INTAKE_MATTER_CONFLICT'
+        );
+      }
+
+      const res = await tx.intake.update({
+        where: { id: intake.id },
+        data: {
+          convertedToClient: true,
+          convertedClientId: client.id,
+          convertedMatterId: matter ? matter.id : intake.convertedMatterId,
+        },
+        include: {
+          practiceArea: true,
+          reviewedByUser: true,
+          convertedClient: { select: { id: true, clientNumber: true, name: true } },
+          convertedMatter: { select: { id: true, matterNumber: true, title: true } },
+        },
+      });
+
+      return { updatedRecord: res, client, matter, intakeNumber: intake.intakeNumber, intakeId: intake.id };
+    }, {
+      maxWait: 10000,
+      timeout: 20000,
     });
 
     await createAuditLog({
@@ -885,18 +905,18 @@ export class IntakeService {
       userRole: context.userRole,
       action: 'INTAKE_CONVERSION_LINKED',
       resourceType: 'INTAKE',
-      resourceId: intake.id,
+      resourceId: updated.intakeId,
       details: {
-        intakeNumber: intake.intakeNumber,
-        clientId: client.id,
-        clientNumber: client.clientNumber,
-        matterId: matter?.id || null,
-        matterNumber: matter?.matterNumber || null,
+        intakeNumber: updated.intakeNumber,
+        clientId: updated.client.id,
+        clientNumber: updated.client.clientNumber,
+        matterId: updated.matter?.id || null,
+        matterNumber: updated.matter?.matterNumber || null,
       },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
     });
 
-    return this.formatResponse(updated);
+    return this.formatResponse(updated.updatedRecord);
   }
 }

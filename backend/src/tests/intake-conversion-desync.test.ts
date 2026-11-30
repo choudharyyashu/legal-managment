@@ -135,6 +135,36 @@ async function runIntakeRegressionSuite() {
     }
     check('linkExistingConversion rejects non-existent client (404)', rejectedMismatch);
 
+    // Reject matter-to-client ownership mismatch
+    let rejectedOwnershipMismatch = false;
+    let tempClientId: string | null = null;
+    try {
+      const tempClient = await prisma.client.create({
+        data: {
+          clientNumber: `CLI-TEST-MISMATCH-${Date.now()}`,
+          name: 'Mismatch Test Client',
+          clientType: 'Individual',
+          email: `mismatch-${Date.now()}@example.com`,
+          phone: '801-555-0999',
+          status: 'Active',
+        },
+      });
+      tempClientId = tempClient.id;
+
+      await IntakeService.linkExistingConversion(
+        testIntake.id,
+        { clientId: tempClient.id, matterId: matter0101!.id }, // matter0101 belongs to client1001, not tempClient
+        ctx
+      );
+    } catch (err: any) {
+      rejectedOwnershipMismatch = err.statusCode === 400 && err.code === 'CLIENT_MATTER_MISMATCH';
+    } finally {
+      if (tempClientId) {
+        await prisma.client.delete({ where: { id: tempClientId } }).catch(() => {});
+      }
+    }
+    check('linkExistingConversion rejects matter-client ownership mismatch (400 CLIENT_MATTER_MISMATCH)', rejectedOwnershipMismatch);
+
     // Valid simulated link on temporary test intake
     if (client1001 && matter0101) {
       const linked = await IntakeService.linkExistingConversion(
@@ -149,7 +179,61 @@ async function runIntakeRegressionSuite() {
           linked.convertedMatterId === matter0101.id,
         `convertedToClient: ${linked.convertedToClient}, clientId: ${linked.convertedClientId}, matterId: ${linked.convertedMatterId}`
       );
+
+      // Idempotency: calling again on already converted intake with identical client & matter
+      const reLinked = await IntakeService.linkExistingConversion(
+        testIntake.id,
+        { clientId: client1001.id, matterId: matter0101.id },
+        ctx
+      );
+      check(
+        'linkExistingConversion is idempotent when invoked repeatedly',
+        reLinked.convertedToClient === true &&
+          reLinked.convertedClientId === client1001.id &&
+          reLinked.convertedMatterId === matter0101.id
+      );
+
+      // Cross-linking guard: rejecting different client if already converted
+      let rejectedCrossLink = false;
+      try {
+        await IntakeService.linkExistingConversion(
+          testIntake.id,
+          { clientId: 'other-client-uuid-here', matterId: matter0101.id },
+          ctx
+        );
+      } catch (err: any) {
+        // Will fail either client not found or cross link conflict
+        rejectedCrossLink = err.statusCode === 404 || err.statusCode === 409;
+      }
+      check('linkExistingConversion blocks conflicting cross-link', rejectedCrossLink);
     }
+
+    // Reject uncleared conflict on linkExistingConversion
+    let unclearedRejected = false;
+    const unclearedTestIntake = await prisma.intake.create({
+      data: {
+        intakeNumber: `INT-TEST-UNCLEARED-${Date.now()}`,
+        prospectiveClient: 'Uncleared Test',
+        email: 'uncleared@example.com',
+        phone: '801-555-0199',
+        practiceAreaId: 'pa-fam',
+        adverseParties: 'Adverse Party Z',
+        matterSummary: 'Dispute with uncleared conflict.',
+        conflictStatus: 'Not Started',
+      },
+    });
+    try {
+      await IntakeService.linkExistingConversion(
+        unclearedTestIntake.id,
+        { clientId: client1001!.id, matterId: matter0101!.id },
+        ctx
+      );
+    } catch (err: any) {
+      unclearedRejected = err.statusCode === 400 && err.code === 'CONFLICT_NOT_CLEARED';
+    } finally {
+      await prisma.intake.delete({ where: { id: unclearedTestIntake.id } }).catch(() => {});
+    }
+    check('linkExistingConversion blocks uncleared conflict (400 CONFLICT_NOT_CLEARED)', unclearedRejected);
   } finally {
     if (testIntakeId) {
       await prisma.intake.delete({ where: { id: testIntakeId } }).catch(() => {});

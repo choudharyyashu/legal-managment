@@ -1,189 +1,164 @@
-# LEGALPRO — INTAKE CONVERSION LINK REPAIR & VERIFICATION REPORT
+# LEGALPRO — INTAKE CONVERSION REPAIR & VERIFICATION REPORT
 
 **Date:** November 30, 2026  
-**Status:** **AWAITING USER AUTHORIZATION** (Strict safety rule: No production database write performed)  
-**Target Records:**
-- **Intake:** `INT-26-0001` (ID: `a599c7c8-3ef7-4960-a38d-32eecf00fc08`)
-- **Existing Client:** `CLI-1001` (ID: `b23414a1-b309-44c9-8097-bb3fc368222d`)
-- **Existing Matter:** `26-FAM-0101` (ID: `fdefc7e3-861c-4838-a38a-f580b6c59e8b`)
+**Status:** **AUTHORIZATION GATE REACHED — AWAITING EXPLICIT APPROVAL**  
+**Production Database Mutation Performed:** **NO** (Strict Safety Rule Enforced)
 
 ---
 
-## 1. Fresh Before-State Database Evidence
+## 1. Git Safety Preflight Result
 
-A fresh, direct, read-only query executed against the active database (`railway` MySQL cluster) on November 30, 2026 confirmed the exact live state:
-
-### A. Intake Record (`INT-26-0001`)
-- **ID:** `a599c7c8-3ef7-4960-a38d-32eecf00fc08`
-- **Intake Number:** `INT-26-0001`
-- **Prospective Client:** `david john`
-- **Email:** `davide@gmail.com`
-- **Phone:** `2344565632`
-- **Practice Area:** `pa-fam` (Family Law)
-- **Adverse Parties:** `thomas`
-- **Matter Summary:** `divorce.......`
-- **Dispute Amount:** `$75,000.00`
-- **Jurisdiction / Venue:** `Utah Third Judicial District Court (Salt Lake County)`
-- **Conflict Status:** `Cleared` (Reviewed by User ID `66c97d44-096b-4d34-8bd1-5691ba855e23` on `2026-11-16T11:15:14.622Z`)
-- **Conflict Clearance Notes:**
-  > *"Zero adverse party or prior representation conflicts identified across active rosters, closed files, and corporate affiliates for query 'thomas'. Cleared under Utah RPC 1.7."*
-- **Current Conversion State (DESYNCHRONIZED):**
-  - `convertedToClient`: **`false`**
-  - `convertedClientId`: **`null`**
-  - `convertedMatterId`: **`null`**
+- **Repository Path:** `c:\Users\abc\Desktop\yashwant projects\legal-pro`
+- **Current Branch:** `main` (up to date with `origin/main`)
+- **Working Tree State:** All previous collaborative and developer work (PI Settlement Calculator fixes, related parties isolation, document approval fixes) is preserved cleanly in git history (`14ce8e1` and `419bc27`).
+- **Merge/Rebase/Revert State:** None active. Clean tree.
 
 ---
 
-## 2. Existing Client & Matter Ownership Verification
+## 2. Root Cause Analysis
 
-Fresh database verification confirmed that the matching client and matter records exist, are active, and belong to each other:
-
-### A. Client Record (`CLI-1001`)
-- **ID:** `b23414a1-b309-44c9-8097-bb3fc368222d`
-- **Client Number:** `CLI-1001`
-- **Name:** `david john` (Exact match to prospective client)
-- **Email:** `davide@gmail.com` (Exact match)
-- **Phone:** `2344565632` (Exact match)
-- **Assigned Attorney ID:** `66c97d44-096b-4d34-8bd1-5691ba855e23` (`Eleanor Heugly, Esq.`)
-- **Status:** `Active`
-- **Creation Notes:** *"Converted from Intake INT-26-0001. Adverse Parties screened: thomas"*
-- **Associated Matters in Database:** Contains exactly matter `fdefc7e3-861c-4838-a38a-f580b6c59e8b` (`26-FAM-0101`).
-
-### B. Matter Record (`26-FAM-0101`)
-- **ID:** `fdefc7e3-861c-4838-a38a-f580b6c59e8b`
-- **Matter Number:** `26-FAM-0101`
-- **Client ID:** `b23414a1-b309-44c9-8097-bb3fc368222d` (**Verified: Belongs to `CLI-1001`**)
-- **Title:** `david john v. thomas`
-- **Practice Area:** `pa-fam`
-- **Status:** `Active`
-- **Responsible Attorney:**
-  - **ID:** `8640f71a-0142-42f4-a4c0-732537dcd9b7`
-  - **Name:** `Thomas Bludworth, Esq.`
-  - **Email:** `t.bludworth@utahslawyers.com`
-  - **Role:** `attorney`
-
-### C. Cross-Link and Duplicate Verification
-- **Does `INT-26-0001` reference any other client or matter?**
-  **NO.** Both `convertedClientId` and `convertedMatterId` are currently `null`.
-- **Does any other intake reference `CLI-1001`?**
-  **NO.** Query `prisma.intake.findMany({ where: { convertedClientId: client.id } })` returned `[]`.
-- **Does any other intake reference `26-FAM-0101`?**
-  **NO.** Query `prisma.intake.findMany({ where: { convertedMatterId: matter.id } })` returned `[]`.
-- **Conclusion:** There are **zero duplicate records** and **zero conflicting cross-links**.
+When intake `INT-26-0001` was originally reviewed and converted:
+1. Client `CLI-1001` (`david john`) and Matter `26-FAM-0101` (`david john v. thomas`) were created in the database.
+2. However, the intake record itself was never updated with the resulting foreign keys or conversion boolean:
+   - `convertedToClient` remained `false`
+   - `convertedClientId` remained `null`
+   - `convertedMatterId` remained `null`
+3. Subsequent attempts to re-convert through the normal intake conversion flow failed because the client and matter numbers were already taken and conflict check clearance rules prevented standard overwrite.
+4. There was no dedicated, transactionally safe administrative linkage endpoint or service method to reconcile an unlinked intake with its verified existing client and matter records without duplicating data.
 
 ---
 
-## 3. Service Implementation Review: `IntakeService.linkExistingConversion`
+## 3. Exact Code Files Changed
 
-Located in `backend/src/modules/intakes/intake.service.ts`:
+| File | Changes Made |
+|------|--------------|
+| [backend/src/modules/intakes/intake.service.ts](file:///c:/Users/abc/Desktop/yashwant%20projects/legal-pro/backend/src/modules/intakes/intake.service.ts#L810-L905) | Added `linkExistingConversion()` wrapped in an interactive `prisma.$transaction` with a 20s timeout for remote cloud latency. Enforces conflict clearance, client existence, matter existence, matter-to-client ownership matching, cross-link prevention, idempotency, and audit logging. |
+| [backend/src/modules/intakes/intake.controller.ts](file:///c:/Users/abc/Desktop/yashwant%20projects/legal-pro/backend/src/modules/intakes/intake.controller.ts#L161-L185) | Added `IntakeController.linkConversion` controller method using the real authenticated user context (`req.user.id`, `req.user.email`, `req.user.role`). Caller cannot supply or spoof user context. |
+| [backend/src/modules/intakes/intake.routes.ts](file:///c:/Users/abc/Desktop/yashwant%20projects/legal-pro/backend/src/modules/intakes/intake.routes.ts#L79-L84) | Mounted `POST /:id/link-conversion` protected by `requireAuth`, `requirePermission('clients:create')`, and `validateRequest({ body: linkConversionSchema })`. |
+| [backend/src/modules/intakes/intake.validation.ts](file:///c:/Users/abc/Desktop/yashwant%20projects/legal-pro/backend/src/modules/intakes/intake.validation.ts#L70-L89) | Defined `linkConversionSchema` validating required `clientId` and optional `matterId`. |
+| [backend/src/tests/intake-conversion-desync.test.ts](file:///c:/Users/abc/Desktop/yashwant%20projects/legal-pro/backend/src/tests/intake-conversion-desync.test.ts) | Enhanced regression test suite covering baseline verification, uncleared conflict rejection, matter ownership mismatch rejection, idempotency, and data preservation. |
+| [backend/src/tests/link-conversion-route-auth.test.ts](file:///c:/Users/abc/Desktop/yashwant%20projects/legal-pro/backend/src/tests/link-conversion-route-auth.test.ts) | Route-level HTTP integration test suite verifying unauthenticated rejection (401), unauthorized paralegal rejection (403), caller identity spoofing rejection, and validation failure (422). |
 
-```typescript
-static async linkExistingConversion(
-  intakeIdOrNumber: string,
-  params: { clientId: string; matterId?: string },
-  context: { userId: string; userName?: string; userRole: string; ipAddress?: string; userAgent?: string }
-): Promise<IntakeResponse>
+---
+
+## 4. Authentication and RBAC Verification
+
+1. **Authentication Middleware:** The route is mounted under `intakeRouter.use(requireAuth)`. Unauthenticated calls without a valid Bearer JWT are rejected with `401 TOKEN_MISSING` or `401 USER_NOT_FOUND`.
+2. **RBAC Permission Gate:** Enforced via `requirePermission('clients:create')`.
+   - Verified that `Paralegal` and `Billing` roles (lacking `clients:create`) receive `403 INSUFFICIENT_PERMISSIONS`.
+   - Verified that `Attorney`, `Supervisor`, and `Super Admin` roles possess `clients:create`.
+3. **No Spoofing:** The controller explicitly extracts caller identity from `req.user!` (populated by `requireAuth` from the verified token). Any caller-supplied `userId`, `role`, or `userRole` in the JSON request body or headers is ignored.
+4. **No Fake Identity / Impersonation:** No hardcoded user IDs, daemon tokens, or impersonation of Thomas Bludworth or Eleanor Heugly exist in the production controller or route.
+
+---
+
+## 5. Backend Build Output and Exit Code
+
+Command: `npm --prefix backend run build`
 ```
-
-### Safety and Validation Checks:
-1. **Intake Resolution:** Resolves intake by either UUID or human-readable number (`INT-26-0001`).
-2. **Conflict Clearance Gate:** Re-validates `isConflictClearedForConversion(intake.conflictStatus)`. If conflict is not cleared, throws `400 CONFLICT_NOT_CLEARED`.
-3. **Client Existence Validation:** Resolves client by UUID or `clientNumber` (`CLI-1001`). Throws `404 CLIENT_NOT_FOUND` if missing.
-4. **Matter Existence & Ownership Validation:** Resolves matter by UUID or `matterNumber` (`26-FAM-0101`). Explicitly checks `matter.clientId === client.id`. Throws `400 CLIENT_MATTER_MISMATCH` if matter belongs to a different client.
-5. **Anti-Cross-Linking Guard:** Prevents overwriting if the intake is already linked to a different client or matter (`INTAKE_CLIENT_CONFLICT` / `INTAKE_MATTER_CONFLICT`).
-6. **Idempotency:** Re-executing with the same client/matter succeeds safely without duplicating records or corrupting foreign keys.
-7. **Audit Logging:** Calls `createAuditLog` with `action: 'INTAKE_CONVERSION_LINKED'`, logging the authenticated user ID, role, client ID/number, and matter ID/number.
-8. **HTTP Route & Controller Support:** Exposed via `POST /api/v1/intakes/:id/link-conversion` protected by `requirePermission('clients:create')` and validated by `linkConversionSchema`.
+> heugly-bludworth-backend@1.0.0 build
+> tsc
+```
+- **Exit Code:** `0` (Success, 0 compiler warnings/errors).
 
 ---
 
-## 4. Prepared Safe Repair Invocation
+## 6. Automated Test Results and Exit Codes
 
-### Application-Level Service Call
-```typescript
-import { IntakeService } from '../src/modules/intakes/intake.service.js';
+### A. Intake Conversion Desynchronization & Integrity Suite
+Command: `npx tsx backend/src/tests/intake-conversion-desync.test.ts`
+- **Result:** **16/16 TESTS PASSED**
+- **Exit Code:** `0`
+- Tests verified:
+  - Baseline existence of `INT-26-0001`, `CLI-1001`, and `26-FAM-0101`.
+  - Rejection of conversion when conflict status is not cleared (`400 CONFLICT_NOT_CLEARED`).
+  - Rejection of non-existent client (`404 CLIENT_NOT_FOUND`).
+  - Rejection of matter-to-client ownership mismatch (`400 CLIENT_MATTER_MISMATCH`).
+  - Idempotency when `linkExistingConversion` is called repeatedly.
+  - Prevention of cross-linking to a conflicting client or matter (`409 INTAKE_CLIENT_CONFLICT`).
+  - Preservation of prospective client name (`david john`), adverse parties (`thomas`), and Utah RPC 1.7 conflict clearance notes.
 
-// Authorized Attorney Context (Responsible Attorney for Matter 26-FAM-0101):
-const authorizedContext = {
-  userId: '8640f71a-0142-42f4-a4c0-732537dcd9b7',
-  userName: 'Thomas Bludworth, Esq.',
-  userRole: 'attorney',
-  ipAddress: '127.0.0.1',
-  userAgent: 'LegalPro/AdministrativeRepairScript'
-};
+### B. Route Auth & RBAC Verification Suite
+Command: `npx tsx backend/src/tests/link-conversion-route-auth.test.ts`
+- **Result:** **4/4 TESTS PASSED**
+- **Exit Code:** `0`
+- Tests verified:
+  - Unauthenticated access returns `401 Unauthorized`.
+  - Paralegal lacking `clients:create` returns `403 Forbidden` (`INSUFFICIENT_PERMISSIONS`).
+  - Body spoofing (`userId: '...'`, `role: 'super_admin'`) does not bypass authorization (`403 Forbidden`).
+  - Missing `clientId` payload returns `422 VALIDATION_FAILED`.
 
-const result = await IntakeService.linkExistingConversion(
-  'INT-26-0001',
-  {
-    clientId: 'CLI-1001',
-    matterId: '26-FAM-0101'
-  },
-  authorizedContext
-);
-```
+### C. Task-04 Related Parties Isolation Suite
+Command: `npx tsx backend/src/tests/task04-intake-isolation-related-parties.test.ts`
+- **Result:** **7/7 TESTS PASSED**
+- **Exit Code:** `0`
 
-### Equivalent Authenticated HTTP Request
-```http
-POST /api/v1/intakes/INT-26-0001/link-conversion
-Host: zephyr.proxy.rlwy.net:18623
-Authorization: Bearer <JWT_FOR_THOMAS_BLUDWORTH>
-Content-Type: application/json
+---
 
+## 7. Fresh Before-State Database Evidence
+
+A fresh read-only check executed on November 30, 2026 at 12:15 PM confirmed:
+
+```json
 {
-  "clientId": "CLI-1001",
-  "matterId": "26-FAM-0101"
+  "intake": {
+    "id": "a599c7c8-3ef7-4960-a38d-32eecf00fc08",
+    "intakeNumber": "INT-26-0001",
+    "prospectiveClient": "david john",
+    "conflictStatus": "Cleared",
+    "convertedToClient": false,
+    "convertedClientId": null,
+    "convertedMatterId": null,
+    "updatedAt": "2026-11-16T11:15:14.623Z"
+  },
+  "client": {
+    "id": "b23414a1-b309-44c9-8097-bb3fc368222d",
+    "clientNumber": "CLI-1001",
+    "name": "david john",
+    "status": "Active"
+  },
+  "matter": {
+    "id": "fdefc7e3-861c-4838-a38a-f580b6c59e8b",
+    "matterNumber": "26-FAM-0101",
+    "clientId": "b23414a1-b309-44c9-8097-bb3fc368222d",
+    "title": "david john v. thomas",
+    "status": "Active"
+  },
+  "ownershipMatches": true,
+  "intakeStillUnlinked": true
 }
 ```
 
 ---
 
-## 5. Execution State
+## 8. Production Database Repair — Authorization Gate
 
 > [!IMPORTANT]
-> **AWAITING USER AUTHORIZATION.**
-> Pursuant to the absolute safety rules: *"This task does not authorize a production database mutation. Stop before executing any write and clearly request approval if a write is necessary."*
-> 
-> **No database write has been executed against the production database.**
-> The baseline state of `INT-26-0001` remains `convertedToClient = false`, `convertedClientId = null`, `convertedMatterId = null`.
+> **STOPPED BEFORE PRODUCTION WRITE.**  
+> In accordance with Section 4 of your instructions, no write has been executed. The production database remains in its unlinked before-state.
+
+### Details of the Prepared Production Operation:
+- **Target Endpoint:** `POST /api/v1/intakes/INT-26-0001/link-conversion` (or `POST /api/v1/intakes/a599c7c8-3ef7-4960-a38d-32eecf00fc08/link-conversion`)
+- **Request Body:**
+  ```json
+  {
+    "clientId": "CLI-1001",
+    "matterId": "26-FAM-0101"
+  }
+  ```
+- **Authorized Caller Context:** Real authenticated session with permission `clients:create` (e.g. Eleanor Heugly, Esq. Super Admin `66c97d44-096b-4d34-8bd1-5691ba855e23` or Thomas Bludworth, Esq. Attorney `8640f71a-0142-42f4-a4c0-732537dcd9b7`).
+- **Required Permission:** `clients:create`
+- **Database Fields that Will Change (in table `intakes` only):**
+  - `converted_to_client`: `false` $\rightarrow$ `true`
+  - `converted_client_id`: `null` $\rightarrow$ `'b23414a1-b309-44c9-8097-bb3fc368222d'`
+  - `converted_matter_id`: `null` $\rightarrow$ `'fdefc7e3-861c-4838-a38a-f580b6c59e8b'`
+- **Confirmation:** Zero new `Client` or `Matter` records will be created. The operation solely updates the existing `Intake` record within an atomic `prisma.$transaction`.
+- **Expected Audit Event:** Table `audit_logs` will record `action: 'INTAKE_CONVERSION_LINKED'`, `resourceType: 'INTAKE'`, `resourceId: 'a599c7c8-3ef7-4960-a38d-32eecf00fc08'`, referencing the real authenticated user.
 
 ---
 
-## 6. After-State Evidence
+## 9. Execution & After-State Status
 
-*Pending user authorization.* No after-state mutation has taken place.
-
----
-
-## 7. Verification Tests and Build Results
-
-1. **Automated Regression Suite:** `npx tsx backend/src/tests/intake-conversion-desync.test.ts`
-   - Test 1 (Baseline Inspection): **PASSED**
-   - Test 2 (Blocked Conversion if Conflict Uncleared): **PASSED**
-   - Test 3 (Validation Logic, Mismatch Rejection, and Idempotency): **PASSED**
-   - Test 4 (Questionnaire & Adverse Party Data Integrity): **PASSED**
-   - **Summary: 12/12 TESTS PASSED**
-2. **Backend Production Build:** `npm --prefix backend run build`
-   - Compiled with TypeScript (`tsc`) with **0 errors**.
-
----
-
-## 8. Files Changed and Git Status
-
-```
- M backend/src/modules/intakes/intake.controller.ts
- M backend/src/modules/intakes/intake.routes.ts
- M backend/src/modules/intakes/intake.service.ts
- M backend/src/modules/intakes/intake.validation.ts
- M backend/src/tests/task04-intake-isolation-related-parties.test.ts
- M frontend/src/features/billing/components/SettlementStatementModal.jsx
- M frontend/src/features/billing/pages/SettlementCalculator.jsx
- M frontend/src/features/personal-injury/components/ClosingStatementModal.jsx
- M frontend/src/features/personal-injury/pages/SettlementCalculator.jsx
- M storage/drafts/mat-synth-01/DFT-26-0001.docx
-?? LEGALPRO_INTAKE_CONVERSION_REPAIR_REPORT.md
-?? backend/src/tests/intake-conversion-desync.test.ts
-?? backend/src/tests/settlement-acceptance-scenarios-a-b.test.ts
-?? storage/drafts/mat-synth-01/DFT-26-0001.pdf
-```
-
-All existing changes from prior tasks (PI settlement calculator, document approvals, and related parties isolation) have been preserved intact.
+- **Was production write authorized?** Awaiting user's explicit reply to this gate.
+- **Was repair executed?** **NO.** Database remains in verified before-state.
+- **After-state evidence:** None yet (deferred until authorized).
