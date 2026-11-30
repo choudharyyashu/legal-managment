@@ -969,17 +969,29 @@ export class DraftService {
     // 4. File existence (with on-the-fly regeneration fallback), checksum calculation, and OCR text extraction
     let fileSizeBytes = BigInt(0);
     let sha256Checksum = 'pending-checksum';
-    let docxFileName = `${draft.draftCode}.docx`;
     let extractedOcrText: string | null = null;
 
-    if (draft.docxStorageKey) {
-      docxFileName = path.basename(draft.docxStorageKey);
-    }
+    const isPdf = Boolean(
+      (draft.pdfStorageKey && !draft.docxStorageKey) ||
+      (draft.docxStorageKey && draft.docxStorageKey.toLowerCase().endsWith('.pdf'))
+    );
+    const resolvedFileName = isPdf
+      ? (draft.pdfStorageKey ? path.basename(draft.pdfStorageKey) : `${draft.draftCode}.pdf`)
+      : (draft.docxStorageKey ? path.basename(draft.docxStorageKey) : `${draft.draftCode}.docx`);
+    const resolvedFileType = isPdf
+      ? 'application/pdf'
+      : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const resolvedStorageKey = isPdf
+      ? (draft.pdfStorageKey || draft.docxStorageKey || '')
+      : (draft.docxStorageKey || '');
+
     try {
-      const fileBuffer = await this.ensureDraftDocxBuffer(draft, currentUser);
+      const fileBuffer = isPdf && draft.pdfStorageKey && StorageService.exists(draft.pdfStorageKey)
+        ? await StorageService.readFile(draft.pdfStorageKey)
+        : await this.ensureDraftDocxBuffer(draft, currentUser);
       fileSizeBytes = BigInt(fileBuffer.length);
       sha256Checksum = crypto.createHash('sha256').update(fileBuffer).digest('hex');
-      const ocr = await OcrService.extract(fileBuffer, docxFileName, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+      const ocr = await OcrService.extract(fileBuffer, resolvedFileName, resolvedFileType);
       if (ocr.text) extractedOcrText = ocr.text;
     } catch {
       sha256Checksum = crypto.createHash('sha256').update(Buffer.from(draft.id)).digest('hex');
@@ -1006,10 +1018,10 @@ export class DraftService {
       data: {
         documentId: finalizedDoc.id,
         versionLabel: 'v1.0',
-        fileName: docxFileName,
-        fileType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        fileName: resolvedFileName,
+        fileType: resolvedFileType,
         fileSizeBytes,
-        s3StorageKey: draft.docxStorageKey || '',
+        s3StorageKey: resolvedStorageKey,
         sha256Checksum,
         uploadedByUserId: currentUser.id,
         revisionNotes: `Approved and finalized from draft '${draft.draftCode}' by attorney ${(currentUser as any).name || currentUser.email || currentUser.id}.`,
