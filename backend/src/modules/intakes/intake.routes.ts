@@ -8,6 +8,7 @@ import {
   clearConflictSchema,
   convertToIntakeClientSchema,
   convertToIntakeMatterSchema,
+  linkConversionSchema,
   intakeQuerySchema,
 } from './intake.validation.js';
 
@@ -73,5 +74,12 @@ intakeRouter.post(
   requirePermission('matters:create'),
   validateRequest({ body: convertToIntakeMatterSchema }),
   IntakeController.convertToMatter
+);
+
+intakeRouter.post(
+  '/:id/link-conversion',
+  requirePermission('clients:create'),
+  validateRequest({ body: linkConversionSchema }),
+  IntakeController.linkConversion
 );
 

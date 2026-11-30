@@ -67,6 +67,11 @@ export const convertToIntakeMatterSchema = z.object({
   ethicalWallExcludedRole: z.string().trim().max(100).optional().nullable(),
 });
 
+export const linkConversionSchema = z.object({
+  clientId: z.string().min(1),
+  matterId: z.string().min(1).optional(),
+});
+
 export const intakeQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(20),
@@ -82,3 +87,4 @@ export type UpdateIntakeInput = z.infer<typeof updateIntakeSchema>;
 export type ClearConflictInput = z.infer<typeof clearConflictSchema>;
 export type ConvertToIntakeClientInput = z.infer<typeof convertToIntakeClientSchema>;
 export type ConvertToIntakeMatterInput = z.infer<typeof convertToIntakeMatterSchema>;
+export type LinkConversionInput = z.infer<typeof linkConversionSchema>;

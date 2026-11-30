@@ -821,9 +821,11 @@ export class IntakeService {
       );
     }
 
-    const client = await prisma.client.findUnique({
-      where: { id: params.clientId },
-      select: { id: true, clientNumber: true, name: true }
+    const client = await prisma.client.findFirst({
+      where: {
+        OR: [{ id: params.clientId }, { clientNumber: params.clientId }],
+      },
+      select: { id: true, clientNumber: true, name: true },
     });
     if (!client) {
       throw AppError.notFound(`Target client '${params.clientId}' was not found.`, 'CLIENT_NOT_FOUND');
@@ -831,9 +833,11 @@ export class IntakeService {
 
     let matter: any = null;
     if (params.matterId) {
-      matter = await prisma.matter.findUnique({
-        where: { id: params.matterId },
-        select: { id: true, matterNumber: true, title: true, clientId: true }
+      matter = await prisma.matter.findFirst({
+        where: {
+          OR: [{ id: params.matterId }, { matterNumber: params.matterId }],
+        },
+        select: { id: true, matterNumber: true, title: true, clientId: true },
       });
       if (!matter) {
         throw AppError.notFound(`Target matter '${params.matterId}' was not found.`, 'MATTER_NOT_FOUND');
@@ -844,6 +848,20 @@ export class IntakeService {
           'CLIENT_MATTER_MISMATCH'
         );
       }
+    }
+
+    // Safety guard: prevent accidental cross-linking if already converted to a different record
+    if (intake.convertedClientId && intake.convertedClientId !== client.id) {
+      throw AppError.conflict(
+        `Intake '${intake.intakeNumber}' is already converted to a different client ('${intake.convertedClientId}').`,
+        'INTAKE_CLIENT_CONFLICT'
+      );
+    }
+    if (intake.convertedMatterId && matter && intake.convertedMatterId !== matter.id) {
+      throw AppError.conflict(
+        `Intake '${intake.intakeNumber}' is already converted to a different matter ('${intake.convertedMatterId}').`,
+        'INTAKE_MATTER_CONFLICT'
+      );
     }
 
     const updated = await prisma.intake.update({

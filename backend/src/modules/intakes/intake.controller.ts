@@ -157,5 +157,29 @@ export class IntakeController {
       next(err);
     }
   }
+
+  static async linkConversion(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await IntakeService.linkExistingConversion(
+        req.params.id,
+        req.body,
+        {
+          userId: req.user!.id,
+          userName: req.user!.email,
+          userRole: req.user!.role,
+          ipAddress: req.ip,
+          userAgent: req.get('user-agent'),
+        }
+      );
+
+      res.status(200).json({
+        success: true,
+        message: `Intake '${result.intakeNumber}' successfully linked to existing client and matter records.`,
+        data: result,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
 }
 
