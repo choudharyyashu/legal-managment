@@ -61,9 +61,10 @@ async function runIntakeRegressionSuite() {
     `matter.clientId (${matter0101?.clientId}) === client.id (${client1001?.id})`
   );
   check(
-    'Current production INT-26-0001 state confirmed unlinked (pending repair)',
-    intake0001?.convertedToClient === false && intake0001?.convertedClientId === null,
-    'convertedToClient: false, convertedClientId: null'
+    'INT-26-0001 state confirmed (either unlinked pending repair or already linked to CLI-1001)',
+    (intake0001?.convertedToClient === false && intake0001?.convertedClientId === null) ||
+    (intake0001?.convertedToClient === true && intake0001?.convertedClientId === client1001?.id),
+    `convertedToClient: ${intake0001?.convertedToClient}, convertedClientId: ${intake0001?.convertedClientId}`
   );
 
   // ---------------------------------------------------------------------------
