@@ -4,6 +4,7 @@ import { PasswordService } from '../auth/password.service.js';
 import { AuthService } from '../auth/auth.service.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { CreateUserInput, UpdateUserInput, UserQueryInput } from './user.validation.js';
+// ChangePasswordInput and AdminSetPasswordInput used only in controller via validation middleware
 import { SafeUser } from '../auth/auth.types.js';
 
 export class UserService {
@@ -379,6 +380,80 @@ export class UserService {
     });
 
     return AuthService.toSafeUser(updatedUser, perms);
+  }
+
+  /**
+   * Change own password — requires current password verification
+   */
+  static async changeOwnPassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+    updaterContext: { ipAddress?: string; userAgent?: string }
+  ): Promise<void> {
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw AppError.notFound('User', 'USER_NOT_FOUND');
+
+    const valid = await PasswordService.verify(currentPassword, user.passwordHash);
+    if (!valid) {
+      throw AppError.unauthorized('Current password is incorrect.', 'INVALID_CURRENT_PASSWORD');
+    }
+
+    const strength = PasswordService.validateStrength(newPassword);
+    if (!strength.valid) throw AppError.badRequest(strength.reason!, 'WEAK_PASSWORD');
+
+    const newHash = await PasswordService.hash(newPassword);
+    await prisma.user.update({ where: { id: userId }, data: { passwordHash: newHash } });
+
+    await createAuditLog({
+      userId,
+      userName: user.name,
+      userRole: user.role,
+      action: 'USER_PASSWORD_CHANGED_SELF',
+      resourceType: 'USER',
+      resourceId: userId,
+      details: { userCode: user.userCode },
+      ipAddress: updaterContext.ipAddress,
+      userAgent: updaterContext.userAgent,
+    });
+  }
+
+  /**
+   * Admin force-set any user's password (super_admin only, no current password needed)
+   */
+  static async adminSetPassword(
+    adminId: string,
+    targetUserId: string,
+    newPassword: string,
+    updaterContext: { ipAddress?: string; userAgent?: string; userRole?: string }
+  ): Promise<void> {
+    // Only super_admin can force-set passwords
+    if (updaterContext.userRole !== 'super_admin') {
+      throw AppError.forbidden('Only Super Admin can force-set user passwords.', 'INSUFFICIENT_ROLE');
+    }
+
+    const target = await prisma.user.findUnique({ where: { id: targetUserId } });
+    if (!target) throw AppError.notFound('User', 'USER_NOT_FOUND');
+
+    const strength = PasswordService.validateStrength(newPassword);
+    if (!strength.valid) throw AppError.badRequest(strength.reason!, 'WEAK_PASSWORD');
+
+    const newHash = await PasswordService.hash(newPassword);
+    await prisma.user.update({ where: { id: targetUserId }, data: { passwordHash: newHash } });
+
+    const admin = await prisma.user.findUnique({ where: { id: adminId }, select: { name: true, userCode: true } });
+
+    await createAuditLog({
+      userId: adminId,
+      userName: admin?.name,
+      userRole: 'super_admin',
+      action: 'USER_PASSWORD_ADMIN_RESET',
+      resourceType: 'USER',
+      resourceId: targetUserId,
+      details: { targetUserCode: target.userCode, targetEmail: target.email, setByAdmin: admin?.userCode },
+      ipAddress: updaterContext.ipAddress,
+      userAgent: updaterContext.userAgent,
+    });
   }
 }
 

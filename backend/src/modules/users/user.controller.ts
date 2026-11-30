@@ -119,5 +119,41 @@ export class UserController {
       next(err);
     }
   }
+
+  /**
+   * Change own password — authenticated user changes their own password
+   * POST /users/me/change-password
+   */
+  static async changeOwnPassword(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      await UserService.changeOwnPassword(
+        req.user!.id,
+        req.body.currentPassword,
+        req.body.newPassword,
+        { ipAddress: req.ip, userAgent: req.get('user-agent') }
+      );
+      res.status(200).json({ success: true, message: 'Password updated successfully.' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Admin force-set any user's password (super_admin only)
+   * PATCH /users/:id/set-password
+   */
+  static async adminSetPassword(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      await UserService.adminSetPassword(
+        req.user!.id,
+        req.params.id,
+        req.body.newPassword,
+        { ipAddress: req.ip, userAgent: req.get('user-agent'), userRole: req.user!.role }
+      );
+      res.status(200).json({ success: true, message: 'User password has been reset by administrator.' });
+    } catch (err) {
+      next(err);
+    }
+  }
 }
 

@@ -33,8 +33,24 @@ export const userService = {
   },
 
   async deleteUser(id) {
-    // BUG-01 Fix: Soft-deactivate user via supported PATCH /users/:id/status
+    // Soft-deactivate user via supported PATCH /users/:id/status
     const res = await apiClient.patch(`/users/${id}/status`, { status: 'Inactive' });
     return res?.data?.user;
+  },
+
+  /**
+   * Authenticated user changes their own password
+   */
+  async changeOwnPassword(currentPassword, newPassword) {
+    const res = await apiClient.post('/users/me/change-password', { currentPassword, newPassword });
+    return res?.data;
+  },
+
+  /**
+   * Super Admin force-sets any user's password (no current password needed)
+   */
+  async adminSetPassword(userId, newPassword) {
+    const res = await apiClient.patch(`/users/${userId}/set-password`, { newPassword });
+    return res?.data;
   },
 };
