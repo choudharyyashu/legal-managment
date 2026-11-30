@@ -76,7 +76,7 @@ export function SettlementCalculator() {
         const latest = Array.isArray(res) ? res[0]?.versions?.[0] : null;
 
         // 1. Authoritative itemized posted expenses from billing records
-        const rawExpenses = expRes?.expenses || (Array.isArray(expRes) ? expRes : []);
+        const rawExpenses = expRes?.expenses || expRes?.data || (Array.isArray(expRes) ? expRes : []);
         const eligibleExpenses = rawExpenses.filter((e) => {
           const s = String(e?.status || '').toUpperCase();
           return s !== 'DRAFT' && s !== 'VOID' && s !== 'VOIDED' && s !== 'REJECTED' && s !== 'DELETED';

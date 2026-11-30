@@ -150,7 +150,7 @@ export function ClientPortalPreview() {
           </div>
         </div>
         <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-800 text-white font-bold uppercase">
-          [PROTOTYPE] Client View
+          Client Portal View
         </span>
       </div>
 

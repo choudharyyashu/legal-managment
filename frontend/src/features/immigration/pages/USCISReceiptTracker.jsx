@@ -45,7 +45,7 @@ export function USCISReceiptTracker() {
           </span>
         </div>
         <span className="bg-amber-200 text-amber-900 font-bold px-2 py-0.5 rounded text-[10px]">
-          PROTOTYPE
+          CASE STATUS TRACKER
         </span>
       </div>
 
