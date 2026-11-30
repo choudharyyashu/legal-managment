@@ -7,6 +7,8 @@ import {
   updateUserSchema,
   updateStatusSchema,
   userQuerySchema,
+  changePasswordSchema,
+  adminSetPasswordSchema,
 } from './user.validation.js';
 
 export const userRouter = Router();
@@ -24,6 +26,13 @@ userRouter.get(
   requirePermission('users:view'),
   validateRequest({ query: userQuerySchema }),
   UserController.getUsers
+);
+
+// Self password change — any authenticated user can change their own password
+userRouter.post(
+  '/me/change-password',
+  validateRequest({ body: changePasswordSchema }),
+  UserController.changeOwnPassword
 );
 
 userRouter.get(
@@ -51,6 +60,14 @@ userRouter.patch(
   requirePermission('users:manage'),
   validateRequest({ body: updateStatusSchema }),
   UserController.updateStatus
+);
+
+// Admin force-set any user's password (super_admin permission required)
+userRouter.patch(
+  '/:id/set-password',
+  requirePermission('users:manage'),
+  validateRequest({ body: adminSetPasswordSchema }),
+  UserController.adminSetPassword
 );
 
 userRouter.delete(

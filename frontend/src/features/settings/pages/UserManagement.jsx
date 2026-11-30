@@ -22,7 +22,8 @@ import {
   ChevronRight,
   ShieldCheck,
   Lock,
-  Download
+  Download,
+  EyeOff
 } from 'lucide-react';
 import { useAuth } from '../../../hooks/useAuth';
 import { usePermissions } from '../../../hooks/usePermissions';
@@ -38,6 +39,7 @@ import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { ROLE_LIST } from '../../../config/roles';
 import { PERMISSION_GROUPS, PERMISSIONS } from '../../../config/permissions';
 import { formatDate } from '../../../utils/formatDate';
+import { userService } from '../../../services/userService';
 
 export function UserManagement() {
   const {
@@ -63,6 +65,20 @@ export function UserManagement() {
   const [editingUser, setEditingUser] = useState(null);
   const [viewingUser, setViewingUser] = useState(null);
   const [confirmDialog, setConfirmDialog] = useState({ isOpen: false, title: '', message: '', onConfirm: null });
+
+  // ── Password Change State ──────────────────────────────────────────────────
+  // 1. Change own password modal (any authenticated user)
+  const [isChangeOwnPwOpen, setIsChangeOwnPwOpen] = useState(false);
+  const [ownPwForm, setOwnPwForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [ownPwShowCurrent, setOwnPwShowCurrent] = useState(false);
+  const [ownPwShowNew, setOwnPwShowNew] = useState(false);
+  const [ownPwLoading, setOwnPwLoading] = useState(false);
+
+  // 2. Admin set-password modal (super_admin force-sets any user's password)
+  const [adminPwTarget, setAdminPwTarget] = useState(null); // the user object being reset
+  const [adminPwForm, setAdminPwForm] = useState({ newPassword: '', confirmPassword: '' });
+  const [adminPwShowNew, setAdminPwShowNew] = useState(false);
+  const [adminPwLoading, setAdminPwLoading] = useState(false);
 
   // Add User Form State
   const [formData, setFormData] = useState({
@@ -266,6 +282,54 @@ export function UserManagement() {
     });
   };
 
+  // ── Password Change Handlers ───────────────────────────────────────────────
+
+  const handleChangeOwnPassword = async (e) => {
+    e.preventDefault();
+    if (ownPwForm.newPassword !== ownPwForm.confirmPassword) {
+      addToast('New passwords do not match.', 'error');
+      return;
+    }
+    if (ownPwForm.newPassword.length < 8) {
+      addToast('Password must be at least 8 characters.', 'error');
+      return;
+    }
+    setOwnPwLoading(true);
+    try {
+      await userService.changeOwnPassword(ownPwForm.currentPassword, ownPwForm.newPassword);
+      addToast('Your password has been updated successfully.', 'success');
+      setIsChangeOwnPwOpen(false);
+      setOwnPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    } catch (err) {
+      addToast(err?.message || 'Failed to change password. Check your current password.', 'error');
+    } finally {
+      setOwnPwLoading(false);
+    }
+  };
+
+  const handleAdminSetPassword = async (e) => {
+    e.preventDefault();
+    if (adminPwForm.newPassword !== adminPwForm.confirmPassword) {
+      addToast('Passwords do not match.', 'error');
+      return;
+    }
+    if (adminPwForm.newPassword.length < 8) {
+      addToast('Password must be at least 8 characters.', 'error');
+      return;
+    }
+    setAdminPwLoading(true);
+    try {
+      await userService.adminSetPassword(adminPwTarget.id, adminPwForm.newPassword);
+      addToast(`Password for "${adminPwTarget.name}" has been reset successfully.`, 'success');
+      setAdminPwTarget(null);
+      setAdminPwForm({ newPassword: '', confirmPassword: '' });
+    } catch (err) {
+      addToast(err?.message || 'Failed to reset password.', 'error');
+    } finally {
+      setAdminPwLoading(false);
+    }
+  };
+
   // Filtered Users
   const filteredUsers = allUsers.filter(u => {
     const matchesSearch =
@@ -384,12 +448,16 @@ export function UserManagement() {
             </button>
           )}
 
-          {/* Reset Password */}
+          {/* Reset Password — now opens admin set-password modal */}
           {permissions.canManageUsers && (
             <button
-              onClick={() => handleResetPasswordPrompt(row)}
+              onClick={() => {
+                setAdminPwForm({ newPassword: '', confirmPassword: '' });
+                setAdminPwShowNew(false);
+                setAdminPwTarget(row);
+              }}
               className="p-1.5 rounded text-[#667085] hover:text-[#06244B] hover:bg-[#F5F0E5] transition-colors"
-              title="Dispatch Password Reset"
+              title="Set / Reset Password"
             >
               <Key className="w-4 h-4" />
             </button>
@@ -490,6 +558,15 @@ export function UserManagement() {
               onClick={handleExportUsers}
             >
               Export Roster (CSV)
+            </Button>
+            {/* Change own password — always visible to logged-in super_admin */}
+            <Button
+              variant="outline"
+              size="sm"
+              icon={Lock}
+              onClick={() => setIsChangeOwnPwOpen(true)}
+            >
+              Change My Password
             </Button>
             {permissions.canManageUsers && (
               <Button
@@ -932,6 +1009,180 @@ export function UserManagement() {
             </div>
           );
         })()}
+      </Modal>
+
+      {/* ── CHANGE OWN PASSWORD MODAL ─────────────────────────────────── */}
+      <Modal
+        isOpen={isChangeOwnPwOpen}
+        onClose={() => { setIsChangeOwnPwOpen(false); setOwnPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' }); }}
+        title="Change My Password"
+        subtitle="Enter your current password, then set a new secure password."
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleChangeOwnPassword} className="space-y-4">
+          {/* Current Password */}
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-[#202A35] mb-1">
+              Current Password <span className="text-red-500">*</span>
+            </label>
+            <div className="relative">
+              <input
+                type={ownPwShowCurrent ? 'text' : 'password'}
+                required
+                value={ownPwForm.currentPassword}
+                onChange={(e) => setOwnPwForm({ ...ownPwForm, currentPassword: e.target.value })}
+                placeholder="Enter your current password"
+                className="w-full py-2 px-3 pr-10 text-xs border border-[#D9D6CF] rounded focus:outline-none focus:border-[#06244B] text-[#202A35]"
+              />
+              <button
+                type="button"
+                onClick={() => setOwnPwShowCurrent(!ownPwShowCurrent)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#667085] hover:text-[#202A35]"
+              >
+                {ownPwShowCurrent ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          {/* New Password */}
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-[#202A35] mb-1">
+              New Password <span className="text-red-500">*</span>
+            </label>
+            <div className="relative">
+              <input
+                type={ownPwShowNew ? 'text' : 'password'}
+                required
+                value={ownPwForm.newPassword}
+                onChange={(e) => setOwnPwForm({ ...ownPwForm, newPassword: e.target.value })}
+                placeholder="Min 8 chars, uppercase, number, special char"
+                className="w-full py-2 px-3 pr-10 text-xs border border-[#D9D6CF] rounded focus:outline-none focus:border-[#06244B] text-[#202A35]"
+              />
+              <button
+                type="button"
+                onClick={() => setOwnPwShowNew(!ownPwShowNew)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#667085] hover:text-[#202A35]"
+              >
+                {ownPwShowNew ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          {/* Confirm New Password */}
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-[#202A35] mb-1">
+              Confirm New Password <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="password"
+              required
+              value={ownPwForm.confirmPassword}
+              onChange={(e) => setOwnPwForm({ ...ownPwForm, confirmPassword: e.target.value })}
+              placeholder="Re-enter new password"
+              className={`w-full py-2 px-3 text-xs border rounded focus:outline-none focus:border-[#06244B] text-[#202A35] ${
+                ownPwForm.confirmPassword && ownPwForm.confirmPassword !== ownPwForm.newPassword
+                  ? 'border-red-400 bg-red-50'
+                  : 'border-[#D9D6CF]'
+              }`}
+            />
+            {ownPwForm.confirmPassword && ownPwForm.confirmPassword !== ownPwForm.newPassword && (
+              <p className="text-[11px] text-red-600 mt-1">Passwords do not match.</p>
+            )}
+          </div>
+
+          <div className="p-3 bg-[#F5F0E5] border border-[#D9D6CF] rounded text-[11px] text-[#667085]">
+            <strong className="text-[#202A35]">Password requirements:</strong> Min 8 characters · 1 uppercase · 1 lowercase · 1 number · 1 special character
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
+            <Button size="sm" variant="outline" type="button" onClick={() => { setIsChangeOwnPwOpen(false); setOwnPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' }); }}>
+              Cancel
+            </Button>
+            <Button size="sm" variant="primary" type="submit" disabled={ownPwLoading} icon={Lock}>
+              {ownPwLoading ? 'Updating...' : 'Update Password'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* ── ADMIN SET-PASSWORD MODAL (super_admin force-sets any user's password) ── */}
+      <Modal
+        isOpen={Boolean(adminPwTarget)}
+        onClose={() => { setAdminPwTarget(null); setAdminPwForm({ newPassword: '', confirmPassword: '' }); }}
+        title={`Reset Password: ${adminPwTarget?.name}`}
+        subtitle={`Force-set a new password for ${adminPwTarget?.email}. No current password required.`}
+        maxWidth="max-w-md"
+      >
+        {adminPwTarget && (
+          <form onSubmit={handleAdminSetPassword} className="space-y-4">
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded text-xs text-amber-900 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5" />
+              <span>
+                <strong>Super Admin Override:</strong> This will immediately change the user's password.
+                The user must be informed of their new credentials separately.
+              </span>
+            </div>
+
+            {/* New Password */}
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[#202A35] mb-1">
+                New Password for {adminPwTarget.name} <span className="text-red-500">*</span>
+              </label>
+              <div className="relative">
+                <input
+                  type={adminPwShowNew ? 'text' : 'password'}
+                  required
+                  value={adminPwForm.newPassword}
+                  onChange={(e) => setAdminPwForm({ ...adminPwForm, newPassword: e.target.value })}
+                  placeholder="Min 8 chars, uppercase, number, special char"
+                  className="w-full py-2 px-3 pr-10 text-xs border border-[#D9D6CF] rounded focus:outline-none focus:border-[#06244B] text-[#202A35]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setAdminPwShowNew(!adminPwShowNew)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#667085] hover:text-[#202A35]"
+                >
+                  {adminPwShowNew ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {/* Confirm */}
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[#202A35] mb-1">
+                Confirm New Password <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="password"
+                required
+                value={adminPwForm.confirmPassword}
+                onChange={(e) => setAdminPwForm({ ...adminPwForm, confirmPassword: e.target.value })}
+                placeholder="Re-enter new password"
+                className={`w-full py-2 px-3 text-xs border rounded focus:outline-none focus:border-[#06244B] text-[#202A35] ${
+                  adminPwForm.confirmPassword && adminPwForm.confirmPassword !== adminPwForm.newPassword
+                    ? 'border-red-400 bg-red-50'
+                    : 'border-[#D9D6CF]'
+                }`}
+              />
+              {adminPwForm.confirmPassword && adminPwForm.confirmPassword !== adminPwForm.newPassword && (
+                <p className="text-[11px] text-red-600 mt-1">Passwords do not match.</p>
+              )}
+            </div>
+
+            <div className="p-3 bg-[#F5F0E5] border border-[#D9D6CF] rounded text-[11px] text-[#667085]">
+              <strong className="text-[#202A35]">Password requirements:</strong> Min 8 characters · 1 uppercase · 1 lowercase · 1 number · 1 special character
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
+              <Button size="sm" variant="outline" type="button" onClick={() => { setAdminPwTarget(null); setAdminPwForm({ newPassword: '', confirmPassword: '' }); }}>
+                Cancel
+              </Button>
+              <Button size="sm" variant="primary" type="submit" disabled={adminPwLoading} icon={Key}>
+                {adminPwLoading ? 'Resetting...' : 'Set Password'}
+              </Button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       {/* CONFIRMATION DIALOG */}
