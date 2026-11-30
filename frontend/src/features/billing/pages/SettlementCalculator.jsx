@@ -392,7 +392,7 @@ export function SettlementCalculator() {
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-semibold text-[#202A35] uppercase mb-1">
                   Gross Settlement Amount ($)
                 </label>
@@ -404,11 +404,12 @@ export function SettlementCalculator() {
                 />
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-semibold text-[#202A35] uppercase mb-1">
                   Contingency Fee Arrangement
                 </label>
-                  <div className="flex gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="relative shrink-0 w-24">
                     <input
                       type="number"
                       step="0.01"
@@ -417,24 +418,26 @@ export function SettlementCalculator() {
                       value={feeSelection === 'exact_one_third' ? '33.33' : feeSelection}
                       onChange={(e) => setFeeSelection(e.target.value)}
                       placeholder="e.g. 30"
-                      className="w-24 text-xs font-bold p-2.5 rounded border border-[#D9D6CF] focus:outline-none focus:border-[#06244B] bg-slate-50"
+                      className="w-full text-xs font-bold p-2.5 pr-6 rounded border border-[#D9D6CF] focus:outline-none focus:border-[#06244B] bg-slate-50"
                     />
-                    <select
-                      value={['25', '30', '33.33', 'exact_one_third', '40', '50'].includes(feeSelection) ? feeSelection : 'custom'}
-                      onChange={(e) => {
-                        if (e.target.value !== 'custom') setFeeSelection(e.target.value);
-                      }}
-                      className="flex-1 text-xs font-semibold p-2.5 rounded border border-[#D9D6CF] focus:outline-none focus:border-[#06244B] bg-slate-50"
-                    >
-                      <option value="custom">Custom Fee Agreement %</option>
-                      <option value="30">30.00% (Signed Client Agreement)</option>
-                      <option value="33.33">33.33% (Standard Pre-Trial Settlement)</option>
-                      <option value="exact_one_third">1/3 Exact (One-Third Pre-Trial)</option>
-                      <option value="40">40.00% (Post-Complaint / Trial Setting)</option>
-                      <option value="25">25.00% (Minor Settlement / Early Compromise)</option>
-                      <option value="50">50.00% (Appellate Review)</option>
-                    </select>
+                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">%</span>
                   </div>
+                  <select
+                    value={['25', '30', '33.33', 'exact_one_third', '40', '50'].includes(feeSelection) ? feeSelection : 'custom'}
+                    onChange={(e) => {
+                      if (e.target.value !== 'custom') setFeeSelection(e.target.value);
+                    }}
+                    className="flex-1 min-w-0 text-xs font-semibold p-2.5 rounded border border-[#D9D6CF] focus:outline-none focus:border-[#06244B] bg-slate-50 truncate"
+                  >
+                    <option value="custom">Custom Fee %</option>
+                    <option value="30">30.00% (Signed Client Agreement)</option>
+                    <option value="33.33">33.33% (Standard Pre-Trial Settlement)</option>
+                    <option value="exact_one_third">1/3 Exact (One-Third Pre-Trial)</option>
+                    <option value="40">40.00% (Post-Complaint / Trial Setting)</option>
+                    <option value="25">25.00% (Minor Settlement / Early Compromise)</option>
+                    <option value="50">50.00% (Appellate Review)</option>
+                  </select>
+                </div>
               </div>
             </div>
           </div>
