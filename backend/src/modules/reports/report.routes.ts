@@ -20,6 +20,7 @@ reportRouter.get(
 
 reportRouter.get(
   '/audit-logs',
+  requirePermission('audit_logs:view'),
   ReportController.getAuditLogs
 );
 

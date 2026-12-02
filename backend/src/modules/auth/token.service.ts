@@ -23,11 +23,11 @@ setInterval(() => {
 
 export class TokenService {
   /**
-   * Generates a short-lived JWT Access Token (15m)
+   * Generates a short-lived JWT Access Token (default 15m or configurable override)
    */
-  static generateAccessToken(payload: JWTAccessPayload): string {
+  static generateAccessToken(payload: JWTAccessPayload, expiresInOverride?: string): string {
     const options: SignOptions = {
-      expiresIn: (config.jwtAccessExpiresIn as any) || '15m',
+      expiresIn: (expiresInOverride || config.jwtAccessExpiresIn || '15m') as any,
       algorithm: 'HS256',
     };
     return jwt.sign(payload, config.jwtAccessSecret, options);
@@ -59,7 +59,12 @@ export class TokenService {
       if (this.isRevoked(token)) {
         throw AppError.unauthorized('Token has been revoked', 'TOKEN_REVOKED');
       }
-      return jwt.verify(token, config.jwtAccessSecret) as JWTAccessPayload;
+      const payload = jwt.verify(token, config.jwtAccessSecret) as JWTAccessPayload & { purpose?: string };
+      // Prevent purpose confusion: password-reset tokens signed with the same secret must never act as session tokens
+      if (payload.purpose) {
+        throw AppError.unauthorized('Token purpose invalid for session authentication', 'TOKEN_INVALID_PURPOSE');
+      }
+      return payload;
     } catch (err: any) {
       if (err instanceof AppError) throw err;
       if (err.name === 'TokenExpiredError') {
@@ -121,6 +126,39 @@ export class TokenService {
         throw AppError.badRequest('Password reset token has expired. Please request a new one.', 'RESET_TOKEN_EXPIRED');
       }
       throw AppError.badRequest('Invalid password reset token', 'RESET_TOKEN_INVALID');
+    }
+  }
+
+  /**
+   * Generates a signed client portal password/PIN reset token (1 hour expiry)
+   */
+  static generatePortalResetToken(clientId: string, email: string): string {
+    return jwt.sign(
+      { clientId, email, purpose: 'PORTAL_PASSWORD_RESET' },
+      config.jwtAccessSecret,
+      { expiresIn: '1h', algorithm: 'HS256' }
+    );
+  }
+
+  /**
+   * Verifies a client portal password/PIN reset token
+   */
+  static verifyPortalResetToken(token: string): { clientId: string; email: string } {
+    try {
+      if (this.isRevoked(token)) {
+        throw AppError.badRequest('Portal reset token has already been used', 'PORTAL_RESET_TOKEN_USED');
+      }
+      const decoded = jwt.verify(token, config.jwtAccessSecret) as any;
+      if (decoded.purpose !== 'PORTAL_PASSWORD_RESET') {
+        throw AppError.badRequest('Invalid portal reset token purpose', 'PORTAL_RESET_TOKEN_INVALID');
+      }
+      return { clientId: decoded.clientId, email: decoded.email };
+    } catch (err: any) {
+      if (err instanceof AppError) throw err;
+      if (err.name === 'TokenExpiredError') {
+        throw AppError.badRequest('Portal reset token has expired. Please request a new reset link.', 'PORTAL_RESET_TOKEN_EXPIRED');
+      }
+      throw AppError.badRequest('Invalid portal reset token', 'PORTAL_RESET_TOKEN_INVALID');
     }
   }
 

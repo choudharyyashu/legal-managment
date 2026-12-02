@@ -116,6 +116,31 @@ export class TimeController {
     }
   }
 
+  static async assignMatterToSuggestedBilling(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const updated = await TimeService.assignMatterToSuggestedBilling(req.params.id, req.body.matterId);
+      res.status(200).json({
+        success: true,
+        message: 'Suggested activity assigned to matter.',
+        data: updated,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async dismissSuggestedBilling(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      await TimeService.dismissSuggestedBilling(req.params.id);
+      res.status(200).json({
+        success: true,
+        message: 'Suggested activity dismissed.',
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async deleteTimeEntry(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       await TimeService.deleteTimeEntry(req.params.id, {

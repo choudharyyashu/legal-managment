@@ -9,6 +9,10 @@ import { CommunicationController } from './communication.controller.js';
 
 export const communicationRouter = Router();
 
+// Verified Provider Webhooks (Twilio HMAC-SHA1 X-Twilio-Signature verification; no staff JWT)
+communicationRouter.post('/webhooks/twilio/sms', CommunicationController.twilioSmsWebhook);
+communicationRouter.post('/webhooks/twilio/voice', CommunicationController.twilioVoiceWebhook);
+
 communicationRouter.use(requireAuth);
 
 // 1. Core communication retrieval & creation

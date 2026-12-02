@@ -34,12 +34,23 @@ export const timeService = {
 
   async getSuggestedBilling() {
     const res = await apiClient.get('/time/suggested-billing');
+    if (Array.isArray(res?.data)) return res.data;
     return res?.data?.suggestions || [];
   },
 
   async convertSuggestedBilling(id) {
     const res = await apiClient.post(`/time/suggested-billing/${id}/convert`);
     return res?.data?.entry;
+  },
+
+  async assignSuggestedBillingMatter(id, matterId) {
+    const res = await apiClient.patch(`/time/suggested-billing/${id}/assign-matter`, { matterId });
+    return res?.data;
+  },
+
+  async dismissSuggestedBilling(id) {
+    const res = await apiClient.post(`/time/suggested-billing/${id}/dismiss`);
+    return res?.data;
   },
 
   async getReviewSlots(params = {}) {

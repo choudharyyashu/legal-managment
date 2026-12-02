@@ -9,6 +9,7 @@ import {
 import { logger } from './utils/logger.js';
 import { AutoDraftService } from './modules/documents/events/auto-draft.service.js';
 import { BackupService } from './modules/backup/backup.service.js';
+import { IntegrationsService } from './modules/integrations/integrations.service.js';
 
 async function bootstrap() {
   console.log('================================================================');
@@ -50,6 +51,13 @@ async function bootstrap() {
 
   // Initialize Event-Driven Auto Draft Subscriptions (Phase 4)
   AutoDraftService.initSubscriptions();
+
+  // Hydrate encrypted integration configurations securely on boot
+  try {
+    IntegrationsService.loadSavedConfigurations();
+  } catch (vaultErr: any) {
+    logger.warn('Integration vault initialization warning', { error: vaultErr?.message });
+  }
 
   // Initialize Automated Restic Encrypted Backup Daemon (Utah RPC 1.6)
   BackupService.initResticDaemon();

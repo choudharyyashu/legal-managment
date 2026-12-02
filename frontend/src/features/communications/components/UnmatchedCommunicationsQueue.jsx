@@ -20,33 +20,53 @@ import { StatusBadge } from '../../../components/shared/StatusBadge';
 /**
  * C. Mobile Messaging & Communication Ingestion Gateway Status Panel.
  */
-export function AppleSyncLimitationsPanel() {
+export function AppleSyncLimitationsPanel({ providerStatuses = [] }) {
+  const twilioStatus = providerStatuses.find((p) => p.id === 'twilio');
+  const m365Status = providerStatuses.find((p) => p.id === 'm365');
+
   return (
-    <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-lg text-xs text-emerald-950 space-y-2">
+    <div className="p-4 bg-amber-50 border border-amber-300 rounded-lg text-xs text-amber-950 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Smartphone className="w-4 h-4 text-[#A4432B] shrink-0" />
           <span className="font-bold text-sm text-[#06244B]">
-            Firm Mobile Communications &amp; Messaging Capture Gateway
+            Communications Capture Gateway &amp; Apple Messages Exclusion Notice
           </span>
         </div>
-        <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-200 text-emerald-950 border border-emerald-300">
-          Gateway Ingestion Active • Utah RPC 1.6 Archival Ready
-        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-200 text-slate-800 border border-slate-300">
+            Apple Messages Sync: Unavailable (Excluded)
+          </span>
+          <span
+            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
+              twilioStatus?.hasCredentials
+                ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                : 'bg-amber-100 text-amber-900 border-amber-300'
+            }`}
+          >
+            Twilio SMS/Voice: {twilioStatus?.hasCredentials ? 'Configured' : 'Credentials Required'}
+          </span>
+          <span
+            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
+              m365Status?.hasCredentials
+                ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                : 'bg-amber-100 text-amber-900 border-amber-300'
+            }`}
+          >
+            Outlook Graph: {m365Status?.hasCredentials ? 'Configured' : 'Credentials Required'}
+          </span>
+        </div>
       </div>
 
-      <ul className="list-disc pl-5 space-y-1 text-[11px] leading-relaxed text-emerald-900">
+      <ul className="list-disc pl-5 space-y-1 text-[11px] leading-relaxed text-amber-900">
         <li>
-          <strong>Carrier &amp; Messaging Ingestion:</strong> Incoming and outgoing client SMS, MMS attachments, and voice call records are ingested with full timestamp, thread isolation, and phone number attribution.
+          <strong>Apple Messages / Personal iPhone Exclusion:</strong> Native Apple iMessage extraction and personal iPhone history sync are unsupported and permanently disabled due to Apple iOS encryption and sandbox restrictions.
         </li>
         <li>
-          <strong>Automatic Matter Matching:</strong> Contact records match uniquely to case dockets; unassigned numbers route directly to the Unmatched Queue below for attorney triage and billing narrative approval.
+          <strong>Supported Carrier / VoIP Path:</strong> Automated SMS and call capture require firm-provisioned Twilio or authorized VoIP webhooks (<code className="font-mono">/api/v1/communications/webhooks/twilio/*</code>).
         </li>
         <li>
-          <strong>Tenths-of-an-Hour Billing Review:</strong> Each verified correspondence item supports one-click attorney conversion into billable time entries (0.10 hr increments).
-        </li>
-        <li>
-          <strong>Device Compliance Note:</strong> Direct on-device iOS iMessage private sandbox extraction is prohibited under Apple security policies; carrier gateway and firm-provisioned Twilio/VoIP bridging ensure evidentiary compliance.
+          <strong>Matter Matching &amp; 0.10 hr Billing Review:</strong> Ingested items match against active client emails/phones; ambiguous or unknown senders queue below for attorney triage and 0.10-hour billing conversion.
         </li>
       </ul>
     </div>
@@ -161,8 +181,8 @@ export function UnmatchedCommunicationsQueue({
               </h3>
               <p className="text-xs text-[#667085]">
                 {isEmail
-                  ? 'Inbound/outbound emails requiring manual client or matter verification before docket filing (Demo Data).'
-                  : 'Unlinked SMS and exported mobile messages requiring manual client/matter matching (Demo Data).'}
+                  ? 'Inbound/outbound emails requiring manual client or matter verification before docket filing.'
+                  : 'Unlinked SMS and carrier/VoIP webhook messages requiring manual client/matter matching.'}
               </p>
             </div>
             <span className="text-[11px] font-semibold bg-[#F5F0E5] text-[#06244B] px-2.5 py-1 rounded border border-[#D9D6CF]">

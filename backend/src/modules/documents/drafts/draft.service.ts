@@ -395,37 +395,32 @@ export class DraftService {
     // 5. Generate Populated Output DOCX
     const generatedBuffer = DraftEngine.generateDocx(templateBuffer, resolved.resolvedData);
 
-    // 6. Write Generated DOCX to Safe Storage
-    const draftCode = await this.generateDraftCode();
-    const storedDraft = await StorageService.writeFile(`drafts/${matter.id}/${draftCode}.docx`, generatedBuffer);
-    const draftStorageKey = storedDraft.storageKey;
-
-    // 6b. Automatically Generate and Store Companion PDF via PDFKit
-    let pdfStorageKey: string | null = null;
-    try {
-      const pdfBuffer = await DraftEngine.convertDocxToPdf(generatedBuffer, draftCode, {
-        title: input.title || `${template.templateName} - ${matter.title}`,
-        draftCode,
-        matterNumber: matter.matterNumber,
-        clientName: matter.client?.name,
-      });
-      const storedPdf = await StorageService.writeFile(`drafts/${matter.id}/${draftCode}.pdf`, pdfBuffer);
-      pdfStorageKey = storedPdf.storageKey;
-    } catch (pdfErr) {
-      console.warn(`[DraftService] Companion PDF auto-generation warning for ${draftCode}:`, pdfErr);
-    }
-
-    // 7. Save Draft Metadata in Database
+    // 6. Write Generated DOCX & PDF using finalized unique draftCode (prevents filename collision on P2002 retry)
+    const initialDraftCode = await this.generateDraftCode();
     const title = input.title || `${template.templateName} - ${matter.title}`;
     const status = input.initialStatus || (resolved.isValid ? 'Draft' : 'Under Review');
     const initialFlags = input.missingFieldsFlags !== undefined
       ? input.missingFieldsFlags
       : (resolved.missingFields as any);
 
+    let pdfBuffer: Buffer | null = null;
+    try {
+      pdfBuffer = await DraftEngine.convertDocxToPdf(generatedBuffer, initialDraftCode, {
+        title,
+        draftCode: initialDraftCode,
+        matterNumber: matter.matterNumber,
+        clientName: matter.client?.name,
+      });
+    } catch (pdfErr) {
+      console.warn(`[DraftService] Companion PDF auto-generation warning for ${initialDraftCode}:`, pdfErr);
+    }
+
     let draft: any;
     let createAttempts = 0;
-    let currentDraftCode = draftCode;
+    let currentDraftCode = initialDraftCode;
     while (createAttempts < 5) {
+      const targetDocxKey = `drafts/${matter.id}/${currentDraftCode}.docx`;
+      const targetPdfKey = pdfBuffer ? `drafts/${matter.id}/${currentDraftCode}.pdf` : null;
       try {
         draft = await prisma.documentDraft.create({
           data: {
@@ -436,8 +431,8 @@ export class DraftService {
             templateVersionId: version.id,
             title,
             status,
-            docxStorageKey: draftStorageKey,
-            pdfStorageKey,
+            docxStorageKey: targetDocxKey,
+            pdfStorageKey: targetPdfKey,
             missingFieldsFlags: initialFlags,
             generatedByUserId: currentUser.id,
             hasManualEdits: false,
@@ -451,6 +446,10 @@ export class DraftService {
             generatedByUser: { select: { id: true, name: true } },
           },
         });
+        await StorageService.writeFile(targetDocxKey, generatedBuffer);
+        if (pdfBuffer && targetPdfKey) {
+          await StorageService.writeFile(targetPdfKey, pdfBuffer);
+        }
         break;
       } catch (err: any) {
         if (err.code === 'P2002' && createAttempts < 4) {
@@ -469,7 +468,7 @@ export class DraftService {
       resourceType: 'DOCUMENT_DRAFT',
       resourceId: draft.id,
       details: {
-        draftCode,
+        draftCode: draft.draftCode,
         templateCode: template.templateCode,
         matterNumber: matter.matterNumber,
         isComplete: resolved.isValid,

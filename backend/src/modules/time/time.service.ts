@@ -317,6 +317,44 @@ export class TimeService {
     return timeEntry;
   }
 
+  static async assignMatterToSuggestedBilling(suggestedId: string, matterId: string): Promise<SuggestedBillingResponse> {
+    const matter = await prisma.matter.findUnique({ where: { id: matterId }, select: { id: true, matterNumber: true } });
+    if (!matter) {
+      throw AppError.notFound('Target matter not found.', 'MATTER_NOT_FOUND');
+    }
+
+    const updated = await prisma.suggestedBillingCapture.update({
+      where: { id: suggestedId },
+      data: { matterId: matter.id, matchConfidence: 100 },
+      include: { matter: { select: { id: true, matterNumber: true } } },
+    });
+
+    return {
+      id: updated.id,
+      sourceType: updated.sourceType,
+      sourceIdentifier: updated.sourceIdentifier,
+      matterId: updated.matterId || null,
+      matterNumber: updated.matter?.matterNumber || null,
+      date: updated.date.toISOString().split('T')[0],
+      actualDurationSeconds: updated.actualDurationSeconds,
+      suggestedHours: Number(updated.suggestedHours),
+      matchConfidence: updated.matchConfidence,
+      activityDescription: updated.activityDescription,
+      detectedRate: updated.detectedRate ? Number(updated.detectedRate) : null,
+      isConverted: updated.isConverted,
+      convertedTimeEntryId: updated.convertedTimeEntryId || null,
+      isDismissed: updated.isDismissed,
+      createdAt: updated.createdAt.toISOString(),
+    };
+  }
+
+  static async dismissSuggestedBilling(suggestedId: string): Promise<void> {
+    await prisma.suggestedBillingCapture.update({
+      where: { id: suggestedId },
+      data: { isDismissed: true },
+    });
+  }
+
   static async deleteTimeEntry(
     id: string,
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }

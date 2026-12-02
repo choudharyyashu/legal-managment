@@ -1,20 +1,119 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { apiClient } from '../../services/apiClient';
 
 export function ClientPortalDashboard() {
   const navigate = useNavigate();
   const [user, setUser] = useState(null);
   const [matters, setMatters] = useState([]);
   const [selectedMatter, setSelectedMatter] = useState(null);
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'documents' | 'messages' | 'invoices'
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'documents' | 'messages' | 'invoices' | 'payments'
   const [documents, setDocuments] = useState([]);
   const [messages, setMessages] = useState([]);
   const [newMessage, setNewMessage] = useState('');
   const [invoices, setInvoices] = useState([]);
+  const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [notification, setNotification] = useState(null);
+  const [errorBanner, setErrorBanner] = useState(null);
 
+  // Real File Upload Modal State
+  const [showUploadForm, setShowUploadForm] = useState(false);
+  const [uploadTitle, setUploadTitle] = useState('');
+  const [uploadCategory, setUploadCategory] = useState('Client Upload');
+  const [uploadFile, setUploadFile] = useState(null);
+  const [uploading, setUploading] = useState(false);
+
+  const apiBase = apiClient.getBaseUrl().replace(/\/+$/, '');
   const token = localStorage.getItem('clientPortalToken');
+
+  const handleSessionExpired = useCallback(() => {
+    localStorage.removeItem('clientPortalToken');
+    localStorage.removeItem('clientPortalUser');
+    navigate('/portal/login');
+  }, [navigate]);
+
+  const portalFetch = useCallback(
+    async (path, options = {}) => {
+      const res = await fetch(`${apiBase}${path}`, {
+        ...options,
+        headers: {
+          ...(options.headers || {}),
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      if (res.status === 401) {
+        handleSessionExpired();
+        throw new Error('Session expired. Please sign in again.');
+      }
+      return res;
+    },
+    [apiBase, token, handleSessionExpired]
+  );
+
+  const showNotice = (msg) => {
+    setErrorBanner(null);
+    setNotification(msg);
+    setTimeout(() => setNotification(null), 4500);
+  };
+
+  const fetchMatters = useCallback(async () => {
+    try {
+      const res = await portalFetch('/portal/matters');
+      const data = await res.json();
+      if (data.success && data.data) {
+        setMatters(data.data);
+        if (data.data.length > 0) {
+          setSelectedMatter((prev) => prev || data.data[0]);
+        }
+      }
+    } catch (err) {
+      setErrorBanner(err.message || 'Failed to load matters');
+    } finally {
+      setLoading(false);
+    }
+  }, [portalFetch]);
+
+  const fetchDocuments = useCallback(
+    async (matterId) => {
+      try {
+        const res = await portalFetch(`/portal/matters/${matterId}/documents`);
+        const data = await res.json();
+        if (data.success) setDocuments(data.data || []);
+      } catch (err) {
+        setErrorBanner(err.message || 'Failed to load documents');
+      }
+    },
+    [portalFetch]
+  );
+
+  const fetchMessages = useCallback(
+    async (matterId) => {
+      try {
+        const res = await portalFetch(`/portal/matters/${matterId}/messages`);
+        const data = await res.json();
+        if (data.success) setMessages(data.data || []);
+      } catch (err) {
+        setErrorBanner(err.message || 'Failed to load messages');
+      }
+    },
+    [portalFetch]
+  );
+
+  const fetchInvoicesAndPayments = useCallback(async () => {
+    try {
+      const [invRes, payRes] = await Promise.all([
+        portalFetch('/portal/invoices'),
+        portalFetch('/portal/payments'),
+      ]);
+      const invData = await invRes.json();
+      const payData = await payRes.json();
+      if (invData.success) setInvoices(invData.data || []);
+      if (payData.success) setPayments(payData.data || []);
+    } catch (err) {
+      setErrorBanner(err.message || 'Failed to load billing history');
+    }
+  }, [portalFetch]);
 
   useEffect(() => {
     const storedUser = localStorage.getItem('clientPortalUser');
@@ -23,151 +122,133 @@ export function ClientPortalDashboard() {
       return;
     }
     setUser(JSON.parse(storedUser));
-    fetchMatters();
-    fetchInvoices();
-  }, [navigate]);
+    // Verify active session via /portal/auth/me before loading data
+    portalFetch('/portal/auth/me')
+      .then((r) => r.json())
+      .then((me) => {
+        if (!me?.success) {
+          handleSessionExpired();
+          return;
+        }
+        fetchMatters();
+        fetchInvoicesAndPayments();
+      })
+      .catch(() => {});
+  }, [token, navigate, portalFetch, handleSessionExpired, fetchMatters, fetchInvoicesAndPayments]);
 
   useEffect(() => {
     if (selectedMatter) {
       fetchDocuments(selectedMatter.id);
       fetchMessages(selectedMatter.id);
     }
-  }, [selectedMatter]);
-
-  const showNotice = (msg) => {
-    setNotification(msg);
-    setTimeout(() => setNotification(null), 4000);
-  };
-
-  const fetchMatters = async () => {
-    try {
-      const res = await fetch('/api/v1/portal/matters', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (data.success && data.data) {
-        setMatters(data.data);
-        if (data.data.length > 0) {
-          setSelectedMatter(data.data[0]);
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load matters', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchDocuments = async (matterId) => {
-    try {
-      const res = await fetch(`/api/v1/portal/matters/${matterId}/documents`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (data.success) setDocuments(data.data || []);
-    } catch (err) {
-      console.error('Failed to load documents', err);
-    }
-  };
-
-  const fetchMessages = async (matterId) => {
-    try {
-      const res = await fetch(`/api/v1/portal/matters/${matterId}/messages`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (data.success) setMessages(data.data || []);
-    } catch (err) {
-      console.error('Failed to load messages', err);
-    }
-  };
-
-  const fetchInvoices = async () => {
-    try {
-      const res = await fetch('/api/v1/portal/invoices', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (data.success) setInvoices(data.data || []);
-    } catch (err) {
-      console.error('Failed to load invoices', err);
-    }
-  };
+  }, [selectedMatter, fetchDocuments, fetchMessages]);
 
   const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!newMessage.trim() || !selectedMatter) return;
 
     try {
-      const res = await fetch(`/api/v1/portal/matters/${selectedMatter.id}/messages`, {
+      const res = await portalFetch(`/portal/matters/${selectedMatter.id}/messages`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ body: newMessage }),
       });
       const data = await res.json();
-      if (data.success) {
-        setMessages((prev) => [...prev, data.data]);
-        setNewMessage('');
-        showNotice('Message transmitted to your legal team.');
+      if (!res.ok || !data.success) {
+        throw new Error(data.error?.message || 'Failed to send message.');
       }
+      setMessages((prev) => [...prev, data.data]);
+      setNewMessage('');
+      showNotice('Message transmitted securely and queued for your responsible attorney.');
     } catch (err) {
-      alert('Failed to send message.');
+      setErrorBanner(err.message);
     }
   };
 
   const handleSignDocument = async (docId, docTitle) => {
-    const signerName = prompt(`Please enter your full legal name to electronically sign "${docTitle}":`, user?.name || '');
-    if (!signerName) return;
+    const signerName = window.prompt(`Enter your full legal name to sign "${docTitle}":`, user?.name || '');
+    if (!signerName || !signerName.trim()) return;
 
     try {
-      const res = await fetch(`/api/v1/portal/documents/${docId}/sign`, {
+      const res = await portalFetch(`/portal/documents/${docId}/sign`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ signerName }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ signerName: signerName.trim() }),
       });
       const data = await res.json();
-      if (data.success) {
-        showNotice(`Document signed successfully. Audit Hash: ${data.data.signatureHash.substring(0, 16)}...`);
-        fetchDocuments(selectedMatter.id);
+      if (!res.ok || !data.success) {
+        throw new Error(data.error?.message || 'Signature submission failed.');
       }
+      showNotice(`Document signed. Audit Hash: ${data.data.signatureHash.substring(0, 16)}...`);
+      fetchDocuments(selectedMatter.id);
     } catch (err) {
-      alert('Failed to sign document.');
+      setErrorBanner(err.message);
     }
   };
 
-  const handleUploadSim = async () => {
-    const title = prompt('Enter document title to upload (e.g. W2 Statement, Medical Bill):');
-    if (!title || !selectedMatter) return;
+  const handleUploadSubmit = async (e) => {
+    e.preventDefault();
+    if (!selectedMatter) return;
+    if (!uploadFile && !uploadTitle.trim()) {
+      setErrorBanner('Select a file or provide a document title.');
+      return;
+    }
 
+    setUploading(true);
     try {
-      const res = await fetch(`/api/v1/portal/matters/${selectedMatter.id}/documents/upload`, {
+      const fd = new FormData();
+      if (uploadFile) fd.append('file', uploadFile);
+      fd.append('title', uploadTitle.trim() || uploadFile?.name || 'Client Upload');
+      fd.append('category', uploadCategory);
+
+      const res = await portalFetch(`/portal/matters/${selectedMatter.id}/documents/upload`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ title, category: 'Client Upload' }),
+        body: fd,
       });
       const data = await res.json();
-      if (data.success) {
-        showNotice(`Document "${title}" uploaded and queued for attorney review.`);
-        fetchDocuments(selectedMatter.id);
+      if (!res.ok || !data.success) {
+        throw new Error(data.error?.message || 'Upload failed.');
       }
+      showNotice(`Document "${data.data.title}" uploaded and queued for attorney review.`);
+      setShowUploadForm(false);
+      setUploadTitle('');
+      setUploadFile(null);
+      fetchDocuments(selectedMatter.id);
     } catch (err) {
-      alert('Failed to upload document.');
+      setErrorBanner(err.message);
+    } finally {
+      setUploading(false);
     }
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem('clientPortalToken');
-    localStorage.removeItem('clientPortalUser');
-    navigate('/portal/login');
+  const handleDownloadDocument = async (doc) => {
+    if (!selectedMatter) return;
+    try {
+      const res = await portalFetch(`/portal/matters/${selectedMatter.id}/documents/${doc.id}/download`);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error?.message || 'File download unavailable.');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = doc.fileName || `${doc.title}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setErrorBanner(err.message);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await fetch(`${apiBase}/portal/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch {}
+    handleSessionExpired();
   };
 
   if (loading) {
@@ -180,13 +261,12 @@ export function ClientPortalDashboard() {
 
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100">
-      {/* Top Navigation */}
       <header className="bg-slate-800 border-b border-slate-700 px-6 py-4 flex justify-between items-center">
         <div>
           <span className="text-xs uppercase tracking-widest text-amber-400 font-bold">
             HEUGLY & BLUDWORTH
           </span>
-          <h1 className="text-base font-medium text-white">Client Portal</h1>
+          <h1 className="text-base font-medium text-white">Independent Client Portal</h1>
         </div>
         <div className="flex items-center space-x-4">
           <div className="text-right">
@@ -207,8 +287,12 @@ export function ClientPortalDashboard() {
           {notification}
         </div>
       )}
+      {errorBanner && (
+        <div className="bg-red-900/80 border-b border-red-500 text-red-200 px-6 py-2.5 text-xs font-medium text-center">
+          {errorBanner}
+        </div>
+      )}
 
-      {/* Main Workspace */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {matters.length === 0 ? (
           <div className="bg-slate-800 p-8 rounded-lg border border-slate-700 text-center">
@@ -219,7 +303,6 @@ export function ClientPortalDashboard() {
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-            {/* Left Sidebar: Matter Selector */}
             <div className="lg:col-span-1 space-y-4">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Your Matters ({matters.length})
@@ -246,9 +329,7 @@ export function ClientPortalDashboard() {
               </div>
             </div>
 
-            {/* Right Pane: Matter Details & Tabs */}
             <div className="lg:col-span-3 bg-slate-800 rounded-lg border border-slate-700 p-6">
-              {/* Matter Header */}
               <div className="border-b border-slate-700 pb-4 mb-6">
                 <div className="flex justify-between items-start">
                   <div>
@@ -269,18 +350,18 @@ export function ClientPortalDashboard() {
                   </span>
                 </div>
 
-                {/* Tabs */}
-                <div className="flex space-x-6 mt-6 text-sm font-medium">
+                <div className="flex space-x-6 mt-6 text-sm font-medium overflow-x-auto">
                   {[
                     { id: 'overview', label: 'Overview' },
                     { id: 'documents', label: `Documents (${documents.length})` },
                     { id: 'messages', label: `Messages (${messages.length})` },
-                    { id: 'invoices', label: `Billing & Invoices (${invoices.length})` },
+                    { id: 'invoices', label: `Invoices (${invoices.length})` },
+                    { id: 'payments', label: `Payments (${payments.length})` },
                   ].map((tab) => (
                     <button
                       key={tab.id}
                       onClick={() => setActiveTab(tab.id)}
-                      className={`pb-2 border-b-2 transition ${
+                      className={`pb-2 border-b-2 transition whitespace-nowrap ${
                         activeTab === tab.id
                           ? 'border-amber-400 text-amber-400'
                           : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -292,61 +373,110 @@ export function ClientPortalDashboard() {
                 </div>
               </div>
 
-              {/* Tab 1: Overview */}
               {activeTab === 'overview' && (
-                <div className="space-y-4">
-                  <div className="bg-slate-900/60 p-4 rounded border border-slate-700/60">
-                    <h3 className="text-sm font-semibold text-white mb-2">Matter Summary</h3>
-                    <dl className="grid grid-cols-2 gap-4 text-xs">
-                      <div>
-                        <dt className="text-slate-400">Docket / Matter Number:</dt>
-                        <dd className="text-slate-200 font-mono mt-0.5">{selectedMatter?.matterNumber}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-slate-400">File Opened Date:</dt>
-                        <dd className="text-slate-200 mt-0.5">{selectedMatter?.openedDate}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-slate-400">Practice Area:</dt>
-                        <dd className="text-slate-200 mt-0.5">{selectedMatter?.practiceArea}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-slate-400">File Status:</dt>
-                        <dd className="text-emerald-400 font-medium mt-0.5">{selectedMatter?.status}</dd>
-                      </div>
-                    </dl>
-                  </div>
+                <div className="bg-slate-900/60 p-4 rounded border border-slate-700/60">
+                  <h3 className="text-sm font-semibold text-white mb-2">Matter Summary</h3>
+                  <dl className="grid grid-cols-2 gap-4 text-xs">
+                    <div>
+                      <dt className="text-slate-400">Docket / Matter Number:</dt>
+                      <dd className="text-slate-200 font-mono mt-0.5">{selectedMatter?.matterNumber}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-400">File Opened Date:</dt>
+                      <dd className="text-slate-200 mt-0.5">{selectedMatter?.openedDate}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-400">Practice Area:</dt>
+                      <dd className="text-slate-200 mt-0.5">{selectedMatter?.practiceArea}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-400">File Status:</dt>
+                      <dd className="text-emerald-400 font-medium mt-0.5">{selectedMatter?.status}</dd>
+                    </div>
+                  </dl>
                 </div>
               )}
 
-              {/* Tab 2: Documents & E-Sign */}
               {activeTab === 'documents' && (
                 <div className="space-y-4">
                   <div className="flex justify-between items-center">
                     <h3 className="text-sm font-semibold text-white">Matter Documents & Vault</h3>
                     <button
-                      onClick={handleUploadSim}
+                      onClick={() => setShowUploadForm((prev) => !prev)}
                       className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-900 rounded text-xs font-semibold"
                     >
-                      + Upload Document
+                      {showUploadForm ? 'Cancel Upload' : '+ Upload Document'}
                     </button>
                   </div>
 
+                  {showUploadForm && (
+                    <form onSubmit={handleUploadSubmit} className="p-4 bg-slate-900/70 border border-slate-700 rounded-lg space-y-3 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-slate-300 mb-1">Document Title</label>
+                          <input
+                            type="text"
+                            value={uploadTitle}
+                            onChange={(e) => setUploadTitle(e.target.value)}
+                            placeholder="e.g. Medical Bill Summary"
+                            className="w-full px-3 py-1.5 bg-slate-800 border border-slate-600 rounded text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-slate-300 mb-1">Category</label>
+                          <select
+                            value={uploadCategory}
+                            onChange={(e) => setUploadCategory(e.target.value)}
+                            className="w-full px-3 py-1.5 bg-slate-800 border border-slate-600 rounded text-white"
+                          >
+                            <option value="Client Upload">Client Upload</option>
+                            <option value="Evidence">Evidence / Records</option>
+                            <option value="Financial">Financial / Tax</option>
+                            <option value="Medical">Medical</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-slate-300 mb-1">Select File (PDF, DOCX, JPG, PNG)</label>
+                        <input
+                          type="file"
+                          onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
+                          className="block w-full text-slate-300"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={uploading}
+                        className="px-4 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-900 font-semibold rounded"
+                      >
+                        {uploading ? 'Uploading...' : 'Submit Upload to Attorney'}
+                      </button>
+                    </form>
+                  )}
+
                   {documents.length === 0 ? (
                     <p className="text-xs text-slate-400 py-4 text-center">
-                      No documents currently posted for this matter.
+                      No non-privileged documents currently shared for this matter.
                     </p>
                   ) : (
                     <div className="divide-y divide-slate-700/60 border border-slate-700 rounded-lg overflow-hidden">
                       {documents.map((doc) => (
-                        <div key={doc.id} className="p-3.5 bg-slate-900/40 flex justify-between items-center">
+                        <div key={doc.id} className="p-3.5 bg-slate-900/40 flex justify-between items-center gap-3">
                           <div>
                             <div className="text-xs font-medium text-white">{doc.title}</div>
                             <div className="text-xs text-slate-400 mt-0.5">
                               {doc.documentType} • {(doc.fileSizeBytes / 1024).toFixed(1)} KB
                             </div>
                           </div>
-                          <div>
+                          <div className="flex items-center gap-2">
+                            {doc.hasBinaryFile && (
+                              <button
+                                onClick={() => handleDownloadDocument(doc)}
+                                className="px-2.5 py-1 bg-slate-700 hover:bg-slate-600 text-white text-xs rounded"
+                              >
+                                Download
+                              </button>
+                            )}
                             {doc.requiresSignature && !doc.isSigned ? (
                               <button
                                 onClick={() => handleSignDocument(doc.id, doc.title)}
@@ -367,7 +497,6 @@ export function ClientPortalDashboard() {
                 </div>
               )}
 
-              {/* Tab 3: Messages */}
               {activeTab === 'messages' && (
                 <div className="space-y-4">
                   <div className="h-64 overflow-y-auto space-y-3 p-3 bg-slate-900/60 rounded border border-slate-700/60">
@@ -413,13 +542,12 @@ export function ClientPortalDashboard() {
                 </div>
               )}
 
-              {/* Tab 4: Billing & Invoices */}
               {activeTab === 'invoices' && (
                 <div className="space-y-4">
                   <h3 className="text-sm font-semibold text-white">Client Invoices & Statement</h3>
                   {invoices.length === 0 ? (
                     <p className="text-xs text-slate-400 py-4 text-center">
-                      No invoices currently issued for your account.
+                      No issued invoices currently available for your account.
                     </p>
                   ) : (
                     <div className="border border-slate-700 rounded-lg overflow-hidden">
@@ -445,16 +573,48 @@ export function ClientPortalDashboard() {
                                 ${inv.balanceDue.toFixed(2)}
                               </td>
                               <td className="px-4 py-2.5 text-center">
-                                <span
-                                  className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                                    inv.status === 'PAID'
-                                      ? 'bg-emerald-950 text-emerald-400 border border-emerald-800'
-                                      : 'bg-amber-950 text-amber-400 border border-amber-800'
-                                  }`}
-                                >
+                                <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-amber-950 text-amber-400 border border-amber-800">
                                   {inv.status}
                                 </span>
                               </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeTab === 'payments' && (
+                <div className="space-y-4">
+                  <h3 className="text-sm font-semibold text-white">Recorded Payment History</h3>
+                  {payments.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-4 text-center">
+                      No payment records posted for your account.
+                    </p>
+                  ) : (
+                    <div className="border border-slate-700 rounded-lg overflow-hidden">
+                      <table className="min-w-full divide-y divide-slate-700 text-xs">
+                        <thead className="bg-slate-900/80 text-slate-400">
+                          <tr>
+                            <th className="px-4 py-2.5 text-left font-semibold">Reference #</th>
+                            <th className="px-4 py-2.5 text-left font-semibold">Method</th>
+                            <th className="px-4 py-2.5 text-left font-semibold">Date</th>
+                            <th className="px-4 py-2.5 text-right font-semibold">Amount</th>
+                            <th className="px-4 py-2.5 text-center font-semibold">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-700/50 bg-slate-900/40 text-slate-200">
+                          {payments.map((p) => (
+                            <tr key={p.id}>
+                              <td className="px-4 py-2.5 font-mono text-amber-400">{p.referenceNumber}</td>
+                              <td className="px-4 py-2.5">{p.paymentMethod}</td>
+                              <td className="px-4 py-2.5">{p.paymentDate}</td>
+                              <td className="px-4 py-2.5 text-right font-mono font-semibold text-emerald-400">
+                                ${p.amount.toFixed(2)}
+                              </td>
+                              <td className="px-4 py-2.5 text-center text-emerald-400">{p.status}</td>
                             </tr>
                           ))}
                         </tbody>

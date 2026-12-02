@@ -381,7 +381,7 @@ export function ThreeWayReconciliation() {
           </div>
 
           <div class="box-summary">
-            <h3>{!glDataAvailable ? 'RECONCILIATION WORKSHEET: GL DATA UNAVAILABLE' : isReconciled ? 'THREE-WAY RECONCILIATION WORKSHEET (0 VARIANCE IN FIGURES)' : 'THREE-WAY RECONCILIATION WORKSHEET (VARIANCE DETECTED)'}</h3>
+            <h3>${!glDataAvailable ? 'RECONCILIATION WORKSHEET: GL DATA UNAVAILABLE' : isReconciled ? 'THREE-WAY RECONCILIATION WORKSHEET (0 VARIANCE IN FIGURES)' : 'THREE-WAY RECONCILIATION WORKSHEET (VARIANCE DETECTED)'}</h3>
             <div class="pillars-summary">
               <div>Pillar 1 (Adjusted Bank): ${adjustedBankBalance !== null ? '$' + adjustedBankBalance.toLocaleString('en-US', { minimumFractionDigits: 2 }) : 'N/A'}</div>
               <div>= Pillar 2 (General Ledger #2100): ${glDataAvailable && glTrustBalance !== null ? '$' + glTrustBalance.toLocaleString('en-US', { minimumFractionDigits: 2 }) : 'N/A'}</div>
@@ -956,7 +956,7 @@ export function ThreeWayReconciliation() {
               <p className="font-bold text-sm text-[#06244B]">HEUGLY &amp; BLUDWORTH, LLC</p>
               <p className="text-[#667085]">IOLTA Client Trust Account Three-Way Reconciliation Worksheet</p>
               <p className="text-[#667085]">Reference: Utah Supreme Court Rules of Professional Conduct 1.15</p>
-              <p className="text-[#667085]">Audit Date: November 12, 2026 | Period: {selectedMonth === '2026-11' ? 'November 2026' : selectedMonth === '2026-10' ? 'October 2026' : selectedMonth}</p>
+              <p className="text-[#667085]">Audit Date: {new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })} | Period: {selectedMonth === '2026-11' ? 'November 2026' : selectedMonth === '2026-10' ? 'October 2026' : selectedMonth}</p>
             </div>
 
             <div className="pt-2 space-y-1">
@@ -986,9 +986,15 @@ export function ThreeWayReconciliation() {
               </p>
             </div>
 
-            <div className="pt-2 border-t border-slate-200 font-bold text-emerald-800 flex justify-between">
+            <div className={`pt-2 border-t border-slate-200 font-bold flex justify-between ${isReconciled ? 'text-emerald-800' : 'text-[#B42318]'}`}>
               <span>DISCREPANCY / VARIANCE:</span>
-              <span>$0.00 (RECONCILED - ZERO VARIANCE)</span>
+              <span>
+                {!glDataAvailable || totalVariance === null
+                  ? 'N/A (INCOMPLETE GL DATA)'
+                  : isReconciled
+                  ? `$${Number(totalVariance).toFixed(2)} (RECONCILED - ZERO VARIANCE)`
+                  : `$${Number(totalVariance).toFixed(2)} (VARIANCE DETECTED)`}
+              </span>
             </div>
           </div>
 

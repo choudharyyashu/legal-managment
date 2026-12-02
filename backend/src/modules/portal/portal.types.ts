@@ -33,6 +33,9 @@ export interface ClientPortalDocument {
   matterId: string;
   title: string;
   documentType: string;
+  fileName?: string;
+  mimeType?: string;
+  hasBinaryFile?: boolean;
   fileSizeBytes: number;
   uploadedAt: string;
   requiresSignature: boolean;

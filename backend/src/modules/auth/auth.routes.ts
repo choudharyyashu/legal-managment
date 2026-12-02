@@ -53,5 +53,10 @@ authRouter.post(
   validateRequest({ body: forgotPasswordSchema }),
   AuthController.forgotPassword
 );
-authRouter.post('/reset-password', validateRequest({ body: resetPasswordSchema }), AuthController.resetPassword);
+authRouter.post(
+  '/reset-password',
+  forgotPasswordLimiter,
+  validateRequest({ body: resetPasswordSchema }),
+  AuthController.resetPassword
+);
 

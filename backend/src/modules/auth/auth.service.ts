@@ -73,6 +73,8 @@ export class AuthService {
     });
 
     if (!user) {
+      // Constant-time mitigation against user enumeration timing side-channels
+      await PasswordService.verify(input.password, '$2b$12$invalidhashplaceholder000000000000000000000000000000').catch(() => false);
       await createAuditLog({
         action: 'USER_LOGIN_FAILED',
         resourceType: 'AUTH',
@@ -83,26 +85,7 @@ export class AuthService {
       throw AppError.unauthorized('Invalid email or password', 'INVALID_CREDENTIALS');
     }
 
-    // 2. Check account status
-    if (user.status !== 'Active') {
-      await createAuditLog({
-        userId: user.id,
-        userName: user.name,
-        userRole: user.role,
-        action: 'USER_LOGIN_BLOCKED',
-        resourceType: 'AUTH',
-        resourceId: user.id,
-        details: { email: normalizedEmail, status: user.status },
-        ipAddress: context.ipAddress,
-        userAgent: context.userAgent,
-      });
-      throw AppError.forbidden(
-        `Account for ${user.name} has been deactivated by the firm Super Admin. Workstation login is blocked.`,
-        'ACCOUNT_DEACTIVATED'
-      );
-    }
-
-    // 3. Verify password hash
+    // 2. Verify password hash BEFORE exposing account deactivation state
     const isPasswordValid = await PasswordService.verify(input.password, user.passwordHash);
     if (!isPasswordValid) {
       await createAuditLog({
@@ -119,6 +102,25 @@ export class AuthService {
       throw AppError.unauthorized('Invalid email or password', 'INVALID_CREDENTIALS');
     }
 
+    // 3. Check account status (only after password verified)
+    if (user.status !== 'Active') {
+      await createAuditLog({
+        userId: user.id,
+        userName: user.name,
+        userRole: user.role,
+        action: 'USER_LOGIN_BLOCKED',
+        resourceType: 'AUTH',
+        resourceId: user.id,
+        details: { email: normalizedEmail, status: user.status },
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+      });
+      throw AppError.forbidden(
+        'Account has been deactivated by the firm administrator. Workstation login is blocked.',
+        'ACCOUNT_DEACTIVATED'
+      );
+    }
+
     // 4. Extract permissions
     const permissions = user.roleRel?.permissions.map((p) => p.permissionKey) || [];
 
@@ -132,12 +134,19 @@ export class AuthService {
     });
 
     // 6. Generate tokens
+    const isDemoAccount = Boolean(
+      config.demoMode ||
+        user.email.toLowerCase().endsWith('.test') ||
+        user.email.toLowerCase().startsWith('demo.')
+    );
+
     const accessToken = TokenService.generateAccessToken({
       userId: user.id,
       userCode: user.userCode,
       email: user.email,
       role: user.role,
       permissions,
+      isDemoAccount,
     });
 
     const { token: refreshToken } = TokenService.generateRefreshToken(user.id);
@@ -203,12 +212,19 @@ export class AuthService {
 
     const permissions = user.roleRel?.permissions.map((p) => p.permissionKey) || [];
 
+    const isDemoAccount = Boolean(
+      config.demoMode ||
+        user.email.toLowerCase().endsWith('.test') ||
+        user.email.toLowerCase().startsWith('demo.')
+    );
+
     const newAccessToken = TokenService.generateAccessToken({
       userId: user.id,
       userCode: user.userCode,
       email: user.email,
       role: user.role,
       permissions,
+      isDemoAccount,
     });
 
     const { token: newRefreshToken } = TokenService.generateRefreshToken(user.id, payload.tokenVersion + 1);
@@ -319,8 +335,13 @@ export class AuthService {
       message: 'If an active account exists with that email, a password reset link has been dispatched.',
     };
 
-    // Expose reset token in development environment only for automated integration testing
-    if (config.nodeEnv !== 'production' && resetToken) {
+    // Never expose password reset tokens in production or over default HTTP responses unless explicitly opted in for local automated tests
+    if (
+      !config.isProduction &&
+      config.nodeEnv === 'development' &&
+      process.env.EXPOSE_RESET_TOKEN_FOR_TEST === 'true' &&
+      resetToken
+    ) {
       response.resetToken = resetToken;
     }
 

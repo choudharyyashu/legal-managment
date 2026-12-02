@@ -1290,8 +1290,9 @@ export class PersonalInjuryService {
         },
       });
 
-      settlement = await prisma.pISettlementDisbursement.findUnique({
+      settlement = await prisma.pISettlementDisbursement.update({
         where: { id: existingDraft.id },
+        data: { currentVersionNumber: nextVersionNum },
         include: { versions: { orderBy: { versionNumber: 'desc' } } },
       });
     } else {

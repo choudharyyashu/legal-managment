@@ -63,6 +63,18 @@ timeRouter.post(
   TimeController.convertSuggestedBilling
 );
 
+timeRouter.patch(
+  '/suggested-billing/:id/assign-matter',
+  requirePermission('time:log'),
+  TimeController.assignMatterToSuggestedBilling
+);
+
+timeRouter.post(
+  '/suggested-billing/:id/dismiss',
+  requirePermission('time:log'),
+  TimeController.dismissSuggestedBilling
+);
+
 timeRouter.delete(
   '/entries/:id',
   requirePermission('time:log'),

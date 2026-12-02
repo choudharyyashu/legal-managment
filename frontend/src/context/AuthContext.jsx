@@ -77,8 +77,14 @@ export function AuthProvider({ children }) {
   }, [refreshUsers]);
 
   // Login handler connecting to backend /auth/login
-  const login = async (email, password = 'UtahLaw@2026!') => {
+  const login = async (email, password) => {
     try {
+      if (!email || !password) {
+        return {
+          success: false,
+          message: 'Email and password are required.',
+        };
+      }
       const data = await authService.login(email.trim(), password);
       if (data?.user) {
         setCurrentUser(data.user);
@@ -121,10 +127,13 @@ export function AuthProvider({ children }) {
   // Add new firm user via backend /users
   const addUser = async (userData) => {
     try {
+      if (!userData.password || String(userData.password).length < 8) {
+        return { success: false, message: 'A unique initial password (minimum 8 characters) is required for new accounts.' };
+      }
       const created = await userService.createUser({
         name: userData.name,
         email: userData.email,
-        password: userData.password || 'UtahLaw@2026!',
+        password: userData.password,
         role: userData.role || 'attorney',
         phone: userData.phone,
         title: userData.title,

@@ -91,6 +91,7 @@ const DEFAULT_INTEGRATIONS = [
     tenant: 'Pending Storage Vault Link',
     lastSync: 'Not Synchronized',
     credentials: {
+      tenantId: '',
       siteUrl: '',
       documentLibrary: 'Matters-Legal-Vault',
       clientId: '',
@@ -98,6 +99,7 @@ const DEFAULT_INTEGRATIONS = [
       enableVersionSync: true,
     },
     fields: [
+      { key: 'tenantId', label: 'Azure AD Directory (Tenant) ID', type: 'text', placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', helper: 'Optional if already configured in Microsoft 365', required: false },
       { key: 'siteUrl', label: 'SharePoint Site Root URL', type: 'text', placeholder: 'https://heuglylaw.sharepoint.com/sites/LegalPractice', helper: 'Target SharePoint Online site collection', required: true },
       { key: 'documentLibrary', label: 'Target Document Library Name', type: 'text', placeholder: 'Legal-Matters-Vault', helper: 'SharePoint document library folder structure', required: true },
       { key: 'clientId', label: 'Storage Connector Client ID', type: 'text', placeholder: 'Azure Client ID with Files.ReadWrite.All scope', required: true },
@@ -141,7 +143,7 @@ const DEFAULT_INTEGRATIONS = [
       integrationKey: '',
       accountId: '',
       secretKey: '',
-      environment: 'production',
+      environment: 'demo',
       enforceSignerAuth: true,
     },
     fields: [
@@ -165,14 +167,20 @@ const DEFAULT_INTEGRATIONS = [
       merchantId: '',
       publicKey: '',
       secretKey: '',
+      trustAccountId: '',
+      operatingAccountId: '',
       trustAccountRouting: '',
+      environment: 'sandbox',
       separateProcessingFees: true,
     },
     fields: [
+      { key: 'environment', label: 'Gateway Environment', type: 'select', options: [{ value: 'sandbox', label: 'Sandbox / Test Mode (No Live Charges)' }, { value: 'production', label: 'Production (api.affinipay.com)' }] },
       { key: 'merchantId', label: 'LawPay Merchant ID', type: 'text', placeholder: 'lp_merch_...', helper: 'AffiniPay / LawPay Merchant ID', required: true },
-      { key: 'publicKey', label: 'Publishable API Key', type: 'text', placeholder: 'pk_live_...', helper: 'Used for client-side card tokenization', required: true },
-      { key: 'secretKey', label: 'Secret API Key', type: 'password', placeholder: 'sk_live_...', helper: 'Kept confidential on backend server', required: true },
-      { key: 'trustAccountRouting', label: 'Designated IOLTA Trust Account', type: 'text', placeholder: 'Zions Bank Trust #****4491', helper: 'Client retainer deposits are routed directly to this trust account', required: true },
+      { key: 'publicKey', label: 'Publishable API Key', type: 'text', placeholder: 'pk_test_...', helper: 'Used for client-side card tokenization', required: true },
+      { key: 'secretKey', label: 'Secret API Key', type: 'password', placeholder: 'sk_test_...', helper: 'Kept confidential on backend server', required: true },
+      { key: 'trustAccountId', label: 'AffiniPay IOLTA Trust Account ID', type: 'text', placeholder: 'acct_trust_...', helper: 'Dedicated sandbox/live Trust account ID (RPC 1.15)', required: false },
+      { key: 'operatingAccountId', label: 'AffiniPay Operating Account ID', type: 'text', placeholder: 'acct_operating_...', helper: 'Dedicated Operating account ID for earned fees', required: false },
+      { key: 'trustAccountRouting', label: 'Designated IOLTA Trust Account Label', type: 'text', placeholder: 'Zions Bank Trust #****4491', helper: 'Client retainer deposits label', required: false },
       { key: 'separateProcessingFees', label: 'Strict Fee Isolation (RPC 1.15)', type: 'checkbox', helper: 'Processing fees must NEVER be deducted from trust accounts; charge operating account only' }
     ]
   },
@@ -208,11 +216,15 @@ const DEFAULT_INTEGRATIONS = [
     credentials: {
       firmCode: '',
       apiKey: '',
+      stageUrl: '',
+      environment: 'stage',
       courtDistrict: 'Third Judicial District',
     },
     fields: [
+      { key: 'environment', label: 'Court Gateway Environment', type: 'select', options: [{ value: 'stage', label: 'Utah Courts Stage / Sandbox (No Live Filings)' }, { value: 'production', label: 'Production Utah Courts' }] },
       { key: 'firmCode', label: 'Utah State Bar Firm E-Filing ID', type: 'text', placeholder: 'UT-HB-8819', helper: 'Utah State Courts e-filing firm identifier', required: true },
       { key: 'apiKey', label: 'Judicialink API Gateway Key', type: 'password', placeholder: 'jlink_sec_...', helper: 'Secure API token from Judicialink gateway', required: true },
+      { key: 'stageUrl', label: 'Stage / Sandbox Gateway URL', type: 'text', placeholder: 'https://stage.judicialink.example.com/api', helper: 'Official Utah Courts / EFSP sandbox endpoint URL', required: false },
     ]
   },
   {
@@ -448,7 +460,7 @@ export function ExternalIntegrations() {
 
         <div className="flex items-center gap-2 text-xs">
           <ShieldCheck className="w-4 h-4 text-[#287A55]" />
-          <span className="text-[#202A35] font-semibold">End-to-End Encrypted Storage</span>
+          <span className="text-[#202A35] font-semibold">AES-256-GCM Encrypted Server Vault</span>
         </div>
       </div>
 
@@ -547,7 +559,7 @@ export function ExternalIntegrations() {
           footer={
             <div className="flex items-center justify-between w-full">
               <div>
-                {selectedIntegration.status === 'Connected' && (
+                {['Connected', 'Configured', 'CONFIGURED', 'CONNECTED'].includes(selectedIntegration.status) && (
                   <Button
                     type="button"
                     variant="outline"

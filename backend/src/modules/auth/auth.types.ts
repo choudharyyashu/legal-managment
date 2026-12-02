@@ -6,6 +6,7 @@ export interface JWTAccessPayload {
   email: string;
   role: string;
   permissions: string[];
+  isDemoAccount?: boolean;
 }
 
 export interface JWTRefreshPayload {
@@ -46,6 +47,7 @@ export interface AuthenticatedUser {
   email: string;
   role: string;
   permissions: string[];
+  isDemoAccount?: boolean;
 }
 
 export interface AuthenticatedRequest extends Request {

@@ -12,6 +12,32 @@ const LOG_LEVELS: Record<LogLevel, number> = {
   error: 3,
 };
 
+const SENSITIVE_KEY_PATTERN = /(password|secret|token|authorization|api[-_]?key|private[-_]?key|credential|cookie|signature)/i;
+
+function redactValue(value: unknown, depth = 0): unknown {
+  if (depth > 5 || value === null || value === undefined) return value;
+  if (typeof value === 'string') {
+    return value
+      .replace(/(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [REDACTED]')
+      .replace(/(mysql:\/\/[^:]+:)[^@]+(@)/gi, '$1[REDACTED]$2');
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactValue(item, depth + 1));
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (SENSITIVE_KEY_PATTERN.test(k)) {
+        out[k] = '[REDACTED]';
+      } else {
+        out[k] = redactValue(v, depth + 1);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
 class Logger {
   private currentLevel: LogLevel;
 
@@ -29,11 +55,11 @@ class Logger {
     const payload: Record<string, unknown> = {
       timestamp,
       level: level.toUpperCase(),
-      message,
+      message: redactValue(message),
     };
 
     if (meta && Object.keys(meta).length > 0) {
-      payload.context = meta;
+      payload.context = redactValue(meta);
     }
 
     return JSON.stringify(payload);

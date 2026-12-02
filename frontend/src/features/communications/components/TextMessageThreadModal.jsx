@@ -1,85 +1,146 @@
-import React, { useState } from 'react';
-import { MessageSquare, Send, Phone, Shield, AlertTriangle, Lock } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Send, AlertTriangle, Lock, MessageSquare } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { useToast } from '../../../components/ui/Toast';
+import { communicationService } from '../../../services/communicationService';
 
-export function TextMessageThreadModal({ isOpen, onClose, clientName = 'Client Contact', clientPhone = '(801) 555-0100', matterTitle = 'Selected Matter' }) {
+export function TextMessageThreadModal({ isOpen, onClose, clientName = 'Client Contact', clientPhone = '', matterTitle = 'Selected Matter', matterId = '' }) {
   const { addToast } = useToast();
-  const [messages, setMessages] = useState([
-    { id: 'sms-1', fromMe: false, sender: clientName, time: 'Nov 4, 11:20 AM', text: 'Hi Thomas, we received the deposition subpoena for our operations manager. Does he need to appear in person or Zoom?' },
-    { id: 'sms-2', fromMe: true, sender: 'Assigned Counsel', time: 'Nov 4, 11:35 AM', text: 'Opposing counsel agreed to conduct the deposition remotely via Zoom. Your legal team will email the link and scheduling order today.' },
-    { id: 'sms-3', fromMe: false, sender: clientName, time: 'Nov 4, 11:42 AM', text: 'Perfect. We will have him dial in from our Salt Lake headquarters conference room.' },
-  ]);
+  const [messages, setMessages] = useState([]);
+  const [targetPhone, setTargetPhone] = useState(clientPhone);
   const [reply, setReply] = useState('');
+  const [sending, setSending] = useState(false);
 
-  const handleSend = (e) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    setTargetPhone(clientPhone || '');
+    communicationService
+      .getCommunications({ type: 'Mobile Message', matterId: matterId || undefined })
+      .then((res) => {
+        const list = Array.isArray(res) ? res : (res?.data || []);
+        setMessages(
+          list.map((c) => ({
+            id: c.id,
+            fromMe: c.direction !== 'INBOUND',
+            sender: c.sender || (c.direction === 'INBOUND' ? clientName : 'Firm Counsel'),
+            time: c.date ? new Date(c.date).toLocaleString() : '',
+            text: c.summary || c.subject,
+          }))
+        );
+      })
+      .catch(() => setMessages([]));
+  }, [isOpen, clientPhone, matterId, clientName]);
+
+  const handleSend = async (e) => {
     e.preventDefault();
-    if (!reply.trim()) return;
+    if (!reply.trim() || !targetPhone.trim()) {
+      addToast('Recipient phone number and SMS message body are required.', 'error');
+      return;
+    }
 
-    const newSms = {
-      id: `sms-${Date.now()}`,
-      fromMe: true,
-      sender: 'Assigned Counsel',
-      time: 'Just now',
-      text: reply.trim()
-    };
-    setMessages(prev => [...prev, newSms]);
-    setReply('');
-    addToast(`SMS dispatched to ${clientPhone} via firm VoIP gateway.`, 'success');
+    setSending(true);
+    try {
+      const dispatch = await communicationService.sendTwilioSms(targetPhone.trim(), reply.trim());
+      await communicationService.ingestCommunication({
+        channel: 'SMS',
+        providerMessageId: dispatch?.sid,
+        senderIdentifier: targetPhone.trim(),
+        senderName: 'Firm Counsel',
+        recipientIdentifier: targetPhone.trim(),
+        subject: `Outbound Twilio SMS to ${clientName}`,
+        content: reply.trim(),
+        direction: 'OUTBOUND',
+        suggestedMatterId: matterId || undefined,
+      }).catch(() => {});
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: dispatch?.sid || `sms-${Date.now()}`,
+          fromMe: true,
+          sender: 'Firm Counsel (Twilio)',
+          time: 'Just now',
+          text: reply.trim(),
+        },
+      ]);
+      setReply('');
+      addToast(`SMS dispatched via Twilio (SID: ${dispatch?.sid || 'sent'}).`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'Twilio SMS not configured or failed.', 'error');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`Firm VoIP SMS Thread: ${clientName}`}
-      subtitle={`Mobile: ${clientPhone} • Linked Matter: ${matterTitle}`}
+      title={`Twilio SMS Thread: ${clientName}`}
+      subtitle={`Linked Matter: ${matterTitle}`}
       maxWidth="max-w-md"
     >
       <div className="space-y-4 text-xs">
-        {/* Compliance Notice (CTC-05) */}
         <div className="p-2.5 bg-amber-50 border border-amber-200 rounded text-amber-900 text-[11px] flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
           <span>
-            <strong>Legal Notice on Mobile Messaging (Utah RPC 1.6):</strong> Messages are logged through the firm's authorized VoIP number and archived automatically into the case file. Personal iMessage/SMS capture requires client consent under Utah law.
+            <strong>Utah RPC 1.6 &amp; Apple Exclusion Notice:</strong> Outbound SMS requires configured Twilio credentials. Native Apple iMessage / personal iPhone history extraction is excluded and unsupported.
           </span>
         </div>
 
-        {/* Chat Thread */}
-        <div className="p-3 bg-slate-100 rounded-lg border border-[#D9D6CF] space-y-2.5 max-h-64 overflow-y-auto">
-          {messages.map(m => (
-            <div key={m.id} className={`p-2.5 rounded-lg max-w-[85%] text-xs ${m.fromMe ? 'bg-[#06244B] text-white ml-auto' : 'bg-white text-[#202A35] border border-[#D9D6CF]'}`}>
-              <div className="flex justify-between items-center text-[10px] mb-1">
-                <span className={`font-bold ${m.fromMe ? 'text-amber-300' : 'text-[#06244B]'}`}>{m.sender}</span>
-                <span className={m.fromMe ? 'text-slate-300' : 'text-[#667085]'}>{m.time}</span>
-              </div>
-              <p className="leading-relaxed">{m.text}</p>
-            </div>
-          ))}
+        <div>
+          <label className="block text-[11px] font-semibold text-[#06244B] mb-1">Recipient Mobile Number (E.164)</label>
+          <input
+            type="text"
+            value={targetPhone}
+            onChange={(e) => setTargetPhone(e.target.value)}
+            placeholder="+18015550144"
+            className="w-full px-3 py-1.5 border border-[#D9D6CF] rounded text-xs"
+          />
         </div>
 
-        {/* Input Composer */}
-        <form onSubmit={handleSend} className="space-y-2">
-          <textarea
-            rows={2}
+        <div className="p-3 bg-slate-100 rounded-lg border border-[#D9D6CF] space-y-2.5 max-h-60 overflow-y-auto">
+          {messages.length === 0 ? (
+            <div className="text-center py-6 text-[#667085] flex flex-col items-center gap-1">
+              <MessageSquare className="w-5 h-5 opacity-50" />
+              <span>No SMS records archived for this selection yet.</span>
+            </div>
+          ) : (
+            messages.map((m) => (
+              <div
+                key={m.id}
+                className={`p-2.5 rounded-lg max-w-[85%] ${
+                  m.fromMe
+                    ? 'ml-auto bg-[#06244B] text-white'
+                    : 'mr-auto bg-white border border-[#D9D6CF] text-[#202A35]'
+                }`}
+              >
+                <div className="text-[10px] opacity-75 mb-0.5">{m.sender} • {m.time}</div>
+                <div>{m.text}</div>
+              </div>
+            ))
+          )}
+        </div>
+
+        <form onSubmit={handleSend} className="flex gap-2">
+          <input
+            type="text"
             value={reply}
             onChange={(e) => setReply(e.target.value)}
-            placeholder={`Reply to ${clientName} via SMS...`}
-            className="w-full text-xs p-2 rounded border border-[#D9D6CF] focus:outline-none focus:border-[#06244B]"
-            required
+            placeholder="Type SMS reply via Twilio..."
+            className="flex-1 px-3 py-2 border border-[#D9D6CF] rounded text-xs"
           />
-          <div className="flex justify-between items-center">
-            <span className="text-[10px] text-[#667085] flex items-center gap-1">
-              <Lock className="w-3 h-3 text-emerald-700" /> Carrier SMS delivery via Twilio / Firm PBX
-            </span>
-            <Button size="sm" variant="primary" icon={Send} type="submit">
-              Send SMS
-            </Button>
-          </div>
+          <Button type="submit" size="sm" variant="primary" icon={Send} disabled={sending}>
+            {sending ? 'Sending...' : 'Send SMS'}
+          </Button>
         </form>
+
+        <div className="flex items-center gap-1.5 text-[10px] text-[#667085]">
+          <Lock className="w-3 h-3" /> Dispatched only when Twilio credentials are active in Settings &gt; Integrations.
+        </div>
       </div>
     </Modal>
   );
 }
-
+export default TextMessageThreadModal;

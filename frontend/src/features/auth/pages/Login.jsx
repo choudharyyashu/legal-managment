@@ -19,13 +19,11 @@ import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
 
-// 5 Client-Specified User Roles for 1-Click Fast Access
-const CLIENT_ROLES_QUICK_LOGIN = [
-  { id: 'usr-1', role: 'super_admin', label: 'Super Admin', name: 'Eleanor H., Esq.', title: 'Managing Partner', email: 'e.heugly@utahslawyers.com', color: 'border-amber-300 bg-amber-50/70 text-amber-900 hover:bg-amber-100/70' },
-  { id: 'usr-2', role: 'attorney', label: 'Attorney', name: 'Thomas B., Esq.', title: 'Litigation Partner', email: 't.bludworth@utahslawyers.com', color: 'border-blue-300 bg-blue-50/70 text-blue-900 hover:bg-blue-100/70' },
-  { id: 'usr-6', role: 'supervisor', label: 'Supervisor', name: 'David S., Esq.', title: 'Review Counsel', email: 'd.sterling@utahslawyers.com', color: 'border-purple-300 bg-purple-50/70 text-purple-900 hover:bg-purple-100/70' },
-  { id: 'usr-4', role: 'paralegal', label: 'Paralegal', name: 'Marcus Vance', title: 'Litigation Paralegal', email: 'm.vance@utahslawyers.com', color: 'border-emerald-300 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100/70' },
-  { id: 'usr-5', role: 'billing', label: 'Billing Staff', name: 'Rachel Adams', title: 'Trust Accountant', email: 'r.adams@utahslawyers.com', color: 'border-rose-300 bg-rose-50/70 text-rose-900 hover:bg-rose-100/70' },
+// Optional isolated demo roles (never rendered in production, never exposes Super Admin or hardcoded passwords)
+const IS_DEMO_LOGIN_ENABLED = import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true';
+const DEMO_ROLES_NON_ADMIN = [
+  { id: 'demo-attorney', role: 'attorney', label: 'Attorney Demo', name: 'Demo Counsel', title: 'Litigation Demo', email: 'demo.attorney@hb-legal.test', color: 'border-blue-300 bg-blue-50/70 text-blue-900 hover:bg-blue-100/70' },
+  { id: 'demo-paralegal', role: 'paralegal', label: 'Paralegal Demo', name: 'Demo Paralegal', title: 'Staff Demo', email: 'demo.paralegal@hb-legal.test', color: 'border-emerald-300 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100/70' },
 ];
 
 export function Login() {
@@ -33,8 +31,8 @@ export function Login() {
   const { login } = useAuth();
   const { addToast } = useToast();
 
-  const [email, setEmail] = useState('e.heugly@utahslawyers.com');
-  const [password, setPassword] = useState('UtahLaw@2026!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [isForgotOpen, setIsForgotOpen] = useState(false);
@@ -42,8 +40,8 @@ export function Login() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!email) {
-      addToast('Please enter your work email.', 'error');
+    if (!email || !password) {
+      addToast('Please enter your work email and password.', 'error');
       return;
     }
 
@@ -62,20 +60,10 @@ export function Login() {
     }
   };
 
-  const handleQuickLogin = async (userEmail) => {
-    setSubmitting(true);
-    try {
-      const res = await login(userEmail, 'UtahLaw@2026!');
-      if (!res.success) {
-        addToast(res.message, 'error');
-        return;
-      }
-
-      addToast(`Welcome back, ${res.user.name}.`, 'success');
-      navigate('/dashboard');
-    } finally {
-      setSubmitting(false);
-    }
+  const handleSelectDemoEmail = (userEmail) => {
+    setEmail(userEmail);
+    setPassword('');
+    addToast(`Selected isolated demo email (${userEmail}). Enter your demo password to sign in.`, 'info');
   };
 
   return (
@@ -260,36 +248,38 @@ export function Login() {
               </button>
             </form>
 
-            {/* Quick 1-Click Fast Access Section */}
-            <div className="pt-3 border-t border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold text-[#475467] uppercase tracking-wider">
-                  Quick Sign-In (5 Client Roles):
-                </span>
-                <span className="text-[10px] font-semibold text-[#A4432B] bg-orange-50 px-1.5 py-0.5 rounded border border-orange-200">
-                  1-Click Fast Access
-                </span>
-              </div>
+            {/* Isolated Non-Admin Demo Quick Select (Disabled in Production Builds) */}
+            {IS_DEMO_LOGIN_ENABLED && (
+              <div className="pt-3 border-t border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold text-[#475467] uppercase tracking-wider">
+                    Isolated Demo Environment:
+                  </span>
+                  <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
+                    Read-Safe Non-Admin Roles
+                  </span>
+                </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5">
-                {CLIENT_ROLES_QUICK_LOGIN.map((u) => (
-                  <button
-                    key={u.id}
-                    type="button"
-                    onClick={() => handleQuickLogin(u.email)}
-                    title={`Sign in as ${u.name} (${u.title})`}
-                    className={`p-2 rounded-lg border text-left transition-all cursor-pointer shadow-2xs ${u.color}`}
-                  >
-                    <span className="text-[9px] font-mono font-bold uppercase tracking-wider block truncate opacity-80">
-                      {u.label}
-                    </span>
-                    <p className="font-bold text-[11px] text-[#101828] truncate mt-0.5">
-                      {u.name}
-                    </p>
-                  </button>
-                ))}
+                <div className="grid grid-cols-2 gap-1.5">
+                  {DEMO_ROLES_NON_ADMIN.map((u) => (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() => handleSelectDemoEmail(u.email)}
+                      title={`Prefill demo email for ${u.name} (${u.title})`}
+                      className={`p-2 rounded-lg border text-left transition-all cursor-pointer shadow-2xs ${u.color}`}
+                    >
+                      <span className="text-[9px] font-mono font-bold uppercase tracking-wider block truncate opacity-80">
+                        {u.label}
+                      </span>
+                      <p className="font-bold text-[11px] text-[#101828] truncate mt-0.5">
+                        {u.name}
+                      </p>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
 

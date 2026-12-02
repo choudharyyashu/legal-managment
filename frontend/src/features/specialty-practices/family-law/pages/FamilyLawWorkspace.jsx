@@ -16,7 +16,6 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../../../components/ui/Toast';
 import { useMatters } from '../../../../context/MatterContext';
-import { familyLawService } from '../../../../services/familyLawService';
 
 export function FamilyLawWorkspace() {
   const { addToast } = useToast();

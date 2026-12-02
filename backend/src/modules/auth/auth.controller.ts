@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { AuthService } from './auth.service.js';
+import { TokenService } from './token.service.js';
 import { AuthenticatedRequest } from './auth.types.js';
 import { config } from '../../config/env.js';
 
@@ -64,9 +65,25 @@ export class AuthController {
   static async logout(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const token = req.cookies?.refreshToken || req.body?.refreshToken;
+      const authHeader = req.headers.authorization;
+      const accessToken =
+        authHeader && authHeader.startsWith('Bearer ')
+          ? authHeader.split(' ')[1]
+          : req.cookies?.accessToken;
+
+      let resolvedUserId = req.user?.id;
+      if (accessToken) {
+        try {
+          const decoded = TokenService.verifyAccessToken(accessToken);
+          resolvedUserId = resolvedUserId || decoded.userId;
+        } catch {
+          // Even if expired/invalid, still attempt revocation
+        }
+        TokenService.revoke(accessToken);
+      }
 
       await AuthService.logout(token, {
-        userId: req.user?.id,
+        userId: resolvedUserId,
         ipAddress: req.ip,
         userAgent: req.get('user-agent'),
       });

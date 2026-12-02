@@ -4,6 +4,7 @@ import { Clock, CheckCircle2, ArrowRight, Database, FileText, CheckSquare, Squar
 import { useTime } from '../../../context/TimeContext';
 import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../components/ui/Toast';
+import { apiClient } from '../../../services/apiClient';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { DataTable } from '../../../components/ui/DataTable';
 import { StatusBadge } from '../../../components/shared/StatusBadge';
@@ -46,16 +47,21 @@ export function BillableHours() {
     }
   };
 
-  const handleExportSelected = () => {
+  const handleExportSelected = async () => {
     if (selectedIds.length === 0) {
       addToast('Please select at least one approved entry to export.', 'warning');
       return;
     }
-    const batch = exportApprovedToCosmoLex(selectedIds, currentUser.name);
-    if (batch) {
-      addToast(`Batch ${batch.batchId} (${batch.entriesCount} entries / ${batch.totalHours} hrs) successfully exported to CosmoLex.`, 'success');
+    try {
+      const res = await apiClient.post('/integrations/cosmolex/export-batch', { entryIds: selectedIds });
+      const batch = res?.data;
+      addToast(
+        `Batch ${batch?.batchId || ''} (${batch?.entriesCount || selectedIds.length} entries) staged for CosmoLex sync.`,
+        'success'
+      );
       setSelectedIds([]);
-      navigate('/billing/cosmolex');
+    } catch (err) {
+      addToast(err?.message || 'Unable to stage CosmoLex export batch.', 'error');
     }
   };
 

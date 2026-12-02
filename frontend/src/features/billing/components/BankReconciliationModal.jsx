@@ -179,9 +179,9 @@ export function BankReconciliationModal({
             </select>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-amber-100 text-amber-900 font-bold px-2.5 py-1 rounded text-[11px] border border-amber-300">
-            <Database className="w-3.5 h-3.5 text-amber-700" />
-            <span>Dedicated DB Schema Required for Final Certification</span>
+          <div className="flex items-center gap-1.5 bg-emerald-100 text-emerald-900 font-bold px-2.5 py-1 rounded text-[11px] border border-emerald-300">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
+            <span>Operating Reconciliation Ready (Account 1010)</span>
           </div>
         </div>
 
@@ -408,11 +408,52 @@ export function BankReconciliationModal({
               size="sm"
               variant="outline"
               type="button"
-              icon={Lock}
-              disabled
-              title="Permanent certification requires database schema support"
+              icon={Save}
+              disabled={loading}
+              onClick={async () => {
+                try {
+                  await reconciliationService.saveOperatingDraft({
+                    reconciliationPeriod: period,
+                    statementOpeningBalance: Number(openingBalance || 0),
+                    statementEndingBalance: Number(statementEndingBalance || 0),
+                    bookAdjustments: Number(bookAdjustments || 0),
+                    notes: certificationNotes,
+                    clearedItemIds: statementItems.filter((i) => i.cleared).map((i) => i.id),
+                  });
+                  addToast('Operating reconciliation draft saved.', 'success');
+                } catch (err) {
+                  addToast(err?.message || 'Unable to save operating reconciliation draft.', 'error');
+                }
+              }}
             >
-              Certification Disabled (Requires Database Migration)
+              Save Draft
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              type="button"
+              icon={ShieldCheck}
+              disabled={loading || !hasEnding}
+              onClick={async () => {
+                try {
+                  await reconciliationService.finalizeOperating({
+                    reconciliationPeriod: period,
+                    statementOpeningBalance: Number(openingBalance || 0),
+                    statementEndingBalance: Number(statementEndingBalance || 0),
+                    bookAdjustments: Number(bookAdjustments || 0),
+                    notes: certificationNotes,
+                    certifiedByName: user?.name || 'Authorized Partner',
+                    clearedItemIds: statementItems.filter((i) => i.cleared).map((i) => i.id),
+                  });
+                  addToast(`Operating reconciliation finalized for ${period}.`, 'success');
+                  if (onReconciliationComplete) onReconciliationComplete();
+                  onClose();
+                } catch (err) {
+                  addToast(err?.message || 'Unable to finalize operating reconciliation.', 'error');
+                }
+              }}
+            >
+              Finalize Certification
             </Button>
           </div>
         </div>

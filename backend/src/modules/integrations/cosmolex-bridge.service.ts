@@ -14,6 +14,7 @@ import crypto from 'crypto';
 import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { IntegrationsService } from './integrations.service.js';
 
 export interface CosmoLexBatchItem {
   id: string;
@@ -66,6 +67,7 @@ export class CosmolexBridgeService {
    * Returns the current CosmoLex System-of-Record Boundary status
    */
   static async getBoundaryStatus(): Promise<CosmoLexBoundaryStatus> {
+    IntegrationsService.loadSavedConfigurations();
     const env = process.env;
     const apiKey = env.COSMOLEX_API_KEY;
     const firmId = env.COSMOLEX_FIRM_ID;
@@ -251,5 +253,207 @@ export class CosmolexBridgeService {
     });
 
     return manifest;
+  }
+
+  /**
+   * Transmits an approved batch to CosmoLex Partner API ONLY when credentials & partner endpoint are authorized.
+   * Never marks entries transmitted or fakes success when credentials or upstream API fail.
+   */
+  static async transmitApprovedEntries(
+    entryIds: string[],
+    context: { userId: string; userName: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ): Promise<{
+    transmitted: boolean;
+    status: 'TRANSMITTED' | 'BLOCKED_CREDENTIALS_REQUIRED' | 'BLOCKED_PROVIDER_APPROVAL' | 'ERROR';
+    message: string;
+    batch?: CosmoLexExportBatchManifest;
+    externalTransactionIds?: string[];
+  }> {
+    IntegrationsService.loadSavedConfigurations();
+    IntegrationsService.loadSavedConfigurations();
+    const apiKey = process.env.COSMOLEX_API_KEY;
+    const firmId = process.env.COSMOLEX_FIRM_ID;
+    const envName = process.env.COSMOLEX_ENV || 'sandbox';
+
+    if (!apiKey || !firmId) {
+      return {
+        transmitted: false,
+        status: 'BLOCKED_CREDENTIALS_REQUIRED',
+        message: 'CosmoLex Partner API key and Firm ID are required. Entries were not posted.',
+      };
+    }
+
+    const baseUrl =
+      process.env.COSMOLEX_API_BASE_URL ||
+      (envName === 'production' ? 'https://api.cosmolex.com/v1' : 'https://sandbox-api.cosmolex.com/v1');
+
+    const entries = await prisma.timeEntry.findMany({
+      where: { id: { in: entryIds } },
+      include: { matter: { include: { client: true } }, user: { select: { id: true, name: true } } },
+    });
+
+    for (const e of entries) {
+      if (e.exportedToCosmolex) {
+        throw AppError.conflict(`Time entry ${e.entryCode} already transmitted (${e.exportBatchId}).`, 'DUPLICATE_COSMOLEX_EXPORT');
+      }
+      if (e.status !== 'Approved') {
+        throw AppError.badRequest(`Time entry ${e.entryCode} must be Approved before CosmoLex sync.`, 'INVALID_ENTRY_STATUS_FOR_EXPORT');
+      }
+    }
+
+    const payload = entries.map((e) => ({
+      externalId: e.id,
+      entryCode: e.entryCode,
+      matterNumber: e.matter?.matterNumber,
+      clientNumber: e.matter?.client?.clientNumber,
+      date: e.date.toISOString().split('T')[0],
+      hours: Number(e.hours),
+      rate: Number(e.rate),
+      amount: Number(e.amount),
+      description: e.description,
+    }));
+
+    try {
+      const res = await fetch(`${baseUrl.replace(/\/+$/, '')}/firms/${encodeURIComponent(firmId)}/time-entries/batch`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ entries: payload }),
+        signal: AbortSignal.timeout(10000),
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        return {
+          transmitted: false,
+          status: 'BLOCKED_PROVIDER_APPROVAL',
+          message: `CosmoLex rejected Partner API authorization (${res.status}). Confirm Partner API tier approval with CosmoLex Support.`,
+        };
+      }
+
+      if (!res.ok) {
+        return {
+          transmitted: false,
+          status: 'ERROR',
+          message: `CosmoLex upstream API returned HTTP ${res.status}. Entries remain unexported to preserve data integrity.`,
+        };
+      }
+
+      const json: any = await res.json().catch(() => ({}));
+      const batch = await this.stageExportBatch(entryIds, context);
+      batch.status = 'TRANSMITTED';
+
+      return {
+        transmitted: true,
+        status: 'TRANSMITTED',
+        message: 'Approved entries transmitted and confirmed by CosmoLex.',
+        batch,
+        externalTransactionIds: Array.isArray(json.transactionIds) ? json.transactionIds : [],
+      };
+    } catch (err: any) {
+      return {
+        transmitted: false,
+        status: 'ERROR',
+        message: `CosmoLex upstream transmission error: ${err.message}. No entries were marked exported.`,
+      };
+    }
+  }
+
+  /**
+   * Compares LegalPro matter entries against CosmoLex Partner API while keeping CosmoLex authoritative.
+   */
+  static async reconcileMatterWithCosmoLex(matterId: string) {
+    const matter = await prisma.matter.findUnique({
+      where: { id: matterId },
+      include: {
+        timeEntries: { where: { status: 'Approved' } },
+        expenses: true,
+        trustSubLedger: true,
+      },
+    });
+    if (!matter) {
+      throw AppError.notFound(`Matter '${matterId}' not found.`, 'MATTER_NOT_FOUND');
+    }
+
+    const legalProApprovedHours = Number(
+      matter.timeEntries.reduce((s, e) => s + Number(e.hours || 0), 0).toFixed(2)
+    );
+    const legalProApprovedFees = Number(
+      matter.timeEntries.reduce((s, e) => s + Number(e.amount || 0), 0).toFixed(2)
+    );
+    const legalProExpensesTotal = Number(
+      matter.expenses.reduce((s, ex) => s + Number(ex.amount || 0), 0).toFixed(2)
+    );
+
+    IntegrationsService.loadSavedConfigurations();
+    const apiKey = process.env.COSMOLEX_API_KEY;
+    const firmId = process.env.COSMOLEX_FIRM_ID;
+
+    if (!apiKey || !firmId) {
+      return {
+        systemOfRecord: 'COSMOLEX',
+        reconciled: false,
+        status: 'BLOCKED_CREDENTIALS_REQUIRED',
+        matterNumber: matter.matterNumber,
+        legalPro: {
+          approvedHours: legalProApprovedHours,
+          approvedFees: legalProApprovedFees,
+          expensesTotal: legalProExpensesTotal,
+          trustBalance: Number(matter.trustSubLedger?.balance || 0),
+          exportedEntriesCount: matter.timeEntries.filter((e) => e.exportedToCosmolex).length,
+        },
+        cosmolex: null,
+        message: 'CosmoLex remains authoritative financial system of record. Configure Partner API credentials to compare remote balances.',
+      };
+    }
+
+    const baseUrl =
+      process.env.COSMOLEX_API_BASE_URL ||
+      (process.env.COSMOLEX_ENV === 'production' ? 'https://api.cosmolex.com/v1' : 'https://sandbox-api.cosmolex.com/v1');
+
+    try {
+      const res = await fetch(
+        `${baseUrl.replace(/\/+$/, '')}/firms/${encodeURIComponent(firmId)}/matters/${encodeURIComponent(matter.matterNumber)}/ledger-summary`,
+        {
+          headers: { Authorization: `Bearer ${apiKey}` },
+          signal: AbortSignal.timeout(10000),
+        }
+      );
+
+      if (!res.ok) {
+        return {
+          systemOfRecord: 'COSMOLEX',
+          reconciled: false,
+          status: res.status === 401 || res.status === 403 ? 'BLOCKED_PROVIDER_APPROVAL' : 'ERROR',
+          matterNumber: matter.matterNumber,
+          legalPro: { approvedHours: legalProApprovedHours, approvedFees: legalProApprovedFees, expensesTotal: legalProExpensesTotal },
+          cosmolex: null,
+          message: `CosmoLex API returned HTTP ${res.status} while querying matter ledger summary.`,
+        };
+      }
+
+      const remote: any = await res.json();
+      const variance = Number(((remote.billedFees || 0) - legalProApprovedFees).toFixed(2));
+      return {
+        systemOfRecord: 'COSMOLEX',
+        reconciled: Math.abs(variance) < 0.01,
+        status: 'COMPARED',
+        matterNumber: matter.matterNumber,
+        legalPro: { approvedHours: legalProApprovedHours, approvedFees: legalProApprovedFees, expensesTotal: legalProExpensesTotal },
+        cosmolex: remote,
+        variance,
+      };
+    } catch (err: any) {
+      return {
+        systemOfRecord: 'COSMOLEX',
+        reconciled: false,
+        status: 'ERROR',
+        matterNumber: matter.matterNumber,
+        legalPro: { approvedHours: legalProApprovedHours, approvedFees: legalProApprovedFees, expensesTotal: legalProExpensesTotal },
+        cosmolex: null,
+        message: `CosmoLex network error: ${err.message}`,
+      };
+    }
   }
 }

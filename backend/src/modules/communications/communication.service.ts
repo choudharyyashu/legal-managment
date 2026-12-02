@@ -3,6 +3,7 @@
  * Communications Service - Enhanced for Priority 3
  */
 
+import crypto from 'crypto';
 import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
@@ -189,7 +190,7 @@ export class CommunicationService {
         return { isDuplicate: true, communication: existing };
       }
       const existingQueue = await prisma.unmatchedCommunication.findFirst({
-        where: { contactNumber: payload.providerMessageId },
+        where: { reviewNotes: { contains: `[EXT_MSG_ID:${payload.providerMessageId}]` } },
       });
       if (existingQueue) {
         return { isDuplicate: true, queuedItem: existingQueue };
@@ -266,22 +267,88 @@ export class CommunicationService {
       return { isDuplicate: false, status: 'FILED', communication: comm };
     }
 
+    const extTag = payload.providerMessageId ? ` [EXT_MSG_ID:${payload.providerMessageId}]` : '';
+    const fallbackMatter = matchEvaluation.matchedMatterId
+      ? activeMatters.find((m) => m.id === matchEvaluation.matchedMatterId)
+      : resolvedClientId
+      ? activeMatters.find((m) => m.client?.id === resolvedClientId)
+      : null;
+
     // Otherwise, place in Unmatched Queue for attorney/staff review
     const unmatched = await prisma.unmatchedCommunication.create({
       data: {
-        type: payload.channel === 'OUTLOOK_EMAIL' ? 'email' : (payload.channel === 'PHONE_CALL' ? 'call' : 'message'),
+        type: payload.channel === 'OUTLOOK_EMAIL' ? 'email' : (payload.channel === 'PHONE_CALL' || payload.channel === 'VOIP' ? 'call' : 'message'),
         senderName: payload.senderName || payload.senderIdentifier,
         senderEmail: payload.senderIdentifier.includes('@') ? payload.senderIdentifier : null,
         contactNumber: payload.senderIdentifier.includes('@') ? null : payload.senderIdentifier,
         subject: payload.subject || `${typeLabel} from ${payload.senderName || payload.senderIdentifier}`,
         preview: CommunicationIngestionEngine.sanitizePreview(payload.content),
         receivedAt: payload.timestamp ? new Date(payload.timestamp) : new Date(),
+        suggestedClientId: fallbackMatter?.client?.id || resolvedClientId || null,
+        suggestedMatterId: fallbackMatter?.id || null,
+        suggestedClientName: fallbackMatter?.client?.name || null,
+        suggestedMatterLabel: fallbackMatter?.matterNumber || null,
         matchingStatus: 'Unmatched',
-        reviewNotes: matchEvaluation.reason,
+        reviewNotes: `${matchEvaluation.reason}${extTag}`,
       },
     });
 
     return { isDuplicate: false, status: 'QUEUED_UNMATCHED', queuedItem: unmatched };
+  }
+
+  /**
+   * Verifies Twilio HMAC-SHA1 X-Twilio-Signature against TWILIO_AUTH_TOKEN.
+   */
+  static verifyTwilioSignature(fullUrl: string, params: Record<string, any>, signatureHeader?: string): boolean {
+    const authToken = process.env.TWILIO_AUTH_TOKEN;
+    if (!authToken || !signatureHeader) return false;
+
+    const sortedKeys = Object.keys(params || {}).sort();
+    let payloadStr = fullUrl;
+    for (const key of sortedKeys) {
+      payloadStr += `${key}${params[key] ?? ''}`;
+    }
+
+    const expected = crypto.createHmac('sha1', authToken).update(payloadStr, 'utf8').digest('base64');
+    const a = Buffer.from(expected);
+    const b = Buffer.from(signatureHeader);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+
+  /**
+   * Processes verified Twilio Inbound/Outbound SMS & Call webhook events into matter ingestion pipeline.
+   */
+  static async handleTwilioWebhookEvent(
+    eventType: 'SMS' | 'VOICE',
+    body: Record<string, any>
+  ) {
+    const isOutbound = String(body.Direction || '').toLowerCase().includes('outbound');
+    const externalId = body.MessageSid || body.CallSid;
+    const fromNumber = body.From || '';
+    const toNumber = body.To || '';
+    const counterpart = isOutbound ? toNumber : fromNumber;
+
+    return this.ingestCommunication(
+      {
+        channel: eventType === 'VOICE' ? 'PHONE_CALL' : 'SMS',
+        providerMessageId: externalId,
+        senderIdentifier: counterpart || fromNumber,
+        senderName: body.CallerName || counterpart || 'Twilio Contact',
+        recipientIdentifier: isOutbound ? fromNumber : toNumber,
+        subject:
+          eventType === 'VOICE'
+            ? `${isOutbound ? 'Outbound' : 'Inbound'} Firm VoIP Call (${counterpart})`
+            : `${isOutbound ? 'Outbound' : 'Inbound'} SMS (${counterpart})`,
+        content:
+          eventType === 'VOICE'
+            ? `Twilio Call SID ${externalId || 'N/A'} Status: ${body.CallStatus || 'completed'} (${body.CallDuration || 0}s)`
+            : String(body.Body || '(Empty SMS)'),
+        durationSeconds: body.CallDuration ? Number(body.CallDuration) : undefined,
+        direction: isOutbound ? 'OUTBOUND' : 'INBOUND',
+        timestamp: new Date().toISOString(),
+      },
+      { id: '', userCode: 'SYSTEM', email: 'webhook@system', role: 'system', permissions: [] }
+    );
   }
 
   /**

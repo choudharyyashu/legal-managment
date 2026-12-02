@@ -384,7 +384,7 @@ export function ClientDetails() {
                 <p className="text-xs text-[#667085]">All fee and expense statements issued to {client.name}</p>
               </div>
               <div className="flex items-center gap-2">
-                <Button size="sm" variant="outline" icon={Printer} onClick={() => addToast('Generating full account billing statement PDF...', 'info')}>
+                <Button size="sm" variant="outline" icon={Printer} onClick={() => window.print()}>
                   Print Statement
                 </Button>
                 <Button size="sm" variant="primary" icon={Plus} onClick={() => navigate('/billing/invoices')}>

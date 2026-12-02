@@ -502,6 +502,10 @@ export class ClientService {
       ? { matterId: { notIn: screenedMatterIds } }
       : {};
 
+    const canViewAuditLogs = Boolean(
+      currentUser?.role === 'super_admin' || currentUser?.permissions?.includes('audit_logs:view')
+    );
+
     const [communications, documents, invoices, trustLedgers, intakes, auditLogs] = await Promise.all([
       prisma.communication.findMany({
         where: {
@@ -576,18 +580,20 @@ export class ClientService {
         },
         orderBy: { createdAt: 'desc' },
       }),
-      prisma.auditLog.findMany({
-        where: {
-          OR: [
-            { resourceType: 'CLIENT', resourceId: client.id },
-            ...(visibleMatterIds.length
-              ? [{ resourceType: 'MATTER', resourceId: { in: visibleMatterIds } }]
-              : []),
-          ],
-        },
-        orderBy: { timestamp: 'desc' },
-        take: 50,
-      }),
+      canViewAuditLogs
+        ? prisma.auditLog.findMany({
+            where: {
+              OR: [
+                { resourceType: 'CLIENT', resourceId: client.id },
+                ...(visibleMatterIds.length
+                  ? [{ resourceType: 'MATTER', resourceId: { in: visibleMatterIds } }]
+                  : []),
+              ],
+            },
+            orderBy: { timestamp: 'desc' },
+            take: 50,
+          })
+        : Promise.resolve([]),
     ]);
 
     let relatedParties: any[] = [];

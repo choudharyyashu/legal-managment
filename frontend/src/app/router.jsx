@@ -86,7 +86,6 @@ import { ChartOfAccounts } from '../features/billing/pages/ChartOfAccounts';
 import { GeneralLedgerView } from '../features/billing/pages/GeneralLedgerView';
 import { ThreeWayReconciliation } from '../features/billing/pages/ThreeWayReconciliation';
 import { SettlementCalculator } from '../features/billing/pages/SettlementCalculator';
-import { CosmoLexSettings } from '../features/integrations/pages/CosmoLexSettings';
 
 // Module 5: Reports & Settings
 import { StaffReports } from '../features/reports/pages/StaffReports';

@@ -16,7 +16,6 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../../../components/ui/Toast';
 import { useMatters } from '../../../../context/MatterContext';
-import { evictionsService } from '../../../../services/evictionsService';
 
 export function EvictionsWorkspace() {
   const { addToast } = useToast();

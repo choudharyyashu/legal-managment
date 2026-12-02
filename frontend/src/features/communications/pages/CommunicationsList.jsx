@@ -14,8 +14,9 @@ import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { OutlookMailBridgeModal } from '../components/OutlookMailBridgeModal';
 import { TextMessageThreadModal } from '../components/TextMessageThreadModal';
-import { UnmatchedCommunicationsQueue } from '../components/UnmatchedCommunicationsQueue';
+import { UnmatchedCommunicationsQueue, AppleSyncLimitationsPanel } from '../components/UnmatchedCommunicationsQueue';
 import { communicationService } from '../../../services/communicationService';
+import { integrationService } from '../../../services/integrationService';
 
 export function CommunicationsList() {
   const { clients } = useClients();
@@ -24,6 +25,7 @@ export function CommunicationsList() {
   const { addToast } = useToast();
 
   const [communications, setCommunications] = useState([]);
+  const [providerStatuses, setProviderStatuses] = useState([]);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('filed');
   const [unmatchedEmails, setUnmatchedEmails] = useState([]);
@@ -69,119 +71,121 @@ export function CommunicationsList() {
         console.warn('Could not fetch unmatched queue:', err?.message);
       });
 
+    integrationService.getStatuses()
+      .then((list) => {
+        if (isMounted && Array.isArray(list)) setProviderStatuses(list);
+      })
+      .catch(() => {});
+
     return () => { isMounted = false; };
   }, []);
 
-  const handleMatchEmailToClient = (id, client) => {
-    setUnmatchedEmails((prev) =>
-      prev.map((e) =>
-        e.id === id
-          ? {
-              ...e,
-              matchedClientName: client.name,
-              matchingStatus: e.matchedMatterLabel ? 'Matched' : 'Reviewed',
-            }
-          : e
-      )
-    );
-    addToast(`Email matched to client "${client.name}".`, 'success');
+  const refreshAllCommunications = () => {
+    communicationService.getCommunications().then((res) => {
+      const list = Array.isArray(res) ? res : (res?.data || []);
+      setCommunications(list.map((c) => ({
+        ...c,
+        clientName: c.client?.name || c.clientName || 'Client',
+        matterTitle: c.matter?.title || c.matterTitle || 'Matter',
+        date: c.date ? new Date(c.date).toISOString().replace('T', ' ').substring(0, 16) : '',
+      })));
+    }).catch(() => {});
+    communicationService.getUnmatchedQueue().then((res) => {
+      const items = Array.isArray(res) ? res : (res?.data || []);
+      setUnmatchedEmails(items.filter((i) => i.type === 'email'));
+      setUnmatchedMessages(items.filter((i) => i.type !== 'email'));
+    }).catch(() => {});
   };
 
-  const handleMatchEmailToMatter = (id, matter, alsoFile) => {
-    const matchedItem = unmatchedEmails.find((e) => e.id === id);
-    const matterLabel = `${matter.matterNumber} — ${matter.title}`;
-    setUnmatchedEmails((prev) =>
-      prev.map((e) =>
-        e.id === id
-          ? {
-              ...e,
-              matchedClientName: matter.clientName,
-              matchedMatterLabel: matterLabel,
-              matchingStatus: 'Matched',
-            }
-          : e
-      )
-    );
-    if (alsoFile && matchedItem) {
-      setCommunications((prev) => [
-        {
-          id: `COMM-${prev.length + 101}`,
-          type: 'Email',
-          subject: matchedItem.subject,
-          sender: `${matchedItem.senderName} <${matchedItem.senderEmail}>`,
-          recipient: currentUser?.name || 'Attorney of Record',
-          clientName: matter.clientName,
-          matterTitle: matter.title,
-          date: matchedItem.receivedDate,
-          summary: matchedItem.fullBody || matchedItem.preview,
-        },
-        ...prev,
-      ]);
+  const handleMatchEmailToClient = async (id, client) => {
+    try {
+      await communicationService.matchCommunication(id, { clientId: client.id, matchingStatus: 'Reviewed' });
+      setUnmatchedEmails((prev) =>
+        prev.map((e) => (e.id === id ? { ...e, matchedClientName: client.name, matchingStatus: e.matchedMatterLabel ? 'Matched' : 'Reviewed' } : e))
+      );
+      addToast(`Email matched to client "${client.name}".`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to persist client match.', 'error');
     }
-    addToast(`Email matched to matter "${matter.matterNumber}"${alsoFile ? ' and filed to log' : ''}.`, 'success');
   };
 
-  const handleMarkEmailReviewed = (id) => {
-    setUnmatchedEmails((prev) =>
-      prev.map((e) => (e.id === id ? { ...e, matchingStatus: 'Reviewed' } : e))
-    );
-    addToast('Unmatched email marked as Reviewed.', 'info');
-  };
-
-  const handleMatchMessageToClient = (id, client) => {
-    setUnmatchedMessages((prev) =>
-      prev.map((m) =>
-        m.id === id
-          ? {
-              ...m,
-              matchedClientName: client.name,
-              matchingStatus: m.matchedMatterLabel ? 'Matched' : 'Reviewed',
-            }
-          : m
-      )
-    );
-    addToast(`Message matched to client "${client.name}".`, 'success');
-  };
-
-  const handleMatchMessageToMatter = (id, matter, alsoFile) => {
-    const matchedItem = unmatchedMessages.find((m) => m.id === id);
-    const matterLabel = `${matter.matterNumber} — ${matter.title}`;
-    setUnmatchedMessages((prev) =>
-      prev.map((m) =>
-        m.id === id
-          ? {
-              ...m,
-              matchedClientName: matter.clientName,
-              matchedMatterLabel: matterLabel,
-              matchingStatus: 'Matched',
-            }
-          : m
-      )
-    );
-    if (alsoFile && matchedItem) {
-      setCommunications((prev) => [
-        {
-          id: `COMM-${prev.length + 101}`,
-          type: 'Mobile Message',
-          subject: `Message from ${matchedItem.senderName} (${matchedItem.contactNumber})`,
-          sender: `${matchedItem.senderName} (${matchedItem.contactNumber})`,
-          recipient: currentUser?.name || 'Firm Staff',
-          clientName: matter.clientName,
-          matterTitle: matter.title,
-          date: matchedItem.receivedDate,
-          summary: matchedItem.fullMessage || matchedItem.preview,
-        },
-        ...prev,
-      ]);
+  const handleMatchEmailToMatter = async (id, matter, alsoFile) => {
+    try {
+      await communicationService.matchCommunication(id, {
+        clientId: matter.clientId,
+        matterId: matter.id,
+        matchingStatus: 'Matched',
+        createFiledEntry: Boolean(alsoFile),
+      });
+      refreshAllCommunications();
+      addToast(`Email matched to matter "${matter.matterNumber}"${alsoFile ? ' and filed to log' : ''}.`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to persist matter match.', 'error');
     }
-    addToast(`Message matched to matter "${matter.matterNumber}"${alsoFile ? ' and filed to log' : ''}.`, 'success');
   };
 
-  const handleMarkMessageReviewed = (id) => {
-    setUnmatchedMessages((prev) =>
-      prev.map((m) => (m.id === id ? { ...m, matchingStatus: 'Reviewed' } : m))
-    );
-    addToast('Unmatched message marked as Reviewed.', 'info');
+  const handleMarkEmailReviewed = async (id) => {
+    try {
+      await communicationService.matchCommunication(id, { matchingStatus: 'Reviewed' });
+      setUnmatchedEmails((prev) => prev.map((e) => (e.id === id ? { ...e, matchingStatus: 'Reviewed' } : e)));
+      addToast('Unmatched email marked as Reviewed.', 'info');
+    } catch (err) {
+      addToast(err?.message || 'Failed to update email review status.', 'error');
+    }
+  };
+
+  const handleMatchMessageToClient = async (id, client) => {
+    try {
+      await communicationService.matchCommunication(id, { clientId: client.id, matchingStatus: 'Reviewed' });
+      setUnmatchedMessages((prev) =>
+        prev.map((m) => (m.id === id ? { ...m, matchedClientName: client.name, matchingStatus: m.matchedMatterLabel ? 'Matched' : 'Reviewed' } : m))
+      );
+      addToast(`Message matched to client "${client.name}".`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to persist message match.', 'error');
+    }
+  };
+
+  const handleMatchMessageToMatter = async (id, matter, alsoFile) => {
+    try {
+      await communicationService.matchCommunication(id, {
+        clientId: matter.clientId,
+        matterId: matter.id,
+        matchingStatus: 'Matched',
+        createFiledEntry: Boolean(alsoFile),
+      });
+      refreshAllCommunications();
+      addToast(`Message matched to matter "${matter.matterNumber}"${alsoFile ? ' and filed to log' : ''}.`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to persist matter match.', 'error');
+    }
+  };
+
+  const handleMarkMessageReviewed = async (id) => {
+    try {
+      await communicationService.matchCommunication(id, { matchingStatus: 'Reviewed' });
+      setUnmatchedMessages((prev) => prev.map((m) => (m.id === id ? { ...m, matchingStatus: 'Reviewed' } : m)));
+      addToast('Unmatched message marked as Reviewed.', 'info');
+    } catch (err) {
+      addToast(err?.message || 'Failed to update message review status.', 'error');
+    }
+  };
+
+  const handleRecordBilling = async (comm) => {
+    try {
+      const res = await communicationService.reviewAndRecordBilling(comm.id, {
+        status: 'APPROVED',
+        isBillable: true,
+        durationMinutes: comm.durationMinutes || 6,
+      });
+      if (res?.isDuplicate) {
+        addToast('Billing entry already recorded for this communication (duplicate prevented).', 'info');
+      } else {
+        addToast(`Recorded ${res?.billedUnits || 0.1} hr billable entry to Time Tracking!`, 'success');
+      }
+    } catch (err) {
+      addToast(err?.message || 'Failed to convert communication to billing entry.', 'error');
+    }
   };
 
   // Compose State
@@ -329,18 +333,26 @@ export function CommunicationsList() {
     },
     {
       key: 'actions',
-      label: 'View',
+      label: 'Actions',
       align: 'right',
       render: (val, row) => (
-        <Button size="sm" variant="outline" onClick={() => setSelectedComm(row)}>
-          Read Log
-        </Button>
+        <div className="flex items-center justify-end gap-1.5">
+          {row.matterId && (
+            <Button size="sm" variant="primary" onClick={() => handleRecordBilling(row)}>
+              Bill (0.10h)
+            </Button>
+          )}
+          <Button size="sm" variant="outline" onClick={() => setSelectedComm(row)}>
+            Read Log
+          </Button>
+        </div>
       ),
     },
   ];
 
   return (
     <div className="space-y-6">
+      <AppleSyncLimitationsPanel providerStatuses={providerStatuses} />
       <PageHeader
         title="Client Communications &amp; Notices"
         subtitle="Chronological record of emails, phone conferences, and formal notices linked to active matters."

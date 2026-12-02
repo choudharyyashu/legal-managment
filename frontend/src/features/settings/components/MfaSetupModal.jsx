@@ -151,7 +151,22 @@ export function MfaSetupModal({ isOpen, onClose, userName = 'Authenticated User'
                 size="sm"
                 variant="outline"
                 icon={Download}
-                onClick={() => addToast('Backup codes downloaded as txt file.', 'info')}
+                onClick={() => {
+                  const content = [
+                    'HEUGLY & BLUDWORTH — MFA RECOVERY BACKUP CODES',
+                    `Generated: ${new Date().toISOString()}`,
+                    '',
+                    ...backupCodes,
+                  ].join('\n');
+                  const blob = new Blob([content], { type: 'text/plain;charset=utf-8;' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = 'LegalPro_MFA_Backup_Codes.txt';
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  addToast('Backup codes downloaded as LegalPro_MFA_Backup_Codes.txt.', 'success');
+                }}
                 className="flex-1"
               >
                 Download Codes (.txt)

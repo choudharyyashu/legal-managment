@@ -20,4 +20,19 @@ export const communicationService = {
     const res = await apiClient.post(`/communications/unmatched/${id}/match`, data);
     return res?.data;
   },
+
+  async ingestCommunication(payload) {
+    const res = await apiClient.post('/communications/ingest', payload);
+    return res?.data;
+  },
+
+  async reviewAndRecordBilling(communicationId, reviewPayload) {
+    const res = await apiClient.post(`/communications/${communicationId}/review-billing`, reviewPayload);
+    return res?.data;
+  },
+
+  async sendTwilioSms(to, message) {
+    const res = await apiClient.post('/integrations/twilio/send-sms', { to, message });
+    return res?.data;
+  },
 };

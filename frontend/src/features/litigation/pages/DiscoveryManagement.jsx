@@ -263,7 +263,29 @@ export function DiscoveryManagement() {
                 size="sm"
                 variant="primary"
                 icon={Download}
-                onClick={() => addToast('Privilege Log (.pdf / .csv) exported!', 'success')}
+                onClick={() => {
+                  const rows = (activeCase?.privilegeLog || []).map((r) => [
+                    r.batesNum || '',
+                    r.docDate || '',
+                    r.author || '',
+                    r.recipients || '',
+                    r.subject || '',
+                    r.privilegeBasis || '',
+                    r.redactionType || '',
+                  ]);
+                  const header = ['Bates #', 'Date', 'Author', 'Recipients', 'Subject', 'Privilege Basis', 'Redaction'];
+                  const csv = [header, ...rows]
+                    .map((line) => line.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
+                    .join('\n');
+                  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `Privilege_Log_${activeCase?.matterNumber || 'Matter'}.csv`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  addToast('Privilege Log CSV downloaded.', 'success');
+                }}
                 className="bg-[#A4432B] hover:bg-[#8B3824]"
               >
                 Export Log

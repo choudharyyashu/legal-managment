@@ -26,13 +26,15 @@ export function OutlookMailBridgeModal({ isOpen, onClose, onFileEmail }) {
     communicationService.getUnmatchedQueue()
       .then((items) => {
         const list = Array.isArray(items) ? items : (items?.data || []);
-        const emails = list.filter((i) => i.type === 'EMAIL' || !i.type).map((i) => ({
+        const emails = list.filter((i) => !i.type || String(i.type).toLowerCase() === 'email').map((i) => ({
           id: i.id,
           sender: i.senderEmail || i.contactNumber || 'client@example.com',
           senderName: i.senderName || 'External Sender',
           subject: i.subject,
           preview: i.preview,
           received: i.receivedAt ? new Date(i.receivedAt).toLocaleString() : 'Recently',
+          suggestedClientId: i.suggestedClientId || null,
+          suggestedMatterId: i.suggestedMatterId || null,
           suggestedMatter: i.suggestedMatterLabel || 'Unassigned Matter',
           matchConfidence: i.suggestedMatterId ? 95 : 60,
           hasAttachments: false,
@@ -49,12 +51,20 @@ export function OutlookMailBridgeModal({ isOpen, onClose, onFileEmail }) {
       });
   }, [isOpen]);
 
-  const handleFileToMatter = (email) => {
-    setInboxEmails(prev =>
-      prev.map(e => e.id === email.id ? { ...e, filed: true } : e)
-    );
-    if (onFileEmail) onFileEmail(email);
-    addToast(`Email "${email.subject}" successfully filed to ${email.suggestedMatter}. Timekeeper prompt spawned!`, 'success');
+  const handleFileToMatter = async (email) => {
+    try {
+      await communicationService.matchCommunication(email.id, {
+        clientId: email.suggestedClientId || undefined,
+        matterId: email.suggestedMatterId || undefined,
+        matchingStatus: email.suggestedMatterId ? 'Matched' : 'Reviewed',
+        createFiledEntry: Boolean(email.suggestedMatterId),
+      });
+      setInboxEmails((prev) => prev.map((e) => (e.id === email.id ? { ...e, filed: true } : e)));
+      if (onFileEmail) onFileEmail(email);
+      addToast(`Email "${email.subject}" persisted to matter queue.`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to match email in backend.', 'error');
+    }
   };
 
   return (
