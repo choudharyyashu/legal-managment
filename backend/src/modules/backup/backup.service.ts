@@ -365,7 +365,7 @@ export class BackupService {
         orderBy: { createdAt: 'desc' },
       }),
       prisma.trustSubLedger.findMany({
-        select: { id: true, clientId: true, matterId: true, currentBalance: true, status: true },
+        select: { id: true, ledgerCode: true, clientId: true, matterId: true, balance: true, lastAuditDate: true },
       }),
     ]);
 
