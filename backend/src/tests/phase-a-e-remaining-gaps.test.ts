@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { prisma } from '../config/database.js';
+import { config } from '../config/env.js';
 import { IntegrationsService } from '../modules/integrations/integrations.service.js';
 import { DropboxService } from '../modules/integrations/dropbox.service.js';
 import { TimingService } from '../modules/integrations/timing.service.js';
@@ -37,13 +38,13 @@ async function run() {
 
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'legalpro-phase-ae-'));
   const origStorageRoot = process.env.STORAGE_ROOT;
-  const origEncKey = process.env.INTEGRATIONS_ENCRYPTION_KEY;
-  const origNodeEnv = process.env.NODE_ENV;
+  const origEncKey = (config as any).integrationsEncryptionKey;
+  const origIsProd = (config as any).isProduction;
   const origFetch = globalThis.fetch;
 
   try {
     process.env.STORAGE_ROOT = tmpRoot;
-    process.env.INTEGRATIONS_ENCRYPTION_KEY = 'test-vault-key-32-chars-minimum-01';
+    (config as any).integrationsEncryptionKey = 'test-vault-key-32-chars-minimum-01';
     (IntegrationsService as any).configCache = null;
     (IntegrationsService as any).configCachePath = null;
     (OAuthTokenVaultService as any).cache = null;
@@ -53,7 +54,7 @@ async function run() {
     // PHASE A: Vault fail-closed decryption & file preservation
     // -----------------------------------------------------------------------
     await test('Phase A1: Vault writes and decrypts valid configuration', async () => {
-      await IntegrationsService.saveConfig('timing', {
+      await IntegrationsService.saveConfiguration('timing', {
         apiToken: 'timing-secret-token-123',
         teamId: 'team-utah-01',
       });
@@ -67,7 +68,7 @@ async function run() {
       const encPath = path.join(tmpRoot, 'integrations_config.enc.json');
       const beforeBytes = fs.readFileSync(encPath, 'utf8');
 
-      process.env.INTEGRATIONS_ENCRYPTION_KEY = 'wrong-key-must-fail-decryption-02';
+      (config as any).integrationsEncryptionKey = 'wrong-key-must-fail-decryption-02';
       (IntegrationsService as any).configCache = null;
 
       let caught: any = null;
@@ -82,8 +83,8 @@ async function run() {
     });
 
     await test('Phase A3: Missing encryption key in production fails closed', () => {
-      process.env.NODE_ENV = 'production';
-      delete process.env.INTEGRATIONS_ENCRYPTION_KEY;
+      (config as any).isProduction = true;
+      (config as any).integrationsEncryptionKey = '';
       (IntegrationsService as any).configCache = null;
 
       let caught: any = null;
@@ -94,11 +95,11 @@ async function run() {
       }
       assert.ok(caught);
       assert.equal(caught.code, 'INTEGRATION_VAULT_DECRYPTION_FAILED');
-      process.env.NODE_ENV = origNodeEnv || 'development';
+      (config as any).isProduction = origIsProd;
     });
 
     await test('Phase A4: Recovery with original key restores saved config', () => {
-      process.env.INTEGRATIONS_ENCRYPTION_KEY = 'test-vault-key-32-chars-minimum-01';
+      (config as any).integrationsEncryptionKey = 'test-vault-key-32-chars-minimum-01';
       (IntegrationsService as any).configCache = null;
       const loaded = IntegrationsService.loadSavedConfigurations();
       assert.equal(loaded.timing?.apiToken, 'timing-secret-token-123');
@@ -347,10 +348,8 @@ async function run() {
     globalThis.fetch = origFetch;
     if (origStorageRoot !== undefined) process.env.STORAGE_ROOT = origStorageRoot;
     else delete process.env.STORAGE_ROOT;
-    if (origEncKey !== undefined) process.env.INTEGRATIONS_ENCRYPTION_KEY = origEncKey;
-    else delete process.env.INTEGRATIONS_ENCRYPTION_KEY;
-    if (origNodeEnv !== undefined) process.env.NODE_ENV = origNodeEnv;
-    else delete process.env.NODE_ENV;
+    (config as any).integrationsEncryptionKey = origEncKey;
+    (config as any).isProduction = origIsProd;
     fs.rmSync(tmpRoot, { recursive: true, force: true });
     await prisma.$disconnect();
   }
