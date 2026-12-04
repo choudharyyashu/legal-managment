@@ -15,4 +15,14 @@ export const notificationService = {
     const res = await apiClient.post('/notifications/preferences/reset');
     return res?.data;
   },
+
+  async getFeedReadState() {
+    const res = await apiClient.get('/notifications/feed-state');
+    return res?.data?.readIds || [];
+  },
+
+  async markFeedRead(ids) {
+    const res = await apiClient.post('/notifications/feed/read', { ids });
+    return res?.data?.readIds || [];
+  },
 };

@@ -23,3 +23,13 @@ notificationRouter.post(
   '/preferences/reset',
   NotificationController.resetPreferences
 );
+
+notificationRouter.get(
+  '/feed-state',
+  NotificationController.getFeedReadState
+);
+
+notificationRouter.post(
+  '/feed/read',
+  NotificationController.markFeedRead
+);

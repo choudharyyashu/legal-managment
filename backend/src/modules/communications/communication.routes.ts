@@ -19,20 +19,34 @@ communicationRouter.post('/webhooks/twilio/status', CommunicationController.twil
 communicationRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 // 1. Core communication retrieval & creation
-communicationRouter.get('/', CommunicationController.getCommunications);
+communicationRouter.get(
+  '/',
+  requireAnyPermission(['communications:view', 'matters:view']),
+  CommunicationController.getCommunications
+);
 communicationRouter.post(
   '/',
+  requireAnyPermission(['communications:manage', 'matters:edit']),
   validateRequest({ body: createCommunicationSchema }),
   CommunicationController.createCommunication
 );
 
 // 2. Unmatched queues & manual matter matching
-communicationRouter.get('/unmatched', CommunicationController.getUnmatchedQueue);
-communicationRouter.post('/unmatched/:id/match', CommunicationController.matchCommunication);
+communicationRouter.get(
+  '/unmatched',
+  requireAnyPermission(['communications:view', 'matters:view']),
+  CommunicationController.getUnmatchedQueue
+);
+communicationRouter.post(
+  '/unmatched/:id/match',
+  requireAnyPermission(['communications:manage', 'matters:edit']),
+  CommunicationController.matchCommunication
+);
 
 // 3. Provider-independent communication ingestion (Calls, SMS, Outlook Emails)
 communicationRouter.post(
   '/ingest',
+  requireAnyPermission(['communications:manage', 'matters:edit']),
   validateRequest({ body: ingestCommunicationSchema }),
   CommunicationController.ingestCommunication
 );
@@ -40,6 +54,6 @@ communicationRouter.post(
 // 4. Attorney review & billing time tracking
 communicationRouter.post(
   '/:id/review-billing',
-  requireAnyPermission(['billing:create', 'matters:edit', 'admin:manage']),
+  requireAnyPermission(['communications:manage', 'invoices:create', 'matters:edit', 'time:log']),
   CommunicationController.reviewAndRecordBilling
 );

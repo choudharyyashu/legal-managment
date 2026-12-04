@@ -471,5 +471,64 @@ export class UserService {
       userAgent: updaterContext.userAgent,
     });
   }
+
+  /**
+   * Lists all RBAC roles and their granted permission keys from MySQL.
+   */
+  static async getRolesWithPermissions(): Promise<Record<string, string[]>> {
+    const roles = await prisma.role.findMany({
+      include: { permissions: { select: { permissionKey: true } } },
+    });
+    const matrix: Record<string, string[]> = {};
+    for (const r of roles) {
+      matrix[r.name] = r.permissions.map((p) => p.permissionKey);
+    }
+    return matrix;
+  }
+
+  /**
+   * Atomically replaces the permission keys for a non-super_admin role in MySQL.
+   */
+  static async updateRolePermissions(
+    roleKey: string,
+    permissionKeys: string[],
+    adminContext: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ): Promise<string[]> {
+    if (roleKey === 'super_admin') {
+      throw AppError.forbidden('Super Admin permissions are immutable and cannot be modified.', 'SUPER_ADMIN_IMMUTABLE');
+    }
+
+    const role = await prisma.role.findFirst({ where: { name: roleKey } });
+    if (!role) {
+      throw AppError.notFound(`Role '${roleKey}' not found.`, 'ROLE_NOT_FOUND');
+    }
+
+    const uniqueKeys = Array.from(new Set((permissionKeys || []).map((k) => String(k).trim()).filter(Boolean)));
+
+    await prisma.$transaction(async (tx) => {
+      await tx.rolePermission.deleteMany({ where: { roleId: role.id } });
+      if (uniqueKeys.length > 0) {
+        await tx.rolePermission.createMany({
+          data: uniqueKeys.map((permissionKey) => ({
+            roleId: role.id,
+            permissionKey,
+          })),
+        });
+      }
+    });
+
+    await createAuditLog({
+      userId: adminContext.userId,
+      userRole: adminContext.userRole,
+      action: 'ROLE_PERMISSIONS_UPDATED',
+      resourceType: 'ROLE',
+      resourceId: role.id,
+      details: { roleKey, permissionsCount: uniqueKeys.length },
+      ipAddress: adminContext.ipAddress,
+      userAgent: adminContext.userAgent,
+    });
+
+    return uniqueKeys;
+  }
 }
 

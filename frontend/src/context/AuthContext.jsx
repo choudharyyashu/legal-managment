@@ -48,6 +48,16 @@ export function AuthProvider({ children }) {
           setCurrentUser(user);
           setIsAuthenticated(true);
           await refreshUsers(user.role);
+          if (user.role === 'super_admin' || (Array.isArray(user.permissions) && user.permissions.includes('roles:view'))) {
+            try {
+              const dbRoles = await userService.getRoles();
+              if (dbRoles && Object.keys(dbRoles).length > 0) {
+                setRolePermissions((prev) => ({ ...prev, ...dbRoles }));
+              }
+            } catch {
+              // Keep baseline permissions if user lacks roles:view
+            }
+          }
         }
       } catch (err) {
         console.warn('Session verification error:', err?.message);
@@ -210,13 +220,34 @@ export function AuthProvider({ children }) {
 
   const resetPassword = async (userId) => {
     const user = allUsers.find((u) => u.id === userId);
-    return {
-      success: true,
-      message: `Password reset instructions dispatched to ${user?.email || 'user email'}.`,
-    };
+    if (!user?.email) {
+      return { success: false, message: 'User email not found.' };
+    }
+    try {
+      const res = await authService.forgotPassword(user.email);
+      const emailSent = Boolean(res?.emailSent ?? res?.data?.emailSent);
+      const emailConfigured = res?.emailConfigured ?? res?.data?.emailConfigured;
+      const message =
+        res?.message ||
+        res?.data?.message ||
+        (emailSent
+          ? `Password reset email dispatched to ${user.email}.`
+          : 'Email delivery is not configured. Use Set Password or Single-Use Invitation instead.');
+      return {
+        success: emailSent || emailConfigured === true,
+        emailSent,
+        emailConfigured,
+        message,
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: err?.message || 'Failed to dispatch password reset email.',
+      };
+    }
   };
 
-  const updateRolePermission = (roleKey, permissionKey, granted) => {
+  const updateRolePermission = async (roleKey, permissionKey, granted) => {
     if (roleKey === 'super_admin') {
       return {
         success: false,
@@ -224,24 +255,40 @@ export function AuthProvider({ children }) {
       };
     }
 
-    setRolePermissions((prev) => {
-      const currentRolePerms = prev[roleKey] || [];
-      const updatedPerms = granted
-        ? Array.from(new Set([...currentRolePerms, permissionKey]))
-        : currentRolePerms.filter((k) => k !== permissionKey);
+    const currentRolePerms = rolePermissions[roleKey] || [];
+    const updatedPerms = granted
+      ? Array.from(new Set([...currentRolePerms, permissionKey]))
+      : currentRolePerms.filter((k) => k !== permissionKey);
 
-      return {
+    try {
+      const savedPerms = await userService.updateRolePermissions(roleKey, updatedPerms);
+      setRolePermissions((prev) => ({
         ...prev,
-        [roleKey]: updatedPerms,
+        [roleKey]: savedPerms,
+      }));
+      return { success: true };
+    } catch (err) {
+      return {
+        success: false,
+        message: err?.message || 'Failed to persist role permission update.',
       };
-    });
-
-    return { success: true };
+    }
   };
 
-  const resetRolePermissionsToDefault = () => {
-    setRolePermissions(DEFAULT_ROLE_PERMISSIONS);
-    return { success: true };
+  const resetRolePermissionsToDefault = async () => {
+    try {
+      const entries = Object.entries(DEFAULT_ROLE_PERMISSIONS).filter(([roleKey]) => roleKey !== 'super_admin');
+      await Promise.all(
+        entries.map(([roleKey, perms]) => userService.updateRolePermissions(roleKey, perms))
+      );
+      setRolePermissions(DEFAULT_ROLE_PERMISSIONS);
+      return { success: true };
+    } catch (err) {
+      return {
+        success: false,
+        message: err?.message || 'Failed to reset role permissions in database.',
+      };
+    }
   };
 
   return (

@@ -307,9 +307,9 @@ export function UserManagement() {
       confirmLabel: 'Send Reset Email',
       variant: 'primary',
       message: `Send an official password reset authorization email and token to ${user.name} (${user.email})?`,
-      onConfirm: () => {
-        const res = resetPassword(user.id);
-        addToast(res.message, 'success');
+      onConfirm: async () => {
+        const res = await resetPassword(user.id);
+        addToast(res.message, res.success ? 'success' : 'warning');
         setConfirmDialog(prev => ({ ...prev, isOpen: false }));
       },
     });

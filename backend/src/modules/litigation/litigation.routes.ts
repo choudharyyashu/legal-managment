@@ -5,7 +5,7 @@
 
 import { Router } from 'express';
 import { LitigationController } from './litigation.controller.js';
-import { requireAuth, blockDemoFirmDataAccess } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 
 export const litigationRouter = Router();
 
@@ -13,21 +13,21 @@ export const litigationRouter = Router();
 litigationRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 // Case Overview & Record
-litigationRouter.get('/matter/:matterId', LitigationController.getLitigationCase);
-litigationRouter.post('/matter/:matterId', LitigationController.saveLitigationCase);
+litigationRouter.get('/matter/:matterId', requirePermission('matters:view'), LitigationController.getLitigationCase);
+litigationRouter.post('/matter/:matterId', requirePermission('matters:edit'), LitigationController.saveLitigationCase);
 
 // Hearings
-litigationRouter.get('/matter/:matterId/hearings', LitigationController.getHearings);
-litigationRouter.post('/matter/:matterId/hearings', LitigationController.createHearing);
+litigationRouter.get('/matter/:matterId/hearings', requirePermission('matters:view'), LitigationController.getHearings);
+litigationRouter.post('/matter/:matterId/hearings', requirePermission('matters:edit'), LitigationController.createHearing);
 
 // Discovery
-litigationRouter.get('/matter/:matterId/discovery', LitigationController.getDiscovery);
-litigationRouter.post('/matter/:matterId/discovery', LitigationController.createDiscovery);
+litigationRouter.get('/matter/:matterId/discovery', requirePermission('matters:view'), LitigationController.getDiscovery);
+litigationRouter.post('/matter/:matterId/discovery', requirePermission('matters:edit'), LitigationController.createDiscovery);
 
 // Pleadings
-litigationRouter.get('/matter/:matterId/pleadings', LitigationController.getPleadings);
-litigationRouter.post('/matter/:matterId/pleadings', LitigationController.createPleading);
+litigationRouter.get('/matter/:matterId/pleadings', requirePermission('matters:view'), LitigationController.getPleadings);
+litigationRouter.post('/matter/:matterId/pleadings', requirePermission('matters:edit'), LitigationController.createPleading);
 
 // Trial Notebook
-litigationRouter.get('/matter/:matterId/trial-notebook', LitigationController.getTrialNotebook);
-litigationRouter.post('/matter/:matterId/trial-notebook', LitigationController.createTrialNotebookItem);
+litigationRouter.get('/matter/:matterId/trial-notebook', requirePermission('matters:view'), LitigationController.getTrialNotebook);
+litigationRouter.post('/matter/:matterId/trial-notebook', requirePermission('matters:edit'), LitigationController.createTrialNotebookItem);

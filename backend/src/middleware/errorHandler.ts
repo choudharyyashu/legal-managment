@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { ZodError } from 'zod';
 import { AppError } from '../errors/AppError.js';
 import { logger } from '../utils/logger.js';
 
@@ -9,6 +10,23 @@ export function errorHandler(
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   next: NextFunction
 ): void {
+  if (err instanceof ZodError) {
+    const formattedErrors = err.errors.map((e) => ({
+      path: e.path.join('.'),
+      message: e.message,
+      code: e.code,
+    }));
+    res.status(422).json({
+      success: false,
+      error: {
+        code: 'VALIDATION_FAILED',
+        message: 'Request validation failed',
+        details: formattedErrors,
+      },
+    });
+    return;
+  }
+
   const isOperational = err instanceof AppError && err.isOperational;
   const statusCode = err instanceof AppError ? err.statusCode : 500;
   const errorCode = err instanceof AppError ? err.code : 'INTERNAL_SERVER_ERROR';

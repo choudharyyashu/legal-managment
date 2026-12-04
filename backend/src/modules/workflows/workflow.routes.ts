@@ -25,6 +25,7 @@ workflowRouter.get(
 // 2. Get single stage by ID
 workflowRouter.get(
   '/stages/:id',
+  requireAnyPermission(['matters:view', 'checklists:view', 'templates:view', 'templates:manage']),
   WorkflowController.getStageById
 );
 
@@ -63,12 +64,14 @@ workflowRouter.post(
 // 7. Get individual matter checklist progress
 workflowRouter.get(
   '/matters/:id/checklist',
+  requireAnyPermission(['matters:view', 'checklists:view', 'tasks:view_own', 'tasks:view_team']),
   WorkflowController.getMatterChecklistProgress
 );
 
 // 8. Record/toggle matter checklist gatekeeper completion
 workflowRouter.post(
   '/matters/:id/checklist/toggle',
+  requireAnyPermission(['matters:edit', 'checklists:manage', 'tasks:edit']),
   validateRequest({ body: toggleMatterChecklistSchema }),
   WorkflowController.toggleMatterChecklist
 );

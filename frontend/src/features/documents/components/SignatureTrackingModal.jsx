@@ -29,7 +29,7 @@ export function SignatureTrackingModal({
     }
     setDispatching(true);
     try {
-      const res = await apiClient.post('/integrations/sandbox/docusign/envelopes', {
+      const res = await apiClient.post('/integrations/docusign/sandbox/envelope', {
         recipientName: signerName,
         recipientEmail: signerEmail,
         documentTitle,

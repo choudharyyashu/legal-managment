@@ -94,13 +94,8 @@ export function TaskProvider({ children }) {
   };
 
   const deleteTask = async (id) => {
-    try {
-      await taskService.deleteTask(id);
-      setTasks((prev) => prev.filter((t) => t.id !== id));
-    } catch (err) {
-      console.warn('Failed to delete task on API:', err?.message);
-      setTasks((prev) => prev.filter((t) => t.id !== id));
-    }
+    await taskService.deleteTask(id);
+    setTasks((prev) => prev.filter((t) => t.id !== id));
   };
 
   return (

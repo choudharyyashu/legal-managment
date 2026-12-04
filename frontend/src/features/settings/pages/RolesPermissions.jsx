@@ -40,7 +40,7 @@ export function RolesPermissions() {
   };
 
   // Toggle permission handler
-  const handleToggle = (roleKey, permissionKey) => {
+  const handleToggle = async (roleKey, permissionKey) => {
     if (!permissions.canManageRoles) {
       addToast('Super Admin authorization required to modify role permissions.', 'error');
       return;
@@ -54,21 +54,27 @@ export function RolesPermissions() {
     const currentRolePerms = rolePermissions[roleKey] || [];
     const isCurrentlyGranted = currentRolePerms.includes(permissionKey);
 
-    const res = updateRolePermission(roleKey, permissionKey, !isCurrentlyGranted);
+    const res = await updateRolePermission(roleKey, permissionKey, !isCurrentlyGranted);
     if (res.success) {
       addToast(
         `${!isCurrentlyGranted ? 'Granted' : 'Revoked'} permission for ${
           ROLE_LIST.find(r => r.id === roleKey)?.name
-        }. Changes applied to navigation immediately.`,
+        }. Saved to database.`,
         !isCurrentlyGranted ? 'success' : 'info'
       );
+    } else {
+      addToast(res.message || 'Failed to save permission change.', 'error');
     }
   };
 
   // Reset to default baseline
-  const handleResetConfirm = () => {
-    resetRolePermissionsToDefault();
-    addToast('All 5 roles reset to the recommended MVP baseline configuration.', 'success');
+  const handleResetConfirm = async () => {
+    const res = await resetRolePermissionsToDefault();
+    if (res?.success) {
+      addToast('All roles reset to baseline configuration in database.', 'success');
+    } else {
+      addToast(res?.message || 'Failed to reset role permissions.', 'error');
+    }
     setIsResetConfirmOpen(false);
   };
 

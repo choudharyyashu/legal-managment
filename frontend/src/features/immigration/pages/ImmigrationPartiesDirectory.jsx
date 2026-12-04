@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Users, UserPlus, Search, ShieldCheck, FileText, Globe, DollarSign, Calculator, Edit, CheckCircle } from 'lucide-react';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { DataTable } from '../../../components/ui/DataTable';
@@ -8,9 +8,27 @@ import { SearchBar } from '../../../components/shared/SearchBar';
 import { Modal } from '../../../components/ui/Modal';
 import { PartyModal } from '../components/PartyModal';
 import { immigrationService } from '../../../services/immigrationService';
+import { useMatters } from '../../../context/MatterContext';
 
 export function ImmigrationPartiesDirectory() {
+  const { matters } = useMatters();
   const [parties, setParties] = useState([]);
+
+  useEffect(() => {
+    const immMatters = (matters || []).filter((m) =>
+      m.practiceAreaName?.toLowerCase().includes('immigration')
+    );
+    if (immMatters.length === 0) {
+      setParties([]);
+      return;
+    }
+    Promise.all(
+      immMatters.map((m) => immigrationService.getParties(m.id).catch(() => []))
+    ).then((results) => {
+      const merged = results.flat().filter(Boolean);
+      setParties(merged);
+    });
+  }, [matters]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedParty, setSelectedParty] = useState(null);
   const [activeTab, setActiveTab] = useState('All'); // 'All', 'Petitioners', 'Beneficiaries', 'Joint Sponsors'

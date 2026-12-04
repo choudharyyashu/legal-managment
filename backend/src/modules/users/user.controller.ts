@@ -213,5 +213,36 @@ export class UserController {
       next(err);
     }
   }
+
+  static async getRoles(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const roles = await UserService.getRolesWithPermissions();
+      res.status(200).json({ success: true, data: { roles } });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async updateRolePermissions(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const permissions = await UserService.updateRolePermissions(
+        req.params.roleKey,
+        Array.isArray(req.body?.permissions) ? req.body.permissions : [],
+        {
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          ipAddress: req.ip,
+          userAgent: req.get('user-agent'),
+        }
+      );
+      res.status(200).json({
+        success: true,
+        message: `Permissions updated for role '${req.params.roleKey}'.`,
+        data: { roleKey: req.params.roleKey, permissions },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
 }
 

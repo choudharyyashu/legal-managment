@@ -68,4 +68,14 @@ export const userService = {
     const res = await apiClient.post(`/users/invitations/${invitationId}/revoke`, {});
     return res?.data || res;
   },
+
+  async getRoles() {
+    const res = await apiClient.get('/users/roles');
+    return res?.data?.roles || {};
+  },
+
+  async updateRolePermissions(roleKey, permissions) {
+    const res = await apiClient.put(`/users/roles/${roleKey}/permissions`, { permissions });
+    return res?.data?.permissions || permissions;
+  },
 };

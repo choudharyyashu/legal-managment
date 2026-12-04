@@ -213,30 +213,18 @@ export function TimeProvider({ children }) {
     }
   };
 
-  const approveTimeEntry = async (id, comment = 'Approved by review supervisor') => {
-    try {
-      const updated = await timeService.approveTimeEntry(id, { status: 'Approved' });
-      const normalized = normalizeTimeEntry(updated);
-      setTimeEntries((prev) => prev.map((t) => (t.id === id ? normalized : t)));
-    } catch (err) {
-      console.warn('Failed to approve time entry on API:', err?.message);
-      setTimeEntries((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, status: 'Approved', reviewComment: comment } : t))
-      );
-    }
+  const approveTimeEntry = async (id) => {
+    const updated = await timeService.approveTimeEntry(id, { status: 'Approved' });
+    const normalized = normalizeTimeEntry(updated);
+    setTimeEntries((prev) => prev.map((t) => (t.id === id ? normalized : t)));
+    return normalized;
   };
 
   const rejectTimeEntry = async (id, comment = 'Rejection noted during partner review.') => {
-    try {
-      const updated = await timeService.approveTimeEntry(id, { status: 'Rejected', rejectionComment: comment });
-      const normalized = normalizeTimeEntry(updated);
-      setTimeEntries((prev) => prev.map((t) => (t.id === id ? normalized : t)));
-    } catch (err) {
-      console.warn('Failed to reject time entry on API:', err?.message);
-      setTimeEntries((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, status: 'Rejected', reviewComment: comment } : t))
-      );
-    }
+    const updated = await timeService.approveTimeEntry(id, { status: 'Rejected', rejectionComment: comment });
+    const normalized = normalizeTimeEntry(updated);
+    setTimeEntries((prev) => prev.map((t) => (t.id === id ? normalized : t)));
+    return normalized;
   };
 
   const addExpense = async (expenseData) => {

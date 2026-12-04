@@ -338,7 +338,9 @@ export class LedgerService {
     input: CreateJournalInput,
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<GeneralLedgerJournalResponse> {
-    const created = await this.executePostJournal(input, context, prisma);
+    const created = await prisma.$transaction((tx) =>
+      this.executePostJournal(input, context, tx)
+    );
 
     await createAuditLog({
       userId: context.userId,

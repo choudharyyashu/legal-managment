@@ -19,6 +19,7 @@ import { useMatters } from '../../context/MatterContext';
 import { useTasks } from '../../context/TaskContext';
 import { useTime } from '../../context/TimeContext';
 import { useNotificationPreferences } from '../../context/NotificationContext';
+import { notificationService } from '../../services/notificationService';
 import { Button } from '../ui/Button';
 
 export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNewMatter }) {
@@ -57,14 +58,22 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
     };
   }, []);
 
-  const [readNotifIds, setReadNotifIds] = useState(() => {
-    try {
-      const saved = localStorage.getItem('read_notification_ids');
-      return saved ? new Set(JSON.parse(saved)) : new Set();
-    } catch {
-      return new Set();
-    }
-  });
+  const [readNotifIds, setReadNotifIds] = useState(() => new Set());
+
+  useEffect(() => {
+    let mounted = true;
+    notificationService
+      .getFeedReadState()
+      .then((ids) => {
+        if (mounted && Array.isArray(ids)) {
+          setReadNotifIds(new Set(ids));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [currentUser?.id]);
 
   // Dynamically derive firm notifications respecting user notification preferences
   const notifications = React.useMemo(() => {
@@ -138,12 +147,10 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const markAllAsRead = () => {
-    const allIds = new Set(notifications.map((n) => n.id));
-    setReadNotifIds(allIds);
-    try {
-      localStorage.setItem('read_notification_ids', JSON.stringify(Array.from(allIds)));
-    } catch {
-      // ignore
+    const allIds = notifications.map((n) => n.id);
+    setReadNotifIds(new Set(allIds));
+    if (allIds.length > 0) {
+      notificationService.markFeedRead(allIds).catch(() => {});
     }
   };
 
@@ -344,15 +351,8 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
                     <div
                       key={item.id}
                       onClick={() => {
-                        setReadNotifIds((prev) => {
-                          const updated = new Set(prev).add(item.id);
-                          try {
-                            localStorage.setItem('read_notification_ids', JSON.stringify(Array.from(updated)));
-                          } catch {
-                            // ignore
-                          }
-                          return updated;
-                        });
+                        setReadNotifIds((prev) => new Set(prev).add(item.id));
+                        notificationService.markFeedRead([item.id]).catch(() => {});
                         navigate(item.link);
                         setIsNotificationsOpen(false);
                       }}

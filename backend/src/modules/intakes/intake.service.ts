@@ -710,7 +710,7 @@ export class IntakeService {
             {
               id: context.userId,
               name: context.userName || 'Responsible Attorney',
-              email: 'attorney@firm.com',
+              email: (context as any).userEmail || '',
               role: context.userRole,
             } as any,
             {

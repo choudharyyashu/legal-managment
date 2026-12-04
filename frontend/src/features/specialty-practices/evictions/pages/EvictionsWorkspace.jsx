@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Home,
   AlertTriangle,
@@ -16,41 +16,64 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../../../components/ui/Toast';
 import { useMatters } from '../../../../context/MatterContext';
+import { specialtyService } from '../../../../services/specialtyService';
 
 export function EvictionsWorkspace() {
   const { addToast } = useToast();
   const { matters } = useMatters();
+  const [dbCase, setDbCase] = useState(null);
+  const evictionMatters = React.useMemo(
+    () => (matters || []).filter((m) => m.practiceAreaName?.toLowerCase().includes('eviction') || m.practiceAreaName?.toLowerCase().includes('detainer')),
+    [matters]
+  );
+  const [selectedCaseId, setSelectedCaseId] = useState(() => evictionMatters[0]?.id || '');
+  const [activeTab, setActiveTab] = useState('notices');
+
+  useEffect(() => {
+    const targetId = selectedCaseId || evictionMatters[0]?.id;
+    if (!targetId) {
+      setDbCase(null);
+      return;
+    }
+    specialtyService
+      .getEvictionsCase(targetId)
+      .then((data) => setDbCase(data || null))
+      .catch(() => setDbCase(null));
+  }, [selectedCaseId, evictionMatters]);
+
   const cases = React.useMemo(() => {
-    return (matters || [])
-      .filter((m) => m.practiceAreaName?.toLowerCase().includes('eviction') || m.practiceAreaName?.toLowerCase().includes('detainer'))
-      .map((m) => ({
+    return evictionMatters.map((m) => {
+      const record = dbCase && dbCase.matterId === m.id ? dbCase : null;
+      return {
         id: m.id,
         caseNumber: m.matterNumber,
-        propertyAddress: m.title,
-        court: m.courtName || 'Third District Court',
+        propertyAddress: record?.propertyAddress || m.title,
+        court: m.courtName || 'District Court',
         representationRole: 'Landlord Representation',
-        tenantNames: 'Tenant Party',
-        delinquentRent: 2400,
-        lateFeesOwed: 150,
-        threeDayNoticeDate: '2026-11-01',
-        threeDayExpiryDate: '2026-11-04',
-        noticeServiceType: 'Personal Service',
+        tenantNames: record?.tenantName || 'Not recorded',
+        delinquentRent: Number(record?.delinquentRent || 0),
+        lateFeesOwed: Number(record?.lateFeesOwed || 0),
+        threeDayNoticeDate: record?.noticeServedDate ? String(record.noticeServedDate).split('T')[0] : 'Not served',
+        threeDayExpiryDate: record?.noticeExpiryDate ? String(record.noticeExpiryDate).split('T')[0] : 'N/A',
+        noticeServiceType: record?.noticeType || 'Pending Service',
         trebleDamagesCalculator: {
-          unlawfulDetainerDays: 14,
-          dailyRentRate: 80,
-          statutoryAttorneyFees: 750,
-          courtCosts: 185,
+          unlawfulDetainerDays: Number(record?.unlawfulDetainerDays || 0),
+          dailyRentRate: Number(record?.dailyRentRate || 0),
+          statutoryAttorneyFees: Number(record?.statutoryAttorneyFees || 0),
+          courtCosts: Number(record?.courtCosts || 0),
         },
-      }));
-  }, [matters]);
-  const [selectedCaseId, setSelectedCaseId] = useState(() => cases[0]?.id || '');
-  const [activeTab, setActiveTab] = useState('notices'); // notices, court, treble, sheriff
+      };
+    });
+  }, [evictionMatters, dbCase]);
 
   const activeCase = cases.find(c => c.id === selectedCaseId) || cases[0] || null;
 
   // Treble damages interactive state
-  const [unlawfulDays, setUnlawfulDays] = useState(activeCase?.trebleDamagesCalculator?.unlawfulDetainerDays || 14);
-  const dailyRate = activeCase?.trebleDamagesCalculator?.dailyRentRate || 80;
+  const [unlawfulDays, setUnlawfulDays] = useState(0);
+  useEffect(() => {
+    setUnlawfulDays(activeCase?.trebleDamagesCalculator?.unlawfulDetainerDays || 0);
+  }, [activeCase?.id, activeCase?.trebleDamagesCalculator?.unlawfulDetainerDays]);
+  const dailyRate = activeCase?.trebleDamagesCalculator?.dailyRentRate || 0;
   const computedTrebledDamages = Math.round(unlawfulDays * dailyRate * 3);
   const totalJudgment = computedTrebledDamages + (activeCase?.delinquentRent || 0) + (activeCase?.lateFeesOwed || 0) + (activeCase?.trebleDamagesCalculator?.statutoryAttorneyFees || 0) + (activeCase?.trebleDamagesCalculator?.courtCosts || 0);
 

@@ -22,6 +22,19 @@ userRouter.get(
 );
 
 userRouter.get(
+  '/roles',
+  requirePermission('roles:view'),
+  UserController.getRoles
+);
+
+userRouter.put(
+  '/roles/:roleKey/permissions',
+  requireRole(['super_admin']),
+  requirePermission('roles:manage'),
+  UserController.updateRolePermissions
+);
+
+userRouter.get(
   '/',
   requirePermission('users:view'),
   validateRequest({ query: userQuerySchema }),

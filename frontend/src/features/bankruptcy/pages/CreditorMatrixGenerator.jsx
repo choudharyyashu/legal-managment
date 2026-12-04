@@ -1,35 +1,51 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { FileText, Download, Printer, CheckCircle, Copy, HelpCircle } from 'lucide-react';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { useMatters } from '../../../context/MatterContext';
 import { useToast } from '../../../components/ui/Toast';
+import { bankruptcyService } from '../../../services/bankruptcyService';
 
 export function CreditorMatrixGenerator() {
   const { matters } = useMatters();
-  const bankruptcyMatters = (matters || []).filter(
-    (m) => m.practiceAreaId === 'pa-bk' || m.practiceAreaName?.toLowerCase().includes('bankruptcy')
+  const bankruptcyMatters = React.useMemo(
+    () => (matters || []).filter((m) => m.practiceAreaId === 'pa-bk' || m.practiceAreaName?.toLowerCase().includes('bankruptcy')),
+    [matters]
   );
   const [selectedCaseId, setSelectedCaseId] = useState(() => bankruptcyMatters[0]?.id || '');
+  const [dbCreditors, setDbCreditors] = useState([]);
   const { addToast } = useToast();
 
   const caseData = bankruptcyMatters.find(c => c.id === selectedCaseId) || bankruptcyMatters[0] || null;
-  const schedules = { scheduleD: [], scheduleEF: [] };
 
-  // Combine Schedule D and EF creditors
-  const creditors = [
-    ...(schedules.scheduleD || []).map(d => ({ name: d.creditor, address: d.address })),
-    ...(schedules.scheduleEF || []).map(ef => ({ name: ef.creditor, address: ef.address }))
-  ];
+  useEffect(() => {
+    if (!caseData?.id) {
+      setDbCreditors([]);
+      return;
+    }
+    bankruptcyService
+      .getCreditors(caseData.id)
+      .then((list) => setDbCreditors(Array.isArray(list) ? list : []))
+      .catch(() => setDbCreditors([]));
+  }, [caseData?.id]);
+
+  const creditors = dbCreditors.map((c) => ({
+    name: c.creditorName || c.name || 'Unnamed Creditor',
+    address: c.mailingAddress || c.address || 'Address Pending',
+  }));
 
   // Generate standardized court matrix string (District of Utah format: uppercase, single-spaced address block, blank line separator)
   const matrixText = creditors.map(c => `${c.name.toUpperCase()}\n${c.address.toUpperCase()}`).join('\n\n');
 
   const handleDownloadTxt = () => {
+    if (!caseData) {
+      addToast('Select a bankruptcy matter before downloading.', 'warning');
+      return;
+    }
     const element = document.createElement('a');
     const file = new Blob([matrixText], { type: 'text/plain;charset=utf-8' });
     element.href = URL.createObjectURL(file);
-    element.download = `${caseData.caseNumber.replace(/[^a-zA-Z0-9]/g, '_')}_creditor_matrix.txt`;
+    element.download = `${(caseData.caseNumber || caseData.matterNumber || 'bankruptcy').replace(/[^a-zA-Z0-9]/g, '_')}_creditor_matrix.txt`;
     document.body.appendChild(element);
     element.click();
     document.body.removeChild(element);

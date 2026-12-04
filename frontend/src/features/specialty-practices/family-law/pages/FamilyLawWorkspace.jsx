@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Heart,
   Users,
@@ -16,37 +16,66 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../../../components/ui/Toast';
 import { useMatters } from '../../../../context/MatterContext';
+import { specialtyService } from '../../../../services/specialtyService';
 
 export function FamilyLawWorkspace() {
   const { addToast } = useToast();
   const { matters } = useMatters();
+  const [dbCase, setDbCase] = useState(null);
+  const [dbOrders, setDbOrders] = useState([]);
+  const familyMatters = React.useMemo(
+    () => (matters || []).filter((m) => m.practiceAreaName?.toLowerCase().includes('family') || m.practiceAreaName?.toLowerCase().includes('divorce')),
+    [matters]
+  );
+  const [selectedCaseId, setSelectedCaseId] = useState(() => familyMatters[0]?.id || '');
+  const [activeTab, setActiveTab] = useState('property');
+
+  useEffect(() => {
+    const targetId = selectedCaseId || familyMatters[0]?.id;
+    if (!targetId) {
+      setDbCase(null);
+      setDbOrders([]);
+      return;
+    }
+    Promise.all([
+      specialtyService.getFamilyLawCase(targetId).catch(() => null),
+      specialtyService.getFamilyLawOrders(targetId).catch(() => []),
+    ]).then(([caseRes, ordersRes]) => {
+      setDbCase(caseRes || null);
+      setDbOrders(Array.isArray(ordersRes) ? ordersRes : []);
+    });
+  }, [selectedCaseId, familyMatters]);
+
   const cases = React.useMemo(() => {
-    return (matters || [])
-      .filter((m) => m.practiceAreaName?.toLowerCase().includes('family') || m.practiceAreaName?.toLowerCase().includes('divorce'))
-      .map((m) => ({
+    return familyMatters.map((m) => {
+      const record = dbCase && dbCase.matterId === m.id ? dbCase : null;
+      return {
         id: m.id,
         caseNumber: m.matterNumber,
         caseTitle: m.title,
-        court: m.courtName || 'Third District Court - Family Division',
-        judge: m.judge || 'Presiding Judge',
-        petitioner: m.clientName || 'Petitioner',
-        respondent: 'Respondent',
-        petitionerGrossIncome: 6500,
-        respondentGrossIncome: 8200,
-        financialDeclarationStatus: 'Pending URCP 26.1 Exchange',
-        mediationStatus: 'Mediation Conference Pending',
-        childrenCount: 2,
+        court: m.courtName || 'District Court - Family Division',
+        judge: m.judge || 'Not assigned',
+        petitioner: record?.petitionerName || m.clientName || 'Petitioner',
+        respondent: record?.respondentName || 'Respondent',
+        petitionerGrossIncome: Number(record?.petitionerMonthlyIncome || 0),
+        respondentGrossIncome: Number(record?.respondentMonthlyIncome || 0),
+        financialDeclarationStatus: record?.financialDeclarationStatus || 'Not recorded',
+        mediationStatus: record?.mediationStatus || 'Not scheduled',
+        childrenCount: Number(record?.minorChildrenCount || 0),
         maritalProperty: [],
-        qdroAccounts: [],
-      }));
-  }, [matters]);
-  const [selectedCaseId, setSelectedCaseId] = useState(() => cases[0]?.id || '');
-  const [activeTab, setActiveTab] = useState('property'); // property, support, parenting, safety_qdro
+        qdroAccounts: dbOrders,
+      };
+    });
+  }, [familyMatters, dbCase, dbOrders]);
 
   const activeCase = cases.find(c => c.id === selectedCaseId) || cases[0] || null;
-  const [petitionerIncome, setPetitionerIncome] = useState(activeCase?.petitionerGrossIncome || 6000);
-  const [respondentIncome, setRespondentIncome] = useState(activeCase?.respondentGrossIncome || 6000);
-  const [petitionerOvernights, setPetitionerOvernights] = useState(245);
+  const [petitionerIncome, setPetitionerIncome] = useState(0);
+  const [respondentIncome, setRespondentIncome] = useState(0);
+  useEffect(() => {
+    setPetitionerIncome(activeCase?.petitionerGrossIncome || 0);
+    setRespondentIncome(activeCase?.respondentGrossIncome || 0);
+  }, [activeCase?.id, activeCase?.petitionerGrossIncome, activeCase?.respondentGrossIncome]);
+  const [petitionerOvernights, setPetitionerOvernights] = useState(183);
 
   // Recalculate Utah support dynamically
   const totalIncome = petitionerIncome + respondentIncome;

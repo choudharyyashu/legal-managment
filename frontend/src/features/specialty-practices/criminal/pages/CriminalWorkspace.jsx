@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Shield,
   AlertOctagon,
@@ -16,29 +16,56 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../../../components/ui/Toast';
 import { useMatters } from '../../../../context/MatterContext';
+import { specialtyService } from '../../../../services/specialtyService';
 
 export function CriminalWorkspace() {
   const { addToast } = useToast();
   const { matters } = useMatters();
+  const [dbCase, setDbCase] = useState(null);
+  const [dbCharges, setDbCharges] = useState([]);
+  const criminalMatters = React.useMemo(
+    () => (matters || []).filter((m) => m.practiceAreaName?.toLowerCase().includes('criminal')),
+    [matters]
+  );
+  const [selectedCaseId, setSelectedCaseId] = useState(() => criminalMatters[0]?.id || '');
+  const [activeTab, setActiveTab] = useState('charges');
+
+  useEffect(() => {
+    const targetId = selectedCaseId || criminalMatters[0]?.id;
+    if (!targetId) {
+      setDbCase(null);
+      setDbCharges([]);
+      return;
+    }
+    Promise.all([
+      specialtyService.getCriminalCase(targetId).catch(() => null),
+      specialtyService.getCriminalCharges(targetId).catch(() => []),
+    ]).then(([caseRes, chargesRes]) => {
+      setDbCase(caseRes || null);
+      setDbCharges(Array.isArray(chargesRes) ? chargesRes : []);
+    });
+  }, [selectedCaseId, criminalMatters]);
+
   const cases = React.useMemo(() => {
-    return (matters || [])
-      .filter((m) => m.practiceAreaName?.toLowerCase().includes('criminal'))
-      .map((m) => ({
+    return criminalMatters.map((m) => {
+      const record = dbCase && dbCase.matterId === m.id ? dbCase : null;
+      return {
         id: m.id,
-        caseNumber: m.matterNumber,
+        caseNumber: record?.courtCaseNumber || m.matterNumber,
         defendant: m.clientName || 'Defendant',
-        court: m.courtName || 'Third District Court - Criminal Division',
-        judge: m.judge || 'Presiding Judge',
-        prosecutor: 'County Attorney Office',
-        bailStatus: 'Own Recognizance',
-        speedyTrialDeadline: '180-Day Rule Active',
-        charges: [],
+        court: m.courtName || 'District Court - Criminal Division',
+        judge: m.judge || 'Not assigned',
+        prosecutor: record?.prosecutorName || 'Not recorded',
+        bailStatus: record?.bailStatus || 'Not recorded',
+        speedyTrialDeadline: record?.speedyTrialDeadline
+          ? String(record.speedyTrialDeadline).split('T')[0]
+          : 'Not set',
+        charges: dbCharges,
         discovery: [],
         pleaMatrix: [],
-      }));
-  }, [matters]);
-  const [selectedCaseId, setSelectedCaseId] = useState(() => cases[0]?.id || '');
-  const [activeTab, setActiveTab] = useState('charges'); // charges, discovery, plea, expungement
+      };
+    });
+  }, [criminalMatters, dbCase, dbCharges]);
 
   const activeCase = cases.find(c => c.id === selectedCaseId) || cases[0] || null;
 
