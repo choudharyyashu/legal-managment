@@ -4,7 +4,7 @@ import { DocumentController } from './document.controller.js';
 import { draftRouter } from './drafts/draft.routes.js';
 import { documentEventRouter } from './events/event.routes.js';
 import { automationRouter } from './catalog/automation.routes.js';
-import { requireAuth, requirePermission } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createDocumentSchema,
@@ -29,7 +29,7 @@ const optionalMultipartOrJson = (req: Request, res: Response, next: NextFunction
 
 export const documentRouter = Router();
 
-documentRouter.use(requireAuth);
+documentRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 // Sub-router for automated document drafts, PDF conversion & regeneration
 documentRouter.use('/drafts', draftRouter);
