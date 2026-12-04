@@ -17,6 +17,7 @@ import {
   ArrowLeft
 } from 'lucide-react';
 import { useAuth } from '../../../hooks/useAuth';
+import { authService } from '../../../services/authService';
 import { useToast } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
 
@@ -37,8 +38,52 @@ export function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [isForgotOpen, setIsForgotOpen] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotSubmitting, setForgotSubmitting] = useState(false);
+  const [forgotSentMessage, setForgotSentMessage] = useState('');
+  const [forgotError, setForgotError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [sessionNotice, setSessionNotice] = useState('');
+
+  const openForgotModal = () => {
+    setForgotEmail(email || '');
+    setForgotSentMessage('');
+    setForgotError('');
+    setIsForgotOpen(true);
+  };
+
+  const handleForgotSubmit = async (e) => {
+    e.preventDefault();
+    setForgotError('');
+    setForgotSentMessage('');
+    if (!forgotEmail.trim()) {
+      setForgotError('Please enter your work email address.');
+      return;
+    }
+    setForgotSubmitting(true);
+    try {
+      const res = await authService.forgotPassword(forgotEmail.trim());
+      if (res?.emailConfigured === false || res?.emailSent === false) {
+        const errMsg =
+          res?.message ||
+          'Email delivery is not configured on this server. Password reset email was not sent.';
+        setForgotError(errMsg);
+        addToast(errMsg, 'warning');
+      } else {
+        const msg =
+          res?.message ||
+          'If an active account exists with that email, a password reset link has been dispatched.';
+        setForgotSentMessage(msg);
+        addToast(msg, 'success');
+      }
+    } catch (err) {
+      const msg = err?.response?.data?.error?.message || err?.message || 'Unable to process password reset request.';
+      setForgotError(msg);
+      addToast(msg, 'error');
+    } finally {
+      setForgotSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     try {
@@ -221,7 +266,7 @@ export function Login() {
                   </label>
                   <button
                     type="button"
-                    onClick={() => setIsForgotOpen(true)}
+                    onClick={openForgotModal}
                     className="text-[11px] text-[#A4432B] hover:underline font-semibold cursor-pointer"
                   >
                     Forgot password?
@@ -316,15 +361,63 @@ export function Login() {
       {isForgotOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
           <div className="bg-white rounded-xl p-5 max-w-md w-full border border-slate-200 shadow-2xl space-y-3 text-xs">
-            <h3 className="font-serif font-bold text-base text-[#06244B]">Password Reset Instructions</h3>
-            <p className="text-[#475467] leading-relaxed">
-              For law firm compliance, password reset tokens are dispatched via internal IT administrator authorization. Please contact the Managing Partner or IT Support at <strong>support@utahslawyers.com</strong>.
-            </p>
-            <div className="flex justify-end pt-2">
-              <Button size="sm" variant="primary" onClick={() => setIsForgotOpen(false)}>
-                Back to Sign In
-              </Button>
-            </div>
+            <h3 className="font-serif font-bold text-base text-[#06244B]">Reset Your Password</h3>
+            {forgotSentMessage ? (
+              <div className="space-y-3">
+                <div className="p-3 rounded-lg bg-[#287A55]/10 border border-[#287A55]/30 text-[#287A55] flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">{forgotSentMessage}</span>
+                </div>
+                <div className="flex justify-end pt-1">
+                  <Button size="sm" variant="primary" onClick={() => setIsForgotOpen(false)}>
+                    Back to Sign In
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleForgotSubmit} className="space-y-3">
+                <p className="text-[#475467] leading-relaxed">
+                  Enter your work email address. If your account is active, we will send a single-use password reset link valid for 1 hour.
+                </p>
+                {forgotError && (
+                  <div className="p-2.5 rounded-lg bg-[#B42318]/10 border border-[#B42318]/30 text-[#B42318]">
+                    {forgotError}
+                  </div>
+                )}
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-[#344054] mb-1">
+                    Work Email Address
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                      <Mail className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="email"
+                      required
+                      value={forgotEmail}
+                      onChange={(e) => setForgotEmail(e.target.value)}
+                      placeholder="attorney@utahslawyers.com"
+                      className="block w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-[#101828] focus:outline-none focus:border-[#06244B] focus:ring-1 focus:ring-[#06244B]"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setIsForgotOpen(false)}
+                    disabled={forgotSubmitting}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" size="sm" variant="primary" disabled={forgotSubmitting}>
+                    {forgotSubmitting ? 'Sending Link...' : 'Send Reset Link'}
+                  </Button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

@@ -1000,6 +1000,7 @@ export class IntegrationsService {
       case 'cosmolex':
         delete process.env.COSMOLEX_API_KEY;
         delete process.env.COSMOLEX_FIRM_ID;
+        delete process.env.COSMOLEX_API_BASE_URL;
         delete process.env.COSMOLEX_ENV;
         break;
       case 'timing':

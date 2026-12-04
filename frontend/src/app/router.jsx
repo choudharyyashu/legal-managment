@@ -6,6 +6,7 @@ import { RoleRoute } from '../components/layout/RoleRoute';
 // Authentication
 import { Login } from '../features/auth/pages/Login';
 import { AcceptInvitation } from '../features/auth/pages/AcceptInvitation';
+import { ResetPassword } from '../features/auth/pages/ResetPassword';
 
 // Module 1: Dashboard
 import { Dashboard } from '../features/dashboard/pages/Dashboard';
@@ -122,6 +123,10 @@ export const router = createBrowserRouter([
   {
     path: '/accept-invitation',
     element: <AcceptInvitation />,
+  },
+  {
+    path: '/reset-password',
+    element: <ResetPassword />,
   },
   // Separate Public Client Portal Standalone Routes
   {

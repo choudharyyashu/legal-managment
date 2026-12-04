@@ -330,24 +330,7 @@ export function TimeProvider({ children }) {
       await Promise.all([refreshInvoices(), refreshPayments()]);
     } catch (err) {
       console.warn('Failed to record payment on API:', err?.message);
-      // Optimistic fallback
-      setInvoices((prev) =>
-        prev.map((inv) => {
-          if (inv.id === invoiceId) {
-            const newPaid = Number((inv.paidAmount + paymentAmount).toFixed(2));
-            const newBalance = Number(Math.max(0, inv.totalAmount - newPaid).toFixed(2));
-            const status = newBalance === 0 ? 'Paid' : 'Partially Paid';
-            return {
-              ...inv,
-              paidAmount: newPaid,
-              balanceDue: newBalance,
-              status,
-              paymentMethod: method || 'FedWire / ACH',
-            };
-          }
-          return inv;
-        })
-      );
+      throw err;
     }
   };
 

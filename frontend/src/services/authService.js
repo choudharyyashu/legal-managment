@@ -67,5 +67,15 @@ export const authService = {
   async acceptInvitation(token, newPassword) {
     return apiClient.post('/auth/invitations/accept', { token, newPassword });
   },
+
+  async forgotPassword(email) {
+    const res = await apiClient.post('/auth/forgot-password', { email });
+    return res?.data || res;
+  },
+
+  async resetPassword(token, newPassword) {
+    const res = await apiClient.post('/auth/reset-password', { token, newPassword });
+    return res?.data || res;
+  },
 };
 

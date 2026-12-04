@@ -134,9 +134,8 @@ export function RecordSignatureModal({
         }`,
       };
 
-      let result;
       try {
-        result = await piService.signAuthorization(matterId, requestId, payload);
+        await piService.signAuthorization(matterId, requestId, payload);
       } catch (apiErr) {
         // If 409 conflict, record request was already signed
         if (apiErr?.response?.status === 409) {
@@ -149,17 +148,7 @@ export function RecordSignatureModal({
           onClose();
           return;
         }
-        // If endpoint is unreachable or in mock mode, construct fallback response
-        result = {
-          success: true,
-          evidence: {
-            requestId,
-            matterId,
-            authorizationDocumentId: formData.authorizationDocumentId,
-            signatureDate: formData.signatureDate,
-            signerName: formData.signerName,
-          },
-        };
+        throw apiErr;
       }
 
       addToast(

@@ -20,7 +20,7 @@ export function OutlookMailBridgeModal({ isOpen, onClose, onFileEmail }) {
         const list = Array.isArray(items) ? items : (items?.data || []);
         const emails = list.filter((i) => !i.type || String(i.type).toLowerCase() === 'email').map((i) => ({
           id: i.id,
-          sender: i.senderEmail || i.contactNumber || 'client@example.com',
+          sender: i.senderEmail || i.contactNumber || 'Unknown Sender',
           senderName: i.senderName || 'External Sender',
           subject: i.subject,
           preview: i.preview,

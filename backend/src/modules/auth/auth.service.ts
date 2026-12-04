@@ -3,6 +3,7 @@ import { AppError } from '../../errors/AppError.js';
 import { PasswordService } from './password.service.js';
 import { TokenService } from './token.service.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { MailerService } from '../../utils/mailer.js';
 import { LoginInput, ResetPasswordInput } from './auth.validation.js';
 import { LoginResult, SafeUser } from './auth.types.js';
 import { config } from '../../config/env.js';
@@ -327,16 +328,39 @@ export class AuthService {
   static async forgotPassword(
     email: string,
     context: { ipAddress?: string; userAgent?: string }
-  ): Promise<{ message: string; resetToken?: string }> {
+  ): Promise<{ message: string; emailConfigured: boolean; emailSent: boolean; resetToken?: string }> {
+    const emailConfigured = MailerService.isConfigured();
     const normalizedEmail = email.trim().toLowerCase();
     const user = await prisma.user.findUnique({
       where: { email: normalizedEmail },
     });
 
     let resetToken: string | undefined = undefined;
+    let emailSent = false;
+    let emailProvider = 'none';
 
     if (user && user.status === 'Active') {
       resetToken = TokenService.generatePasswordResetToken(user.id, user.email);
+
+      if (emailConfigured) {
+        const frontendOrigin = (process.env.CLIENT_ORIGIN || 'http://localhost:3000')
+          .split(',')[0]
+          .trim()
+          .replace(/\/+$/, '');
+        const resetUrl = `${frontendOrigin}/reset-password?token=${encodeURIComponent(resetToken)}`;
+
+        try {
+          const delivery = await MailerService.sendPasswordResetEmail({
+            to: user.email,
+            userName: user.name,
+            resetUrl,
+          });
+          emailSent = delivery.sent;
+          emailProvider = delivery.provider;
+        } catch {
+          emailSent = false;
+        }
+      }
 
       await createAuditLog({
         userId: user.id,
@@ -345,16 +369,32 @@ export class AuthService {
         action: 'PASSWORD_RESET_REQUESTED',
         resourceType: 'AUTH',
         resourceId: user.id,
-        details: { email: normalizedEmail },
+        details: { email: normalizedEmail, emailConfigured, emailSent, emailProvider },
         ipAddress: context.ipAddress,
         userAgent: context.userAgent,
       });
     }
 
-    // Always return benign message to prevent email enumeration attacks
-    const response: { message: string; resetToken?: string } = {
-      message: 'If an active account exists with that email, a password reset link has been dispatched.',
-    };
+    // Never claim an email was dispatched when no mail provider is configured or delivery fails
+    const response: { message: string; emailConfigured: boolean; emailSent: boolean; resetToken?: string } = !emailConfigured
+      ? {
+          message:
+            'Email delivery is not configured on this server (configure SMTP or Microsoft 365 Outlook first). Password reset email was not sent.',
+          emailConfigured: false,
+          emailSent: false,
+        }
+      : user && user.status === 'Active' && !emailSent
+      ? {
+          message:
+            'Unable to send password reset email via the configured mail provider. Please check SMTP or Microsoft 365 settings or contact your administrator.',
+          emailConfigured: true,
+          emailSent: false,
+        }
+      : {
+          message: 'If an active account exists with that email, a password reset link has been dispatched.',
+          emailConfigured: true,
+          emailSent: true,
+        };
 
     // Never expose password reset tokens in production or over default HTTP responses unless explicitly opted in for local automated tests
     if (

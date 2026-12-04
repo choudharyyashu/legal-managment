@@ -87,17 +87,7 @@ export function UpdateRequestStatusModal({
         notes: notes.trim() || undefined,
       };
 
-      let result;
-      try {
-        result = await piService.updateRecordRequestStatus(matterId, requestId, payload);
-      } catch (apiErr) {
-        // Fallback for mock mode or offline local test
-        result = {
-          success: true,
-          status: targetStatus,
-          requestSentDate: targetStatus === 'Sent' ? sentDate : undefined,
-        };
-      }
+      await piService.updateRecordRequestStatus(matterId, requestId, payload);
 
       addToast(
         `Medical Records Request (Document 113) status updated to '${targetStatus}'.${

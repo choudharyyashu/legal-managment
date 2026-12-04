@@ -78,18 +78,7 @@ export function TaskProvider({ children }) {
       return normalized;
     } catch (err) {
       console.warn('Failed to update task status on API:', err?.message);
-      // Optimistic fallback
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === id
-            ? {
-                ...t,
-                status: newStatus,
-                completedAt: newStatus === 'Completed' ? new Date().toISOString().split('T')[0] : null,
-              }
-            : t
-        )
-      );
+      throw err;
     }
   };
 

@@ -153,6 +153,7 @@ const DEFAULT_INTEGRATIONS = [
       { key: 'integrationKey', label: 'DocuSign Integration Key (Client ID)', type: 'text', placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', helper: 'Found in DocuSign eSignature Admin > Integrations > Apps and Keys', required: true },
       { key: 'accountId', label: 'DocuSign API Account ID', type: 'text', placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', helper: 'Your organization account identifier', required: true },
       { key: 'secretKey', label: 'Secret Key / RSA Private Key', type: 'password', placeholder: 'DocuSign Secret Key', helper: 'JWT or Authorization Code secret', required: true },
+      { key: 'connectHmacKey', label: 'Connect HMAC Secret Key (Optional)', type: 'password', placeholder: 'DocuSign Connect HMAC Key', helper: 'Used to verify incoming DocuSign Connect webhook events', required: false },
       { key: 'environment', label: 'DocuSign Server Environment', type: 'select', options: [{ value: 'production', label: 'Production (account.docusign.com)' }, { value: 'demo', label: 'Developer Sandbox (account-d.docusign.com)' }] },
       { key: 'enforceSignerAuth', label: 'Require SMS / Access Code Signer Authentication', type: 'checkbox', helper: 'Enforces Utah electronic signature verification standard for client protection' }
     ]
@@ -184,6 +185,7 @@ const DEFAULT_INTEGRATIONS = [
       { key: 'trustAccountId', label: 'AffiniPay IOLTA Trust Account ID', type: 'text', placeholder: 'acct_trust_...', helper: 'Dedicated sandbox/live Trust account ID (RPC 1.15)', required: false },
       { key: 'operatingAccountId', label: 'AffiniPay Operating Account ID', type: 'text', placeholder: 'acct_operating_...', helper: 'Dedicated Operating account ID for earned fees', required: false },
       { key: 'trustAccountRouting', label: 'Designated IOLTA Trust Account Label', type: 'text', placeholder: 'Zions Bank Trust #****4491', helper: 'Client retainer deposits label', required: false },
+      { key: 'webhookSecret', label: 'Webhook Secret (Optional)', type: 'password', placeholder: 'AffiniPay / LawPay webhook secret', helper: 'Used to verify incoming payment webhook events', required: false },
       { key: 'separateProcessingFees', label: 'Strict Fee Isolation (RPC 1.15)', type: 'checkbox', helper: 'Processing fees must NEVER be deducted from trust accounts; charge operating account only' }
     ]
   },
@@ -244,7 +246,7 @@ const DEFAULT_INTEGRATIONS = [
       apiToken: '',
     },
     fields: [
-      { key: 'teamId', label: 'Timing Team Identifier', type: 'text', placeholder: 'team_...', helper: 'Organization identifier from Timing Web', required: true },
+      { key: 'teamId', label: 'Timing Team Identifier', type: 'text', placeholder: 'team_...', helper: 'Optional organization identifier from Timing Web', required: false },
       { key: 'apiToken', label: 'Timing Developer API Token', type: 'password', placeholder: 'timing_tok_...', helper: 'Generated under Timing Web integrations', required: true },
     ]
   }
@@ -252,93 +254,100 @@ const DEFAULT_INTEGRATIONS = [
 
 const PROVIDER_GUIDES = {
   m365: {
-    title: 'Microsoft 365 / Outlook - Credentials kaise nikalein',
+    title: 'Microsoft 365 & Outlook — How to Obtain & Connect Credentials',
     steps: [
-      'portal.azure.com par firm ke Microsoft admin account se login karo.',
-      'Microsoft Entra ID > App registrations > New registration par jao. Naam: "LegalPro". Account type: "Single tenant".',
-      'Redirect URI (Web) me ye daalo: http://localhost:5000/api/v1/integrations/oauth/m365/callback (production me apna backend domain).',
-      'Register ke baad Overview page se "Application (client) ID" aur "Directory (tenant) ID" copy karo.',
-      'Certificates & secrets > New client secret. "Value" turant copy karo (baad me dobara nahi dikhta).',
-      'API permissions > Add > Microsoft Graph > Delegated: User.Read, Mail.Read, Mail.ReadWrite, Calendars.ReadWrite, Files.ReadWrite.All, Sites.ReadWrite.All. Phir "Grant admin consent" dabao.',
-      'LegalPro me Tenant ID, Client ID, Client Secret save karo, phir card par "Authorize OAuth" dabake Microsoft login karo.',
+      'Sign in to https://portal.azure.com using your firm’s Microsoft 365 Global Administrator or Application Administrator account.',
+      'Navigate to Microsoft Entra ID > App registrations > + New registration. Enter a name such as "LegalPro M365 Bridge" and select "Accounts in this organizational directory only (Single tenant)".',
+      'Under Redirect URI, choose "Web" and add: http://localhost:5000/api/v1/integrations/oauth/m365/callback (for local dev) and https://<your-backend-domain>/api/v1/integrations/oauth/m365/callback (for production). Click Register.',
+      'From the App Overview page, copy the "Application (client) ID" (Client ID) and "Directory (tenant) ID" (Tenant ID).',
+      'Go to Certificates & secrets > Client secrets > + New client secret. Copy the secret "Value" immediately (Azure hides it after you leave the page).',
+      'Go to API permissions > + Add a permission > Microsoft Graph > Delegated permissions and add: offline_access, User.Read, Mail.Read, Mail.ReadWrite, Calendars.ReadWrite, Files.ReadWrite.All, and Sites.ReadWrite.All. Click "Grant admin consent".',
+      '(Optional for real-time new email alerts) Create a random secret string (min 8 chars) for "Webhook Secret" and ensure your backend PUBLIC_BACKEND_URL uses HTTPS.',
+      'In LegalPro, click "Add Key & Connect", enter Tenant ID, Client ID, Client Secret, and Mailbox Email, then click Save & Connect. Finally, click "Authorize OAuth" on the card and sign in with Microsoft to activate email & calendar sync.',
     ],
   },
   onedrive: {
-    title: 'OneDrive / SharePoint - Credentials kaise nikalein',
+    title: 'OneDrive & SharePoint — How to Obtain & Connect Credentials',
     steps: [
-      'Personal OneDrive ke liye alag key nahi chahiye. Pehle Microsoft 365 card setup karo; wahi login OneDrive ke liye bhi chalta hai.',
-      'SharePoint use karna ho to site ka URL copy karo, jaise https://firmname.sharepoint.com/sites/LegalPractice.',
-      'SharePoint me jis Document Library me files rakhni hain uska naam Library field me daalo.',
-      'Client ID aur Secret wahi daalo jo Microsoft 365 card me use kiye (ya khali chhod do).',
-      'Save karke "Authorize OAuth" dabao.',
+      'Personal OneDrive uses the same Microsoft Entra ID OAuth login as Microsoft 365. Complete the Microsoft 365 & Outlook setup first — no separate keys are required for personal OneDrive (/me/drive).',
+      'In your Azure App Registration (portal.azure.com > Microsoft Entra ID > App registrations), verify your Redirect URI also includes https://<your-backend-domain>/api/v1/integrations/oauth/onedrive/callback and permissions include Files.ReadWrite.All and Sites.ReadWrite.All.',
+      '(Optional — SharePoint only) If storing documents in a SharePoint Online site library, copy your full SharePoint site URL (for example: https://yourfirm.sharepoint.com/sites/LegalPractice) and exact Document Library name (e.g., Documents or Matters-Legal-Vault).',
+      'In LegalPro, click "Add Key & Connect" on this card to enter your SharePoint Site URL and Library (or leave them blank for Personal OneDrive), save, and click "Authorize OAuth" if not already connected via Microsoft 365.',
+      'Once connected, click "Sync Tools" on the card to push a matter’s documents to OneDrive / SharePoint on demand.',
     ],
   },
   dropbox: {
-    title: 'Dropbox - Credentials kaise nikalein',
+    title: 'Dropbox Legal Discovery — How to Obtain & Connect Credentials',
     steps: [
-      'dropbox.com/developers/apps par firm ke Dropbox account se login karo.',
-      'Create app > Scoped access > Full Dropbox. Naam unique rakho, jaise "LegalPro-Heugly".',
-      'Permissions tab me ye tick karo: account_info.read, files.metadata.read, files.content.read, files.content.write, sharing.write. Submit dabao.',
-      'Settings tab > OAuth 2 > Redirect URIs me daalo: http://localhost:5000/api/v1/integrations/oauth/dropbox/callback (production me apna backend domain). Add dabao.',
-      'Settings tab se "App key" aur "App secret" (Show dabake) copy karo.',
-      'LegalPro me App Key aur App Secret save karo. Access Token khali chhod do. Phir "Authorize OAuth" dabao aur Dropbox me Allow karo.',
+      'Sign in to https://www.dropbox.com/developers/apps using your firm’s Dropbox Business administrator account.',
+      'Click "Create app", choose "Scoped access", select "Full Dropbox", enter a unique app name (e.g., "LegalPro-Firm-Discovery"), and click Create app.',
+      'Open the "Permissions" tab and enable: account_info.read, files.metadata.read, files.content.read, files.content.write, and sharing.write. Click Submit to save permissions.',
+      'Open the "Settings" tab, scroll to OAuth 2 > Redirect URIs, and add: http://localhost:5000/api/v1/integrations/oauth/dropbox/callback (local dev) and https://<your-backend-domain>/api/v1/integrations/oauth/dropbox/callback (production).',
+      'On the same Settings page, copy the "App key" and reveal + copy the "App secret".',
+      'In LegalPro, click "Add Key & Connect", enter App Key, App Secret, and Root Folder (leave Access Token empty), then click Save & Connect.',
+      'Click "Authorize OAuth" on the Dropbox card, approve access in the Dropbox popup window, and use "Sync Tools" to upload matter discovery files.',
     ],
   },
   timing: {
-    title: 'Timing - Credentials kaise nikalein',
+    title: 'Timing Time Tracking — How to Obtain & Connect Credentials',
     steps: [
-      'web.timingapp.com par login karo (Timing app ka paid plan chahiye jisme API ho).',
-      'Profile / Settings > Integrations (ya API) section kholo.',
-      'Naya "API token" generate karo aur turant copy karo.',
-      'Team ID Timing Web ke team / organization settings me milta hai.',
-      'LegalPro me Token aur Team ID save karo, phir "Test Connection" dabao.',
+      'Sign in to https://web.timingapp.com using a Timing account on a plan that supports Web API access.',
+      'Navigate to Profile / Settings > Integrations (or API Keys) in Timing Web.',
+      'Generate a new personal or team API Token and copy it immediately.',
+      '(Optional for teams) Copy your Team Identifier from Timing Web team/organization settings.',
+      'In LegalPro, click "Add Key & Connect", paste your API Token and Team ID, and click "Test Connection" then "Save & Connect".',
+      'Once connected, click "Import Now" on the Timing card (or in Suggested Billing) to pull desktop time entries for attorney review — background auto-sync also imports entries every 15 minutes.',
     ],
   },
   cosmolex: {
-    title: 'CosmoLex - Credentials kaise nikalein',
+    title: 'CosmoLex Accounting — Partner API Requirements & Setup',
     steps: [
-      'CosmoLex ka public self-service API key page nahi hai. API access ke liye CosmoLex Partner / Support team se likhit approval lena padta hai.',
-      'CosmoLex support ko email karo aur maango: Partner API documentation, API Base URL, API key, aur Firm Account ID.',
-      'Firm Account ID CosmoLex me Settings > Firm Information me bhi dikhta hai.',
-      'Ye cheezein milne par LegalPro me Firm Account ID, API Key aur API Base URL save karo, phir "Test Connection" dabao.',
-      'Jab tak CosmoLex se URL aur approval nahi aata, ye integration "Blocked" dikhega. Ye normal hai.',
+      'CosmoLex does not provide self-service public API keys. Your firm must request Partner API access and written approval directly from CosmoLex Support / Partner Relations.',
+      'Contact CosmoLex Support and request: (1) Official CosmoLex Partner API documentation/OpenAPI spec, (2) Your authorized Partner API Base URL, (3) Partner API Secret Key, and (4) Firm Account ID.',
+      'You can also locate your Firm Account ID inside CosmoLex under Settings > Firm Information.',
+      'Once approved credentials and Base URL are received, click "Add Key & Connect" in LegalPro, enter Firm Account ID, API Partner Secret Key, and Partner API Base URL, then click "Test Connection" and Save.',
+      'Note: Until official Partner API credentials and Base URL are configured, CosmoLex remains marked Blocked and no unverified API calls are sent. LegalPro strictly preserves CosmoLex as the authoritative financial System of Record.',
     ],
   },
   docusign: {
-    title: 'DocuSign - Credentials kaise nikalein',
+    title: 'DocuSign eSignature — How to Obtain & Connect Credentials',
     steps: [
-      'developers.docusign.com par free developer (demo) account banao. Pehle sandbox me hi test karo.',
-      'Settings > Apps and Keys > Add App and Integration Key. Ye "Integration Key" (Client ID) dega.',
-      'Same page par "Authentication" me Authorization Code Grant chuno aur "Add secret key" se Secret generate karke copy karo.',
-      'Redirect URI me daalo: http://localhost:5000/api/v1/integrations/oauth/docusign/callback.',
-      '"API Account ID" usi Apps and Keys page par upar dikhta hai.',
-      'Connect webhook ke liye Settings > Connect me HMAC key banao aur uska URL: <backend>/api/v1/integrations/webhooks/docusign.',
+      'Create or sign in to a DocuSign Developer (Demo/Sandbox) account at https://developers.docusign.com (always test in Demo/Sandbox before Production).',
+      'Go to Settings > Integrations > Apps and Keys, then click "Add App and Integration Key" to create an Integration Key (Client ID).',
+      'Under Authentication on that app page, choose "Authorization Code Grant", click "+ Add Secret Key", and copy the generated Secret Key.',
+      'Under Additional settings > Redirect URIs, add: http://localhost:5000/api/v1/integrations/oauth/docusign/callback and https://<your-backend-domain>/api/v1/integrations/oauth/docusign/callback.',
+      'Copy your "API Account ID" displayed at the top of the Apps and Keys page.',
+      '(For automated signed-PDF callbacks) Configure DocuSign Connect webhook to POST to https://<your-backend-domain>/api/v1/integrations/webhooks/docusign and copy the HMAC key into LegalPro.',
+      'Save credentials in LegalPro (with Environment set to Developer Sandbox), then click "Authorize OAuth" on the card.',
     ],
   },
   lawpay: {
-    title: 'LawPay / AffiniPay - Credentials kaise nikalein',
+    title: 'LawPay / AffiniPay — How to Obtain & Connect Sandbox Credentials',
     steps: [
-      'LawPay ka account manager ya AffiniPay developer support se sandbox (test) account maango. Live keys abhi mat daalo.',
-      'AffiniPay dashboard > Settings > API Keys se Public Key (pk_test_...) aur Secret Key (sk_test_...) copy karo.',
-      'Merchant ID aur Trust / Operating Account IDs dashboard ke Accounts section me milte hain.',
-      'Webhook secret ke liye dashboard me webhook banao aur URL do: <backend>/api/v1/integrations/webhooks/lawpay.',
+      'Request Sandbox/Test credentials from your LawPay / AffiniPay Account Manager or Developer Support before connecting any live merchant keys (live keys sk_live_* are blocked in sandbox mode).',
+      'In the AffiniPay / LawPay dashboard, go to Settings > API Keys to copy your Sandbox Publishable Key (pk_test_...) and Secret Key (sk_test_...).',
+      'Locate your Merchant ID, IOLTA Trust Account ID, and Operating Account ID under the Accounts section (required to enforce Utah RPC 1.15 Trust vs. Operating separation).',
+      'Configure a webhook in the dashboard pointing to https://<your-backend-domain>/api/v1/integrations/webhooks/lawpay and copy the Webhook Secret.',
+      'In LegalPro, keep Gateway Environment set to "Sandbox / Test Mode", enter your credentials, click "Test Connection", and Save.',
     ],
   },
   twilio: {
-    title: 'Twilio - Credentials kaise nikalein',
+    title: 'Twilio SMS & Voice — How to Obtain & Connect Credentials',
     steps: [
-      'twilio.com/console par login karo (ya free trial account banao).',
-      'Console home par "Account SID" aur "Auth Token" (Show dabake) copy karo.',
-      'Phone Numbers > Buy a number se ek number kharido (SMS aur Voice wala). Ye "Sender Phone Number" hai, format +18015550199.',
-      'Number ki settings me Messaging webhook: <backend>/api/v1/communications/webhooks/twilio/sms aur Voice webhook: .../twilio/voice daalo.',
+      'Sign in to https://console.twilio.com with your firm’s Twilio project account.',
+      'On the Console home dashboard, copy your "Account SID" (starts with AC...) and click Show to copy your "Auth Token".',
+      'Go to Phone Numbers > Manage > Active numbers (or Buy a number) to select an SMS- and Voice-capable phone number in E.164 format (e.g., +18015550199).',
+      'Under that phone number’s configuration in Twilio Console, set Messaging webhook (HTTP POST) to https://<your-backend-domain>/api/v1/communications/webhooks/twilio/sms and Voice webhook (HTTP POST) to https://<your-backend-domain>/api/v1/communications/webhooks/twilio/voice.',
+      'Optionally set Status Callback URL to https://<your-backend-domain>/api/v1/communications/webhooks/twilio/status for delivery & call duration tracking.',
+      'In LegalPro, enter Account SID, Auth Token, and Sender Phone Number, click "Test Connection", and Save.',
     ],
   },
   judicialink: {
-    title: 'JudiciaLink / Utah e-Filing - Credentials kaise nikalein',
+    title: 'JudiciaLink Utah e-Filing — Stage Onboarding Requirements',
     steps: [
-      'Ye public self-service nahi hai. Utah Courts ke approved e-filing provider (EFSP) se onboarding chahiye.',
-      'Provider se maango: API key, firm e-filing ID, aur stage / sandbox URL.',
-      'Pehle sirf Stage / Sandbox environment use karo. Live court filing block rakhi gayi hai.',
+      'Utah Courts e-filing (EFSP / GreenFiling / JudiciaLink) is not self-service and requires formal firm onboarding with a certified Utah Electronic Filing Service Provider.',
+      'Obtain your Firm E-Filing Code, EFSP Stage API Key, and Stage/Sandbox Gateway URL directly from your certified EFSP contact.',
+      'In LegalPro, keep Environment set to "Utah Courts Stage / Sandbox" (production court filings are blocked by policy) and save your stage credentials once issued.',
     ],
   },
 };
@@ -376,7 +385,7 @@ export function ExternalIntegrations() {
 
   const runSyncAction = async (label, fn, needsMatter = false) => {
     if (needsMatter && !syncMatterId) {
-      addToast('Pehle ek matter select karo.', 'warning');
+      addToast('Please select a matter first.', 'warning');
       return;
     }
     setSyncBusy(true);
@@ -562,9 +571,14 @@ export function ExternalIntegrations() {
     e?.preventDefault();
     if (!selectedIntegration) return;
 
-    // Validate required fields
+    // Validate required fields (preserve existing stored password/secret fields when editing non-secret settings)
     const missing = selectedIntegration.fields
-      .filter(f => f.required && !modalForm[f.key]?.trim())
+      .filter(
+        (f) =>
+          f.required &&
+          !(selectedIntegration.hasCredentials && f.type === 'password') &&
+          !modalForm[f.key]?.trim()
+      )
       .map(f => f.label);
 
     if (missing.length > 0) {
@@ -586,12 +600,14 @@ export function ExternalIntegrations() {
       } else {
         addToast(
           saveRes?.message || `${selectedIntegration.name} credentials saved. Live status updated.`,
-          'info'
+          testRes?.status === 'AWAITING_CREDENTIALS' ? 'info' : 'warning'
         );
       }
 
       await loadStatuses();
-      handleCloseModal();
+      if (testRes?.success || testRes?.status === 'AWAITING_CREDENTIALS') {
+        handleCloseModal();
+      }
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || 'Failed to save integration configuration.', 'error');
     } finally {
@@ -812,8 +828,8 @@ export function ExternalIntegrations() {
           isOpen={!!syncToolsId}
           onClose={() => setSyncToolsId(null)}
           maxWidth="max-w-xl"
-          title={`Sync Tools - ${integrations.find((i) => i.id === syncToolsId)?.name || syncToolsId}`}
-          subtitle="Manual sync actions. Background auto-sync bhi chalta rehta hai (har 15 min)."
+          title={`Sync Tools — ${integrations.find((i) => i.id === syncToolsId)?.name || syncToolsId}`}
+          subtitle="Run manual synchronization tasks below. Automated background sync also runs every 15 minutes for connected integrations."
           footer={
             <div className="flex justify-end w-full">
               <Button variant="outline" onClick={() => setSyncToolsId(null)}>Close</Button>
@@ -823,7 +839,7 @@ export function ExternalIntegrations() {
           <div className="space-y-4 py-2 text-sm">
             {['dropbox', 'onedrive', 'cosmolex'].includes(syncToolsId) && (
               <div>
-                <label className="block text-xs font-semibold text-[#06244B] mb-1">Matter select karo</label>
+                <label className="block text-xs font-semibold text-[#06244B] mb-1">Select a Matter</label>
                 <select
                   className="w-full border border-[#D9D6CF] rounded px-2 py-2 text-sm"
                   value={syncMatterId}
@@ -875,7 +891,7 @@ export function ExternalIntegrations() {
               )}
             </div>
 
-            {syncBusy && <p className="text-xs text-[#667085]">Sync chal raha hai...</p>}
+            {syncBusy && <p className="text-xs text-[#667085]">Synchronization in progress...</p>}
             {syncResult && (
               <div className={`p-3 rounded border text-xs ${syncResult.ok ? 'bg-[#287A55]/10 border-[#287A55]/30 text-[#287A55]' : 'bg-[#B42318]/10 border-[#B42318]/30 text-[#B42318]'}`}>
                 <strong className="block mb-1">{syncResult.label}: {syncResult.ok ? 'Done' : 'Failed'}</strong>
@@ -895,11 +911,11 @@ export function ExternalIntegrations() {
           onClose={() => setGuideIntegrationId(null)}
           maxWidth="max-w-2xl"
           title={PROVIDER_GUIDES[guideIntegrationId].title}
-          subtitle="Step-by-step guide. Keys kabhi kisi ke saath share mat karo; sirf yahan LegalPro me daalo."
+          subtitle="Follow these step-by-step instructions to obtain and connect your provider credentials securely. Never share secret keys over chat or email."
           footer={
             <div className="flex justify-end w-full">
               <Button variant="primary" onClick={() => setGuideIntegrationId(null)}>
-                Samajh gaya
+                Close Guide
               </Button>
             </div>
           }
@@ -923,7 +939,8 @@ export function ExternalIntegrations() {
           footer={
             <div className="flex items-center justify-between w-full">
               <div>
-                {['Connected', 'Configured', 'CONFIGURED', 'CONNECTED'].includes(selectedIntegration.status) && (
+                {(selectedIntegration.hasCredentials ||
+                  ['Connected', 'Configured', 'Authorization Required', 'Expired', 'Error', 'CONFIGURED', 'CONNECTED'].includes(selectedIntegration.status)) && (
                   <Button
                     type="button"
                     variant="outline"
