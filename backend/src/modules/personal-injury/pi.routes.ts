@@ -4,14 +4,14 @@
  */
 
 import { Router } from 'express';
-import { requireAuth, requirePermission } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import { PersonalInjuryController } from './pi.controller.js';
 import { signAuthorizationSchema } from './pi.validation.js';
 
 export const piRouter = Router();
 
-piRouter.use(requireAuth);
+piRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 piRouter.get('/matters/:matterId/incident', PersonalInjuryController.getIncident);
 piRouter.post('/matters/:matterId/incident', PersonalInjuryController.saveIncident);

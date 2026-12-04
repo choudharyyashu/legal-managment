@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { TrustController } from './trust.controller.js';
-import { requireAuth, requirePermission, requireAnyPermission } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createTrustDepositSchema,
@@ -10,7 +10,7 @@ import {
 
 export const trustRouter = Router();
 
-trustRouter.use(requireAuth);
+trustRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 trustRouter.get(
   '/ledgers',

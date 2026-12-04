@@ -71,6 +71,21 @@ userRouter.patch(
   UserController.adminSetPassword
 );
 
+// Single-use invitation generation & revocation (super_admin role & permission required)
+userRouter.post(
+  '/:id/invitations',
+  requireRole(['super_admin']),
+  requirePermission('users:manage'),
+  UserController.createInvitation
+);
+
+userRouter.post(
+  '/invitations/:invitationId/revoke',
+  requireRole(['super_admin']),
+  requirePermission('users:manage'),
+  UserController.revokeInvitation
+);
+
 userRouter.delete(
   '/:id',
   requirePermission('users:manage'),

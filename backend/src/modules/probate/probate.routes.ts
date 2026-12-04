@@ -5,12 +5,12 @@
 
 import { Router } from 'express';
 import { ProbateController } from './probate.controller.js';
-import { requireAuth } from '../../middleware/auth.js';
+import { requireAuth, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 
 export const probateRouter = Router();
 
 // Enforce authentication
-probateRouter.use(requireAuth);
+probateRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 probateRouter.get('/matter/:matterId', ProbateController.getProbateCase);
 probateRouter.post('/matter/:matterId', ProbateController.saveProbateCase);

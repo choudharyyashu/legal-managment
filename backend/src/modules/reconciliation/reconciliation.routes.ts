@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { ReconciliationController } from './reconciliation.controller.js';
-import { requireAuth, requireAnyPermission } from '../../middleware/auth.js';
+import { requireAuth, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   liveReconciliationQuerySchema,
@@ -12,7 +12,7 @@ import {
 
 export const reconciliationRouter = Router();
 
-reconciliationRouter.use(requireAuth);
+reconciliationRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 // =========================================================================
 // TRUST THREE-WAY RECONCILIATION ROUTES (ACCOUNT 2100 / 1020 / SUB-LEDGERS)

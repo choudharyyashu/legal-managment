@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { AutomationController } from './automation.controller.js';
-import { requireAuth, requirePermission } from '../../../middleware/auth.js';
+import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../../middleware/auth.js';
 
 export const automationRouter = Router();
 
-automationRouter.use(requireAuth);
+automationRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 automationRouter.get(
   '/summary',

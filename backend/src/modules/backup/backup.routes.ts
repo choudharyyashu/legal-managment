@@ -5,12 +5,12 @@
 
 import { Router } from 'express';
 import { BackupController } from './backup.controller.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireAuth, requireRole, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 
 export const backupRouter = Router();
 
 // Requires authentication and Super Admin / Managing Partner privilege
-backupRouter.use(requireAuth);
+backupRouter.use(requireAuth, blockDemoFirmDataAccess);
 backupRouter.use(requireRole(['super_admin', 'supervisor']));
 
 backupRouter.get('/status', BackupController.getStatus);

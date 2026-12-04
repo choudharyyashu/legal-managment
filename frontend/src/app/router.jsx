@@ -5,6 +5,7 @@ import { RoleRoute } from '../components/layout/RoleRoute';
 
 // Authentication
 import { Login } from '../features/auth/pages/Login';
+import { AcceptInvitation } from '../features/auth/pages/AcceptInvitation';
 
 // Module 1: Dashboard
 import { Dashboard } from '../features/dashboard/pages/Dashboard';
@@ -117,6 +118,10 @@ export const router = createBrowserRouter([
   {
     path: '/login',
     element: <Login />,
+  },
+  {
+    path: '/accept-invitation',
+    element: <AcceptInvitation />,
   },
   // Separate Public Client Portal Standalone Routes
   {

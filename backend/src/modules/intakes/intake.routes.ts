@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { IntakeController } from './intake.controller.js';
-import { requireAuth, requirePermission } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createIntakeSchema,
@@ -14,7 +14,7 @@ import {
 
 export const intakeRouter = Router();
 
-intakeRouter.use(requireAuth);
+intakeRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 intakeRouter.get(
   '/',

@@ -5,12 +5,12 @@
 
 import { Router } from 'express';
 import { LitigationController } from './litigation.controller.js';
-import { requireAuth } from '../../middleware/auth.js';
+import { requireAuth, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 
 export const litigationRouter = Router();
 
 // Enforce authentication on all litigation endpoints
-litigationRouter.use(requireAuth);
+litigationRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 // Case Overview & Record
 litigationRouter.get('/matter/:matterId', LitigationController.getLitigationCase);

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { DraftController } from './draft.controller.js';
 import { RegenerationController } from '../regeneration/regeneration.controller.js';
-import { requireAuth, requirePermission } from '../../../middleware/auth.js';
+import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../../middleware/auth.js';
 import { validateRequest } from '../../../middleware/validate.js';
 import {
   validateDraftInputSchema,
@@ -16,7 +16,7 @@ import {
 export const draftRouter = Router();
 
 // Authentication required for all document generation and draft endpoints
-draftRouter.use(requireAuth);
+draftRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 // 1. Validation of generation prerequisites and missing information warnings
 draftRouter.post(

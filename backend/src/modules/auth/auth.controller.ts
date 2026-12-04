@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { AuthService } from './auth.service.js';
 import { TokenService } from './token.service.js';
+import { InvitationService } from './invitation.service.js';
 import { AuthenticatedRequest } from './auth.types.js';
 import { config } from '../../config/env.js';
 
@@ -142,6 +143,34 @@ export class AuthController {
         userAgent: req.get('user-agent'),
       });
 
+      res.status(200).json({
+        success: true,
+        message: result.message,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async validateInvitation(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const token = String(req.query.token || '');
+      const result = await InvitationService.validateInvitation(token);
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async acceptInvitation(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await InvitationService.acceptInvitation(req.body.token, req.body.newPassword, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
       res.status(200).json({
         success: true,
         message: result.message,

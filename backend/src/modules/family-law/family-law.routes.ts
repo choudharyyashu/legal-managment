@@ -5,12 +5,12 @@
 
 import { Router } from 'express';
 import { FamilyLawController } from './family-law.controller.js';
-import { requireAuth } from '../../middleware/auth.js';
+import { requireAuth, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 
 export const familyLawRouter = Router();
 
 // Enforce authentication
-familyLawRouter.use(requireAuth);
+familyLawRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 familyLawRouter.get('/matter/:matterId', FamilyLawController.getFamilyLawCase);
 familyLawRouter.post('/matter/:matterId', FamilyLawController.saveFamilyLawCase);

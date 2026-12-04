@@ -4,7 +4,7 @@
  */
 
 import { Router } from 'express';
-import { requireAuth, requireAnyPermission } from '../../middleware/auth.js';
+import { requireAuth, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { CommunicationController } from './communication.controller.js';
 
 export const communicationRouter = Router();
@@ -13,7 +13,7 @@ export const communicationRouter = Router();
 communicationRouter.post('/webhooks/twilio/sms', CommunicationController.twilioSmsWebhook);
 communicationRouter.post('/webhooks/twilio/voice', CommunicationController.twilioVoiceWebhook);
 
-communicationRouter.use(requireAuth);
+communicationRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 // 1. Core communication retrieval & creation
 communicationRouter.get('/', CommunicationController.getCommunications);

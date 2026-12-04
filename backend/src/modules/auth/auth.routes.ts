@@ -8,6 +8,7 @@ import {
   refreshTokenSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
+  acceptInvitationSchema,
 } from './auth.validation.js';
 
 export const authRouter = Router();
@@ -42,6 +43,21 @@ const forgotPasswordLimiter = rateLimit({
   },
 });
 
+// Single-use invitation limiter: max 10 attempts per 15 minutes per IP
+export const invitationRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: {
+      code: 'TOO_MANY_REQUESTS',
+      message: 'Too many invitation attempts from this IP address. Please try again later.',
+    },
+  },
+});
+
 // Authentication Endpoints
 authRouter.post('/login', loginRateLimiter, validateRequest({ body: loginSchema }), AuthController.login);
 authRouter.post('/refresh', validateRequest({ body: refreshTokenSchema }), AuthController.refresh);
@@ -58,5 +74,12 @@ authRouter.post(
   forgotPasswordLimiter,
   validateRequest({ body: resetPasswordSchema }),
   AuthController.resetPassword
+);
+authRouter.get('/invitations/validate', invitationRateLimiter, AuthController.validateInvitation);
+authRouter.post(
+  '/invitations/accept',
+  invitationRateLimiter,
+  validateRequest({ body: acceptInvitationSchema }),
+  AuthController.acceptInvitation
 );
 

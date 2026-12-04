@@ -5,12 +5,12 @@
 
 import { Router } from 'express';
 import { ImmigrationController } from './immigration.controller.js';
-import { requireAuth } from '../../middleware/auth.js';
+import { requireAuth, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 
 export const immigrationRouter = Router();
 
 // Enforce authentication
-immigrationRouter.use(requireAuth);
+immigrationRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 immigrationRouter.get('/matter/:matterId', ImmigrationController.getImmigrationCase);
 immigrationRouter.post('/matter/:matterId', ImmigrationController.saveImmigrationCase);

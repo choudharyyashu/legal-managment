@@ -5,12 +5,12 @@
 
 import { Router } from 'express';
 import { CriminalController } from './criminal.controller.js';
-import { requireAuth } from '../../middleware/auth.js';
+import { requireAuth, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 
 export const criminalRouter = Router();
 
 // Enforce authentication
-criminalRouter.use(requireAuth);
+criminalRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 criminalRouter.get('/matter/:matterId', CriminalController.getCriminalCase);
 criminalRouter.post('/matter/:matterId', CriminalController.saveCriminalCase);

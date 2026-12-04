@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { TimeController } from './time.controller.js';
-import { requireAuth, requirePermission, requireAnyPermission } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createTimeEntrySchema,
@@ -15,7 +15,7 @@ import {
 
 export const timeRouter = Router();
 
-timeRouter.use(requireAuth);
+timeRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 timeRouter.get(
   '/entries',

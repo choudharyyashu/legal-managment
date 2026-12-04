@@ -5,12 +5,12 @@
 
 import { Router } from 'express';
 import { BankruptcyController } from './bankruptcy.controller.js';
-import { requireAuth } from '../../middleware/auth.js';
+import { requireAuth, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 
 export const bankruptcyRouter = Router();
 
 // Enforce authentication
-bankruptcyRouter.use(requireAuth);
+bankruptcyRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 bankruptcyRouter.get('/matter/:matterId', BankruptcyController.getBankruptcyCase);
 bankruptcyRouter.post('/matter/:matterId', BankruptcyController.saveBankruptcyCase);

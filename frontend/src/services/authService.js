@@ -58,5 +58,14 @@ export const authService = {
   hasToken() {
     return Boolean(tokenStorage.get());
   },
+
+  async validateInvitation(token) {
+    const res = await apiClient.get(`/auth/invitations/validate?token=${encodeURIComponent(token || '')}`);
+    return res?.data;
+  },
+
+  async acceptInvitation(token, newPassword) {
+    return apiClient.post('/auth/invitations/accept', { token, newPassword });
+  },
 };
 

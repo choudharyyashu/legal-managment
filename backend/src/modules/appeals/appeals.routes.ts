@@ -5,12 +5,12 @@
 
 import { Router } from 'express';
 import { AppealsController } from './appeals.controller.js';
-import { requireAuth } from '../../middleware/auth.js';
+import { requireAuth, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 
 export const appealsRouter = Router();
 
 // Enforce authentication
-appealsRouter.use(requireAuth);
+appealsRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 appealsRouter.get('/matter/:matterId', AppealsController.getAppealsCase);
 appealsRouter.post('/matter/:matterId', AppealsController.saveAppealsCase);

@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import { TemplateController } from './template.controller.js';
-import { requireAuth, requirePermission } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createTemplateSchema,
@@ -30,7 +30,7 @@ const optionalMultipartTemplate = (req: Request, res: Response, next: NextFuncti
 export const templateRouter = Router();
 
 // Enforce authentication across all template registry endpoints
-templateRouter.use(requireAuth);
+templateRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 // -----------------------------------------------------------------------------
 // 0. Field Dictionary for Document Field Mapping UI

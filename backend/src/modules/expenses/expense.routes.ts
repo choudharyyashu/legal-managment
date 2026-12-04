@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { ExpenseController } from './expense.controller.js';
-import { requireAuth, requirePermission } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createExpenseSchema,
@@ -10,7 +10,7 @@ import {
 
 export const expenseRouter = Router();
 
-expenseRouter.use(requireAuth);
+expenseRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 expenseRouter.get(
   '/',
