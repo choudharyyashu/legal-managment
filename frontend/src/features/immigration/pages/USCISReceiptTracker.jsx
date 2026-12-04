@@ -1,84 +1,295 @@
-import React, { useState } from 'react';
-import { Search, Globe, RefreshCw, CheckCircle, Clock, AlertTriangle, FileText, ChevronRight } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Search, RefreshCw, CheckCircle, Clock, FileText, Plus } from 'lucide-react';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { useToast } from '../../../components/ui/Toast';
+import { useMatters } from '../../../context/MatterContext';
+import { immigrationService } from '../../../services/immigrationService';
 
 export function USCISReceiptTracker() {
-  const [receiptNumber, setReceiptNumber] = useState('');
-  const [activeTracking, setActiveTracking] = useState(null);
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const { matters = [] } = useMatters();
   const { addToast } = useToast();
+  const [receiptNumber, setReceiptNumber] = useState('');
+  const [receipts, setReceipts] = useState([]);
+  const [activeTracking, setActiveTracking] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [newMatterId, setNewMatterId] = useState('');
+  const [newReceiptNum, setNewReceiptNum] = useState('');
+  const [newFormType, setNewFormType] = useState('I-130');
+  const [newCenter, setNewCenter] = useState('National Benefits Center (IOE)');
+  const [newFilingDate, setNewFilingDate] = useState(new Date().toISOString().split('T')[0]);
+  const [savingNew, setSavingNew] = useState(false);
+
+  const immigrationMatters = matters.filter((m) =>
+    (m.practiceAreaName || m.practiceArea || '').toLowerCase().includes('immigration')
+  );
+
+  const loadAllReceipts = useCallback(async () => {
+    const targets = immigrationMatters.length > 0 ? immigrationMatters : [];
+    if (targets.length === 0) {
+      setReceipts([]);
+      return;
+    }
+    setLoading(true);
+    try {
+      const gathered = [];
+      for (const m of targets) {
+        const [immCase, matterReceipts] = await Promise.all([
+          immigrationService.getImmigrationCase(m.id).catch(() => null),
+          immigrationService.getReceipts(m.id).catch(() => []),
+        ]);
+        const list = Array.isArray(matterReceipts) ? matterReceipts : [];
+        list.forEach((rec) => {
+          gathered.push({
+            ...rec,
+            matterId: m.id,
+            matterTitle: m.title,
+            matterNumber: m.matterNumber,
+            beneficiaryName: immCase?.beneficiaryName || m.clientName || 'Beneficiary',
+            alienNumber: immCase?.alienRegistrationNum || 'Not on file',
+            petitionerName: m.clientName || 'Petitioner',
+            category: immCase?.visaCategory || 'Immigration Matter',
+            assignedAttorneyName: m.assignedAttorneyName || m.leadAttorneyName || 'Assigned Counsel',
+          });
+        });
+      }
+      setReceipts(gathered);
+      setActiveTracking((prev) => {
+        if (!prev) return gathered[0] || null;
+        return gathered.find((r) => r.receiptNumber === prev.receiptNumber) || gathered[0] || null;
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [immigrationMatters.length]);
+
+  useEffect(() => {
+    loadAllReceipts();
+  }, [loadAllReceipts]);
+
+  useEffect(() => {
+    if (immigrationMatters.length > 0 && !newMatterId) {
+      setNewMatterId(immigrationMatters[0].id);
+    }
+  }, [immigrationMatters, newMatterId]);
 
   const handleLookup = (e) => {
     e.preventDefault();
-    if (!receiptNumber.trim()) {
-      addToast('Please enter a 13-character USCIS receipt number (e.g. LIN2690150234).', 'error');
+    const q = receiptNumber.trim().replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    if (!q) {
+      addToast('Please enter a 13-character USCIS receipt number (e.g. IOE9821401928).', 'error');
       return;
     }
-    addToast(`Receipt "${receiptNumber}" queried. Live USCIS Case Status Online webhook integration is awaiting backend deployment.`, 'info');
+    const found = receipts.find(
+      (r) => String(r.receiptNumber || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase() === q
+    );
+    if (found) {
+      setActiveTracking(found);
+      addToast(`Loaded live database record for USCIS receipt ${found.receiptNumber}.`, 'success');
+    } else {
+      addToast(`Receipt "${q}" is not yet logged in any active immigration matter. You can add it below.`, 'info');
+    }
   };
 
-  const handleSimulateRefresh = () => {
+  const handleRefresh = async () => {
+    if (!activeTracking?.matterId) return;
     setIsRefreshing(true);
-    setTimeout(() => {
+    try {
+      await loadAllReceipts();
+      addToast(`Synced live receipt record ${activeTracking.receiptNumber} from database.`, 'success');
+    } catch {
+      addToast('Failed to refresh USCIS receipt from database.', 'error');
+    } finally {
       setIsRefreshing(false);
-      addToast('USCIS Case Status Online polling complete. Milestone up to date.', 'success');
-    }, 800);
+    }
   };
 
-  const milestones = [
-    { id: 1, title: 'Case Received & Notice Issued', desc: 'Form I-797C Notice of Action dispatched to counsel.', date: activeTracking?.filingDate || '2025-09-02' },
-    { id: 2, title: 'Biometrics Scheduled & Completed', desc: 'Code 3 biometrics taken at Salt Lake City Application Support Center.', date: '2025-10-15' },
-    { id: 3, title: 'Request for Evidence (RFE) / Review', desc: 'Under active supervisory officer review.', date: 'Current Stage' },
-    { id: 4, title: 'Final Adjudication & Card Production', desc: 'Notice of approval and legal permanent resident card issuance.', date: 'Pending' },
-  ];
+  const handleCreateReceipt = async (e) => {
+    e.preventDefault();
+    if (!newMatterId || !newReceiptNum.trim()) {
+      addToast('Select an immigration matter and enter the USCIS receipt number.', 'error');
+      return;
+    }
+    setSavingNew(true);
+    try {
+      const created = await immigrationService.createReceipt(newMatterId, {
+        receiptNumber: newReceiptNum.trim().toUpperCase(),
+        formType: newFormType,
+        serviceCenter: newCenter,
+        filingDate: newFilingDate,
+        currentStatus: 'Case Was Received',
+      });
+      await loadAllReceipts();
+      if (created?.receiptNumber) {
+        setReceiptNumber(created.receiptNumber);
+      }
+      setNewReceiptNum('');
+      setIsAddOpen(false);
+      addToast(`USCIS receipt ${created?.receiptNumber || newReceiptNum} saved to matter database.`, 'success');
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'Failed to save USCIS receipt.', 'error');
+    } finally {
+      setSavingNew(false);
+    }
+  };
+
+  const formatDt = (val) => (val ? new Date(val).toISOString().split('T')[0] : 'Pending');
+
+  const milestones = activeTracking
+    ? [
+        {
+          id: 1,
+          title: 'Case Received (Form I-797C)',
+          desc: `Form ${activeTracking.formType} filed at ${activeTracking.serviceCenter || 'USCIS'}.`,
+          date: formatDt(activeTracking.filingDate),
+          done: Boolean(activeTracking.filingDate),
+        },
+        {
+          id: 2,
+          title: 'Biometrics Appointment',
+          desc: activeTracking.biometricsDate ? 'Biometrics date recorded on docket.' : 'Awaiting ASC biometrics appointment notice.',
+          date: formatDt(activeTracking.biometricsDate),
+          done: Boolean(activeTracking.biometricsDate),
+        },
+        {
+          id: 3,
+          title: 'Interview / RFE Review',
+          desc: activeTracking.rfeDueDate
+            ? `RFE response due ${formatDt(activeTracking.rfeDueDate)}.`
+            : activeTracking.interviewDate
+            ? `Interview scheduled for ${formatDt(activeTracking.interviewDate)}.`
+            : 'Under USCIS adjudication / review.',
+          date: formatDt(activeTracking.interviewDate || activeTracking.rfeDueDate),
+          done: Boolean(activeTracking.interviewDate),
+        },
+        {
+          id: 4,
+          title: 'Final Decision',
+          desc: activeTracking.currentStatus || 'Pending final USCIS decision.',
+          date: formatDt(activeTracking.decisionDate),
+          done: Boolean(activeTracking.decisionDate),
+        },
+      ]
+    : [];
 
   return (
     <div className="space-y-6">
-      <div className="bg-amber-50 border border-amber-200 p-3 rounded-lg flex items-center justify-between text-xs text-amber-900">
-        <div className="flex items-center gap-2">
-          <Globe className="w-4 h-4 text-amber-700 shrink-0" />
-          <span>
-            <strong>[SIMULATED USCIS TRACKER]:</strong> 13-character USCIS receipt lookup. In production, this maps to the USCIS Case Status Online webhook bridge.
-          </span>
-        </div>
-        <span className="bg-amber-200 text-amber-900 font-bold px-2 py-0.5 rounded text-[10px]">
-          CASE STATUS TRACKER
-        </span>
-      </div>
-
       <PageHeader
         title="USCIS 13-Character Receipt Tracker"
-        subtitle="Live milestone progress tracker for LIN, WAC, EAC, SRC, and IOE service center filings."
+        subtitle="Live database tracking for LIN, WAC, EAC, SRC, and IOE filings linked to active Immigration matters."
         breadcrumbs={[
           { label: 'Clients & Matters', to: '/matters' },
           { label: 'Immigration', to: '/immigration/cases' },
           { label: 'Receipt Tracker' }
         ]}
+        actions={
+          <Button size="sm" variant="primary" icon={Plus} onClick={() => setIsAddOpen((v) => !v)}>
+            Log USCIS Receipt
+          </Button>
+        }
       />
+
+      {isAddOpen && (
+        <form onSubmit={handleCreateReceipt} className="bg-white p-4 rounded-lg border border-[#06244B]/30 shadow-sm max-w-2xl space-y-3 text-xs">
+          <div className="font-bold text-[#06244B]">Record Live USCIS Receipt in Matter Database</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold mb-1">Immigration Matter</label>
+              <select
+                value={newMatterId}
+                onChange={(e) => setNewMatterId(e.target.value)}
+                className="w-full p-2 border border-[#D9D6CF] rounded bg-white"
+                required
+              >
+                <option value="">Select matter...</option>
+                {immigrationMatters.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.matterNumber} — {m.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Input
+              label="Receipt Number (13 chars)"
+              value={newReceiptNum}
+              onChange={(e) => setNewReceiptNum(e.target.value)}
+              placeholder="e.g. IOE9821401928"
+              required
+            />
+            <Input
+              label="Form Type"
+              value={newFormType}
+              onChange={(e) => setNewFormType(e.target.value)}
+              placeholder="I-130, I-485, I-765..."
+              required
+            />
+            <Input
+              label="Filing Date"
+              type="date"
+              value={newFilingDate}
+              onChange={(e) => setNewFilingDate(e.target.value)}
+              required
+            />
+          </div>
+          <Input
+            label="Service Center"
+            value={newCenter}
+            onChange={(e) => setNewCenter(e.target.value)}
+          />
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="outline" type="button" onClick={() => setIsAddOpen(false)}>
+              Cancel
+            </Button>
+            <Button size="sm" variant="primary" type="submit" disabled={savingNew}>
+              {savingNew ? 'Saving...' : 'Save Receipt Record'}
+            </Button>
+          </div>
+        </form>
+      )}
 
       {/* Search Bar Container */}
       <div className="bg-white p-5 rounded-lg border border-[#D9D6CF] shadow-sm max-w-2xl">
         <form onSubmit={handleLookup} className="flex flex-col sm:flex-row gap-3 sm:items-end">
           <div className="flex-1">
             <Input
-              label="USCIS 13-Character Receipt Number"
+              label="Search Stored USCIS Receipt Number"
               value={receiptNumber}
               onChange={(e) => setReceiptNumber(e.target.value)}
-              placeholder="e.g. LIN-26-901-50234, SRC-26-902-88190"
+              placeholder="e.g. IOE9821401928, LIN2690150234"
               required
             />
           </div>
           <Button type="submit" variant="primary" icon={Search}>
-            Track Receipt
+            Find Receipt
           </Button>
         </form>
 
         <div className="flex flex-wrap items-center gap-1.5 mt-3 pt-3 border-t border-slate-100">
-          <span className="text-[10px] uppercase font-bold text-[#667085] mr-1">Receipt Format:</span>
-          <span className="text-[11px] font-mono text-[#667085]">3 letters (LIN, WAC, EAC, SRC, IOE) followed by 10 digits</span>
+          <span className="text-[10px] uppercase font-bold text-[#667085] mr-1">Tracked DB Receipts ({receipts.length}):</span>
+          {loading ? (
+            <span className="text-[11px] text-[#667085]">Loading...</span>
+          ) : receipts.length === 0 ? (
+            <span className="text-[11px] text-[#667085]">No USCIS receipt numbers logged yet.</span>
+          ) : (
+            receipts.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => { setReceiptNumber(r.receiptNumber); setActiveTracking(r); }}
+                className={`text-[11px] font-mono px-2 py-0.5 rounded border ${
+                  activeTracking?.id === r.id
+                    ? 'bg-[#06244B] text-white border-[#06244B]'
+                    : 'bg-slate-50 text-[#06244B] border-[#D9D6CF] hover:bg-[#F5F0E5]'
+                }`}
+              >
+                {r.receiptNumber} ({r.formType})
+              </button>
+            ))
+          )}
         </div>
       </div>
 
@@ -92,21 +303,21 @@ export function USCISReceiptTracker() {
                   {activeTracking.receiptNumber}
                 </span>
                 <span className="text-xs bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded border border-emerald-300">
-                  Active in Processing Queue
+                  {activeTracking.currentStatus}
                 </span>
               </div>
               <span className="text-xs text-[#667085] block mt-0.5">
-                Service Center: <strong>{activeTracking.serviceCenter}</strong>
+                Form <strong>{activeTracking.formType}</strong> • Service Center: <strong>{activeTracking.serviceCenter || 'USCIS'}</strong> • Matter: <strong>{activeTracking.matterNumber}</strong>
               </span>
             </div>
             <Button
               size="sm"
               variant="outline"
               icon={RefreshCw}
-              onClick={handleSimulateRefresh}
+              onClick={handleRefresh}
               disabled={isRefreshing}
             >
-              {isRefreshing ? 'Polling USCIS...' : 'Refresh Status'}
+              {isRefreshing ? 'Refreshing...' : 'Refresh from DB'}
             </Button>
           </div>
 
@@ -125,46 +336,33 @@ export function USCISReceiptTracker() {
               <div>
                 <span className="text-[#667085] font-bold block uppercase text-[10px]">Responsible Firm Counsel:</span>
                 <span className="font-bold text-sm text-[#06244B] block">{activeTracking.assignedAttorneyName}</span>
-                <span className="text-[11px] text-[#667085]">Paralegal: {activeTracking.assignedParalegalName}</span>
+                <span className="text-[11px] text-[#667085] flex items-center gap-1"><FileText className="w-3 h-3" /> {activeTracking.matterTitle}</span>
               </div>
             </div>
 
-            {/* 4-Stage Milestone Stepper */}
             <div>
               <span className="font-bold text-xs uppercase text-[#06244B] block mb-3">
-                Adjudication Milestone Timeline:
+                Adjudication Milestone Timeline (Live Matter Record):
               </span>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                {milestones.map((m, idx) => {
-                  const isCurrent = idx === 1; // stage 2 active
-                  const isDone = idx < 1;
-                  return (
-                    <div
-                      key={m.id}
-                      className={`p-3 rounded-lg border text-xs space-y-1 relative ${
-                        isCurrent
-                          ? 'border-[#A4432B] bg-orange-50/40 shadow-sm ring-1 ring-[#A4432B]'
-                          : isDone
-                          ? 'border-emerald-300 bg-emerald-50/40'
-                          : 'border-[#D9D6CF] bg-slate-50'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[10px] uppercase text-[#667085]">
-                          Milestone {m.id}
-                        </span>
-                        {isDone ? (
-                          <CheckCircle className="w-4 h-4 text-emerald-600" />
-                        ) : isCurrent ? (
-                          <Clock className="w-4 h-4 text-[#A4432B] animate-pulse" />
-                        ) : null}
-                      </div>
-                      <div className="font-bold text-sm text-[#06244B]">{m.title}</div>
-                      <div className="text-[11px] text-[#667085] leading-relaxed">{m.desc}</div>
-                      <div className="text-[10px] font-semibold text-[#06244B] pt-1">{m.date}</div>
+                {milestones.map((m) => (
+                  <div
+                    key={m.id}
+                    className={`p-3 rounded-lg border text-xs space-y-1 relative ${
+                      m.done ? 'border-emerald-300 bg-emerald-50/40' : 'border-[#D9D6CF] bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[10px] uppercase text-[#667085]">
+                        Milestone {m.id}
+                      </span>
+                      {m.done ? <CheckCircle className="w-4 h-4 text-emerald-600" /> : <Clock className="w-4 h-4 text-[#667085]" />}
                     </div>
-                  );
-                })}
+                    <div className="font-bold text-sm text-[#06244B]">{m.title}</div>
+                    <div className="text-[11px] text-[#667085] leading-relaxed">{m.desc}</div>
+                    <div className="text-[10px] font-semibold text-[#06244B] pt-1">{m.date}</div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>

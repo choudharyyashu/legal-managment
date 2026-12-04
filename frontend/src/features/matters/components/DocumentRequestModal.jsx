@@ -1,103 +1,149 @@
-import React, { useState } from 'react';
-import {
-  FileText,
-  Upload,
-  CheckCircle2,
-  Clock,
-  AlertCircle,
-  Plus,
-  Send,
-  Eye,
-  FileCheck
-} from 'lucide-react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Upload, CheckCircle2, Plus, FileCheck } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
+import { taskService } from '../../../services/taskService';
+import { documentService } from '../../../services/documentService';
 
 export function DocumentRequestModal({
   isOpen,
   onClose,
+  matterId,
+  clientId,
   matterTitle = 'Selected Matter',
-  clientName = 'Client'
+  clientName = 'Client',
 }) {
   const { addToast } = useToast();
-
-  const [requests, setRequests] = useState([
-    {
-      id: 'req-1',
-      title: 'Executed Commercial Hauling Agreement (2024-2025)',
-      category: 'Contracts & Exhibits',
-      dueDate: '2026-11-15',
-      status: 'Approved',
-      uploadedFile: 'Hauling_Agreement_Executed_Signed.pdf',
-    },
-    {
-      id: 'req-2',
-      title: 'Carrier Refrigeration Telematics Log (Trip #UT-9941)',
-      category: 'Evidence & Exhibits',
-      dueDate: '2026-11-20',
-      status: 'Uploaded',
-      uploadedFile: 'ThermoKing_Sensor_Logs_Raw.csv',
-    },
-    {
-      id: 'req-3',
-      title: 'Itemized Loss of Spoilage Inventory Invoices',
-      category: 'Damages Documentation',
-      dueDate: '2026-11-22',
-      status: 'Requested',
-      uploadedFile: null,
-    },
-    {
-      id: 'req-4',
-      title: 'Certified Translation of Foreign Inspection Certificate',
-      category: 'Statutory Certificates',
-      dueDate: '2026-11-28',
-      status: 'Requested',
-      uploadedFile: null,
-    },
-  ]);
-
+  const [requests, setRequests] = useState([]);
+  const [loading, setLoading] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
-  const [newCategory, setNewCategory] = useState('Evidence & Exhibits');
-  const [newDue, setNewDue] = useState('2026-11-30');
+  const [newDue, setNewDue] = useState(new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]);
+  const [submitting, setSubmitting] = useState(false);
+  const [uploadTargetId, setUploadTargetId] = useState(null);
+  const fileInputRef = useRef(null);
 
-  const handleCreateRequest = (e) => {
+  const loadRequests = useCallback(async () => {
+    if (!matterId) {
+      setRequests([]);
+      return;
+    }
+    setLoading(true);
+    try {
+      const [taskRes, docsRes] = await Promise.all([
+        taskService.getTasks({ matterId, limit: 100 }),
+        documentService.getDocuments({ matterId }),
+      ]);
+      const docs = Array.isArray(docsRes) ? docsRes : [];
+      const docTasks = (taskRes?.tasks || []).filter(
+        (t) =>
+          (t.category || '').toLowerCase().includes('document request') ||
+          String(t.description || '').includes('[DOC_REQ]')
+      );
+
+      setRequests(
+        docTasks.map((t) => {
+          const matchedDoc = docs.find(
+            (d) =>
+              d.title?.toLowerCase() === t.title?.toLowerCase() ||
+              String(t.description || '').includes(`[DOC:${d.id}]`)
+          );
+          const status =
+            t.status === 'Completed'
+              ? 'Approved'
+              : matchedDoc
+              ? 'Uploaded'
+              : 'Requested';
+          return {
+            id: t.id,
+            title: t.title,
+            category: t.category || 'Client Document Request',
+            dueDate: t.dueDate ? new Date(t.dueDate).toISOString().split('T')[0] : 'Open',
+            status,
+            uploadedFile: matchedDoc?.versions?.[0]?.fileName || matchedDoc?.title || null,
+            documentId: matchedDoc?.id || null,
+          };
+        })
+      );
+    } catch (err) {
+      addToast(err?.message || 'Failed to load document requests from server.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [matterId, addToast]);
+
+  useEffect(() => {
+    if (isOpen) loadRequests();
+  }, [isOpen, loadRequests]);
+
+  const handleCreateRequest = async (e) => {
     e.preventDefault();
-    if (!newTitle.trim()) return;
-
-    const newReq = {
-      id: `req-${Date.now()}`,
-      title: newTitle.trim(),
-      category: newCategory,
-      dueDate: newDue,
-      status: 'Requested',
-      uploadedFile: null,
-    };
-
-    setRequests([newReq, ...requests]);
-    setNewTitle('');
-    setIsAddOpen(false);
-    addToast(`Document request "${newReq.title}" dispatched to client portal.`, 'success');
+    if (!newTitle.trim() || !matterId) return;
+    setSubmitting(true);
+    try {
+      await taskService.createTask({
+        matterId,
+        title: newTitle.trim(),
+        description: `[DOC_REQ] Requested for client submission (${clientName}).`,
+        priority: 'Medium',
+        dueDate: newDue,
+      });
+      await loadRequests();
+      setNewTitle('');
+      setIsAddOpen(false);
+      addToast('Client document request saved to database and visible to matter team.', 'success');
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'Failed to create document request.', 'error');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleSimulateUpload = (reqId) => {
-    setRequests(prev => prev.map(r => {
-      if (r.id === reqId) {
-        return {
-          ...r,
-          status: 'Uploaded',
-          uploadedFile: `${r.title.slice(0, 25).replace(/\s+/g, '_')}_Upload.pdf`,
-        };
+  const triggerUpload = (reqId) => {
+    setUploadTargetId(reqId);
+    fileInputRef.current?.click();
+  };
+
+  const handleRealFileSelected = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !uploadTargetId || !matterId) return;
+    const reqItem = requests.find((r) => r.id === uploadTargetId);
+    if (!reqItem) return;
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('matterId', matterId);
+      if (clientId) formData.append('clientId', clientId);
+      formData.append('title', reqItem.title);
+      formData.append('category', 'Client Submission');
+
+      const uploaded = await documentService.uploadNewDocument(formData);
+      if (uploaded?.document?.id) {
+        await taskService.updateTask(reqItem.id, {
+          description: `[DOC_REQ] [DOC:${uploaded.document.id}] File uploaded (${file.name}).`,
+          status: 'In Progress',
+        });
       }
-      return r;
-    }));
-    addToast('Client simulated file upload received and queued for attorney review.', 'info');
+      await loadRequests();
+      addToast(`Uploaded "${file.name}" to encrypted vault and linked to request.`, 'success');
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'File upload failed.', 'error');
+    } finally {
+      setUploadTargetId(null);
+    }
   };
 
-  const handleApprove = (reqId) => {
-    setRequests(prev => prev.map(r => r.id === reqId ? { ...r, status: 'Approved' } : r));
-    addToast('Document approved and filed to litigation exhibits.', 'success');
+  const handleApprove = async (reqId) => {
+    try {
+      await taskService.updateTaskStatus(reqId, 'Completed');
+      await loadRequests();
+      addToast('Document request approved and marked completed.', 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to approve document request.', 'error');
+    }
   };
 
   return (
@@ -108,7 +154,13 @@ export function DocumentRequestModal({
       size="lg"
     >
       <div className="space-y-4 text-xs text-[#202A35]">
-        {/* Header */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          className="hidden"
+          onChange={handleRealFileSelected}
+        />
+
         <div className="flex items-center justify-between p-3 bg-[#F5F0E5]/60 rounded border border-[#D9D6CF]">
           <div>
             <span className="font-bold text-[#06244B] text-xs block">{matterTitle}</span>
@@ -121,73 +173,79 @@ export function DocumentRequestModal({
           </Button>
         </div>
 
-        {/* Requests List */}
         <div className="divide-y divide-[#D9D6CF] border border-[#D9D6CF] rounded bg-white max-h-72 overflow-y-auto">
-          {requests.map((req) => (
-            <div key={req.id} className="p-3 flex items-start justify-between gap-3 hover:bg-[#FAF7F0] transition-colors">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className={`text-[9px] uppercase font-bold px-2 py-0.5 rounded border ${
-                    req.status === 'Approved'
-                      ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                      : req.status === 'Uploaded'
-                      ? 'bg-blue-100 text-blue-800 border-blue-200'
-                      : 'bg-amber-100 text-amber-800 border-amber-200'
-                  }`}>
-                    {req.status}
-                  </span>
-                  <span className="font-semibold text-[#06244B]">{req.title}</span>
+          {loading ? (
+            <div className="p-4 text-center text-[#667085]">Loading matter document requests...</div>
+          ) : requests.length === 0 ? (
+            <div className="p-4 text-center text-[#667085]">
+              No client document requests recorded for this matter yet.
+            </div>
+          ) : (
+            requests.map((req) => (
+              <div key={req.id} className="p-3 flex items-start justify-between gap-3 hover:bg-[#FAF7F0] transition-colors">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className={`text-[9px] uppercase font-bold px-2 py-0.5 rounded border ${
+                      req.status === 'Approved'
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                        : req.status === 'Uploaded'
+                        ? 'bg-blue-100 text-blue-800 border-blue-200'
+                        : 'bg-amber-100 text-amber-800 border-amber-200'
+                    }`}>
+                      {req.status}
+                    </span>
+                    <span className="font-semibold text-[#06244B]">{req.title}</span>
+                  </div>
+                  <div className="text-[10px] text-[#667085] flex items-center gap-3">
+                    <span>{req.category}</span>
+                    <span>•</span>
+                    <span>Due: {req.dueDate}</span>
+                    {req.uploadedFile && (
+                      <>
+                        <span>•</span>
+                        <span className="font-mono text-[#06244B] font-semibold">{req.uploadedFile}</span>
+                      </>
+                    )}
+                  </div>
                 </div>
-                <div className="text-[10px] text-[#667085] flex items-center gap-3">
-                  <span>Category: {req.category}</span>
-                  <span>•</span>
-                  <span>Due by: {req.dueDate}</span>
-                  {req.uploadedFile && (
-                    <>
-                      <span>•</span>
-                      <span className="font-mono text-[#06244B] font-semibold">{req.uploadedFile}</span>
-                    </>
+
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  {req.status === 'Requested' && (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => triggerUpload(req.id)}
+                      className="text-[10px]"
+                    >
+                      <Upload className="w-3 h-3 mr-1" />
+                      Upload File
+                    </Button>
+                  )}
+
+                  {req.status === 'Uploaded' && (
+                    <Button
+                      size="xs"
+                      variant="primary"
+                      onClick={() => handleApprove(req.id)}
+                      className="text-[10px] bg-emerald-700 hover:bg-emerald-800 text-white"
+                    >
+                      <CheckCircle2 className="w-3 h-3 mr-1" />
+                      Approve Document
+                    </Button>
+                  )}
+
+                  {req.status === 'Approved' && (
+                    <span className="text-emerald-700 font-bold text-[10px] flex items-center gap-1">
+                      <FileCheck className="w-3.5 h-3.5" />
+                      Approved in Vault
+                    </span>
                   )}
                 </div>
               </div>
-
-              <div className="flex items-center gap-1.5 flex-shrink-0">
-                {req.status === 'Requested' && (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => handleSimulateUpload(req.id)}
-                    className="text-[10px]"
-                  >
-                    <Upload className="w-3 h-3 mr-1" />
-                    Simulate Client Upload
-                  </Button>
-                )}
-
-                {req.status === 'Uploaded' && (
-                  <Button
-                    size="xs"
-                    variant="primary"
-                    onClick={() => handleApprove(req.id)}
-                    className="text-[10px] bg-emerald-700 hover:bg-emerald-800 text-white"
-                  >
-                    <CheckCircle2 className="w-3 h-3 mr-1" />
-                    Approve Document
-                  </Button>
-                )}
-
-                {req.status === 'Approved' && (
-                  <span className="text-emerald-700 font-bold text-[10px] flex items-center gap-1">
-                    <FileCheck className="w-3.5 h-3.5" />
-                    Exhibits Logged
-                  </span>
-                )}
-              </div>
-            </div>
-          ))}
+            ))
+          )}
         </div>
 
-        {/* Add Modal */}
         {isAddOpen && (
           <form onSubmit={handleCreateRequest} className="p-3 bg-white rounded border border-[#06244B]/40 space-y-2.5">
             <h4 className="font-bold text-xs text-[#06244B]">New Client Document Request</h4>
@@ -216,8 +274,8 @@ export function DocumentRequestModal({
               <Button size="xs" variant="outline" type="button" onClick={() => setIsAddOpen(false)}>
                 Cancel
               </Button>
-              <Button size="xs" variant="primary" type="submit">
-                Dispatch Request
+              <Button size="xs" variant="primary" type="submit" disabled={submitting}>
+                {submitting ? 'Saving...' : 'Dispatch Request'}
               </Button>
             </div>
           </form>
@@ -232,4 +290,3 @@ export function DocumentRequestModal({
     </Modal>
   );
 }
-

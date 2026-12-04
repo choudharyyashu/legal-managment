@@ -1,19 +1,9 @@
 import React, { useState } from 'react';
-import {
-  FileCheck,
-  CheckCircle2,
-  Clock,
-  Send,
-  Eye,
-  ShieldCheck,
-  ExternalLink,
-  RefreshCw,
-  Mail,
-  UserCheck
-} from 'lucide-react';
+import { CheckCircle2, RefreshCw, UserCheck } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
+import { apiClient } from '../../../services/apiClient';
 
 export function SignatureTrackingModal({
   isOpen,
@@ -21,36 +11,58 @@ export function SignatureTrackingModal({
   documentTitle = 'Attorney-Client Engagement Agreement',
   signerName = 'Assigned Signer',
   signerEmail = '',
+  envelopeId = null,
+  draftId = null,
   initialStatus = 'Sent',
   onSignedSuccessfully = null
 }) {
   const { addToast } = useToast();
   const [status, setStatus] = useState(initialStatus);
   const [signedAt, setSignedAt] = useState(null);
+  const [liveEnvelopeId, setLiveEnvelopeId] = useState(envelopeId);
+  const [dispatching, setDispatching] = useState(false);
 
-  const handleSimulateClientSign = () => {
-    const timestamp = new Date().toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+  const handleDispatchLiveDocuSign = async () => {
+    if (!signerEmail) {
+      addToast('Recipient signer email is required before dispatching via DocuSign.', 'error');
+      return;
+    }
+    setDispatching(true);
+    try {
+      const res = await apiClient.post('/integrations/sandbox/docusign/envelopes', {
+        recipientName: signerName,
+        recipientEmail: signerEmail,
+        documentTitle,
+        draftId: draftId || undefined,
+      });
+      const envId = res?.data?.envelopeId || res?.envelopeId;
+      if (envId) setLiveEnvelopeId(envId);
+      setStatus('Sent');
+      addToast(`DocuSign e-signature envelope dispatched (${envId || 'sent'}). Status updates automatically upon webhook completion.`, 'success');
+    } catch (err) {
+      addToast(
+        err?.response?.data?.error?.message || err?.message || 'Configure DocuSign OAuth in Settings > Integrations to dispatch live e-signature requests.',
+        'error'
+      );
+    } finally {
+      setDispatching(false);
+    }
+  };
 
+  const handleRecordOfflineExecution = () => {
+    const timestamp = new Date().toISOString();
     setStatus('Signed');
     setSignedAt(timestamp);
-    addToast(`Electronic signature completed by ${signerName}. Audit certificate recorded.`, 'success');
-
+    addToast(`Wet-ink / offline execution recorded for ${signerName}.`, 'success');
     if (onSignedSuccessfully) {
       onSignedSuccessfully(timestamp);
     }
   };
 
   const steps = [
-    { id: 'Drafted', label: 'Drafted & Formatted', time: 'Today, 10:00 AM', done: true },
-    { id: 'Sent', label: 'Dispatched via TLS', time: 'Today, 10:05 AM', done: status !== 'Drafted' },
-    { id: 'Viewed', label: 'Viewed by Signer', time: 'Today, 10:14 AM', done: status === 'Viewed' || status === 'Signed' },
-    { id: 'Signed', label: 'Legally Executed', time: signedAt || 'Awaiting Action', done: status === 'Signed' },
+    { id: 'Drafted', label: 'Prepared for Execution', time: status === 'Drafted' ? 'Pending' : 'Completed', done: true },
+    { id: 'Sent', label: 'E-Signature Request', time: liveEnvelopeId ? `Envelope ${liveEnvelopeId}` : 'Awaiting DocuSign Dispatch', done: status === 'Sent' || status === 'Signed' },
+    { id: 'Signed', label: 'Signed & Executed', time: signedAt ? new Date(signedAt).toLocaleString() : 'Awaiting Execution', done: status === 'Signed' },
   ];
 
   return (
@@ -61,7 +73,6 @@ export function SignatureTrackingModal({
       size="md"
     >
       <div className="space-y-4 text-xs text-[#202A35]">
-        {/* Document & Signer Header */}
         <div className="p-3 bg-[#F5F0E5]/60 rounded border border-[#D9D6CF] space-y-1.5">
           <div className="flex items-center justify-between">
             <span className="font-bold text-[#06244B] text-xs">{documentTitle}</span>
@@ -70,20 +81,19 @@ export function SignatureTrackingModal({
                 ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
                 : 'bg-amber-100 text-amber-800 border-amber-200'
             }`}>
-              {status === 'Signed' ? 'Fully Executed' : 'Awaiting Client Signature'}
+              {status === 'Signed' ? 'Executed' : 'Pending Signature'}
             </span>
           </div>
 
           <div className="text-[11px] text-[#667085] flex flex-wrap gap-x-4">
             <span>Signer: <strong>{signerName}</strong></span>
-            <span>Email: <strong>{signerEmail}</strong></span>
+            <span>Email: <strong>{signerEmail || 'Not set'}</strong></span>
           </div>
         </div>
 
-        {/* Progression Stepper */}
         <div className="p-4 bg-white rounded border border-[#D9D6CF] space-y-3">
           <h4 className="font-semibold text-[#06244B] text-xs uppercase tracking-wider">
-            Signature Lifecycle Progression:
+            Signature Status Lifecycle:
           </h4>
 
           <div className="space-y-3">
@@ -91,9 +101,7 @@ export function SignatureTrackingModal({
               <div key={step.id} className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
-                    step.done
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-[#D9D6CF] text-[#667085]'
+                    step.done ? 'bg-emerald-600 text-white' : 'bg-[#D9D6CF] text-[#667085]'
                   }`}>
                     {step.done ? <CheckCircle2 className="w-4 h-4" /> : idx + 1}
                   </div>
@@ -113,32 +121,27 @@ export function SignatureTrackingModal({
           </div>
         </div>
 
-        {/* Audit Details */}
         <div className="p-3 bg-white rounded border border-[#D9D6CF] space-y-1 text-[11px] text-[#667085]">
           <div className="flex justify-between">
             <span>E-Sign Compliance:</span>
-            <span className="font-medium text-[#06244B]">Utah Uniform Electronic Transactions Act (§ 46-4)</span>
+            <span className="font-medium text-[#06244B]">Utah UETA (§ 46-4) • DocuSign Connect Webhook</span>
           </div>
           <div className="flex justify-between">
-            <span>Tamper-Evident Hash:</span>
-            <span className="font-mono text-[#06244B] text-[10px]">SHA-256: e8f149...9b207a</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Client Workstation IP:</span>
-            <span className="text-[#06244B]">166.70.82.14 (Salt Lake City, Comcast)</span>
+            <span>DocuSign Envelope ID:</span>
+            <span className="font-mono text-[#06244B] text-[10px]">{liveEnvelopeId || 'Not yet dispatched'}</span>
           </div>
         </div>
 
-        {/* Footer Actions */}
-        <div className="flex items-center justify-between pt-2 border-t border-[#D9D6CF]">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#D9D6CF]">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => addToast(`Resent e-signature notification reminder to ${signerEmail}.`, 'info')}
+            disabled={dispatching}
+            onClick={handleDispatchLiveDocuSign}
           >
             <RefreshCw className="w-3.5 h-3.5 mr-1" />
-            Send Reminder
+            {dispatching ? 'Dispatching...' : 'Send via DocuSign'}
           </Button>
 
           <div className="flex items-center gap-2">
@@ -147,11 +150,11 @@ export function SignatureTrackingModal({
                 type="button"
                 variant="primary"
                 size="sm"
-                onClick={handleSimulateClientSign}
+                onClick={handleRecordOfflineExecution}
                 className="bg-emerald-700 hover:bg-emerald-800 text-white"
               >
                 <UserCheck className="w-3.5 h-3.5 mr-1.5" />
-                Simulate Client Signature
+                Record Wet-Ink / Executed
               </Button>
             )}
             <Button type="button" variant="outline" size="sm" onClick={onClose}>
@@ -163,4 +166,3 @@ export function SignatureTrackingModal({
     </Modal>
   );
 }
-

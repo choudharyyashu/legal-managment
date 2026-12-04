@@ -25,16 +25,15 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated }) {
     }
   }, [matters]);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!taskTitle) {
+    if (!taskTitle.trim()) {
       addToast('Please provide a task or deadline description.', 'error');
       return;
     }
 
     const newTask = {
-      id: `REC-${Date.now()}`,
-      title: taskTitle,
+      title: taskTitle.trim(),
       matterId,
       category,
       frequency,
@@ -49,10 +48,9 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated }) {
     };
 
     if (onTaskCreated) {
-      onTaskCreated(newTask);
+      await onTaskCreated(newTask);
     }
 
-    addToast(`Recurring schedule "${taskTitle}" (${frequency}) created and synced to Outlook Calendar.`, 'success');
     onClose();
   };
 
@@ -233,7 +231,7 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated }) {
         <div className="p-2.5 bg-blue-50 border border-blue-200 rounded text-[11px] text-blue-900 flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0" />
           <span>
-            <strong>[DEMO/SIMULATED] Court Rule Engine:</strong> Recurrence triggers will automatically simulate task creation across assigned paralegals and attorneys.
+            <strong>Utah URCP Rule 6 Docket Schedule:</strong> Persists the scheduled deadline or task to the firm database. External Outlook calendar sync runs when Microsoft 365 is authorized in Settings &gt; Integrations.
           </span>
         </div>
 

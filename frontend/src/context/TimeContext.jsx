@@ -3,7 +3,6 @@ import { timeService } from '../services/timeService';
 import { expenseService } from '../services/expenseService';
 import { billingService } from '../services/billingService';
 import { useAuth } from '../hooks/useAuth';
-import { INITIAL_REVIEW_SLOTS } from '../data/mockTimeReviewSchedules';
 
 const TimeContext = createContext();
 
@@ -14,7 +13,7 @@ export function TimeProvider({ children }) {
   const [invoices, setInvoices] = useState([]);
   const [payments, setPayments] = useState([]);
   const [cosmoLexExports, setCosmoLexExports] = useState([]);
-  const [reviewSlots, setReviewSlots] = useState(INITIAL_REVIEW_SLOTS);
+  const [reviewSlots, setReviewSlots] = useState([]);
   const [loading, setLoading] = useState(false);
 
   const canViewInvoices =
@@ -161,7 +160,7 @@ export function TimeProvider({ children }) {
       setExpenses([]);
       setInvoices([]);
       setPayments([]);
-      setReviewSlots(INITIAL_REVIEW_SLOTS);
+      setReviewSlots([]);
     }
   }, [isAuthenticated, canViewInvoices, refreshTimeEntries, refreshReviewSlots, refreshInvoices, refreshPayments]);
 
