@@ -364,6 +364,7 @@ export class IntegrationsService {
         category: 'IOLTA Trust & Card Processing',
         purpose: 'Utah RPC 1.15 compliant credit card retainers with strict Trust vs. Operating fee isolation.',
         status: env.LAWPAY_SECRET_KEY ? 'CONFIGURED' : 'NOT_CONFIGURED',
+        uiStatus: env.LAWPAY_SECRET_KEY ? 'Configured' : 'Not Configured',
         statusLabel: env.LAWPAY_SECRET_KEY ? 'Configured (Merchant Gateway Active)' : 'Not Configured (Merchant Gateway Required)',
         tenant: env.LAWPAY_MERCHANT_ID ? `Merchant ID: ${CredentialVaultService.maskIdentifier(env.LAWPAY_MERCHANT_ID)}` : 'Pending Gateway Credentials',
         lastSync: env.LAWPAY_SECRET_KEY ? 'PCI Gateway Active' : 'Not Synchronized',
@@ -378,6 +379,7 @@ export class IntegrationsService {
         category: 'Client Messaging',
         purpose: 'Automated client appointment reminders and hearing appearance alerts via SMS.',
         status: env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN ? 'CONFIGURED' : 'NOT_CONFIGURED',
+        uiStatus: env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN ? 'Configured' : 'Not Configured',
         statusLabel: env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN ? 'Configured (SMS Line Active)' : 'Not Configured (Twilio SID Required)',
         tenant: env.TWILIO_PHONE_NUMBER ? `SMS Line: ${CredentialVaultService.maskIdentifier(env.TWILIO_PHONE_NUMBER)}` : 'Pending Phone Number Assignment',
         lastSync: env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN ? 'SMS Gateway Active' : 'Not Synchronized',
@@ -391,10 +393,15 @@ export class IntegrationsService {
         name: 'Judicialink Utah Court e-Filing Bridge',
         category: 'Utah Courts & Pleadings',
         purpose: 'Direct GreenFiling / Utah state district court docket filing verification and document service.',
-        status: env.JUDICIALINK_API_KEY ? 'CONFIGURED' : 'NOT_CONFIGURED',
-        statusLabel: env.JUDICIALINK_API_KEY ? 'Configured (Utah Bar Active)' : 'Not Configured (Utah Bar E-Filing Gateway)',
+        status: env.JUDICIALINK_API_KEY && env.JUDICIALINK_STAGE_URL ? 'CONFIGURED' : (env.JUDICIALINK_API_KEY ? 'BLOCKED' : 'NOT_CONFIGURED'),
+        uiStatus: env.JUDICIALINK_API_KEY && env.JUDICIALINK_STAGE_URL ? 'Configured' : (env.JUDICIALINK_API_KEY ? 'Blocked' : 'Not Configured'),
+        statusLabel: env.JUDICIALINK_API_KEY && env.JUDICIALINK_STAGE_URL
+          ? 'Configured (Stage E-Filing Bridge)'
+          : env.JUDICIALINK_API_KEY
+          ? 'Blocked (Stage URL Required)'
+          : 'Not Configured (Utah Bar E-Filing Gateway)',
         tenant: env.JUDICIALINK_FIRM_CODE ? `Firm Code: ${CredentialVaultService.maskIdentifier(env.JUDICIALINK_FIRM_CODE)}` : 'Awaiting Utah Bar Credentials',
-        lastSync: env.JUDICIALINK_API_KEY ? 'Ready for Docket Query' : 'Not Synchronized',
+        lastSync: env.JUDICIALINK_API_KEY && env.JUDICIALINK_STAGE_URL ? 'Ready for Docket Query' : 'Not Synchronized',
         hasCredentials: Boolean(env.JUDICIALINK_API_KEY),
         maskedAccountId: CredentialVaultService.maskIdentifier(env.JUDICIALINK_FIRM_CODE),
         environment: (env.JUDICIALINK_ENV as any) || 'sandbox',
@@ -406,6 +413,7 @@ export class IntegrationsService {
         category: 'Time & Activity Capture',
         purpose: 'Automated desktop activity tracking, document editing capture, and suggested billing entries.',
         status: env.TIMING_API_TOKEN ? 'CONFIGURED' : 'NOT_CONFIGURED',
+        uiStatus: env.TIMING_API_TOKEN ? 'Configured' : 'Not Configured',
         statusLabel: env.TIMING_API_TOKEN ? 'Configured (Desktop Telemetry Active)' : 'Not Configured (Timing App Token Required)',
         tenant: env.TIMING_TEAM_ID ? `Team: ${CredentialVaultService.maskIdentifier(env.TIMING_TEAM_ID)}` : 'Pending Timing Team ID',
         lastSync: env.TIMING_API_TOKEN ? 'Ready for Activity Polling' : 'Not Synchronized',
@@ -856,10 +864,51 @@ export class IntegrationsService {
           const tenantId = clientProvidedCredentials?.tenantId || env.SHAREPOINT_TENANT_ID || env.AZURE_TENANT_ID;
 
           if (!siteUrl) {
+            const oauthTok = OAuthTokenVaultService.getToken('onedrive') || OAuthTokenVaultService.getToken('m365');
+            if (oauthTok?.accessToken) {
+              try {
+                const driveRes = await fetch('https://graph.microsoft.com/v1.0/me/drive', {
+                  headers: { Authorization: `Bearer ${oauthTok.accessToken}` },
+                  signal: AbortSignal.timeout(8000),
+                });
+                if (driveRes.ok) {
+                  const driveJson: any = await driveRes.json().catch(() => ({}));
+                  return {
+                    success: true,
+                    status: 'CONNECTED',
+                    message: `Connected to Personal OneDrive (${driveJson?.name || 'OneDrive'}).`,
+                    details: { providerId, testedAt, verified: true, mode: 'personal_onedrive' },
+                  };
+                }
+                return {
+                  success: false,
+                  status: 'TOKEN_EXPIRED',
+                  message: `Personal OneDrive probe failed (${driveRes.status}). Re-authorize OAuth.`,
+                  details: { providerId, testedAt, verified: false, errorCode: String(driveRes.status) },
+                };
+              } catch (err: any) {
+                return {
+                  success: false,
+                  status: 'ERROR',
+                  message: `Personal OneDrive probe failed: ${err?.message || 'Network error'}`,
+                  details: { providerId, testedAt, verified: false, errorCode: 'NETWORK_ERROR' },
+                };
+              }
+            }
+
+            if (tenantId && clientId && clientSecret) {
+              return {
+                success: false,
+                status: 'AWAITING_CREDENTIALS',
+                message: 'App credentials detected. Click "Authorize OAuth" for Personal OneDrive (/me/drive), or enter a SharePoint Site Root URL.',
+                details: { providerId, testedAt, verified: false, errorCode: 'OAUTH_CONSENT_REQUIRED' },
+              };
+            }
+
             return {
               success: false,
               status: 'NOT_CONFIGURED',
-              message: 'Connection failed: Missing SharePoint Site Root URL.',
+              message: 'Connection failed: Provide Azure App credentials (for Personal OneDrive) or a SharePoint Site Root URL.',
               details: { providerId, testedAt, verified: false, errorCode: 'MISSING_PROVIDER_CREDENTIALS' },
             };
           }
@@ -1019,6 +1068,9 @@ export class IntegrationsService {
         delete process.env.SHAREPOINT_DOCUMENT_LIBRARY;
         delete process.env.SHAREPOINT_CLIENT_ID;
         delete process.env.SHAREPOINT_CLIENT_SECRET;
+        if (!saved['m365'] && !process.env.AZURE_CLIENT_ID) {
+          OAuthTokenVaultService.clearToken('m365');
+        }
         break;
     }
 

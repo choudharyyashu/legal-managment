@@ -60,12 +60,33 @@ export async function testDirectMySqlConnection(): Promise<{
   error?: string;
 }> {
   try {
+    let host = config.dbHost;
+    let port = config.dbPort;
+    let user = config.dbUser;
+    let password = config.dbPassword;
+    let database = config.dbName;
+
+    if (process.env.DATABASE_URL) {
+      try {
+        const parsed = new URL(process.env.DATABASE_URL);
+        if (parsed.hostname) host = parsed.hostname;
+        if (parsed.port) port = Number(parsed.port);
+        if (parsed.username) user = decodeURIComponent(parsed.username);
+        if (parsed.password) password = decodeURIComponent(parsed.password);
+        if (parsed.pathname && parsed.pathname.length > 1) {
+          database = parsed.pathname.slice(1);
+        }
+      } catch {
+        // Fallback to discrete DB_* config values
+      }
+    }
+
     const connection = await mysql.createConnection({
-      host: config.dbHost,
-      port: config.dbPort,
-      user: config.dbUser,
-      password: config.dbPassword,
-      database: config.dbName,
+      host,
+      port,
+      user,
+      password,
+      database,
     });
 
     const [rows] = await connection.query('SELECT VERSION() AS version, DATABASE() AS database_name;');

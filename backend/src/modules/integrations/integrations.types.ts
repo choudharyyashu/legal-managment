@@ -26,9 +26,11 @@ export type IntegrationStatusCode =
 
 export type UnifiedIntegrationUiStatus =
   | 'Not Configured'
+  | 'Configured'
   | 'Authorization Required'
   | 'Connected'
   | 'Syncing'
+  | 'Blocked'
   | 'Error'
   | 'Expired';
 
@@ -58,5 +60,6 @@ export interface TestConnectionResult {
     testedAt: string;
     verified: boolean;
     errorCode?: string;
+    mode?: string;
   };
 }

@@ -80,7 +80,7 @@ const DEFAULT_INTEGRATIONS = [
       { key: 'clientSecret', label: 'Client Secret Value', type: 'password', placeholder: 'Azure Client Secret', helper: 'App Registrations > Certificates & secrets > New client secret', required: true },
       { key: 'mailboxEmail', label: 'Primary Firm Mailbox / Service Account', type: 'text', placeholder: 'filings@utahslawyers.com', helper: 'Designated legal inbox for court e-filing notices', required: false },
       { key: 'webhookSecret', label: 'Webhook Secret (Optional)', type: 'password', placeholder: 'Random string, min 8 chars', helper: 'Needed only for live new-email notifications (Graph webhook clientState)', required: false },
-      { key: 'syncCalendar', label: 'Two-Way Court Hearing Calendar Sync', type: 'checkbox', helper: 'Bi-directionally sync court docket appearances to attorneys Outlook calendars' },
+      { key: 'syncCalendar', label: 'Outbound Court Hearing Calendar Sync (LegalPro -> Outlook)', type: 'checkbox', helper: 'Push court docket appearances and deadlines from LegalPro to attorneys Outlook calendars' },
       { key: 'archiveCourtEmails', label: 'Auto-Archive Inbound Pleadings to Matter Vault', type: 'checkbox', helper: 'Match inbound emails by Matter Docket # and store in Document Vault' }
     ]
   },
@@ -419,12 +419,14 @@ export function ExternalIntegrations() {
                 (serverItem.status === 'CONNECTED'
                   ? 'Connected'
                   : serverItem.status === 'CONFIGURED'
-                  ? 'Connected'
+                  ? 'Configured'
                   : serverItem.status === 'AWAITING_CREDENTIALS'
                   ? 'Authorization Required'
                   : serverItem.status === 'TOKEN_EXPIRED'
                   ? 'Expired'
-                  : serverItem.status === 'ERROR' || serverItem.status === 'BLOCKED'
+                  : serverItem.status === 'BLOCKED'
+                  ? 'Blocked'
+                  : serverItem.status === 'ERROR'
                   ? 'Error'
                   : 'Not Configured');
               return {

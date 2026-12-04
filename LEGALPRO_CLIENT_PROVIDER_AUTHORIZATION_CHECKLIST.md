@@ -31,7 +31,7 @@
 - **Provider Fees:** Unverified (included in Microsoft 365 SharePoint plan).
 - **What Team Can Configure:** Site URL & library configuration via `POST /api/v1/integrations/onedrive/config`.
 - **Exact Step Requiring Dusten:** Approve SharePoint permissions in Entra ID / complete OAuth consent.
-- **Test & Expected Result:** `POST /api/v1/integrations/onedrive/test` + `sync-document` -> resolves SharePoint site drive and uploads synthetic PDF to `Matters/{matterNumber}/`. *(Note: personal OneDrive `/me/drive` is not implemented; SharePoint site drives are used.)*
+- **Test & Expected Result:** `POST /api/v1/integrations/onedrive/test` + `sync-document` -> resolves SharePoint site drive (`Matters/{matterNumber}/`) when Site URL is set, or Personal OneDrive (`/me/drive`) when Site URL is left blank. *(Note: Personal OneDrive requires delegated OAuth consent.)*
 
 ## 4. Timing (`timing`)
 - **Required Account:** Timing (`web.timingapp.com`) account with Web API access.

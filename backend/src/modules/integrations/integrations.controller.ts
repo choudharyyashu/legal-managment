@@ -189,6 +189,10 @@ export class IntegrationsController {
   static async handleOAuthCallback(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const provider = String(req.params.provider).toLowerCase();
+      if (req.query.error) {
+        const desc = String(req.query.error_description || req.query.error);
+        throw AppError.badRequest(`Provider OAuth error: ${desc}`, 'OAUTH_PROVIDER_ERROR');
+      }
       const code = String(req.query.code || req.body?.code || '');
       const state = String(req.query.state || req.body?.state || '');
 
@@ -330,6 +334,10 @@ export class IntegrationsController {
       return null;
     }
 
+    const publicBackendUrl = (process.env.PUBLIC_BACKEND_URL || '').trim();
+    const initialStatus =
+      params.channel === 'VOICE_CALL' && publicBackendUrl.startsWith('https://') ? 'Queued' : 'Filed';
+
     try {
       if (params.sid) {
         const existing = await prisma.communication.findFirst({
@@ -362,7 +370,7 @@ export class IntegrationsController {
           recipient: params.to,
           summary: params.summary,
           direction: 'OUTBOUND',
-          status: 'Filed',
+          status: initialStatus,
           sourceIdentifier: params.sid || undefined,
           date: new Date(),
         },
@@ -477,14 +485,23 @@ export class IntegrationsController {
       return;
     }
 
-    const firstId = notifications[0]?.subscriptionId && notifications[0]?.resourceData?.id
-      ? `m365:${notifications[0].subscriptionId}:${notifications[0].resourceData.id}:${notifications[0].changeType || 'change'}`
-      : null;
-    if (firstId && OAuthTokenVaultService.hasProcessedWebhookEvent(firstId)) {
+    const newNotificationKeys: string[] = [];
+    for (const n of notifications) {
+      const key = n?.subscriptionId && n?.resourceData?.id
+        ? `m365:${n.subscriptionId}:${n.resourceData.id}:${n.changeType || 'change'}`
+        : null;
+      if (!key || !OAuthTokenVaultService.hasProcessedWebhookEvent(key)) {
+        if (key) newNotificationKeys.push(key);
+      }
+    }
+
+    if (notifications.every((n) => n?.subscriptionId && n?.resourceData?.id) && newNotificationKeys.length === 0) {
       res.status(202).json({ success: true, duplicate: true, received: notifications.length });
       return;
     }
-    if (firstId) OAuthTokenVaultService.markWebhookEventProcessed(firstId);
+    for (const key of newNotificationKeys) {
+      OAuthTokenVaultService.markWebhookEventProcessed(key);
+    }
 
     // Pull the new mail shortly (debounced background sync)
     IntegrationSchedulerService.triggerOutlookSync();

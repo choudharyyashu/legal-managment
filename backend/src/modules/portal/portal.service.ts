@@ -6,6 +6,7 @@ import { AppError } from '../../errors/AppError.js';
 import { TokenService } from '../auth/token.service.js';
 import { StorageService } from '../documents/storage/storage.service.js';
 import { PortalCredentialService } from './portal-credential.service.js';
+import { MailerService } from '../../utils/mailer.js';
 import {
   ClientPortalUser,
   ClientPortalAuthToken,
@@ -169,8 +170,29 @@ export class ClientPortalService {
     });
 
     let resetToken: string | undefined;
+    let emailDelivered = false;
     if (client) {
       resetToken = TokenService.generatePortalResetToken(client.id, client.email);
+      const fallbackOrigin = (process.env.CLIENT_ORIGIN || '').split(',')[0].trim();
+      const baseOrigin = (process.env.FRONTEND_URL || fallbackOrigin || 'http://localhost:3000').replace(/\/+$/, '');
+      const resetUrl = `${baseOrigin}/portal/login?resetToken=${encodeURIComponent(resetToken)}`;
+
+      const mailRes = await MailerService.sendEmail({
+        to: client.email,
+        subject: 'Heugly & Bludworth Client Portal — Password Reset',
+        text: [
+          `Hello ${client.name},`,
+          '',
+          'We received a request to reset your LegalPro Client Portal access password.',
+          `Use this single-use link (valid for 1 hour): ${resetUrl}`,
+          '',
+          'If you did not request this change, please contact our firm immediately.',
+        ].join('\n'),
+        html: `<p>Hello ${client.name},</p><p>Click the single-use link below to reset your LegalPro Client Portal password (valid for 1 hour):</p><p><a href="${resetUrl}">Reset Client Portal Password</a></p>`,
+      }).catch(() => ({ sent: false, provider: 'none' }));
+
+      emailDelivered = Boolean(mailRes?.sent);
+
       await prisma.auditLog
         .create({
           data: {
@@ -180,7 +202,7 @@ export class ClientPortalService {
             action: 'CLIENT_PORTAL_RESET_REQUESTED',
             resourceType: 'CLIENT',
             resourceId: client.id,
-            details: { clientNumber: client.clientNumber } as any,
+            details: { clientNumber: client.clientNumber, emailDelivered } as any,
           },
         })
         .catch(() => {});

@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
@@ -225,6 +226,9 @@ export class TimeService {
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<TimeEntryResponse> {
     const existing = await this.getTimeEntryById(id);
+    if (existing.status === 'Billed') {
+      throw AppError.badRequest('Cannot alter approval status of an already billed time entry.', 'ENTRY_ALREADY_BILLED');
+    }
 
     const updated = await prisma.timeEntry.update({
       where: { id: existing.id },
@@ -285,36 +289,101 @@ export class TimeService {
     suggestedId: string,
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<TimeEntryResponse> {
-    const suggested = await prisma.suggestedBillingCapture.findUnique({ where: { id: suggestedId } });
-    if (!suggested || suggested.isConverted) {
-      throw AppError.notFound('Suggested billing record not found or already converted.');
-    }
+    const deterministicCode = `TE-SB-${crypto
+      .createHash('sha1')
+      .update(suggestedId)
+      .digest('hex')
+      .slice(0, 12)
+      .toUpperCase()}`;
 
-    if (!suggested.matterId) {
-      throw AppError.badRequest('Suggested billing item must be associated with a matter before conversion.');
-    }
+    return prisma.$transaction(async (tx) => {
+      const existing = await tx.suggestedBillingCapture.findUnique({ where: { id: suggestedId } });
+      if (!existing) {
+        throw AppError.notFound('Suggested billing record not found.', 'SUGGESTED_BILLING_NOT_FOUND');
+      }
+      if (existing.isDismissed) {
+        throw AppError.badRequest('Dismissed billing suggestions cannot be converted.', 'SUGGESTED_BILLING_DISMISSED');
+      }
+      if (existing.isConverted) {
+        throw AppError.conflict('Suggested billing record has already been converted.', 'ALREADY_CONVERTED');
+      }
+      if (!existing.matterId) {
+        throw AppError.badRequest('Suggested billing item must be associated with a matter before conversion.', 'MATTER_REQUIRED');
+      }
 
-    const timeEntry = await this.createTimeEntry(
-      {
-        matterId: suggested.matterId,
-        date: suggested.date.toISOString().split('T')[0],
-        hours: Number(suggested.suggestedHours),
-        activityType: suggested.sourceType,
-        description: suggested.activityDescription,
-        isBillable: true,
-      },
-      context
-    );
+      const claimed = await tx.suggestedBillingCapture.updateMany({
+        where: {
+          id: suggestedId,
+          isConverted: false,
+          isDismissed: false,
+          matterId: { not: null },
+        },
+        data: { isConverted: true },
+      });
 
-    await prisma.suggestedBillingCapture.update({
-      where: { id: suggested.id },
-      data: {
-        isConverted: true,
-        convertedTimeEntryId: timeEntry.id,
-      },
+      if (claimed.count !== 1) {
+        throw AppError.conflict('Suggested billing record was already converted or dismissed.', 'ALREADY_CONVERTED');
+      }
+
+      const matter = await tx.matter.findUnique({
+        where: { id: existing.matterId },
+        select: { id: true, matterNumber: true, hourlyRate: true },
+      });
+      if (!matter) {
+        throw AppError.badRequest('Referenced matter was not found.', 'MATTER_NOT_FOUND');
+      }
+
+      const user = await tx.user.findUnique({ where: { id: context.userId } });
+      if (!user) throw AppError.unauthorized('User not found.');
+
+      const hours = Number(existing.suggestedHours);
+      const rate =
+        existing.detectedRate !== null && existing.detectedRate !== undefined
+          ? Number(existing.detectedRate)
+          : Number(user.billingRate || matter.hourlyRate || 0);
+      const amount = Number((hours * rate).toFixed(2));
+
+      const created = await tx.timeEntry.create({
+        data: {
+          entryCode: deterministicCode,
+          matterId: matter.id,
+          userId: context.userId,
+          date: existing.date,
+          hours,
+          rate,
+          amount,
+          activityType: existing.sourceType,
+          description: existing.activityDescription,
+          isBillable: true,
+          status: 'Submitted',
+        },
+        include: {
+          matter: { select: { id: true, matterNumber: true, title: true } },
+          user: { select: { id: true, name: true } },
+        },
+      });
+
+      await tx.suggestedBillingCapture.update({
+        where: { id: existing.id },
+        data: {
+          isConverted: true,
+          convertedTimeEntryId: created.id,
+        },
+      });
+
+      await createAuditLog({
+        userId: context.userId,
+        userRole: context.userRole,
+        action: 'TIME_ENTRY_CREATED',
+        resourceType: 'BILLING',
+        resourceId: created.id,
+        details: { entryCode: deterministicCode, hours, amount, matterNumber: matter.matterNumber, suggestedId },
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+      });
+
+      return this.formatResponse(created);
     });
-
-    return timeEntry;
   }
 
   static async assignMatterToSuggestedBilling(

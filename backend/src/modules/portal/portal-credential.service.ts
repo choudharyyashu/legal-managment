@@ -26,8 +26,25 @@ const BCRYPT_ROUNDS = 12;
 
 export class PortalCredentialService {
   private static cache: Record<string, ClientCredentialRecord> | null = null;
+  private static cachePath: string | null = null;
+
+  private static getLegacyVaultPath(): string | null {
+    const candidates = [
+      path.resolve(process.cwd(), 'backend', 'storage', 'portal_credentials.enc.json'),
+      path.resolve(process.cwd(), 'storage', 'portal_credentials.enc.json'),
+    ];
+    return candidates.find((p) => fs.existsSync(p)) || null;
+  }
 
   private static getVaultPath(): string {
+    if (process.env.STORAGE_ROOT && process.env.STORAGE_ROOT.trim()) {
+      const rootDir = path.resolve(process.env.STORAGE_ROOT.trim());
+      if (!fs.existsSync(rootDir)) {
+        fs.mkdirSync(rootDir, { recursive: true });
+      }
+      return path.resolve(rootDir, 'portal_credentials.enc.json');
+    }
+
     const candidates = [
       path.resolve(process.cwd(), 'backend', 'storage'),
       path.resolve(process.cwd(), 'storage'),
@@ -40,18 +57,26 @@ export class PortalCredentialService {
     return path.resolve(dir, 'portal_credentials.enc.json');
   }
 
+  static clearCache(): void {
+    this.cache = null;
+    this.cachePath = null;
+  }
+
   private static loadStore(): Record<string, ClientCredentialRecord> {
-    if (this.cache) return this.cache;
     const vaultPath = this.getVaultPath();
+    if (this.cache && this.cachePath === vaultPath) return this.cache;
+    const legacyPath = this.getLegacyVaultPath();
+    const fallbackPath = legacyPath && legacyPath !== vaultPath ? legacyPath : null;
     try {
       this.cache = CredentialVaultService.readEncryptedFile<Record<string, ClientCredentialRecord>>(
         vaultPath,
-        null,
+        fallbackPath,
         {}
       );
+      this.cachePath = vaultPath;
       return this.cache || {};
     } catch (err: any) {
-      if (fs.existsSync(vaultPath)) {
+      if (fs.existsSync(vaultPath) || (fallbackPath && fs.existsSync(fallbackPath))) {
         // Fail closed so a bad key or read error never overwrites all stored client credentials with {}
         throw new AppError(
           `Unable to decrypt client portal credential vault: ${err?.message || 'Vault error'}`,
@@ -60,13 +85,16 @@ export class PortalCredentialService {
         );
       }
       this.cache = {};
+      this.cachePath = vaultPath;
       return this.cache;
     }
   }
 
   private static saveStore(store: Record<string, ClientCredentialRecord>): void {
+    const vaultPath = this.getVaultPath();
     this.cache = store;
-    CredentialVaultService.writeEncryptedFile(this.getVaultPath(), store);
+    this.cachePath = vaultPath;
+    CredentialVaultService.writeEncryptedFile(vaultPath, store);
   }
 
   static validateCredentialStrength(rawPinOrPassword: string): void {

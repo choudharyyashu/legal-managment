@@ -22,6 +22,7 @@ export function ClientForm({ initialData = null, onSuccess, onCancel }) {
     primaryContact: initialData?.primaryContact || '',
     assignedAttorneyId: initialData?.assignedAttorneyId || attorneys[0]?.id || '',
     status: initialData?.status || 'Active',
+    portalAccessEnabled: Boolean(initialData?.portalAccessEnabled),
     notes: initialData?.notes || '',
   });
 
@@ -176,6 +177,19 @@ export function ClientForm({ initialData = null, onSuccess, onCancel }) {
             onChange={(e) => setFormData({ ...formData, address: e.target.value })}
             placeholder="Street address, Suite, City, UT, ZIP"
           />
+        </div>
+
+        <div className="sm:col-span-2 flex items-center gap-2.5 p-3 rounded border border-[#D9D6CF] bg-[#F5F0E5]/50">
+          <input
+            id="portalAccessEnabled"
+            type="checkbox"
+            checked={Boolean(formData.portalAccessEnabled)}
+            onChange={(e) => setFormData({ ...formData, portalAccessEnabled: e.target.checked })}
+            className="w-4 h-4 rounded border-[#D9D6CF] text-[#06244B] focus:ring-[#06244B]"
+          />
+          <label htmlFor="portalAccessEnabled" className="text-xs font-semibold text-[#06244B] cursor-pointer">
+            Enable Separate Client Portal Access (Allow client login, document uploads, and secure messaging)
+          </label>
         </div>
 
         <div className="sm:col-span-2">

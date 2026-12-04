@@ -9,8 +9,14 @@ export function ClientLogin() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
-  const [mode, setMode] = useState('login'); // 'login' | 'forgot' | 'reset'
-  const [resetToken, setResetToken] = useState('');
+  const [mode, setMode] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('resetToken') ? 'reset' : 'login';
+  }); // 'login' | 'forgot' | 'reset'
+  const [resetToken, setResetToken] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('resetToken') || '';
+  });
   const [newAccessCode, setNewAccessCode] = useState('');
 
   const apiBase = apiClient.getBaseUrl().replace(/\/+$/, '');

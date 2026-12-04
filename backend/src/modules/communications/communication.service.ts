@@ -253,6 +253,14 @@ export class CommunicationService {
     payload: IngestCommunicationPayload,
     currentUser: AuthenticatedUser
   ) {
+    const channelUpper = String(payload.channel || '').toUpperCase();
+    if (channelUpper === 'IPHONE_SYNC' || channelUpper === 'IMESSAGE' || channelUpper === 'APPLE_MESSAGES') {
+      throw AppError.badRequest(
+        'Native Apple Messages / personal iPhone sync is excluded and unsupported.',
+        'APPLE_SYNC_EXCLUDED'
+      );
+    }
+
     if (!payload.content && !payload.subject) {
       throw AppError.badRequest('Communication content or subject is required.');
     }
@@ -331,7 +339,20 @@ export class CommunicationService {
         ? 'Mobile Message'
         : 'Email';
 
-    const durationMin = payload.durationSeconds ? Math.ceil(payload.durationSeconds / 60) : undefined;
+    const durationMin =
+      payload.durationSeconds && Number(payload.durationSeconds) > 0
+        ? Math.ceil(Number(payload.durationSeconds) / 60)
+        : undefined;
+
+    if (resolvedMatterId && resolvedClientId) {
+      const boundMatter = await prisma.matter.findUnique({
+        where: { id: resolvedMatterId },
+        select: { id: true, clientId: true },
+      });
+      if (!boundMatter || boundMatter.clientId !== resolvedClientId) {
+        resolvedMatterId = null;
+      }
+    }
 
     // If an exact matter match exists, file directly to Communications
     if (resolvedMatterId) {
@@ -347,7 +368,7 @@ export class CommunicationService {
           direction: payload.direction || 'INBOUND',
           date: payload.timestamp ? new Date(payload.timestamp) : new Date(),
           durationMinutes: durationMin || null,
-          status: 'Filed',
+          status: payload.initialStatus || 'Filed',
           sourceIdentifier: payload.providerMessageId || null,
           createdById: currentUser?.id || null,
         },
@@ -453,6 +474,23 @@ export class CommunicationService {
     const toNumber = body.To || '';
     const counterpart = isOutbound ? toNumber : fromNumber;
 
+    const rawProviderStatus = String(body.CallStatus || body.MessageStatus || body.SmsStatus || '').toLowerCase();
+    const initialStatus =
+      rawProviderStatus === 'failed' ||
+      rawProviderStatus === 'undelivered' ||
+      rawProviderStatus === 'busy' ||
+      rawProviderStatus === 'no-answer'
+        ? 'Delivery Failed'
+        : rawProviderStatus === 'canceled'
+        ? 'Cancelled'
+        : rawProviderStatus === 'queued' || rawProviderStatus === 'ringing' || rawProviderStatus === 'in-progress'
+        ? 'Pending'
+        : 'Filed';
+
+    const parsedDurationSec = body.CallDuration !== undefined ? Number(body.CallDuration) : NaN;
+    const validDurationSec =
+      Number.isFinite(parsedDurationSec) && parsedDurationSec > 0 ? parsedDurationSec : undefined;
+
     return this.ingestCommunication(
       {
         channel: eventType === 'VOICE' ? 'PHONE_CALL' : 'SMS',
@@ -466,9 +504,10 @@ export class CommunicationService {
             : `${isOutbound ? 'Outbound' : 'Inbound'} SMS (${counterpart})`,
         content:
           eventType === 'VOICE'
-            ? `Twilio Call SID ${externalId || 'N/A'} Status: ${body.CallStatus || 'completed'} (${body.CallDuration || 0}s)`
+            ? `Twilio Call SID ${externalId || 'N/A'} Status: ${body.CallStatus || 'completed'} (${validDurationSec || 0}s)`
             : String(body.Body || '(Empty SMS)'),
-        durationSeconds: body.CallDuration ? Number(body.CallDuration) : undefined,
+        durationSeconds: validDurationSec,
+        initialStatus,
         direction: isOutbound ? 'OUTBOUND' : 'INBOUND',
         timestamp: new Date().toISOString(),
       },
@@ -478,7 +517,7 @@ export class CommunicationService {
 
   /**
    * Reviews a communication and optionally records a billable time entry.
-   * Strictly prevents duplicate billing entries for the same communication.
+   * Blocks billing for failed, cancelled, rejected, or zero-duration calls and enforces atomic exactly-once creation.
    */
   static async reviewAndRecordBilling(
     communicationId: string,
@@ -494,70 +533,152 @@ export class CommunicationService {
       throw AppError.notFound(`Communication '${communicationId}' not found.`);
     }
 
-    const matterId = review.assignedMatterId || comm.matterId;
-    if (review.isBillable && !matterId) {
-      throw AppError.badRequest('Cannot record billable time entry without an assigned matter.');
+    const nonBillableStatuses = new Set([
+      'Delivery Failed',
+      'Failed',
+      'Cancelled',
+      'Canceled',
+      'Rejected',
+      'Archived',
+    ]);
+    if (review.isBillable && review.status === 'APPROVED' && nonBillableStatuses.has(comm.status)) {
+      throw AppError.badRequest(
+        `Cannot create a billable entry for communication with status '${comm.status}'.`,
+        'NON_BILLABLE_COMMUNICATION_STATUS'
+      );
     }
 
-    // Update communication status
-    const updatedComm = await prisma.communication.update({
-      where: { id: communicationId },
-      data: {
-        matterId: matterId || undefined,
-        clientId: review.assignedClientId || comm.clientId || undefined,
-        status: review.status === 'APPROVED' ? 'Filed' : (review.status === 'REJECTED' ? 'Archived' : 'Pending Review'),
-        durationMinutes: review.billableDurationMinutes || comm.durationMinutes,
-      },
-    });
+    const matterId = review.assignedMatterId || comm.matterId;
+    const effectiveClientId = review.assignedClientId || comm.clientId;
+    if (review.isBillable && !matterId) {
+      throw AppError.badRequest('Cannot record billable time entry without an assigned matter.', 'MATTER_REQUIRED');
+    }
 
-    let createdTimeEntry = null;
+    if (matterId) {
+      const targetMatter = await prisma.matter.findUnique({
+        where: { id: matterId },
+        select: { id: true, clientId: true },
+      });
+      if (!targetMatter) {
+        throw AppError.notFound('Assigned matter not found.', 'MATTER_NOT_FOUND');
+      }
+      if (effectiveClientId && targetMatter.clientId !== effectiveClientId) {
+        throw AppError.badRequest(
+          'Assigned matter does not belong to the communication client.',
+          'CLIENT_MATTER_MISMATCH'
+        );
+      }
+    }
 
-    if (review.isBillable && review.status === 'APPROVED' && matterId) {
-      // Check for duplicate billing entry for this communication across any matter
-      const existingTimeEntry = await prisma.timeEntry.findFirst({
+    const isVoiceCall =
+      comm.type === 'Phone Call' || comm.type === 'Voice Call' || comm.type === 'Telephone Call';
+    const effectiveMinutes =
+      review.billableDurationMinutes !== undefined
+        ? Number(review.billableDurationMinutes)
+        : Number(comm.durationMinutes || 0);
+
+    if (review.isBillable && review.status === 'APPROVED' && isVoiceCall && (!Number.isFinite(effectiveMinutes) || effectiveMinutes <= 0)) {
+      throw AppError.badRequest(
+        'Cannot bill a zero-duration or unanswered voice call without verified positive duration.',
+        'ZERO_DURATION_CALL_NOT_BILLABLE'
+      );
+    }
+
+    const nextStatus =
+      nonBillableStatuses.has(comm.status) && review.status !== 'REJECTED'
+        ? comm.status
+        : review.status === 'APPROVED'
+        ? 'Filed'
+        : review.status === 'REJECTED'
+        ? 'Archived'
+        : 'Pending Review';
+
+    const deterministicCode = `TE-CM-${crypto
+      .createHash('sha1')
+      .update(communicationId)
+      .digest('hex')
+      .slice(0, 12)
+      .toUpperCase()}`;
+
+    const txResult = await prisma.$transaction(async (tx) => {
+      const updatedComm = await tx.communication.update({
+        where: { id: communicationId },
+        data: {
+          matterId: matterId || undefined,
+          clientId: effectiveClientId || undefined,
+          status: nextStatus,
+          durationMinutes:
+            review.billableDurationMinutes !== undefined && Number(review.billableDurationMinutes) > 0
+              ? Number(review.billableDurationMinutes)
+              : comm.durationMinutes,
+        },
+      });
+
+      if (!review.isBillable || review.status !== 'APPROVED' || !matterId) {
+        return { updatedComm, createdTimeEntry: null, duplicateEntry: null };
+      }
+
+      const existingTimeEntry = await tx.timeEntry.findFirst({
         where: {
-          description: { contains: `[COMM_REF:${communicationId}]` },
+          OR: [
+            { entryCode: deterministicCode },
+            { description: { contains: `[COMM_REF:${communicationId}]` } },
+          ],
         },
       });
 
       if (existingTimeEntry) {
-        await createAuditLog({
-          userId: currentUser.id,
-          userRole: currentUser.role,
-          action: 'COMMUNICATION_BILLING_DUPLICATE_PREVENTED',
-          resourceType: 'COMMUNICATION',
-          resourceId: communicationId,
-          details: { existingTimeEntryId: existingTimeEntry.id, matterId },
-        });
-        return {
-          communication: updatedComm,
-          billingStatus: 'ALREADY_BILLED',
-          timeEntry: existingTimeEntry,
-        };
+        return { updatedComm, createdTimeEntry: null, duplicateEntry: existingTimeEntry };
       }
 
-      const duration = review.billableDurationMinutes || comm.durationMinutes || 6;
-      const { units } = CommunicationIngestionEngine.calculateBillingUnits(duration);
+      const billingMinutes =
+        Number.isFinite(effectiveMinutes) && effectiveMinutes > 0 ? effectiveMinutes : 6;
+      const { units } = CommunicationIngestionEngine.calculateBillingUnits(billingMinutes);
       const hours = units;
 
-      const userRecord = await prisma.user.findUnique({ where: { id: currentUser.id } });
+      const userRecord = await tx.user.findUnique({ where: { id: currentUser.id } });
       const rate = review.billingRate || Number(userRecord?.billingRate || 350.0);
 
-      createdTimeEntry = await prisma.timeEntry.create({
-        data: {
-          entryCode: `TE-${Date.now().toString().slice(-6)}`,
-          matterId,
-          userId: currentUser.id,
-          date: new Date(),
-          hours,
-          rate,
-          amount: hours * rate,
-          activityType: 'CLIENT_COMMUNICATION',
-          description: `[COMM_REF:${communicationId}] Client conference via ${comm.type}: ${comm.subject}. ${review.activityNotes || ''}`.trim(),
-          isBillable: true,
-          status: 'Submitted',
-        },
+      try {
+        const createdTimeEntry = await tx.timeEntry.create({
+          data: {
+            entryCode: deterministicCode,
+            matterId,
+            userId: currentUser.id,
+            date: new Date(),
+            hours,
+            rate,
+            amount: Number((hours * rate).toFixed(2)),
+            activityType: 'CLIENT_COMMUNICATION',
+            description: `[COMM_REF:${communicationId}] Client conference via ${comm.type}: ${comm.subject}. ${review.activityNotes || ''}`.trim(),
+            isBillable: true,
+            status: 'Submitted',
+          },
+        });
+        return { updatedComm, createdTimeEntry, duplicateEntry: null };
+      } catch (err: any) {
+        if (err?.code === 'P2002') {
+          const raced = await tx.timeEntry.findFirst({ where: { entryCode: deterministicCode } });
+          return { updatedComm, createdTimeEntry: null, duplicateEntry: raced };
+        }
+        throw err;
+      }
+    });
+
+    if (txResult.duplicateEntry) {
+      await createAuditLog({
+        userId: currentUser.id,
+        userRole: currentUser.role,
+        action: 'COMMUNICATION_BILLING_DUPLICATE_PREVENTED',
+        resourceType: 'COMMUNICATION',
+        resourceId: communicationId,
+        details: { existingTimeEntryId: txResult.duplicateEntry.id, matterId },
       });
+      return {
+        communication: txResult.updatedComm,
+        billingStatus: 'ALREADY_BILLED',
+        timeEntry: txResult.duplicateEntry,
+      };
     }
 
     await createAuditLog({
@@ -569,14 +690,14 @@ export class CommunicationService {
       details: {
         status: review.status,
         isBillable: review.isBillable,
-        timeEntryId: createdTimeEntry?.id || null,
+        timeEntryId: txResult.createdTimeEntry?.id || null,
       },
     });
 
     return {
-      communication: updatedComm,
-      billingStatus: createdTimeEntry ? 'BILLED' : 'NOT_BILLED',
-      timeEntry: createdTimeEntry,
+      communication: txResult.updatedComm,
+      billingStatus: txResult.createdTimeEntry ? 'BILLED' : 'NOT_BILLED',
+      timeEntry: txResult.createdTimeEntry,
     };
   }
 
@@ -597,32 +718,57 @@ export class CommunicationService {
       return { updated: false, reason: 'MISSING_SID' };
     }
 
-    const existing = await prisma.communication.findFirst({
-      where: { sourceIdentifier: sid },
-    });
-    if (!existing) {
-      return { updated: false, reason: 'COMMUNICATION_NOT_FOUND', sid };
-    }
-
     const rawStatus = (payload.CallStatus || payload.MessageStatus || payload.SmsStatus || '').toLowerCase();
     const mappedStatus =
       rawStatus === 'delivered' || rawStatus === 'completed' || rawStatus === 'sent'
         ? 'Filed'
         : rawStatus === 'failed' || rawStatus === 'undelivered' || rawStatus === 'busy' || rawStatus === 'no-answer'
         ? 'Delivery Failed'
-        : existing.status;
+        : rawStatus === 'canceled'
+        ? 'Cancelled'
+        : undefined;
 
-    const durationSec = payload.CallDuration ? Number(payload.CallDuration) : NaN;
+    const durationSec = payload.CallDuration !== undefined ? Number(payload.CallDuration) : NaN;
     const durationMinutes =
       Number.isFinite(durationSec) && durationSec > 0
         ? Math.max(1, Math.ceil(durationSec / 60))
-        : existing.durationMinutes;
+        : undefined;
+
+    const existing = await prisma.communication.findFirst({
+      where: { sourceIdentifier: sid },
+    });
+
+    if (!existing) {
+      const unmatched = await prisma.unmatchedCommunication.findFirst({
+        where: { reviewNotes: { contains: `[EXT_MSG_ID:${sid}]` } },
+      });
+      if (!unmatched) {
+        return { updated: false, reason: 'COMMUNICATION_NOT_FOUND', sid };
+      }
+
+      const statusNote = `[TWILIO_STATUS:${mappedStatus || rawStatus || 'unknown'}, DURATION:${durationMinutes ?? 0}m]`;
+      const prevNotes = unmatched.reviewNotes || '';
+      if (!prevNotes.includes(statusNote)) {
+        await prisma.unmatchedCommunication.update({
+          where: { id: unmatched.id },
+          data: {
+            reviewNotes: `${prevNotes} ${statusNote}`.trim(),
+          },
+        });
+      }
+      return {
+        updated: true,
+        unmatchedId: unmatched.id,
+        status: mappedStatus || rawStatus,
+        durationMinutes: durationMinutes ?? null,
+      };
+    }
 
     const updated = await prisma.communication.update({
       where: { id: existing.id },
       data: {
-        status: mappedStatus,
-        durationMinutes,
+        status: mappedStatus || existing.status,
+        durationMinutes: durationMinutes !== undefined ? durationMinutes : existing.durationMinutes,
       },
     });
 
@@ -632,9 +778,20 @@ export class CommunicationService {
       action: 'TWILIO_STATUS_WEBHOOK_PROCESSED',
       resourceType: 'COMMUNICATION',
       resourceId: existing.id,
-      details: { sid, rawStatus, mappedStatus, durationMinutes, errorCode: payload.ErrorCode || null },
+      details: {
+        sid,
+        rawStatus,
+        mappedStatus: updated.status,
+        durationMinutes: updated.durationMinutes,
+        errorCode: payload.ErrorCode || null,
+      },
     }).catch(() => {});
 
-    return { updated: true, communicationId: updated.id, status: updated.status, durationMinutes };
+    return {
+      updated: true,
+      communicationId: updated.id,
+      status: updated.status,
+      durationMinutes: updated.durationMinutes,
+    };
   }
 }

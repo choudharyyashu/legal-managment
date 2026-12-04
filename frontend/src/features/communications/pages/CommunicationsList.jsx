@@ -212,12 +212,28 @@ export function CommunicationsList() {
     }
   };
 
+  const isRowBillableEligible = (row) => {
+    if (!row?.matterId) return false;
+    const blockedStatuses = ['Delivery Failed', 'Failed', 'Cancelled', 'Canceled', 'Rejected', 'Archived', 'Pending', 'Queued'];
+    if (blockedStatuses.includes(row.status)) return false;
+    const isCall = row.type === 'Phone Call' || row.type === 'Voice Call' || row.type === 'Telephone Call';
+    if (isCall && (!Number(row.durationMinutes) || Number(row.durationMinutes) <= 0)) {
+      return false;
+    }
+    return true;
+  };
+
   const handleRecordBilling = async (comm) => {
+    if (!isRowBillableEligible(comm)) {
+      addToast('This communication is not eligible for billing (failed/cancelled or zero-duration call).', 'error');
+      return;
+    }
     try {
+      const isCall = comm.type === 'Phone Call' || comm.type === 'Voice Call' || comm.type === 'Telephone Call';
       const res = await communicationService.reviewAndRecordBilling(comm.id, {
         status: 'APPROVED',
         isBillable: true,
-        billableDurationMinutes: comm.durationMinutes || 6,
+        billableDurationMinutes: isCall ? Number(comm.durationMinutes) : (comm.durationMinutes || 6),
       });
       if (res?.billingStatus === 'ALREADY_BILLED' || res?.isDuplicate) {
         addToast('Billing entry already recorded for this communication (duplicate prevented).', 'info');
@@ -226,7 +242,7 @@ export function CommunicationsList() {
         addToast(`Recorded ${billedHours} hr billable entry to Time Tracking!`, 'success');
       }
     } catch (err) {
-      addToast(err?.message || 'Failed to convert communication to billing entry.', 'error');
+      addToast(err?.response?.data?.error?.message || err?.message || 'Failed to convert communication to billing entry.', 'error');
     }
   };
 
@@ -381,10 +397,14 @@ export function CommunicationsList() {
       align: 'right',
       render: (val, row) => (
         <div className="flex items-center justify-end gap-1.5">
-          {row.matterId && (
+          {isRowBillableEligible(row) ? (
             <Button size="sm" variant="primary" onClick={() => handleRecordBilling(row)}>
-              Bill (0.10h)
+              Bill ({row.durationMinutes ? `${(Math.ceil(row.durationMinutes / 6) * 0.1).toFixed(2)}h` : '0.10h'})
             </Button>
+          ) : (
+            <span className="text-[11px] font-medium text-[#667085] px-2">
+              {['Delivery Failed', 'Failed', 'Cancelled', 'Canceled'].includes(row.status) ? 'Non-Billable' : ''}
+            </span>
           )}
           <Button size="sm" variant="outline" onClick={() => setSelectedComm(row)}>
             Read Log
