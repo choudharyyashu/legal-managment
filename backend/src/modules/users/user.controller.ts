@@ -182,6 +182,21 @@ export class UserController {
    * Revoke an unused staff invitation (super_admin only)
    * POST /users/invitations/:invitationId/revoke
    */
+  static async listInvitations(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await InvitationService.listUserInvitations(
+        req.params.id,
+        { id: req.user!.id, role: req.user!.role }
+      );
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async revokeInvitation(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const result = await InvitationService.revokeInvitation(

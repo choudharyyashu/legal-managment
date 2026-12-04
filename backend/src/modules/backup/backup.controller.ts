@@ -9,7 +9,7 @@ import { BackupService } from './backup.service.js';
 export class BackupController {
   public static async getStatus(req: Request, res: Response) {
     try {
-      const status = BackupService.getStatus();
+      const status = await BackupService.getStatus();
       res.json({
         success: true,
         data: status,
@@ -56,17 +56,32 @@ export class BackupController {
 
   public static async testRestore(req: Request, res: Response) {
     try {
-      const { snapshotId } = req.body;
+      const { snapshotId } = req.body || {};
       const result = await BackupService.performTestRestoreDrill(snapshotId);
       res.json({
         success: true,
         data: result,
-        message: 'Point-in-time disaster recovery restore drill completed with 0 errors.',
+        message: 'Point-in-time disaster recovery restore drill verified against live database and snapshot checksum.',
       });
     } catch (err: any) {
       res.status(500).json({
         success: false,
         error: { message: err.message || 'Failed to execute test restore drill' },
+      });
+    }
+  }
+
+  public static async exportData(req: Request, res: Response) {
+    try {
+      const payload = await BackupService.generateLivePortabilityExport();
+      res.json({
+        success: true,
+        data: payload,
+      });
+    } catch (err: any) {
+      res.status(500).json({
+        success: false,
+        error: { message: err.message || 'Failed to export firm database records' },
       });
     }
   }

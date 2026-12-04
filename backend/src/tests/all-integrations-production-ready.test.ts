@@ -674,6 +674,140 @@ async function main() {
     globalThis.fetch = originalFetch;
   });
 
+  await runTest('16. Twilio sendTwilioSms & initiateTwilioCall auto-attach HTTPS StatusCallback only', async () => {
+    const prevSid = process.env.TWILIO_ACCOUNT_SID;
+    const prevToken = process.env.TWILIO_AUTH_TOKEN;
+    const prevFrom = process.env.TWILIO_PHONE_NUMBER;
+    const prevPub = process.env.PUBLIC_BACKEND_URL;
+
+    process.env.TWILIO_ACCOUNT_SID = 'AC_test_123';
+    process.env.TWILIO_AUTH_TOKEN = 'auth_test_123';
+    process.env.TWILIO_PHONE_NUMBER = '+18015550100';
+
+    const capturedBodies: string[] = [];
+    globalThis.fetch = (async (_url: any, init: any) => {
+      capturedBodies.push(String(init?.body || ''));
+      return jsonResponse({ sid: 'SM_test_1', status: 'queued' });
+    }) as any;
+
+    // HTTP localhost should NOT attach StatusCallback
+    process.env.PUBLIC_BACKEND_URL = 'http://localhost:5000';
+    const smsLocal = await IntegrationsService.sendTwilioSms('+18015550144', 'Test local');
+    assert.equal(smsLocal.success, true);
+    assert.equal(capturedBodies[0].includes('StatusCallback='), false);
+
+    // HTTPS PUBLIC_BACKEND_URL should auto-attach StatusCallback for both SMS & Call
+    process.env.PUBLIC_BACKEND_URL = 'https://api.heuglylaw-test.com/';
+    const smsHttps = await IntegrationsService.sendTwilioSms('+18015550144', 'Test https');
+    assert.equal(smsHttps.success, true);
+    assert.ok(
+      capturedBodies[1].includes(encodeURIComponent('https://api.heuglylaw-test.com/api/v1/communications/webhooks/twilio/status')),
+      'HTTPS PUBLIC_BACKEND_URL should auto-attach Twilio SMS StatusCallback'
+    );
+
+    const callHttps = await IntegrationsService.initiateTwilioCall('+18015550144');
+    assert.equal(callHttps.success, true);
+    assert.ok(
+      capturedBodies[2].includes(encodeURIComponent('https://api.heuglylaw-test.com/api/v1/communications/webhooks/twilio/status')),
+      'HTTPS PUBLIC_BACKEND_URL should auto-attach Twilio Call StatusCallback'
+    );
+    assert.ok(capturedBodies[2].includes('StatusCallbackEvent=completed'));
+
+    globalThis.fetch = originalFetch;
+    if (prevSid === undefined) delete process.env.TWILIO_ACCOUNT_SID; else process.env.TWILIO_ACCOUNT_SID = prevSid;
+    if (prevToken === undefined) delete process.env.TWILIO_AUTH_TOKEN; else process.env.TWILIO_AUTH_TOKEN = prevToken;
+    if (prevFrom === undefined) delete process.env.TWILIO_PHONE_NUMBER; else process.env.TWILIO_PHONE_NUMBER = prevFrom;
+    if (prevPub === undefined) delete process.env.PUBLIC_BACKEND_URL; else process.env.PUBLIC_BACKEND_URL = prevPub;
+  });
+
+  await runTest('17. IntegrationsController persists & deduplicates outbound Twilio SMS and Voice Call logs', async () => {
+    const prevSid = process.env.TWILIO_ACCOUNT_SID;
+    const prevToken = process.env.TWILIO_AUTH_TOKEN;
+    const prevFrom = process.env.TWILIO_PHONE_NUMBER;
+    process.env.TWILIO_ACCOUNT_SID = 'AC_test_123';
+    process.env.TWILIO_AUTH_TOKEN = 'auth_test_123';
+    process.env.TWILIO_PHONE_NUMBER = '+18015550100';
+
+    const commRows: any[] = [];
+    const origCommFindFirst = (prisma.communication as any).findFirst;
+    const origCommCreate = (prisma.communication as any).create;
+    const origMatterFindUnique = (prisma.matter as any).findUnique;
+    const origClientFindUnique = (prisma.client as any).findUnique;
+    const origAuditCreate = (prisma.auditLog as any).create;
+
+    (prisma.matter as any).findUnique = async ({ where }: any) =>
+      where.id === 'm-26-fam' ? { id: 'm-26-fam', clientId: 'c-1001' } : null;
+    (prisma.client as any).findUnique = async ({ where }: any) =>
+      where.id === 'c-1001' ? { id: 'c-1001', name: 'Jane Doe' } : null;
+    (prisma.communication as any).findFirst = async ({ where }: any) =>
+      commRows.find((r) => r.sourceIdentifier === where?.sourceIdentifier) || null;
+    (prisma.communication as any).create = async ({ data }: any) => {
+      const rec = { id: `comm-${commRows.length + 1}`, ...data };
+      commRows.push(rec);
+      return rec;
+    };
+    (prisma.auditLog as any).create = async () => ({});
+
+    let callCounter = 0;
+    globalThis.fetch = (async (url: any) => {
+      callCounter++;
+      if (String(url).includes('/Calls.json')) {
+        return jsonResponse({ sid: 'CA_DUP_CHECK_1', status: 'queued' });
+      }
+      return jsonResponse({ sid: `SM_TEST_${callCounter}`, status: 'queued' });
+    }) as any;
+
+    const mockRes = () => {
+      const state: any = { statusCode: 200, body: null };
+      return {
+        state,
+        status(code: number) { state.statusCode = code; return this; },
+        json(payload: any) { state.body = payload; return this; },
+      };
+    };
+
+    try {
+      const reqCall: any = {
+        body: { to: '+18015550144', matterId: 'm-26-fam', notes: 'Initial call note', logCommunication: true },
+        user: { id: 'u-1', email: 'counsel@firm.com', role: 'attorney', userCode: 'ATT-1', permissions: [] },
+      };
+      const resCall1 = mockRes();
+      await IntegrationsController.initiateTwilioCall(reqCall, resCall1 as any, (e) => { throw e; });
+      assert.equal(resCall1.state.body?.success, true);
+      assert.equal(resCall1.state.body?.data?.communication?.type, 'Voice Call');
+      assert.equal(resCall1.state.body?.data?.communication?.sourceIdentifier, 'CA_DUP_CHECK_1');
+      assert.equal(resCall1.state.body?.data?.communication?.clientId, 'c-1001');
+      assert.equal(commRows.length, 1);
+
+      // Re-invoking with same CallSid must deduplicate rather than duplicate row
+      const resCall2 = mockRes();
+      await IntegrationsController.initiateTwilioCall(reqCall, resCall2 as any, (e) => { throw e; });
+      assert.equal(commRows.length, 1, 'Same CallSid must deduplicate');
+
+      // Outbound SMS persistence
+      const reqSms: any = {
+        body: { to: '+18015550144', message: 'Status update', matterId: 'm-26-fam', logCommunication: true },
+        user: { id: 'u-1', email: 'counsel@firm.com', role: 'attorney', userCode: 'ATT-1', permissions: [] },
+      };
+      const resSms = mockRes();
+      await IntegrationsController.sendTwilioSms(reqSms, resSms as any, (e) => { throw e; });
+      assert.equal(resSms.state.body?.success, true);
+      assert.equal(resSms.state.body?.data?.communication?.type, 'Mobile Message');
+      assert.equal(resSms.state.body?.data?.communication?.direction, 'OUTBOUND');
+      assert.equal(commRows.length, 2);
+    } finally {
+      (prisma.communication as any).findFirst = origCommFindFirst;
+      (prisma.communication as any).create = origCommCreate;
+      (prisma.matter as any).findUnique = origMatterFindUnique;
+      (prisma.client as any).findUnique = origClientFindUnique;
+      (prisma.auditLog as any).create = origAuditCreate;
+      globalThis.fetch = originalFetch;
+      if (prevSid === undefined) delete process.env.TWILIO_ACCOUNT_SID; else process.env.TWILIO_ACCOUNT_SID = prevSid;
+      if (prevToken === undefined) delete process.env.TWILIO_AUTH_TOKEN; else process.env.TWILIO_AUTH_TOKEN = prevToken;
+      if (prevFrom === undefined) delete process.env.TWILIO_PHONE_NUMBER; else process.env.TWILIO_PHONE_NUMBER = prevFrom;
+    }
+  });
+
   fs.rmSync(tempStorageRoot, { recursive: true, force: true });
   console.log(`\nSummary: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);

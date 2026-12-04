@@ -16,6 +16,8 @@ import { SandboxProvidersService } from './sandbox-providers.service.js';
 import { OAuthTokenVaultService } from './oauth-token-vault.service.js';
 import { IntegrationSyncService, IntegrationSchedulerService } from './integration-sync.service.js';
 import { IntegrationProviderId } from './integrations.types.js';
+import { CommunicationService } from '../communications/communication.service.js';
+import { AuthenticatedUser } from '../auth/auth.types.js';
 
 function buildFrontendIntegrationsUrl(params: Record<string, string>): string {
   const origin = (process.env.CLIENT_ORIGIN || 'http://localhost:3000').split(',')[0].trim().replace(/\/+$/, '');
@@ -309,17 +311,91 @@ export class IntegrationsController {
     }
   }
 
+  private static async persistOutboundTwilioCommunication(
+    req: Request,
+    params: {
+      channel: 'SMS' | 'VOICE_CALL';
+      to: string;
+      from?: string;
+      sid?: string;
+      subject: string;
+      summary: string;
+      matterId?: string;
+      clientId?: string;
+      senderName?: string;
+      logCommunication?: boolean;
+    }
+  ) {
+    if (!params.logCommunication && !params.matterId && !params.clientId) {
+      return null;
+    }
+
+    try {
+      if (params.sid) {
+        const existing = await prisma.communication.findFirst({
+          where: { sourceIdentifier: params.sid },
+        });
+        if (existing) return existing;
+      }
+
+      let resolvedClientId = params.clientId || undefined;
+      if (params.matterId && !resolvedClientId) {
+        const matter = await prisma.matter.findUnique({
+          where: { id: params.matterId },
+          select: { clientId: true },
+        });
+        if (matter?.clientId) resolvedClientId = matter.clientId;
+      }
+
+      const actor = ((req as any).user || {}) as AuthenticatedUser;
+      const senderLabel =
+        params.senderName ||
+        (params.from ? `${actor.email || 'Firm Counsel'} (${params.from})` : actor.email || 'Firm Counsel');
+
+      return await CommunicationService.createCommunication(
+        {
+          clientId: resolvedClientId,
+          matterId: params.matterId || undefined,
+          type: params.channel === 'VOICE_CALL' ? 'Voice Call' : 'Mobile Message',
+          subject: params.subject,
+          sender: senderLabel,
+          recipient: params.to,
+          summary: params.summary,
+          direction: 'OUTBOUND',
+          status: 'Filed',
+          sourceIdentifier: params.sid || undefined,
+          date: new Date(),
+        },
+        actor
+      );
+    } catch {
+      return null;
+    }
+  }
+
   static async sendTwilioSms(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { to, message } = req.body;
+      const { to, message, matterId, clientId, notes, senderName, subject, statusCallbackUrl, logCommunication } = req.body || {};
       if (!to || !message) {
         throw AppError.badRequest('Recipient phone number (to) and SMS message are required.', 'SMS_PARAMS_REQUIRED');
       }
-      const result = await IntegrationsService.sendTwilioSms(to, message);
+      const result = await IntegrationsService.sendTwilioSms(to, message, { statusCallbackUrl });
       if (!result.success) {
         throw AppError.badRequest(result.error || 'Twilio SMS dispatch failed.', 'TWILIO_DISPATCH_FAILED');
       }
-      res.json({ success: true, data: result });
+      const communication = await IntegrationsController.persistOutboundTwilioCommunication(req, {
+        channel: 'SMS',
+        to,
+        from: result.from,
+        sid: result.sid,
+        subject: subject || `Outbound Twilio SMS to ${to}`,
+        summary: notes || message,
+        matterId,
+        clientId,
+        senderName,
+        logCommunication: logCommunication !== false && Boolean(matterId || clientId || logCommunication),
+      });
+      res.json({ success: true, data: { ...result, communication } });
     } catch (err) {
       next(err);
     }
@@ -740,14 +816,37 @@ export class IntegrationsController {
 
   static async initiateTwilioCall(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { to, twimlUrl, statusCallbackUrl, twiml } = req.body || {};
+      const {
+        to,
+        twimlUrl,
+        statusCallbackUrl,
+        twiml,
+        matterId,
+        clientId,
+        notes,
+        senderName,
+        subject,
+        logCommunication,
+      } = req.body || {};
       if (!to) throw AppError.badRequest('Recipient phone number (to) is required.', 'MISSING_RECIPIENT');
       const data = await IntegrationsService.initiateTwilioCall(to, { twimlUrl, statusCallbackUrl, twiml });
       if (!data.success) {
         res.status(400).json({ success: false, error: { code: 'TWILIO_CALL_FAILED', message: data.error } });
         return;
       }
-      res.json({ success: true, data });
+      const communication = await IntegrationsController.persistOutboundTwilioCommunication(req, {
+        channel: 'VOICE_CALL',
+        to,
+        from: data.from,
+        sid: data.callSid,
+        subject: subject || `Outbound Firm Call to ${to}`,
+        summary: (notes || '').trim() || `Outbound Twilio voice call initiated (SID: ${data.callSid || 'queued'}).`,
+        matterId,
+        clientId,
+        senderName,
+        logCommunication: logCommunication !== false && Boolean(matterId || clientId || logCommunication),
+      });
+      res.json({ success: true, data: { ...data, communication } });
     } catch (err) {
       next(err);
     }

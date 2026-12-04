@@ -162,6 +162,23 @@ async function runTests() {
         Object.assign(invitations[idx], data);
         return invitations[idx];
       },
+      findMany: async ({ where, orderBy, take, select }: any) => {
+        let filtered = invitations.filter((i) => !where?.userId || i.userId === where.userId);
+        if (orderBy?.createdAt === 'desc') {
+          filtered = [...filtered].reverse();
+        }
+        if (typeof take === 'number') {
+          filtered = filtered.slice(0, take);
+        }
+        return filtered.map((row) => {
+          if (!select) return { ...row };
+          const projected: any = {};
+          for (const key of Object.keys(select)) {
+            if (select[key]) projected[key] = row[key];
+          }
+          return projected;
+        });
+      },
     };
 
     try {
@@ -280,6 +297,7 @@ async function runTests() {
         status: 'Pending',
         expiresAt: new Date(Date.now() - 60_000),
         createdByUserId: 'usr-super-1',
+        createdAt: new Date(Date.now() - 120_000),
         usedAt: null,
         revokedAt: null,
       });
@@ -301,6 +319,17 @@ async function runTests() {
       assert.ok(actions.includes('USER_INVITATION_CREATED'));
       assert.ok(actions.includes('USER_INVITATION_ACCEPTED'));
       assert.ok(actions.includes('USER_INVITATION_REVOKED'));
+
+      // 2k. listUserInvitations enforces super_admin, normalizes Expired, and never leaks tokenHash
+      await assert.rejects(
+        () => InvitationService.listUserInvitations('usr-super-1', { id: 'usr-att-1', role: 'attorney' }),
+        (e: any) => e.code === 'INSUFFICIENT_ROLE'
+      );
+      const listRes = await InvitationService.listUserInvitations('usr-super-1', { id: 'usr-super-1', role: 'super_admin' });
+      assert.ok(listRes.invitations.length >= 4);
+      const expRow = listRes.invitations.find((r) => r.id === 'inv-exp');
+      assert.strictEqual(expRow?.status, 'Expired', 'Expired pending invitation must normalize to Expired on read');
+      assert.strictEqual('tokenHash' in (listRes.invitations[0] as any), false, 'tokenHash must never be exposed in invitation list');
 
       console.log('2. Single-Use Super Admin Invitation Security, Concurrency, Revocation & Rate-Limit PASSED.');
     } finally {

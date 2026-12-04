@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { MailerService } from '../../utils/mailer.js';
 import { PasswordService } from './password.service.js';
 
 export type InvitationEmailDeliveryStatus = 'DELIVERED' | 'NOT_CONFIGURED' | 'FAILED';
@@ -56,37 +57,46 @@ export class InvitationService {
     payload: InvitationEmailPayload,
     customSender?: InvitationEmailSender
   ): Promise<{ status: InvitationEmailDeliveryStatus; message: string }> {
-    const hasConfiguredProvider = Boolean(
-      process.env.SMTP_HOST ||
-        process.env.SENDGRID_API_KEY ||
-        (process.env.AZURE_CLIENT_ID && process.env.AZURE_TENANT_ID)
-    );
-
-    if (!customSender && !hasConfiguredProvider) {
-      return {
-        status: 'NOT_CONFIGURED',
-        message: 'Email provider is not configured (SMTP_HOST / SENDGRID_API_KEY / Azure Mail). Invitation created without external delivery.',
-      };
-    }
-
-    try {
-      if (customSender) {
+    if (customSender) {
+      try {
         await customSender(payload);
         return { status: 'DELIVERED', message: 'Invitation email dispatched.' };
+      } catch {
+        return {
+          status: 'FAILED',
+          message: 'Invitation email delivery failed. Please check email provider configuration.',
+        };
       }
+    }
 
-      // No built-in SMTP/SendGrid transport is installed unless explicitly wired
+    if (!MailerService.isConfigured()) {
       return {
         status: 'NOT_CONFIGURED',
-        message: 'Email transport adapter is not enabled in this environment; invitation stored securely without sending.',
-      };
-    } catch {
-      // Never log raw token or mark failed delivery as delivered
-      return {
-        status: 'FAILED',
-        message: 'Invitation email delivery failed. Please check email provider configuration.',
+        message: 'Email provider is not configured (configure SMTP_HOST or Microsoft 365 Outlook first). Invitation stored without email delivery.',
       };
     }
+
+    const res = await MailerService.sendEmail({
+      to: payload.toEmail,
+      subject: 'Heugly & Bludworth LegalPro — Single-Use Account Invitation',
+      text: [
+        `Hello ${payload.recipientName},`,
+        '',
+        'A Super Admin has generated a single-use invitation link for you to set your own LegalPro password:',
+        payload.acceptUrl,
+        '',
+        `This invitation expires at ${payload.expiresAt.toISOString()} and can only be used once.`,
+      ].join('\n'),
+      html: `<p>Hello ${payload.recipientName},</p><p>Click the single-use link below to set your LegalPro password (expires ${payload.expiresAt.toISOString()}):</p><p><a href="${payload.acceptUrl}">Set Your LegalPro Password</a></p>`,
+    });
+
+    if (res.sent) {
+      return { status: 'DELIVERED', message: `Invitation email dispatched via ${res.provider}.` };
+    }
+    return {
+      status: 'FAILED',
+      message: res.error || 'Invitation email delivery failed. Please check email provider configuration.',
+    };
   }
 
   /**
@@ -141,7 +151,8 @@ export class InvitationService {
       });
     });
 
-    const baseUrl = (options?.appBaseUrl || process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '');
+    const fallbackOrigin = (process.env.CLIENT_ORIGIN || '').split(',')[0].trim();
+    const baseUrl = (options?.appBaseUrl || process.env.FRONTEND_URL || fallbackOrigin || 'http://localhost:3000').replace(/\/+$/, '');
     const acceptUrl = `${baseUrl}/accept-invitation?token=${rawToken}`;
 
     const delivery = await this.dispatchEmail(
@@ -371,6 +382,72 @@ export class InvitationService {
     return {
       invitationId: invitation.id,
       status: 'Revoked',
+    };
+  }
+
+  /**
+   * Lists recent invitation metadata for a user without exposing tokens or hashes (Super Admin only).
+   */
+  static async listUserInvitations(
+    targetUserId: string,
+    adminUser: { id: string; role: string }
+  ): Promise<{
+    invitations: Array<{
+      id: string;
+      userId: string;
+      email: string;
+      status: string;
+      expiresAt: string;
+      createdByUserId: string;
+      createdAt: string;
+      usedAt: string | null;
+      revokedAt: string | null;
+    }>;
+  }> {
+    if (adminUser.role !== 'super_admin') {
+      throw AppError.forbidden('Only Super Admin can view staff invitations.', 'INSUFFICIENT_ROLE');
+    }
+
+    const rows = await (prisma as any).staffInvitation.findMany({
+      where: { userId: targetUserId },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+      select: {
+        id: true,
+        userId: true,
+        email: true,
+        status: true,
+        expiresAt: true,
+        createdByUserId: true,
+        createdAt: true,
+        usedAt: true,
+        revokedAt: true,
+      },
+    });
+
+    const toIsoSafe = (value: any): string => {
+      if (!value) return new Date().toISOString();
+      const dt = new Date(value);
+      return Number.isNaN(dt.getTime()) ? new Date().toISOString() : dt.toISOString();
+    };
+
+    const now = Date.now();
+    return {
+      invitations: (rows || []).map((row: any) => {
+        const expTime = row.expiresAt ? new Date(row.expiresAt).getTime() : 0;
+        const isExpired = row.status === 'Pending' && expTime <= now;
+        return {
+          id: row.id,
+          userId: row.userId,
+          email: row.email,
+          status: isExpired ? 'Expired' : row.status,
+          expiresAt: toIsoSafe(row.expiresAt),
+          createdByUserId: row.createdByUserId,
+          createdAt: toIsoSafe(row.createdAt),
+          usedAt: row.usedAt ? toIsoSafe(row.usedAt) : null,
+          revokedAt: row.revokedAt ? toIsoSafe(row.revokedAt) : null,
+        };
+      }),
     };
   }
 }

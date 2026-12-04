@@ -63,6 +63,10 @@ authRouter.post('/login', loginRateLimiter, validateRequest({ body: loginSchema 
 authRouter.post('/refresh', validateRequest({ body: refreshTokenSchema }), AuthController.refresh);
 authRouter.post('/logout', AuthController.logout);
 authRouter.get('/me', requireAuth, AuthController.me);
+authRouter.get('/mfa/status', requireAuth, AuthController.getMfaStatus);
+authRouter.post('/mfa/setup', requireAuth, AuthController.setupMfa);
+authRouter.post('/mfa/verify-enable', requireAuth, AuthController.verifyEnableMfa);
+authRouter.post('/mfa/disable', requireAuth, AuthController.disableMfa);
 authRouter.post(
   '/forgot-password',
   forgotPasswordLimiter,

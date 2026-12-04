@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { AuthService } from './auth.service.js';
 import { TokenService } from './token.service.js';
 import { InvitationService } from './invitation.service.js';
+import { MfaService } from './mfa.service.js';
 import { AuthenticatedRequest } from './auth.types.js';
 import { config } from '../../config/env.js';
 
@@ -175,6 +176,49 @@ export class AuthController {
         success: true,
         message: result.message,
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getMfaStatus(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await MfaService.getStatus(req.user!.id);
+      res.status(200).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async setupMfa(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await MfaService.initiateSetup(req.user!.id);
+      res.status(200).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async verifyEnableMfa(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const code = String(req.body?.code || '');
+      const data = await MfaService.verifyAndEnable(req.user!.id, code, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.status(200).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async disableMfa(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await MfaService.disable(req.user!.id, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.status(200).json({ success: true, data });
     } catch (err) {
       next(err);
     }

@@ -34,7 +34,48 @@ export function CommunicationsList() {
   const [isComposeOpen, setIsComposeOpen] = useState(false);
   const [isOutlookOpen, setIsOutlookOpen] = useState(false);
   const [isSmsOpen, setIsSmsOpen] = useState(false);
+  const [isCallOpen, setIsCallOpen] = useState(false);
+  const [callPhone, setCallPhone] = useState('');
+  const [callClientId, setCallClientId] = useState('');
+  const [callMatterId, setCallMatterId] = useState('');
+  const [callNotes, setCallNotes] = useState('');
+  const [callSubmitting, setCallSubmitting] = useState(false);
   const [selectedComm, setSelectedComm] = useState(null);
+
+  const openCallModal = () => {
+    const c = clients[0];
+    setCallClientId(c?.id || '');
+    setCallPhone(c?.phone || '');
+    const m = matters.find((mt) => mt.clientId === c?.id) || matters[0];
+    setCallMatterId(m?.id || '');
+    setCallNotes('');
+    setIsCallOpen(true);
+  };
+
+  const handleOutboundCall = async (e) => {
+    e.preventDefault();
+    if (!callPhone.trim()) {
+      addToast('Please enter a recipient phone number.', 'error');
+      return;
+    }
+    setCallSubmitting(true);
+    try {
+      const callRes = await communicationService.initiateTwilioCall(callPhone.trim(), {
+        clientId: callClientId || undefined,
+        matterId: callMatterId || undefined,
+        notes: callNotes.trim() || undefined,
+        senderName: currentUser?.name || 'Firm Counsel',
+        logCommunication: true,
+      });
+      refreshAllCommunications();
+      addToast(`Outbound call initiated (${callRes?.callSid || 'queued'}) and logged to matter.`, 'success');
+      setIsCallOpen(false);
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'Failed to initiate outbound call.', 'error');
+    } finally {
+      setCallSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -379,6 +420,14 @@ export function CommunicationsList() {
               Client SMS Thread
             </Button>
             <Button
+              variant="outline"
+              size="sm"
+              icon={Phone}
+              onClick={openCallModal}
+            >
+              Outbound Call
+            </Button>
+            <Button
               variant="primary"
               size="sm"
               icon={Plus}
@@ -607,6 +656,62 @@ export function CommunicationsList() {
         onClose={() => setIsSmsOpen(false)}
         matterId={selectedComm?.matterId || newMatterId || undefined}
       />
+
+      {/* Outbound Twilio Voice Call Modal */}
+      <Modal
+        isOpen={isCallOpen}
+        onClose={() => setIsCallOpen(false)}
+        title="Initiate Outbound Firm Call"
+        subtitle="Dial via firm Twilio voice line and log the call to the assigned matter."
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleOutboundCall} className="space-y-4">
+          <Select
+            label="Client"
+            value={callClientId}
+            onChange={(e) => {
+              const cid = e.target.value;
+              setCallClientId(cid);
+              const cl = clients.find((c) => c.id === cid);
+              if (cl?.phone) setCallPhone(cl.phone);
+              const mt = matters.find((m) => m.clientId === cid);
+              if (mt) setCallMatterId(mt.id);
+            }}
+            options={clients.map((c) => ({ value: c.id, label: `${c.clientNumber || ''} - ${c.name}` }))}
+          />
+          <Select
+            label="Matter Assignment"
+            value={callMatterId}
+            onChange={(e) => setCallMatterId(e.target.value)}
+            options={matters.map((m) => ({ value: m.id, label: `${m.matterNumber || ''} - ${m.title}` }))}
+          />
+          <Input
+            label="Recipient Phone Number (E.164)"
+            required
+            placeholder="+18015550144"
+            value={callPhone}
+            onChange={(e) => setCallPhone(e.target.value)}
+          />
+          <div>
+            <label className="block text-xs font-semibold text-[#202A35] mb-1">Call Purpose / Notes</label>
+            <textarea
+              rows={3}
+              value={callNotes}
+              onChange={(e) => setCallNotes(e.target.value)}
+              placeholder="Client conference regarding case status..."
+              className="w-full border border-[#D9D6CF] rounded p-2 text-xs text-[#202A35] focus:outline-none focus:border-[#06244B]"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
+            <Button type="button" size="sm" variant="outline" onClick={() => setIsCallOpen(false)} disabled={callSubmitting}>
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" variant="primary" icon={Phone} disabled={callSubmitting}>
+              {callSubmitting ? 'Dialing...' : 'Place Call & Log'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

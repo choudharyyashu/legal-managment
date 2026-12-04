@@ -54,4 +54,32 @@ export class BrandingController {
       next(err);
     }
   }
+
+  static async getSecurityPolicy(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const policy = BrandingService.getSecurityPolicy();
+      res.status(200).json({ success: true, data: policy });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async updateSecurityPolicy(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const policy = await BrandingService.updateSecurityPolicy(req.body || {}, {
+        userId: req.user!.id,
+        userName: (req.user as any)?.name || req.user!.email,
+        userRole: req.user!.role,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.status(200).json({
+        success: true,
+        message: 'Firm security policy saved.',
+        data: policy,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
 }

@@ -1,4 +1,7 @@
+import fs from 'fs';
+import path from 'path';
 import { prisma } from '../../config/database.js';
+import { CredentialVaultService } from '../integrations/credential-vault.service.js';
 import { FirmBrandingConfig, UpdateBrandingContext } from './branding.types.js';
 import { UpdateFirmBrandingInput } from './branding.validation.js';
 
@@ -231,5 +234,64 @@ export class BrandingService {
     }
 
     return resetBranding;
+  }
+
+  private static getSecurityPolicyFilePath(): string {
+    const root = process.env.STORAGE_ROOT
+      ? path.resolve(process.env.STORAGE_ROOT)
+      : path.resolve(process.cwd(), 'storage');
+    if (!fs.existsSync(root)) fs.mkdirSync(root, { recursive: true });
+    return path.join(root, 'firm_security_policy.enc.json');
+  }
+
+  static getSecurityPolicy(): {
+    mfaEnforced: boolean;
+    sessionTimeout: string;
+    ipRestricted: boolean;
+    updatedAt?: string;
+    updatedBy?: string;
+  } {
+    const defaults = { mfaEnforced: true, sessionTimeout: '30', ipRestricted: false };
+    try {
+      return CredentialVaultService.readEncryptedFile(this.getSecurityPolicyFilePath(), null, defaults);
+    } catch {
+      return defaults;
+    }
+  }
+
+  static async updateSecurityPolicy(
+    input: { mfaEnforced?: boolean; sessionTimeout?: string; ipRestricted?: boolean },
+    context: UpdateBrandingContext
+  ) {
+    const current = this.getSecurityPolicy();
+    const updated = {
+      mfaEnforced: typeof input.mfaEnforced === 'boolean' ? input.mfaEnforced : current.mfaEnforced,
+      sessionTimeout: input.sessionTimeout ? String(input.sessionTimeout) : current.sessionTimeout,
+      ipRestricted: typeof input.ipRestricted === 'boolean' ? input.ipRestricted : current.ipRestricted,
+      updatedAt: new Date().toISOString(),
+      updatedBy: context.userName || context.userId,
+    };
+
+    CredentialVaultService.writeEncryptedFile(this.getSecurityPolicyFilePath(), updated);
+
+    try {
+      await prisma.auditLog.create({
+        data: {
+          userId: context.userId,
+          userName: context.userName || 'Administrator',
+          userRole: context.userRole,
+          action: 'FIRM_SECURITY_POLICY_UPDATED',
+          resourceType: 'SECURITY_POLICY',
+          resourceId: 'default',
+          details: updated as any,
+          ipAddress: context.ipAddress,
+          userAgent: context.userAgent,
+        },
+      });
+    } catch {
+      // Non-blocking audit write
+    }
+
+    return updated;
   }
 }

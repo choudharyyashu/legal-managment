@@ -17,3 +17,4 @@ backupRouter.get('/status', BackupController.getStatus);
 backupRouter.get('/snapshots', BackupController.getSnapshots);
 backupRouter.post('/trigger', BackupController.triggerBackup);
 backupRouter.post('/test-restore', BackupController.testRestore);
+backupRouter.get('/export', BackupController.exportData);

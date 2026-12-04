@@ -41,18 +41,25 @@ export function TextMessageThreadModal({ isOpen, onClose, clientName = 'Client C
 
     setSending(true);
     try {
-      const dispatch = await communicationService.sendTwilioSms(targetPhone.trim(), reply.trim());
-      await communicationService.ingestCommunication({
-        channel: 'SMS',
-        providerMessageId: dispatch?.sid,
-        senderIdentifier: targetPhone.trim(),
-        senderName: 'Firm Counsel',
-        recipientIdentifier: targetPhone.trim(),
+      const dispatch = await communicationService.sendTwilioSms(targetPhone.trim(), reply.trim(), {
+        matterId: matterId || undefined,
         subject: `Outbound Twilio SMS to ${clientName}`,
-        content: reply.trim(),
-        direction: 'OUTBOUND',
-        suggestedMatterId: matterId || undefined,
-      }).catch(() => {});
+        senderName: 'Firm Counsel',
+        logCommunication: true,
+      });
+      if (!dispatch?.communication) {
+        await communicationService.ingestCommunication({
+          channel: 'SMS',
+          providerMessageId: dispatch?.sid,
+          senderIdentifier: targetPhone.trim(),
+          senderName: 'Firm Counsel',
+          recipientIdentifier: targetPhone.trim(),
+          subject: `Outbound Twilio SMS to ${clientName}`,
+          content: reply.trim(),
+          direction: 'OUTBOUND',
+          suggestedMatterId: matterId || undefined,
+        }).catch(() => {});
+      }
 
       setMessages((prev) => [
         ...prev,

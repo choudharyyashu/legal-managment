@@ -148,7 +148,13 @@ async function request(endpoint, options = {}) {
   const errorCode = errorObj.code || data?.code || `HTTP_${status}`;
 
   // Handle Token Expiration, Session Invalidation, or Authentication Required
-  if (status === 401) {
+  // Do NOT log out the active session for credential-verification failures (e.g. wrong current password)
+  const isCredentialCheckOnly =
+    errorCode === 'INVALID_CURRENT_PASSWORD' ||
+    errorCode === 'INVALID_CREDENTIALS' ||
+    endpoint.includes('/users/me/change-password');
+
+  if (status === 401 && !isCredentialCheckOnly) {
     const hadToken = Boolean(tokenStorage.get());
     tokenStorage.remove();
 

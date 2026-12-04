@@ -31,8 +31,13 @@ export const communicationService = {
     return res?.data;
   },
 
-  async sendTwilioSms(to, message) {
-    const res = await apiClient.post('/integrations/twilio/send-sms', { to, message });
+  async sendTwilioSms(to, message, options = {}) {
+    const res = await apiClient.post('/integrations/twilio/send-sms', { to, message, ...options });
+    return res?.data;
+  },
+
+  async initiateTwilioCall(to, options = {}) {
+    const res = await apiClient.post('/integrations/twilio/call', { to, ...options });
     return res?.data;
   },
 };

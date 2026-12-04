@@ -27,3 +27,11 @@ brandingRouter.post(
   requireAnyPermission(['branding:manage', 'settings:manage']),
   BrandingController.resetFirmBranding
 );
+
+brandingRouter.get('/security', BrandingController.getSecurityPolicy);
+
+brandingRouter.put(
+  '/security',
+  requireAnyPermission(['settings:manage', 'branding:manage']),
+  BrandingController.updateSecurityPolicy
+);

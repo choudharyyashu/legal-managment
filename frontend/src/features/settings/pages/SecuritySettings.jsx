@@ -1,19 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   ShieldCheck,
-  Lock,
-  Key,
-  AlertTriangle,
-  CheckCircle2,
   HardDrive,
   Smartphone,
   Sparkles,
   Database,
-  FileText,
   RotateCcw,
-  RefreshCw,
-  Server,
-  Cloud,
   Download,
   Check
 } from 'lucide-react';
@@ -23,8 +15,8 @@ import { useToast } from '../../../components/ui/Toast';
 import { usePermissions } from '../../../hooks/usePermissions';
 import { MfaSetupModal } from '../components/MfaSetupModal';
 import { BackupRestoreModal } from '../components/BackupRestoreModal';
-
-const SECURITY_STORAGE_KEY = 'hb_security_policy_config';
+import { backupService } from '../../../services/backupService';
+import { apiClient } from '../../../services/apiClient';
 
 const DEFAULT_SECURITY = {
   mfaEnforced: true,
@@ -36,14 +28,8 @@ export function SecuritySettings() {
   const { addToast } = useToast();
   const permissions = usePermissions();
 
-  const [policy, setPolicy] = useState(() => {
-    try {
-      const saved = localStorage.getItem(SECURITY_STORAGE_KEY);
-      return saved ? { ...DEFAULT_SECURITY, ...JSON.parse(saved) } : DEFAULT_SECURITY;
-    } catch {
-      return DEFAULT_SECURITY;
-    }
-  });
+  const [policy, setPolicy] = useState(DEFAULT_SECURITY);
+  const [savingPolicy, setSavingPolicy] = useState(false);
 
   const mfaEnforced = policy.mfaEnforced;
   const setMfaEnforced = (val) => setPolicy(prev => ({ ...prev, mfaEnforced: typeof val === 'function' ? val(prev.mfaEnforced) : val }));
@@ -55,48 +41,63 @@ export function SecuritySettings() {
   const [isMfaModalOpen, setIsMfaModalOpen] = useState(false);
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
 
-  // In-page disaster recovery dry-run drill state
+  const [backupStatus, setBackupStatus] = useState(null);
   const [isDrillRunning, setIsDrillRunning] = useState(false);
-  const [drillProgress, setDrillProgress] = useState(0);
-  const [drillStep, setDrillStep] = useState('');
-  const [drillCompleted, setDrillCompleted] = useState(false);
+  const [drillResult, setDrillResult] = useState(null);
 
-  const handleRunDrill = () => {
+  const loadSettingsAndBackupStatus = useCallback(async () => {
+    try {
+      const [secRes, bkRes] = await Promise.allSettled([
+        apiClient.get('/settings/security'),
+        backupService.getStatus(),
+      ]);
+      if (secRes.status === 'fulfilled' && secRes.value?.data) {
+        setPolicy({ ...DEFAULT_SECURITY, ...secRes.value.data });
+      }
+      if (bkRes.status === 'fulfilled' && bkRes.value) {
+        setBackupStatus(bkRes.value);
+      }
+    } catch {
+      // ignore initial load error
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSettingsAndBackupStatus();
+  }, [loadSettingsAndBackupStatus]);
+
+  const handleRunDrill = async () => {
     setIsDrillRunning(true);
-    setDrillCompleted(false);
-    setDrillProgress(15);
-    setDrillStep('Verifying PostgreSQL relational dump & SHA-256 checksums...');
-
-    setTimeout(() => {
-      setDrillProgress(45);
-      setDrillStep('Spinning up isolated cloud staging sandbox & restoring schemas...');
-    }, 800);
-
-    setTimeout(() => {
-      setDrillProgress(75);
-      setDrillStep('Simulating schema & checksum check against staging backup...');
-    }, 800 + 1000);
-
-    setTimeout(() => {
-      setDrillProgress(100);
-      setDrillStep('Simulation complete. Verify actual database backups & logs on your host environment.');
+    setDrillResult(null);
+    try {
+      const result = await backupService.runTestRestore();
+      setDrillResult(result);
+      await loadSettingsAndBackupStatus();
+      addToast(`Live backup verification passed (${result?.recordsVerified ?? 0} MySQL records checked in ${result?.durationMs ?? 0}ms).`, 'success');
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'Backup verification failed.', 'error');
+    } finally {
       setIsDrillRunning(false);
-      setDrillCompleted(true);
-      addToast('Disaster recovery simulation completed.', 'info');
-    }, 2800);
+    }
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
     if (!permissions.canEditSettings) {
       addToast('Super Admin authorization required to modify firm security policy.', 'error');
       return;
     }
+    setSavingPolicy(true);
     try {
-      localStorage.setItem(SECURITY_STORAGE_KEY, JSON.stringify(policy));
-      addToast('Firm security policy updated and saved successfully.', 'success');
-    } catch {
-      addToast('Firm security policy updated.', 'success');
+      const res = await apiClient.put('/settings/security', policy);
+      if (res?.data) {
+        setPolicy({ ...DEFAULT_SECURITY, ...res.data });
+      }
+      addToast('Firm security policy saved to encrypted server store and audit log.', 'success');
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'Failed to save security policy.', 'error');
+    } finally {
+      setSavingPolicy(false);
     }
   };
 
@@ -173,66 +174,60 @@ export function SecuritySettings() {
           </div>
         </div>
 
-        {/* 4 Architecture KPI Cards */}
+        {/* 4 Live Architecture KPI Cards */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
           <div className="p-3.5 bg-slate-50 border border-[#D9D6CF] rounded-lg space-y-1">
             <span className="text-[10px] uppercase font-bold text-[#667085] block flex items-center justify-between">
-              <span>Last Daily Snapshot</span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span>Last Snapshot</span>
+              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
             </span>
-            <div className="font-bold text-sm text-[#06244B]">Today, 02:00:14 UTC</div>
+            <div className="font-bold text-sm text-[#06244B]">
+              {backupStatus?.lastSnapshot?.timestamp || 'No snapshot yet'}
+            </div>
             <div className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
-              <Check className="w-3 h-3" /> SHA-256 Integrity Verified
+              <Check className="w-3 h-3" /> {backupStatus?.lastSnapshot ? `${backupStatus.lastSnapshot.size} • ${backupStatus.totalSnapshots} stored` : 'Click Snapshot Ledger to create'}
             </div>
           </div>
 
           <div className="p-3.5 bg-slate-50 border border-[#D9D6CF] rounded-lg space-y-1">
             <span className="text-[10px] uppercase font-bold text-[#667085] block">Backup Cadence</span>
-            <div className="font-bold text-sm text-[#06244B]">Automated Daily (02:00 UTC)</div>
-            <div className="text-[11px] text-[#667085]">Next run: In 13 hrs • 30-Day Immutable WORM</div>
+            <div className="font-bold text-sm text-[#06244B]">{backupStatus?.schedule || 'Daily at 02:00 UTC'}</div>
+            <div className="text-[11px] text-[#667085]">Next scheduled: {backupStatus?.nextScheduledRun || 'Checking...'}</div>
           </div>
 
           <div className="p-3.5 bg-slate-50 border border-[#D9D6CF] rounded-lg space-y-1">
-            <span className="text-[10px] uppercase font-bold text-[#667085] block">Encryption &amp; Geo-Redundancy</span>
-            <div className="font-bold text-sm text-[#06244B]">AES-256 GCM (At Rest)</div>
-            <div className="text-[11px] text-[#667085]">US-West (SLC) &rarr; US-East (VA) Replicated</div>
+            <span className="text-[10px] uppercase font-bold text-[#667085] block">Verification Method</span>
+            <div className="font-bold text-sm text-[#06244B]">AES-256-GCM / SHA-256</div>
+            <div className="text-[11px] text-[#667085]">Live manifest + vault checksum verification</div>
           </div>
 
           <div className="p-3.5 bg-slate-50 border border-[#D9D6CF] rounded-lg space-y-1">
             <span className="text-[10px] uppercase font-bold text-[#667085] block">Recovery SLA Target</span>
-            <div className="font-bold text-sm text-[#06244B]">RPO: 24h • RTO: &lt; 4h</div>
+            <div className="font-bold text-sm text-[#06244B]">RPO: {backupStatus?.rpoHours ?? 24}h • RTO: &lt; 4h</div>
             <div className="text-[11px] text-emerald-700 font-semibold">
-              Actual Dry-Run RTO: <strong>18 Minutes</strong>
+              {drillResult ? `Last Live Check: ${drillResult.durationMs}ms (${drillResult.recordsVerified} records)` : 'Run verification to measure live DB timing'}
             </div>
           </div>
         </div>
 
-        {/* Live Restore Dry-Run Drill Simulator */}
-        {(isDrillRunning || drillCompleted) && (
-          <div className="p-4 bg-slate-50 border border-[#06244B]/20 rounded-lg space-y-2.5 animate-in fade-in duration-200">
-            <div className="flex items-center justify-between text-xs font-bold text-[#06244B]">
+        {(isDrillRunning || drillResult) && (
+          <div className="p-4 bg-slate-50 border border-[#06244B]/20 rounded-lg space-y-2 text-xs">
+            <div className="flex items-center justify-between font-bold text-[#06244B]">
               <span className="flex items-center gap-1.5">
                 <RotateCcw className={`w-3.5 h-3.5 text-[#A4432B] ${isDrillRunning ? 'animate-spin' : ''}`} />
-                Point-in-Time Recovery Dry-Run Simulation:
+                Live Backup &amp; Database Integrity Verification:
               </span>
-              <span className="font-mono text-emerald-800">{drillProgress}% Completed</span>
-            </div>
-
-            <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
-              <div
-                className="bg-[#06244B] h-2 rounded-full transition-all duration-500 ease-out"
-                style={{ width: `${drillProgress}%` }}
-              />
-            </div>
-
-            <div className="flex justify-between items-center text-[11px] text-[#667085]">
-              <span className="italic">{drillStep}</span>
-              {drillCompleted && (
-                <span className="font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300">
-                  DRY-RUN VERIFICATION PASSED (0 ANOMALIES) ✓
+              {drillResult && (
+                <span className={`font-bold px-2 py-0.5 rounded border ${drillResult.checksumMatched ? 'text-emerald-800 bg-emerald-100 border-emerald-300' : 'text-amber-800 bg-amber-100 border-amber-300'}`}>
+                  {drillResult.auditStatus}
                 </span>
               )}
             </div>
+            {drillResult && (
+              <div className="text-[11px] text-[#667085] font-mono break-all">
+                Snapshot: {drillResult.snapshotId} | Records Verified: {drillResult.recordsVerified} | SHA-256: {drillResult.integrityChecksum}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -332,10 +327,10 @@ export function SecuritySettings() {
             type="submit"
             variant="primary"
             size="sm"
-            disabled={!permissions.canEditSettings}
+            disabled={!permissions.canEditSettings || savingPolicy}
             className="bg-[#A4432B] hover:bg-[#8B3824]"
           >
-            Save Security Controls
+            {savingPolicy ? 'Saving...' : 'Save Security Controls'}
           </Button>
         </div>
       </form>

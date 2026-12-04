@@ -1046,10 +1046,24 @@ export class IntegrationsService {
     };
   }
 
+  private static resolveTwilioStatusCallback(explicitUrl?: string): string | undefined {
+    const trimmedExplicit = explicitUrl?.trim();
+    if (trimmedExplicit) return trimmedExplicit;
+    const publicBackendUrl = (process.env.PUBLIC_BACKEND_URL || '').trim().replace(/\/+$/, '');
+    if (publicBackendUrl.startsWith('https://')) {
+      return `${publicBackendUrl}/api/v1/communications/webhooks/twilio/status`;
+    }
+    return undefined;
+  }
+
   /**
    * Utility to dispatch a real SMS message via Twilio REST API.
    */
-  static async sendTwilioSms(to: string, message: string): Promise<{ success: boolean; sid?: string; error?: string }> {
+  static async sendTwilioSms(
+    to: string,
+    message: string,
+    options: { statusCallbackUrl?: string } = {}
+  ): Promise<{ success: boolean; sid?: string; status?: string; from?: string; error?: string }> {
     this.loadSavedConfigurations();
     const sid = process.env.TWILIO_ACCOUNT_SID;
     const token = process.env.TWILIO_AUTH_TOKEN;
@@ -1061,7 +1075,12 @@ export class IntegrationsService {
 
     try {
       const authHeader = `Basic ${Buffer.from(`${sid}:${token}`).toString('base64')}`;
-      const body = new URLSearchParams({ To: to, From: from, Body: message });
+      const params: Record<string, string> = { To: to, From: from, Body: message };
+      const statusCallback = this.resolveTwilioStatusCallback(options.statusCallbackUrl);
+      if (statusCallback) {
+        params.StatusCallback = statusCallback;
+      }
+      const body = new URLSearchParams(params);
 
       const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
         method: 'POST',
@@ -1075,7 +1094,7 @@ export class IntegrationsService {
 
       const json: any = await res.json();
       if (res.ok) {
-        return { success: true, sid: json.sid };
+        return { success: true, sid: json.sid, status: json.status || 'queued', from };
       }
       return { success: false, error: json.message || `Twilio SMS dispatch failed (${res.status})` };
     } catch (err: any) {
@@ -1089,7 +1108,7 @@ export class IntegrationsService {
   static async initiateTwilioCall(
     to: string,
     options: { twimlUrl?: string; statusCallbackUrl?: string; twiml?: string } = {}
-  ): Promise<{ success: boolean; callSid?: string; status?: string; error?: string }> {
+  ): Promise<{ success: boolean; callSid?: string; status?: string; from?: string; error?: string }> {
     this.loadSavedConfigurations();
     const sid = process.env.TWILIO_ACCOUNT_SID;
     const token = process.env.TWILIO_AUTH_TOKEN;
@@ -1107,8 +1126,9 @@ export class IntegrationsService {
       } else {
         params.Twiml = options.twiml || '<Response><Say>Connecting your Heugly and Bludworth legal call.</Say></Response>';
       }
-      if (options.statusCallbackUrl) {
-        params.StatusCallback = options.statusCallbackUrl;
+      const statusCallback = this.resolveTwilioStatusCallback(options.statusCallbackUrl);
+      if (statusCallback) {
+        params.StatusCallback = statusCallback;
         params.StatusCallbackEvent = 'completed';
       }
 
@@ -1124,7 +1144,7 @@ export class IntegrationsService {
 
       const json: any = await res.json().catch(() => ({}));
       if (res.ok && json.sid) {
-        return { success: true, callSid: json.sid, status: json.status || 'queued' };
+        return { success: true, callSid: json.sid, status: json.status || 'queued', from };
       }
       return { success: false, error: json.message || `Twilio voice call failed (${res.status})` };
     } catch (err: any) {

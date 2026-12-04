@@ -77,5 +77,25 @@ export const authService = {
     const res = await apiClient.post('/auth/reset-password', { token, newPassword });
     return res?.data || res;
   },
+
+  async getMfaStatus() {
+    const res = await apiClient.get('/auth/mfa/status');
+    return res?.data;
+  },
+
+  async setupMfa() {
+    const res = await apiClient.post('/auth/mfa/setup', {});
+    return res?.data;
+  },
+
+  async verifyAndEnableMfa(code) {
+    const res = await apiClient.post('/auth/mfa/verify-enable', { code });
+    return res?.data;
+  },
+
+  async disableMfa() {
+    const res = await apiClient.post('/auth/mfa/disable', {});
+    return res?.data;
+  },
 };
 
