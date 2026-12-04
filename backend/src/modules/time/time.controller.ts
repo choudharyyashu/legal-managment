@@ -151,6 +151,24 @@ export class TimeController {
     }
   }
 
+  static async markSuggestedBillingReviewed(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const updated = await TimeService.markSuggestedBillingReviewed(req.params.id, req.body || {}, {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.status(200).json({
+        success: true,
+        message: 'Suggested billing review status saved.',
+        data: updated,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async deleteTimeEntry(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       await TimeService.deleteTimeEntry(req.params.id, {

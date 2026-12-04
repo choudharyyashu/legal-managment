@@ -75,6 +75,12 @@ timeRouter.post(
   TimeController.dismissSuggestedBilling
 );
 
+timeRouter.patch(
+  '/suggested-billing/:id/review',
+  requireAnyPermission(['time:log', 'time:review_own', 'time:review_team', 'time:approve']),
+  TimeController.markSuggestedBillingReviewed
+);
+
 timeRouter.delete(
   '/entries/:id',
   requirePermission('time:log'),

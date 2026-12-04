@@ -223,6 +223,26 @@ export class OAuthTokenVaultService {
     return (this.load().webhookSubscriptions || {})[providerId] || null;
   }
 
+  static clearProviderState(providerId: string): void {
+    const data = this.load();
+    let changed = false;
+    if (data.webhookSubscriptions && data.webhookSubscriptions[providerId]) {
+      delete data.webhookSubscriptions[providerId];
+      changed = true;
+    }
+    if (data.documentMappings) {
+      for (const [key, mapping] of Object.entries(data.documentMappings)) {
+        if (mapping?.provider === providerId) {
+          delete data.documentMappings[key];
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      this.save(data);
+    }
+  }
+
   static saveWebhookSubscription(record: Omit<WebhookSubscriptionRecord, 'updatedAt'>): void {
     const data = this.load();
     data.webhookSubscriptions = data.webhookSubscriptions || {};

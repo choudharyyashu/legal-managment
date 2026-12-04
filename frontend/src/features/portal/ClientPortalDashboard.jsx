@@ -165,24 +165,46 @@ export function ClientPortalDashboard() {
     }
   };
 
-  const handleSignDocument = async (docId, docTitle) => {
-    const signerName = window.prompt(`Enter your full legal name to sign "${docTitle}":`, user?.name || '');
-    if (!signerName || !signerName.trim()) return;
+  const [signModalDoc, setSignModalDoc] = useState(null);
+  const [signerNameInput, setSignerNameInput] = useState('');
+  const [signingBusy, setSigningBusy] = useState(false);
+  const [signError, setSignError] = useState('');
 
+  const handleSignDocument = (docId, docTitle) => {
+    setSignModalDoc({ id: docId, title: docTitle });
+    setSignerNameInput(user?.name || '');
+    setSignError('');
+  };
+
+  const handleConfirmSignDocument = async (e) => {
+    e.preventDefault();
+    if (!signModalDoc) return;
+    if (!signerNameInput || !signerNameInput.trim()) {
+      setSignError('Please enter your full legal name to execute this signature.');
+      return;
+    }
+
+    setSigningBusy(true);
+    setSignError('');
     try {
-      const res = await portalFetch(`/portal/documents/${docId}/sign`, {
+      const res = await portalFetch(`/portal/documents/${signModalDoc.id}/sign`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ signerName: signerName.trim() }),
+        body: JSON.stringify({ signerName: signerNameInput.trim() }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.error?.message || 'Signature submission failed.');
       }
       showNotice(`Document signed. Audit Hash: ${data.data.signatureHash.substring(0, 16)}...`);
+      setSignModalDoc(null);
+      setSignerNameInput('');
       fetchDocuments(selectedMatter.id);
     } catch (err) {
+      setSignError(err.message);
       setErrorBanner(err.message);
+    } finally {
+      setSigningBusy(false);
     }
   };
 
@@ -627,6 +649,58 @@ export function ClientPortalDashboard() {
           </div>
         )}
       </main>
+
+      {signModalDoc && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4">
+          <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-6 text-slate-100 shadow-2xl">
+            <h3 className="text-base font-semibold text-white">Electronic Signature Confirmation</h3>
+            <p className="mt-1 text-xs text-slate-400">
+              Signing document: <span className="font-medium text-amber-300">{signModalDoc.title}</span>
+            </p>
+            <form onSubmit={handleConfirmSignDocument} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  Full Legal Name
+                </label>
+                <input
+                  type="text"
+                  value={signerNameInput}
+                  onChange={(e) => setSignerNameInput(e.target.value)}
+                  placeholder="Enter your full legal name"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white focus:border-amber-500 focus:outline-none"
+                  autoFocus
+                  disabled={signingBusy}
+                />
+              </div>
+              {signError && (
+                <p className="text-xs text-red-400 bg-red-950/50 border border-red-800/60 rounded px-3 py-2">
+                  {signError}
+                </p>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSignModalDoc(null);
+                    setSignError('');
+                  }}
+                  disabled={signingBusy}
+                  className="px-3.5 py-2 rounded-lg border border-slate-700 text-xs font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={signingBusy}
+                  className="px-4 py-2 rounded-lg bg-amber-600 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+                >
+                  {signingBusy ? 'Signing...' : 'Confirm & Sign Document'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

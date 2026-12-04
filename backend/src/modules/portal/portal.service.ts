@@ -1,10 +1,12 @@
 import crypto from 'crypto';
 import fs from 'fs/promises';
+import path from 'path';
 import { prisma } from '../../config/database.js';
 import { config } from '../../config/env.js';
 import { AppError } from '../../errors/AppError.js';
 import { TokenService } from '../auth/token.service.js';
 import { StorageService } from '../documents/storage/storage.service.js';
+import { OcrService } from '../documents/ocr/ocr.service.js';
 import { PortalCredentialService } from './portal-credential.service.js';
 import { MailerService } from '../../utils/mailer.js';
 import {
@@ -34,12 +36,23 @@ export class ClientPortalService {
       throw AppError.unauthorized('Portal password or access code is required.', 'ACCESS_CODE_REQUIRED');
     }
 
-    const client = await prisma.client.findFirst({
+    const normalizedEmail = email.trim().toLowerCase();
+    const matchingClients = await prisma.client.findMany({
       where: {
-        email: email.trim().toLowerCase(),
+        email: normalizedEmail,
         status: 'Active',
       },
+      take: 2,
     });
+
+    if (matchingClients.length > 1) {
+      throw AppError.conflict(
+        'Multiple client accounts share this email address. Please contact firm staff to resolve your portal login.',
+        'AMBIGUOUS_CLIENT_EMAIL'
+      );
+    }
+
+    const client = matchingClients[0];
 
     if (!client) {
       throw AppError.unauthorized('Invalid email or portal access code/password.', 'CLIENT_NOT_FOUND');
@@ -409,6 +422,106 @@ export class ClientPortalService {
   /**
    * Client Document Upload: Persists real uploaded file buffer + DocumentVersion + attorney review Task.
    */
+  private static validatePortalUploadBuffer(buffer: Buffer, originalname: string): string {
+    if (!buffer || buffer.length === 0) {
+      throw AppError.badRequest('Uploaded file cannot be empty.', 'EMPTY_PORTAL_UPLOAD');
+    }
+
+    const baseName = path.basename(originalname || 'upload.bin');
+    const safeName = baseName.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const ext = path.extname(safeName).toLowerCase();
+
+    // Block executable / script signatures regardless of extension
+    const headAscii = buffer.subarray(0, Math.min(buffer.length, 64)).toString('utf8').trimStart().toLowerCase();
+    if (
+      (buffer.length >= 2 && buffer[0] === 0x4d && buffer[1] === 0x5a) || // MZ (Windows PE/EXE/DLL)
+      (buffer.length >= 4 && buffer[0] === 0x7f && buffer[1] === 0x45 && buffer[2] === 0x4c && buffer[3] === 0x46) || // ELF
+      headAscii.startsWith('#!') ||
+      headAscii.startsWith('<script') ||
+      headAscii.startsWith('<?php')
+    ) {
+      throw AppError.badRequest(
+        'Executable or script file content is prohibited in client portal uploads.',
+        'DISALLOWED_EXECUTABLE_UPLOAD'
+      );
+    }
+
+    const isPdf = buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+    const isPng =
+      buffer.length >= 8 &&
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47 &&
+      buffer[4] === 0x0d &&
+      buffer[5] === 0x0a &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0x0a;
+    const isJpeg = buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    const isZip = buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04;
+    const isOleDoc =
+      buffer.length >= 8 &&
+      buffer[0] === 0xd0 &&
+      buffer[1] === 0xcf &&
+      buffer[2] === 0x11 &&
+      buffer[3] === 0xe0 &&
+      buffer[4] === 0xa1 &&
+      buffer[5] === 0xb1 &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0xe1;
+
+    if (ext === '.pdf' && !isPdf) {
+      throw AppError.badRequest('File extension .pdf does not match PDF file header.', 'PORTAL_FILE_MIME_MISMATCH');
+    }
+    if (ext === '.png' && !isPng) {
+      throw AppError.badRequest('File extension .png does not match PNG image header.', 'PORTAL_FILE_MIME_MISMATCH');
+    }
+    if ((ext === '.jpg' || ext === '.jpeg') && !isJpeg) {
+      throw AppError.badRequest('File extension does not match JPEG image header.', 'PORTAL_FILE_MIME_MISMATCH');
+    }
+    if (ext === '.docx' && !isZip) {
+      throw AppError.badRequest('File extension .docx does not match Office Open XML header.', 'PORTAL_FILE_MIME_MISMATCH');
+    }
+    if (ext === '.doc' && !isOleDoc) {
+      throw AppError.badRequest('File extension .doc does not match Word 97-2003 document header.', 'PORTAL_FILE_MIME_MISMATCH');
+    }
+    if (ext === '.txt' && buffer.includes(0x00)) {
+      throw AppError.badRequest('Text upload contains binary null bytes.', 'PORTAL_FILE_MIME_MISMATCH');
+    }
+
+    return safeName;
+  }
+
+  private static validateAndDecodeSignatureImage(rawBase64: string): { buffer: Buffer; ext: 'png' | 'jpg'; sha256: string } {
+    const stripped = rawBase64.replace(/^data:image\/(png|jpeg|jpg);base64,/i, '').trim();
+    if (!stripped) {
+      throw AppError.badRequest('Signature image data is empty.', 'INVALID_SIGNATURE_IMAGE');
+    }
+    const buffer = Buffer.from(stripped, 'base64');
+    if (buffer.length === 0 || buffer.length > 200 * 1024) {
+      throw AppError.badRequest('Signature image payload exceeds maximum allowed size (200 KB).', 'SIGNATURE_IMAGE_TOO_LARGE');
+    }
+    const isPng =
+      buffer.length >= 8 &&
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47 &&
+      buffer[4] === 0x0d &&
+      buffer[5] === 0x0a &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0x0a;
+    const isJpeg = buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    if (!isPng && !isJpeg) {
+      throw AppError.badRequest(
+        'Invalid signature image format. Only valid PNG or JPEG image data is accepted.',
+        'INVALID_SIGNATURE_IMAGE'
+      );
+    }
+    const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+    return { buffer, ext: isPng ? 'png' : 'jpg', sha256 };
+  }
+
   static async uploadDocument(
     clientId: string,
     matterId: string,
@@ -458,24 +571,34 @@ export class ClientPortalService {
             'PORTAL_UPLOAD_SYSTEM_USER_MISSING'
           );
         }
-        const safeName = payload.file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const safeName = this.validatePortalUploadBuffer(payload.file.buffer, payload.file.originalname);
         const relativeKey = `vault/${matter.id}/${docCode}/v1.0_${safeName}`;
         const meta = await StorageService.writeFile(relativeKey, payload.file.buffer);
         writtenKey = meta.storageKey;
         storedFileSize = meta.fileSizeBytes;
         hasBinaryFile = true;
 
+        let ocrSummaryNote = '';
+        try {
+          const ocrResult = await OcrService.extract(payload.file.buffer, safeName, payload.file.mimetype);
+          if (ocrResult?.wordCount > 0) {
+            ocrSummaryNote = ` [OCR: ${ocrResult.wordCount} words via ${ocrResult.method}]`;
+          }
+        } catch {
+          // Optional OCR extraction must never block valid client document upload
+        }
+
         await prisma.documentVersion.create({
           data: {
             documentId: doc.id,
             versionLabel: 'v1.0',
-            fileName: payload.file.originalname,
+            fileName: safeName,
             fileType: payload.file.mimetype || 'application/octet-stream',
             fileSizeBytes: BigInt(meta.fileSizeBytes),
             s3StorageKey: meta.storageKey,
             sha256Checksum: meta.sha256Checksum,
             uploadedByUserId: systemUser,
-            revisionNotes: `Uploaded via Independent Client Portal by Client ${clientId}`,
+            revisionNotes: `Uploaded via Independent Client Portal by Client ${clientId}${ocrSummaryNote}`,
           },
         });
       } catch (uploadErr) {
@@ -693,12 +816,18 @@ export class ClientPortalService {
       throw AppError.notFound(`Document '${payload.documentId}' not found.`, 'DOC_NOT_FOUND');
     }
 
-    if (payload.signatureImageBase64 && payload.signatureImageBase64.length > 250000) {
-      throw AppError.badRequest('Signature image payload exceeds maximum allowed size.', 'SIGNATURE_IMAGE_TOO_LARGE');
-    }
-
     if (doc.clientId !== clientId) {
       throw AppError.forbidden('Access denied. You cannot sign documents that do not belong to you.', 'SIGN_FORBIDDEN');
+    }
+
+    let signatureStorageKey: string | undefined;
+    let signatureImageSha256: string | undefined;
+    if (payload.signatureImageBase64) {
+      const decoded = this.validateAndDecodeSignatureImage(payload.signatureImageBase64);
+      const sigKey = `vault/${doc.matterId}/signatures/${doc.id}_${Date.now()}.${decoded.ext}`;
+      const storedSig = await StorageService.writeFile(sigKey, decoded.buffer);
+      signatureStorageKey = storedSig.storageKey;
+      signatureImageSha256 = decoded.sha256;
     }
 
     const signedAt = new Date().toISOString();
@@ -719,6 +848,7 @@ export class ClientPortalService {
           signerName: payload.signerName.trim(),
           documentTitle: doc.title,
           signedAt,
+          ...(signatureStorageKey ? { signatureStorageKey, signatureImageSha256 } : {}),
         } as any,
         ipAddress: payload.ipAddress || '127.0.0.1',
         userAgent: payload.userAgent || 'LegalPro-ClientPortal',

@@ -49,6 +49,8 @@ export interface IntegrationSummary {
   maskedAccountId: string | null;
   environment: 'production' | 'sandbox' | 'not_set';
   requiresOAuth: boolean;
+  savedConfig?: Record<string, string>;
+  configuredSecrets?: string[];
 }
 
 export interface TestConnectionResult {

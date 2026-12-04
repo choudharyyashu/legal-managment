@@ -439,6 +439,8 @@ export function ExternalIntegrations() {
                 hasCredentials: serverItem.hasCredentials,
                 requiresOAuth: Boolean(serverItem.requiresOAuth),
                 oauthConnected: Boolean(serverItem.oauthConnected),
+                savedConfig: serverItem.savedConfig || {},
+                configuredSecrets: Array.isArray(serverItem.configuredSecrets) ? serverItem.configuredSecrets : [],
               };
             }
             return item;
@@ -501,7 +503,7 @@ export function ExternalIntegrations() {
   // Open modal for specific integration
   const handleOpenConfig = (item) => {
     setSelectedIntegration(item);
-    setModalForm({ ...item.credentials });
+    setModalForm({ ...item.credentials, ...(item.savedConfig || {}) });
     setShowSecrets({});
     setTestResult(null);
   };
@@ -531,9 +533,14 @@ export function ExternalIntegrations() {
   const handleTestConnection = async () => {
     if (!selectedIntegration) return;
 
-    // Check required fields
+    // Check required fields (allow leaving already-saved server secrets blank)
     const missing = selectedIntegration.fields
-      .filter(f => f.required && !modalForm[f.key]?.trim())
+      .filter(
+        (f) =>
+          f.required &&
+          !(selectedIntegration.configuredSecrets?.includes(f.key) && f.type === 'password') &&
+          !modalForm[f.key]?.trim()
+      )
       .map(f => f.label);
 
     if (missing.length > 0) {
@@ -1048,9 +1055,16 @@ export function ExternalIntegrations() {
 
                 return (
                   <div key={field.key} className="space-y-1">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#06244B]">
-                      {field.label} {field.required && <span className="text-[#A4432B]">*</span>}
-                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-xs font-semibold uppercase tracking-wider text-[#06244B]">
+                        {field.label} {field.required && <span className="text-[#A4432B]">*</span>}
+                      </label>
+                      {isSecret && selectedIntegration.configuredSecrets?.includes(field.key) && (
+                        <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-[#287A55]/10 text-[#287A55] border border-[#287A55]/25">
+                          Configured on server — leave blank to keep existing
+                        </span>
+                      )}
+                    </div>
 
                     <div className="relative">
                       <input

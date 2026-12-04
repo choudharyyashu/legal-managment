@@ -69,7 +69,8 @@ export function SuggestedBilling() {
           detectedRate: it.detectedRate || m?.hourlyRate || 350,
           converted: it.isConverted,
           dismissed: it.isDismissed,
-          reviewStatus: it.matterId ? 'Reviewed' : 'Pending',
+          reviewStatus: it.reviewStatus || (it.matterId ? 'Reviewed' : 'Pending'),
+          reviewNote: it.reviewNote ?? '',
         };
       });
       setSuggestions(mapped.filter((x) => Boolean(x.matterId)));
@@ -83,19 +84,27 @@ export function SuggestedBilling() {
     loadSuggestedCaptures();
   }, [loadSuggestedCaptures]);
 
-  const handleMarkUncertainReviewed = (id, note) => {
-    setUncertainItems((prev) =>
-      prev.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              reviewStatus: 'Reviewed',
-              reviewNote: note !== undefined ? note : item.reviewNote,
-            }
-          : item
-      )
-    );
-    addToast('Uncertain entry marked as Reviewed. Still requires explicit Approval before billing.', 'info');
+  const handleMarkUncertainReviewed = async (id, note) => {
+    try {
+      const saved = await timeService.reviewSuggestedBilling(id, {
+        reviewStatus: 'Reviewed',
+        reviewNote: note,
+      });
+      setUncertainItems((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                reviewStatus: saved?.reviewStatus || 'Reviewed',
+                reviewNote: saved?.reviewNote !== undefined ? saved.reviewNote : (note !== undefined ? note : item.reviewNote),
+              }
+            : item
+        )
+      );
+      addToast('Uncertain entry marked as Reviewed and saved. Still requires explicit Approval before billing.', 'info');
+    } catch (err) {
+      addToast(err?.message || 'Failed to save review status.', 'error');
+    }
   };
 
   const handleApproveUncertainConfirmed = async (item) => {

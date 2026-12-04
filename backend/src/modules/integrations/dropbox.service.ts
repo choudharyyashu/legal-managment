@@ -129,13 +129,17 @@ export class DropboxService {
       const data: any = await res.json();
       if (res.ok && data.access_token) {
         const expiresAt = new Date(Date.now() + Number(data.expires_in || 14400) * 1000).toISOString();
+        const rotatedRefreshToken = data.refresh_token || refreshToken;
         OAuthTokenVaultService.saveToken({
           providerId: 'dropbox',
           accessToken: data.access_token,
-          refreshToken,
+          refreshToken: rotatedRefreshToken,
           expiresAt,
+          scopes: stored?.scopes || DROPBOX_SCOPES,
           updatedAt: new Date().toISOString(),
         });
+        process.env.DROPBOX_ACCESS_TOKEN = data.access_token;
+        if (rotatedRefreshToken) process.env.DROPBOX_REFRESH_TOKEN = rotatedRefreshToken;
         return data.access_token;
       }
     }

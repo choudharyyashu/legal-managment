@@ -307,6 +307,7 @@ export class IntegrationsController {
       const data = await TimingService.importActivities({
         startDate: req.body?.startDate,
         endDate: req.body?.endDate,
+        daysBack: req.body?.daysBack,
         userId: user?.id,
       });
       res.json({ success: true, data });

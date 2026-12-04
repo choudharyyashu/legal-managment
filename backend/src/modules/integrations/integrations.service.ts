@@ -281,6 +281,12 @@ export class IntegrationsService {
         maskedAccountId: CredentialVaultService.maskIdentifier(env.COSMOLEX_FIRM_ID),
         environment: (env.COSMOLEX_ENV as any) || 'not_set',
         requiresOAuth: false,
+        savedConfig: {
+          ...(env.COSMOLEX_FIRM_ID ? { firmId: env.COSMOLEX_FIRM_ID } : {}),
+          ...(env.COSMOLEX_API_BASE_URL ? { apiBaseUrl: env.COSMOLEX_API_BASE_URL } : {}),
+          ...(env.COSMOLEX_ENV ? { env: env.COSMOLEX_ENV } : {}),
+        },
+        configuredSecrets: env.COSMOLEX_API_KEY ? ['apiKey'] : [],
       },
       {
         id: 'm365',
@@ -303,6 +309,15 @@ export class IntegrationsService {
         maskedAccountId: CredentialVaultService.maskIdentifier(env.AZURE_CLIENT_ID),
         environment: 'production',
         requiresOAuth: true,
+        savedConfig: {
+          ...(env.AZURE_TENANT_ID ? { tenantId: env.AZURE_TENANT_ID } : {}),
+          ...(env.AZURE_CLIENT_ID ? { clientId: env.AZURE_CLIENT_ID } : {}),
+          ...(env.AZURE_MAILBOX_EMAIL ? { mailboxEmail: env.AZURE_MAILBOX_EMAIL } : {}),
+        },
+        configuredSecrets: [
+          ...(env.AZURE_CLIENT_SECRET ? ['clientSecret'] : []),
+          ...(env.M365_WEBHOOK_SECRET ? ['webhookSecret'] : []),
+        ],
       },
       {
         id: 'onedrive',
@@ -325,6 +340,13 @@ export class IntegrationsService {
         maskedAccountId: CredentialVaultService.maskIdentifier(env.SHAREPOINT_CLIENT_ID || env.AZURE_CLIENT_ID),
         environment: 'production',
         requiresOAuth: true,
+        savedConfig: {
+          ...(env.SHAREPOINT_TENANT_ID ? { tenantId: env.SHAREPOINT_TENANT_ID } : {}),
+          ...(env.SHAREPOINT_SITE_URL ? { siteUrl: env.SHAREPOINT_SITE_URL } : {}),
+          ...(env.SHAREPOINT_DOCUMENT_LIBRARY ? { documentLibrary: env.SHAREPOINT_DOCUMENT_LIBRARY } : {}),
+          ...(env.SHAREPOINT_CLIENT_ID ? { clientId: env.SHAREPOINT_CLIENT_ID } : {}),
+        },
+        configuredSecrets: env.SHAREPOINT_CLIENT_SECRET ? ['clientSecret'] : [],
       },
       {
         id: 'dropbox',
@@ -347,6 +369,15 @@ export class IntegrationsService {
         maskedAccountId: CredentialVaultService.maskIdentifier(env.DROPBOX_APP_KEY),
         environment: 'production',
         requiresOAuth: true,
+        savedConfig: {
+          ...(env.DROPBOX_APP_KEY ? { appKey: env.DROPBOX_APP_KEY } : {}),
+          ...(env.DROPBOX_ROOT_FOLDER ? { rootFolder: env.DROPBOX_ROOT_FOLDER } : {}),
+        },
+        configuredSecrets: [
+          ...(env.DROPBOX_APP_SECRET ? ['appSecret'] : []),
+          ...(env.DROPBOX_ACCESS_TOKEN ? ['accessToken'] : []),
+          ...(env.DROPBOX_REFRESH_TOKEN ? ['refreshToken'] : []),
+        ],
       },
       {
         id: 'docusign',
@@ -369,6 +400,15 @@ export class IntegrationsService {
         maskedAccountId: CredentialVaultService.maskIdentifier(env.DOCUSIGN_ACCOUNT_ID),
         environment: (env.DOCUSIGN_ENV as any) || 'not_set',
         requiresOAuth: true,
+        savedConfig: {
+          ...(env.DOCUSIGN_INTEGRATION_KEY ? { integrationKey: env.DOCUSIGN_INTEGRATION_KEY } : {}),
+          ...(env.DOCUSIGN_ACCOUNT_ID ? { accountId: env.DOCUSIGN_ACCOUNT_ID } : {}),
+          ...(env.DOCUSIGN_ENV ? { env: env.DOCUSIGN_ENV } : {}),
+        },
+        configuredSecrets: [
+          ...(env.DOCUSIGN_SECRET_KEY ? ['secretKey'] : []),
+          ...(env.DOCUSIGN_CONNECT_HMAC_KEY ? ['connectHmacKey'] : []),
+        ],
       },
       {
         id: 'lawpay',
@@ -384,6 +424,17 @@ export class IntegrationsService {
         maskedAccountId: CredentialVaultService.maskIdentifier(env.LAWPAY_MERCHANT_ID),
         environment: (env.LAWPAY_ENV as any) || 'sandbox',
         requiresOAuth: false,
+        savedConfig: {
+          ...(env.LAWPAY_PUBLIC_KEY ? { publicKey: env.LAWPAY_PUBLIC_KEY } : {}),
+          ...(env.LAWPAY_MERCHANT_ID ? { merchantId: env.LAWPAY_MERCHANT_ID } : {}),
+          ...(env.LAWPAY_TRUST_ACCOUNT_ID ? { trustAccountId: env.LAWPAY_TRUST_ACCOUNT_ID } : {}),
+          ...(env.LAWPAY_OPERATING_ACCOUNT_ID ? { operatingAccountId: env.LAWPAY_OPERATING_ACCOUNT_ID } : {}),
+          ...(env.LAWPAY_ENV ? { env: env.LAWPAY_ENV } : {}),
+        },
+        configuredSecrets: [
+          ...(env.LAWPAY_SECRET_KEY ? ['secretKey'] : []),
+          ...(env.LAWPAY_WEBHOOK_SECRET ? ['webhookSecret'] : []),
+        ],
       },
       {
         id: 'twilio',
@@ -399,6 +450,11 @@ export class IntegrationsService {
         maskedAccountId: CredentialVaultService.maskIdentifier(env.TWILIO_ACCOUNT_SID),
         environment: 'production',
         requiresOAuth: false,
+        savedConfig: {
+          ...(env.TWILIO_ACCOUNT_SID ? { accountSid: env.TWILIO_ACCOUNT_SID } : {}),
+          ...(env.TWILIO_PHONE_NUMBER ? { phone: env.TWILIO_PHONE_NUMBER } : {}),
+        },
+        configuredSecrets: env.TWILIO_AUTH_TOKEN ? ['authToken'] : [],
       },
       {
         id: 'judicialink',
@@ -418,6 +474,12 @@ export class IntegrationsService {
         maskedAccountId: CredentialVaultService.maskIdentifier(env.JUDICIALINK_FIRM_CODE),
         environment: (env.JUDICIALINK_ENV as any) || 'sandbox',
         requiresOAuth: false,
+        savedConfig: {
+          ...(env.JUDICIALINK_FIRM_CODE ? { firmCode: env.JUDICIALINK_FIRM_CODE } : {}),
+          ...(env.JUDICIALINK_STAGE_URL ? { stageUrl: env.JUDICIALINK_STAGE_URL } : {}),
+          ...(env.JUDICIALINK_ENV ? { env: env.JUDICIALINK_ENV } : {}),
+        },
+        configuredSecrets: env.JUDICIALINK_API_KEY ? ['apiKey'] : [],
       },
       {
         id: 'timing',
@@ -433,6 +495,10 @@ export class IntegrationsService {
         maskedAccountId: CredentialVaultService.maskIdentifier(env.TIMING_TEAM_ID),
         environment: 'production',
         requiresOAuth: false,
+        savedConfig: {
+          ...(env.TIMING_TEAM_ID ? { teamId: env.TIMING_TEAM_ID } : {}),
+        },
+        configuredSecrets: env.TIMING_API_TOKEN ? ['apiToken'] : [],
       },
     ];
 
@@ -507,10 +573,15 @@ export class IntegrationsService {
         // 2. DROPBOX LEGAL DISCOVERY
         // --------------------------------------------------------------------
         case 'dropbox': {
-          const token =
-            clientProvidedCredentials?.accessToken ||
-            OAuthTokenVaultService.getToken('dropbox')?.accessToken ||
-            env.DROPBOX_ACCESS_TOKEN;
+          let token = clientProvidedCredentials?.accessToken?.trim();
+          if (!token) {
+            try {
+              const { DropboxService } = await import('./dropbox.service.js');
+              token = await DropboxService.getValidAccessToken();
+            } catch {
+              token = OAuthTokenVaultService.getToken('dropbox')?.accessToken || env.DROPBOX_ACCESS_TOKEN;
+            }
+          }
           if (!token) {
             return {
               success: false,
@@ -543,7 +614,7 @@ export class IntegrationsService {
             } else {
               return {
                 success: false,
-                status: 'ERROR',
+                status: res.status === 401 ? 'TOKEN_EXPIRED' : 'ERROR',
                 message: `Dropbox authentication failed (${res.status}): Expired or invalid Access Token.`,
                 details: { providerId, testedAt, verified: false, errorCode: String(res.status) },
               };
@@ -677,6 +748,7 @@ export class IntegrationsService {
         case 'lawpay': {
           const secKey = clientProvidedCredentials?.secretKey || env.LAWPAY_SECRET_KEY;
           const merchId = clientProvidedCredentials?.merchantId || env.LAWPAY_MERCHANT_ID;
+          const lawpayEnv = (clientProvidedCredentials?.env || env.LAWPAY_ENV || 'sandbox').toLowerCase();
 
           if (!secKey || !merchId) {
             return {
@@ -684,6 +756,15 @@ export class IntegrationsService {
               status: 'NOT_CONFIGURED',
               message: 'Connection failed: Missing LawPay Secret API Key or Merchant ID.',
               details: { providerId, testedAt, verified: false, errorCode: 'MISSING_PROVIDER_CREDENTIALS' },
+            };
+          }
+
+          if (lawpayEnv === 'sandbox' && secKey.startsWith('sk_live_')) {
+            return {
+              success: false,
+              status: 'BLOCKED',
+              message: 'SAFETY GUARD: Live LawPay secret keys (sk_live_) cannot be used when LawPay environment is set to sandbox.',
+              details: { providerId, testedAt, verified: false, errorCode: 'LIVE_PAYMENT_PROHIBITED' },
             };
           }
 
@@ -1015,11 +1096,60 @@ export class IntegrationsService {
    */
   static async disconnect(providerId: IntegrationProviderId, user?: any) {
     const saved = this.loadSavedConfigurations();
+    let upstreamRevoked: boolean | undefined;
+
+    // Best-effort upstream token revocation for providers that support RFC 7009 / revoke endpoints
+    if (providerId === 'dropbox') {
+      const token = OAuthTokenVaultService.getToken('dropbox')?.accessToken || process.env.DROPBOX_ACCESS_TOKEN;
+      if (token) {
+        try {
+          const revokeRes = await fetch('https://api.dropboxapi.com/2/auth/token/revoke', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(5000),
+          });
+          upstreamRevoked = revokeRes.ok;
+        } catch {
+          upstreamRevoked = false;
+        }
+      }
+    } else if (providerId === 'docusign') {
+      const token = OAuthTokenVaultService.getToken('docusign')?.accessToken;
+      const integrationKey = process.env.DOCUSIGN_INTEGRATION_KEY;
+      const secretKey = process.env.DOCUSIGN_SECRET_KEY;
+      const envName = (process.env.DOCUSIGN_ENV || 'demo').toLowerCase();
+      if (token && integrationKey && secretKey) {
+        try {
+          const authBase = envName === 'production' ? 'https://account.docusign.com' : 'https://account-d.docusign.com';
+          const basic = Buffer.from(`${integrationKey}:${secretKey}`).toString('base64');
+          const revokeRes = await fetch(`${authBase}/oauth/revoke`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Basic ${basic}`,
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: new URLSearchParams({ token }).toString(),
+            signal: AbortSignal.timeout(5000),
+          });
+          upstreamRevoked = revokeRes.ok;
+        } catch {
+          upstreamRevoked = false;
+        }
+      }
+    }
+
     delete saved[providerId];
     this.configCache = saved;
 
     CredentialVaultService.writeEncryptedFile(this.getEncryptedStoragePath(), saved);
-    OAuthTokenVaultService.clearToken(providerId);
+    if (providerId === 'm365') {
+      if (!saved['onedrive'] && !process.env.SHAREPOINT_SITE_URL) {
+        OAuthTokenVaultService.clearToken('m365');
+      }
+    } else if (providerId !== 'onedrive') {
+      OAuthTokenVaultService.clearToken(providerId);
+    }
+    OAuthTokenVaultService.clearProviderState(providerId);
 
     // Clear environment keys completely
     switch (providerId) {
@@ -1106,7 +1236,11 @@ export class IntegrationsService {
       success: true,
       providerId,
       status: 'NOT_CONFIGURED',
-      message: `Integration ${providerId} disconnected. Credentials cleared.`,
+      upstreamRevoked,
+      message:
+        upstreamRevoked === false
+          ? `Integration ${providerId} local credentials cleared, but upstream token revocation could not be confirmed.`
+          : `Integration ${providerId} disconnected. Credentials cleared.`,
     };
   }
 
@@ -1197,13 +1331,15 @@ export class IntegrationsService {
       }
 
       const body = new URLSearchParams(params);
-      const res = await fetchWithRetry(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Calls.json`, {
+      // Single-attempt POST: Twilio /Calls.json is non-idempotent; blind retries can place duplicate calls.
+      const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Calls.json`, {
         method: 'POST',
         headers: {
           Authorization: authHeader,
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body: body.toString(),
+        signal: AbortSignal.timeout(10000),
       });
 
       const json: any = await res.json().catch(() => ({}));
@@ -1212,6 +1348,12 @@ export class IntegrationsService {
       }
       return { success: false, error: json.message || `Twilio voice call failed (${res.status})` };
     } catch (err: any) {
+      if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+        return {
+          success: false,
+          error: 'Twilio call request timed out. Check Twilio Call Logs before retrying to avoid duplicate outbound calls.',
+        };
+      }
       return { success: false, error: err?.message || 'Twilio call error' };
     }
   }

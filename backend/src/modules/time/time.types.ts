@@ -38,6 +38,8 @@ export interface SuggestedBillingResponse {
   isConverted: boolean;
   convertedTimeEntryId?: string | null;
   isDismissed: boolean;
+  reviewStatus?: 'Pending' | 'Reviewed';
+  reviewNote?: string | null;
   createdAt: string;
 }
 

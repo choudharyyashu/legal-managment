@@ -23,6 +23,7 @@ export class TimingService {
   static async importActivities(options: {
     startDate?: string;
     endDate?: string;
+    daysBack?: number;
     userId?: string;
   } = {}): Promise<TimingActivityImportResult> {
     IntegrationsService.loadSavedConfigurations();
@@ -34,9 +35,22 @@ export class TimingService {
       );
     }
 
+    let effectiveStartDate = options.startDate;
+    if (!effectiveStartDate && options.daysBack !== undefined) {
+      const days = Number(options.daysBack);
+      if (!Number.isFinite(days) || days < 1 || days > 365) {
+        throw AppError.badRequest('daysBack must be a number between 1 and 365.', 'INVALID_DAYS_BACK');
+      }
+      effectiveStartDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    }
+
     const params = new URLSearchParams({ include_child_projects: 'true' });
-    if (options.startDate) params.set('start_date_min', options.startDate);
+    if (effectiveStartDate) params.set('start_date_min', effectiveStartDate);
     if (options.endDate) params.set('start_date_max', options.endDate);
+    const teamId = (process.env.TIMING_TEAM_ID || '').trim();
+    if (teamId) {
+      params.set('team_id', teamId);
+    }
 
     const res = await fetch(`https://web.timingapp.com/api/v1/time-entries?${params.toString()}`, {
       headers: {

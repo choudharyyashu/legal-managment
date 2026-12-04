@@ -266,23 +266,51 @@ export class TimeService {
       include: { matter: { select: { id: true, matterNumber: true } } },
     });
 
-    return items.map((item) => ({
-      id: item.id,
-      sourceType: item.sourceType,
-      sourceIdentifier: item.sourceIdentifier,
-      matterId: item.matterId || null,
-      matterNumber: item.matter?.matterNumber || null,
-      date: item.date.toISOString().split('T')[0],
-      actualDurationSeconds: item.actualDurationSeconds,
-      suggestedHours: Number(item.suggestedHours),
-      matchConfidence: item.matchConfidence,
-      activityDescription: item.activityDescription,
-      detectedRate: item.detectedRate ? Number(item.detectedRate) : null,
-      isConverted: item.isConverted,
-      convertedTimeEntryId: item.convertedTimeEntryId || null,
-      isDismissed: item.isDismissed,
-      createdAt: item.createdAt.toISOString(),
-    }));
+    const reviewLogs =
+      items.length > 0
+        ? await prisma.auditLog.findMany({
+            where: {
+              resourceType: 'SUGGESTED_BILLING',
+              action: 'SUGGESTED_BILLING_REVIEWED',
+              resourceId: { in: items.map((i) => i.id) },
+            },
+            orderBy: { timestamp: 'desc' },
+            select: { resourceId: true, details: true },
+          })
+        : [];
+
+    const latestReviewById = new Map<string, { reviewStatus?: 'Pending' | 'Reviewed'; reviewNote?: string | null }>();
+    for (const log of reviewLogs) {
+      if (!log.resourceId || latestReviewById.has(log.resourceId)) continue;
+      const details = (log.details && typeof log.details === 'object' ? log.details : {}) as Record<string, any>;
+      latestReviewById.set(log.resourceId, {
+        reviewStatus: details.reviewStatus === 'Pending' ? 'Pending' : 'Reviewed',
+        reviewNote: typeof details.reviewNote === 'string' ? details.reviewNote : null,
+      });
+    }
+
+    return items.map((item) => {
+      const savedReview = latestReviewById.get(item.id);
+      return {
+        id: item.id,
+        sourceType: item.sourceType,
+        sourceIdentifier: item.sourceIdentifier,
+        matterId: item.matterId || null,
+        matterNumber: item.matter?.matterNumber || null,
+        date: item.date.toISOString().split('T')[0],
+        actualDurationSeconds: item.actualDurationSeconds,
+        suggestedHours: Number(item.suggestedHours),
+        matchConfidence: item.matchConfidence,
+        activityDescription: item.activityDescription,
+        detectedRate: item.detectedRate ? Number(item.detectedRate) : null,
+        isConverted: item.isConverted,
+        convertedTimeEntryId: item.convertedTimeEntryId || null,
+        isDismissed: item.isDismissed,
+        reviewStatus: savedReview?.reviewStatus || (item.matterId ? 'Reviewed' : 'Pending'),
+        reviewNote: savedReview?.reviewNote ?? null,
+        createdAt: item.createdAt.toISOString(),
+      };
+    });
   }
 
   static async convertSuggestedBilling(
@@ -467,6 +495,43 @@ export class TimeService {
         userAgent: context.userAgent,
       });
     }
+  }
+
+  static async markSuggestedBillingReviewed(
+    suggestedId: string,
+    input: { reviewStatus?: 'Reviewed' | 'Pending'; reviewNote?: string },
+    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ): Promise<{ id: string; reviewStatus: 'Reviewed' | 'Pending'; reviewNote: string | null }> {
+    const existing = await prisma.suggestedBillingCapture.findUnique({ where: { id: suggestedId } });
+    if (!existing) {
+      throw AppError.notFound('Suggested billing record not found.', 'SUGGESTED_BILLING_NOT_FOUND');
+    }
+    if (existing.isDismissed) {
+      throw AppError.badRequest('Dismissed billing suggestions cannot be reviewed.', 'SUGGESTED_BILLING_DISMISSED');
+    }
+    if (existing.isConverted) {
+      throw AppError.conflict('Suggested billing record has already been converted.', 'ALREADY_CONVERTED');
+    }
+
+    const reviewStatus: 'Reviewed' | 'Pending' = input.reviewStatus === 'Pending' ? 'Pending' : 'Reviewed';
+    const reviewNote = typeof input.reviewNote === 'string' ? input.reviewNote.trim().slice(0, 1000) : null;
+
+    await createAuditLog({
+      userId: context.userId,
+      userRole: context.userRole,
+      action: 'SUGGESTED_BILLING_REVIEWED',
+      resourceType: 'SUGGESTED_BILLING',
+      resourceId: suggestedId,
+      details: {
+        reviewStatus,
+        reviewNote,
+        reviewedAt: new Date().toISOString(),
+      },
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent,
+    });
+
+    return { id: suggestedId, reviewStatus, reviewNote };
   }
 
   static async deleteTimeEntry(

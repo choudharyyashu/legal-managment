@@ -53,6 +53,11 @@ export const timeService = {
     return res?.data;
   },
 
+  async reviewSuggestedBilling(id, data = { reviewStatus: 'Reviewed' }) {
+    const res = await apiClient.patch(`/time/suggested-billing/${id}/review`, data);
+    return res?.data;
+  },
+
   async getReviewSlots(params = {}) {
     const res = await apiClient.get('/time/review-slots', params);
     return res?.data || [];
