@@ -146,10 +146,11 @@ export class AuthService {
       email: user.email,
       role: user.role,
       permissions,
+      tokenVersion: user.tokenVersion ?? 1,
       isDemoAccount,
     });
 
-    const { token: refreshToken } = TokenService.generateRefreshToken(user.id);
+    const { token: refreshToken } = TokenService.generateRefreshToken(user.id, user.tokenVersion ?? 1);
 
     // 7. Audit Log dispatched asynchronously in background
     createAuditLog({
@@ -190,10 +191,7 @@ export class AuthService {
       throw AppError.unauthorized('Refresh token is required', 'REFRESH_TOKEN_MISSING');
     }
 
-    const payload = TokenService.verifyRefreshToken(refreshTokenString);
-
-    // Invalidate old refresh token (Token Rotation Safeguard)
-    TokenService.revoke(payload.tokenId);
+    const payload = await TokenService.verifyRefreshToken(refreshTokenString);
 
     const user = await prisma.user.findUnique({
       where: { id: payload.userId },
@@ -210,6 +208,19 @@ export class AuthService {
       throw AppError.unauthorized('User session is no longer active or user was disabled', 'USER_INACTIVE');
     }
 
+    if ((payload.tokenVersion ?? 1) !== (user.tokenVersion ?? 1)) {
+      throw AppError.unauthorized(
+        'Your session has expired because your password or security settings changed. Please log in again.',
+        'SESSION_INVALIDATED'
+      );
+    }
+
+    // Invalidate old refresh token (Token Rotation Safeguard)
+    await TokenService.revoke(payload.tokenId, 7 * 24 * 60 * 60 * 1000, {
+      tokenType: 'refresh',
+      userId: user.id,
+    });
+
     const permissions = user.roleRel?.permissions.map((p) => p.permissionKey) || [];
 
     const isDemoAccount = Boolean(
@@ -224,10 +235,11 @@ export class AuthService {
       email: user.email,
       role: user.role,
       permissions,
+      tokenVersion: user.tokenVersion ?? 1,
       isDemoAccount,
     });
 
-    const { token: newRefreshToken } = TokenService.generateRefreshToken(user.id, payload.tokenVersion + 1);
+    const { token: newRefreshToken } = TokenService.generateRefreshToken(user.id, user.tokenVersion ?? 1);
 
     await createAuditLog({
       userId: user.id,
@@ -256,12 +268,21 @@ export class AuthService {
   ): Promise<void> {
     if (refreshTokenString) {
       try {
-        const payload = TokenService.verifyRefreshToken(refreshTokenString);
-        TokenService.revoke(payload.tokenId);
-        TokenService.revoke(refreshTokenString);
+        const payload = await TokenService.verifyRefreshToken(refreshTokenString);
+        await TokenService.revoke(payload.tokenId, 7 * 24 * 60 * 60 * 1000, {
+          tokenType: 'refresh',
+          userId: payload.userId,
+        });
+        await TokenService.revoke(refreshTokenString, 7 * 24 * 60 * 60 * 1000, {
+          tokenType: 'refresh',
+          userId: payload.userId,
+        });
       } catch {
         // If expired or invalid, still register revocation
-        TokenService.revoke(refreshTokenString);
+        await TokenService.revoke(refreshTokenString, 7 * 24 * 60 * 60 * 1000, {
+          tokenType: 'refresh',
+          userId: context?.userId || null,
+        }).catch(() => {});
       }
     }
 
@@ -355,7 +376,7 @@ export class AuthService {
     input: ResetPasswordInput,
     context: { ipAddress?: string; userAgent?: string }
   ): Promise<{ message: string }> {
-    const payload = TokenService.verifyPasswordResetToken(input.token);
+    const payload = await TokenService.verifyPasswordResetToken(input.token);
 
     const strengthCheck = PasswordService.validateStrength(input.newPassword);
     if (!strengthCheck.valid) {
@@ -372,13 +393,21 @@ export class AuthService {
 
     const passwordHash = await PasswordService.hash(input.newPassword);
 
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { passwordHash },
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          passwordHash,
+          tokenVersion: { increment: 1 },
+        },
+      });
     });
 
-    // Invalidate reset token
-    TokenService.revoke(input.token);
+    // Invalidate reset token persistently
+    await TokenService.revoke(input.token, 60 * 60 * 1000, {
+      tokenType: 'password_reset',
+      userId: user.id,
+    });
 
     await createAuditLog({
       userId: user.id,

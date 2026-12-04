@@ -23,7 +23,7 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
       throw AppError.unauthorized('Authentication token missing. Please sign in.', 'TOKEN_MISSING');
     }
 
-    const payload = TokenService.verifyAccessToken(token);
+    const payload = await TokenService.verifyAccessToken(token);
 
     if (payload.role === 'client') {
       throw AppError.forbidden('Client portal tokens cannot access firm staff routes.', 'STAFF_ROLE_REQUIRED');
@@ -39,6 +39,7 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
         email: true,
         status: true,
         role: true,
+        tokenVersion: true,
         roleRel: {
           select: {
             permissions: {
@@ -70,6 +71,13 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
       throw AppError.forbidden(
         'Account deactivated. Immediate session revocation enforced.',
         'ACCOUNT_DEACTIVATED'
+      );
+    }
+
+    if ((payload.tokenVersion ?? 1) !== (liveUser.tokenVersion ?? 1)) {
+      throw AppError.unauthorized(
+        'Your session has expired because your password or security settings changed. Please log in again.',
+        'SESSION_INVALIDATED'
       );
     }
 
@@ -112,6 +120,29 @@ export function blockDemoSensitiveMutation(req: AuthenticatedRequest, res: Respo
       AppError.forbidden(
         'Demo accounts cannot read, modify, disconnect, or trigger production integration configurations.',
         'DEMO_INTEGRATION_ACCESS_DENIED'
+      )
+    );
+  }
+
+  next();
+}
+
+/**
+ * Blocks demo accounts from accessing live firm client, matter, or user records outside DEMO_MODE.
+ */
+export function blockDemoFirmDataAccess(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  if (!req.user) {
+    return next(AppError.unauthorized('Authentication required'));
+  }
+
+  const email = (req.user.email || '').toLowerCase();
+  const isDemoUser = Boolean(req.user.isDemoAccount || email.endsWith('.test') || email.startsWith('demo.'));
+
+  if (isDemoUser && !config.demoMode) {
+    return next(
+      AppError.forbidden(
+        'Demo accounts cannot access live firm client, matter, or user records.',
+        'DEMO_PRODUCTION_ACCESS_DENIED'
       )
     );
   }

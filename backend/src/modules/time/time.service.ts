@@ -317,9 +317,25 @@ export class TimeService {
     return timeEntry;
   }
 
-  static async assignMatterToSuggestedBilling(suggestedId: string, matterId: string): Promise<SuggestedBillingResponse> {
+  static async assignMatterToSuggestedBilling(
+    suggestedId: string,
+    matterId: string,
+    context?: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ): Promise<SuggestedBillingResponse> {
     const matter = await prisma.matter.findUnique({ where: { id: matterId }, select: { id: true, matterNumber: true } });
     if (!matter) {
+      if (context?.userId) {
+        await createAuditLog({
+          userId: context.userId,
+          userRole: context.userRole,
+          action: 'SUGGESTED_BILLING_ASSIGN_FAILED',
+          resourceType: 'SUGGESTED_BILLING',
+          resourceId: suggestedId,
+          details: { matterId, reason: 'MATTER_NOT_FOUND' },
+          ipAddress: context.ipAddress,
+          userAgent: context.userAgent,
+        });
+      }
       throw AppError.notFound('Target matter not found.', 'MATTER_NOT_FOUND');
     }
 
@@ -328,6 +344,19 @@ export class TimeService {
       data: { matterId: matter.id, matchConfidence: 100 },
       include: { matter: { select: { id: true, matterNumber: true } } },
     });
+
+    if (context?.userId) {
+      await createAuditLog({
+        userId: context.userId,
+        userRole: context.userRole,
+        action: 'SUGGESTED_BILLING_MATTER_ASSIGNED',
+        resourceType: 'SUGGESTED_BILLING',
+        resourceId: updated.id,
+        details: { matterId: matter.id, matterNumber: matter.matterNumber },
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+      });
+    }
 
     return {
       id: updated.id,
@@ -348,11 +377,27 @@ export class TimeService {
     };
   }
 
-  static async dismissSuggestedBilling(suggestedId: string): Promise<void> {
+  static async dismissSuggestedBilling(
+    suggestedId: string,
+    context?: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ): Promise<void> {
     await prisma.suggestedBillingCapture.update({
       where: { id: suggestedId },
       data: { isDismissed: true },
     });
+
+    if (context?.userId) {
+      await createAuditLog({
+        userId: context.userId,
+        userRole: context.userRole,
+        action: 'SUGGESTED_BILLING_DISMISSED',
+        resourceType: 'SUGGESTED_BILLING',
+        resourceId: suggestedId,
+        details: { isDismissed: true },
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+      });
+    }
   }
 
   static async deleteTimeEntry(

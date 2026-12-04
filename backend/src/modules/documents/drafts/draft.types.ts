@@ -43,6 +43,8 @@ export interface DocumentDraftResponse {
   templateName?: string | null;
   templateVersionId: string;
   versionNumber?: string | null;
+  settlementVersionId?: string | null;
+  settlementVersionNumber?: number | null;
   title: string;
   status: string;
   docxStorageKey: string | null;

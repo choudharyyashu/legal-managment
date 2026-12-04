@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { MatterController } from './matter.controller.js';
 import { PersonalInjuryController } from '../personal-injury/pi.controller.js';
 import { relatedPartyRouter } from '../related-parties/related-party.routes.js';
-import { requireAuth, requirePermission } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createMatterSchema,
@@ -15,8 +15,8 @@ import { signAuthorizationSchema } from '../personal-injury/pi.validation.js';
 
 export const matterRouter = Router();
 
-// Apply requireAuth globally across all matter endpoints
-matterRouter.use(requireAuth);
+// Apply requireAuth and demo firm-data isolation globally across all matter endpoints
+matterRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 matterRouter.get(
   '/',

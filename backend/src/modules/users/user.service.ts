@@ -403,7 +403,15 @@ export class UserService {
     if (!strength.valid) throw AppError.badRequest(strength.reason!, 'WEAK_PASSWORD');
 
     const newHash = await PasswordService.hash(newPassword);
-    await prisma.user.update({ where: { id: userId }, data: { passwordHash: newHash } });
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          passwordHash: newHash,
+          tokenVersion: { increment: 1 },
+        },
+      });
+    });
 
     await createAuditLog({
       userId,
@@ -439,7 +447,15 @@ export class UserService {
     if (!strength.valid) throw AppError.badRequest(strength.reason!, 'WEAK_PASSWORD');
 
     const newHash = await PasswordService.hash(newPassword);
-    await prisma.user.update({ where: { id: targetUserId }, data: { passwordHash: newHash } });
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: targetUserId },
+        data: {
+          passwordHash: newHash,
+          tokenVersion: { increment: 1 },
+        },
+      });
+    });
 
     const admin = await prisma.user.findUnique({ where: { id: adminId }, select: { name: true, userCode: true } });
 

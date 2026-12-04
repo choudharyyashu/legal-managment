@@ -74,12 +74,15 @@ export class AuthController {
       let resolvedUserId = req.user?.id;
       if (accessToken) {
         try {
-          const decoded = TokenService.verifyAccessToken(accessToken);
+          const decoded = await TokenService.verifyAccessToken(accessToken);
           resolvedUserId = resolvedUserId || decoded.userId;
         } catch {
           // Even if expired/invalid, still attempt revocation
         }
-        TokenService.revoke(accessToken);
+        await TokenService.revoke(accessToken, 15 * 60 * 1000, {
+          tokenType: 'access',
+          userId: resolvedUserId || null,
+        }).catch(() => {});
       }
 
       await AuthService.logout(token, {

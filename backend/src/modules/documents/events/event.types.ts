@@ -10,6 +10,8 @@ export const DOCUMENT_EVENT = {
   PI_MISSING_RECORDS: 'pi.missing.records',
   PI_DEMAND_READY: 'pi.demand.ready',
   PI_LIEN_PAYOFF_RECORDED: 'pi.lien_payoff.recorded',
+  PI_SETTLEMENT_READY: 'pi.settlement.ready',
+  PI_CLOSURE_REVIEWED: 'pi.closure.reviewed',
   // Phase 3.A Approved Events
   INTAKE_CONSULTATION_BOOKED: 'intake.consultation.booked',
   INTAKE_CONSULTATION_RESCHEDULED: 'intake.consultation.rescheduled',

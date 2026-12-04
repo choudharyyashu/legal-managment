@@ -6,6 +6,7 @@ export interface JWTAccessPayload {
   email: string;
   role: string;
   permissions: string[];
+  tokenVersion?: number;
   isDemoAccount?: boolean;
 }
 

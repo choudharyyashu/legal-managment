@@ -61,11 +61,15 @@ export function AuthProvider({ children }) {
 
     initSession();
 
-    // Listen for unauthorized 401 events dispatched by apiClient
+    // Listen for unauthorized 401 / SESSION_INVALIDATED events dispatched by apiClient
     const handleUnauthorized = () => {
       if (isMounted) {
         setIsAuthenticated(false);
         setCurrentUser(null);
+        setAllUsers([]);
+      }
+      if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+        window.location.replace('/login');
       }
     };
     window.addEventListener('hb:auth:unauthorized', handleUnauthorized);

@@ -36,4 +36,9 @@ export const clientService = {
     const res = await apiClient.get(`/clients/${id}/360`);
     return res?.data || null;
   },
+
+  async setPortalCredential(id, accessCode) {
+    const res = await apiClient.post(`/portal/admin/clients/${id}/credentials`, { accessCode });
+    return res?.data || res;
+  },
 };

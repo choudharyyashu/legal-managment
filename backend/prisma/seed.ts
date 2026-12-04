@@ -395,16 +395,6 @@ const CHART_OF_ACCOUNTS = [
 // -----------------------------------------------------------------------------
 const DEV_DEMO_USERS = [
   {
-    userCode: 'usr-demo-1',
-    name: 'Demo Managing Partner',
-    email: 'demo.admin@hb-legal.test',
-    role: 'super_admin',
-    title: 'Managing Partner (Demo)',
-    initials: 'DP',
-    department: 'Executive Governance',
-    billingRate: 450.00,
-  },
-  {
     userCode: 'usr-demo-2',
     name: 'Demo Senior Attorney',
     email: 'demo.attorney@hb-legal.test',
@@ -553,7 +543,7 @@ async function main() {
         },
       });
     }
-    console.log('   [SUCCESS] 5 Development demo personas synchronized.');
+    console.log(`   [SUCCESS] ${DEV_DEMO_USERS.length} Development demo personas synchronized.`);
   } else {
     console.log('5. Demo Users: SKIPPED (Production-safe mode). Zero user accounts seeded.');
   }

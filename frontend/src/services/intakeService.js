@@ -46,5 +46,10 @@ export const intakeService = {
     const res = await apiClient.post(`/intakes/${id}/convert-matter`, data);
     return res?.data;
   },
+
+  async linkConversion(id, data = {}) {
+    const res = await apiClient.post(`/intakes/${id}/link-conversion`, data);
+    return res?.data;
+  },
 };
 

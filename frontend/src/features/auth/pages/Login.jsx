@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AUTH_NOTICE_STORAGE_KEY } from '../../../services/apiClient';
 import {
   Lock,
   Mail,
@@ -37,6 +38,18 @@ export function Login() {
   const [rememberMe, setRememberMe] = useState(true);
   const [isForgotOpen, setIsForgotOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState('');
+
+  useEffect(() => {
+    try {
+      const notice = sessionStorage.getItem(AUTH_NOTICE_STORAGE_KEY);
+      if (notice) {
+        setSessionNotice(notice);
+        sessionStorage.removeItem(AUTH_NOTICE_STORAGE_KEY);
+        addToast(notice, 'warning');
+      }
+    } catch {}
+  }, [addToast]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -166,9 +179,19 @@ export function Login() {
                 Sign In
               </h2>
               <p className="text-xs text-[#667085]">
-                Enter your credentials or use 1-click access below.
+                Enter your work email and password to sign in.
               </p>
             </div>
+
+            {sessionNotice && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900"
+              >
+                <ShieldAlert className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+                <span>{sessionNotice}</span>
+              </div>
+            )}
 
             {/* Login Form */}
             <form onSubmit={handleSubmit} className="space-y-3">

@@ -538,6 +538,50 @@ export class DraftDataResolver {
       (totalLostWages > 0 ? totalLostWages : Number(wageLossRecord.totalLostWages || 0)) +
       (totalFutureMedical > 0 ? totalFutureMedical : Number(damagesRecord.futureMedicalEstimatedCost || 0));
 
+    const settlementParent = matter.settlementDisbursements?.[0] || null;
+    const allSettlementVersions: any[] = settlementParent?.versions || [];
+    const requestedVersionNum = customOverrides?.settlementVersionNumber
+      ? Number(customOverrides.settlementVersionNumber)
+      : null;
+    const requestedVersionId = customOverrides?.settlementVersionId || null;
+    const settlementVersion =
+      (requestedVersionId && allSettlementVersions.find((v: any) => v.id === requestedVersionId)) ||
+      (requestedVersionNum && allSettlementVersions.find((v: any) => Number(v.versionNumber) === requestedVersionNum)) ||
+      allSettlementVersions[0] ||
+      null;
+
+    const fmtUsd = (val: any) =>
+      new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(val || 0));
+
+    const eligibleExpenses = (matter.expenses || []).filter((e: any) => {
+      const s = String(e?.status || '').toUpperCase();
+      return s !== 'DRAFT' && s !== 'VOID' && s !== 'VOIDED' && s !== 'REJECTED' && s !== 'DELETED';
+    });
+    const settlementExpenses = eligibleExpenses.map((e: any) => ({
+      expenseCode: e.expenseCode || '',
+      description: e.description || e.category || 'Case Expense',
+      category: e.category || 'Expense',
+      amount: Number(e.amount || 0),
+      amountFormatted: fmtUsd(e.amount || 0),
+      status: e.status || 'POSTED',
+    }));
+
+    const eligibleLiens = (matter.liens || []).filter((l: any) => {
+      const s = String(l?.status || '').toUpperCase();
+      return s !== 'REJECTED' && s !== 'DISPUTED' && s !== 'VOID' && s !== 'UNAPPROVED' && s !== 'EXCLUDED';
+    });
+    const settlementLiens = eligibleLiens.map((l: any) => {
+      const payoff = Number(l.finalPayoffAmount ?? l.negotiatedAmount ?? l.assertedAmount ?? 0);
+      return {
+        lienholderName: l.lienholderName || 'Medical Provider',
+        status: l.status || 'APPROVED',
+        assertedAmount: Number(l.assertedAmount || 0),
+        assertedFormatted: fmtUsd(l.assertedAmount || 0),
+        payoffAmount: payoff,
+        payoffFormatted: fmtUsd(payoff),
+      };
+    });
+
     const now = new Date();
 
     const rawEntityLookup: Record<string, Record<string, any>> = {
@@ -789,6 +833,29 @@ export class DraftDataResolver {
         court: this.formatDate(now, 'DATE_COURT'),
         year: now.getFullYear(),
       },
+      Settlement: {
+        id: settlementParent?.id || null,
+        title: settlementParent?.settlementTitle || `Settlement Disbursement - ${matter.title || ''}`,
+        status: settlementVersion?.versionStatus || settlementParent?.status || 'DRAFT',
+        versionNumber: settlementVersion?.versionNumber ?? 1,
+        grossRecovery: Number(settlementVersion?.grossSettlementAmount ?? 0),
+        grossRecoveryFormatted: fmtUsd(settlementVersion?.grossSettlementAmount ?? 0),
+        contingencyFeePercentage: Number(settlementVersion?.contingencyFeePercentage ?? matter.contingencyPercentage ?? 33.33),
+        feePercentageDisplay: `${Number(settlementVersion?.contingencyFeePercentage ?? matter.contingencyPercentage ?? 33.33).toFixed(2)}%`,
+        attorneyFee: Number(settlementVersion?.calculatedAttorneyFee ?? 0),
+        attorneyFeeFormatted: fmtUsd(settlementVersion?.calculatedAttorneyFee ?? 0),
+        totalExpenses: Number(settlementVersion?.totalLitigationCosts ?? 0),
+        totalExpensesFormatted: fmtUsd(settlementVersion?.totalLitigationCosts ?? 0),
+        totalLiens: Number(settlementVersion?.totalMedicalLiens ?? 0),
+        totalLiensFormatted: fmtUsd(settlementVersion?.totalMedicalLiens ?? 0),
+        totalAdvances: Number(settlementVersion?.totalClientAdvances ?? 0),
+        totalAdvancesFormatted: fmtUsd(settlementVersion?.totalClientAdvances ?? 0),
+        otherDeductions: Number(settlementVersion?.otherDeductions ?? 0),
+        otherDeductionsFormatted: fmtUsd(settlementVersion?.otherDeductions ?? 0),
+        netClientRecovery: Number(settlementVersion?.netClientRecovery ?? 0),
+        netClientRecoveryFormatted: fmtUsd(settlementVersion?.netClientRecovery ?? 0),
+        notes: settlementVersion?.notes || 'None',
+      },
       CustomField: {
         ...(customOverrides || {}),
       },
@@ -822,6 +889,26 @@ export class DraftDataResolver {
     resolvedData['evictions'] = { ...rawEntityLookup.Evictions };
     resolvedData['firm'] = { ...rawEntityLookup.Firm };
     resolvedData['Firm'] = { ...rawEntityLookup.Firm };
+    resolvedData['settlement'] = { ...rawEntityLookup.Settlement };
+    resolvedData['Settlement'] = {
+      ...rawEntityLookup.Settlement,
+      Title: rawEntityLookup.Settlement.title,
+      Status: rawEntityLookup.Settlement.status,
+      VersionNumber: rawEntityLookup.Settlement.versionNumber,
+      GrossRecoveryFormatted: rawEntityLookup.Settlement.grossRecoveryFormatted,
+      FeePercentageDisplay: rawEntityLookup.Settlement.feePercentageDisplay,
+      AttorneyFeeFormatted: rawEntityLookup.Settlement.attorneyFeeFormatted,
+      TotalExpensesFormatted: rawEntityLookup.Settlement.totalExpensesFormatted,
+      TotalLiensFormatted: rawEntityLookup.Settlement.totalLiensFormatted,
+      TotalAdvancesFormatted: rawEntityLookup.Settlement.totalAdvancesFormatted,
+      OtherDeductionsFormatted: rawEntityLookup.Settlement.otherDeductionsFormatted,
+      NetClientRecoveryFormatted: rawEntityLookup.Settlement.netClientRecoveryFormatted,
+      Notes: rawEntityLookup.Settlement.notes,
+    };
+    resolvedData['settlementExpenses'] = settlementExpenses;
+    resolvedData['settlementLiens'] = settlementLiens;
+    resolvedData['hasSettlementExpenses'] = settlementExpenses.length > 0;
+    resolvedData['hasSettlementLiens'] = settlementLiens.length > 0;
     resolvedData['today'] = rawEntityLookup.CurrentDate.long;
     resolvedData['currentYear'] = rawEntityLookup.CurrentDate.year;
 

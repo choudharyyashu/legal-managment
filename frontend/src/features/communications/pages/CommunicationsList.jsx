@@ -176,12 +176,13 @@ export function CommunicationsList() {
       const res = await communicationService.reviewAndRecordBilling(comm.id, {
         status: 'APPROVED',
         isBillable: true,
-        durationMinutes: comm.durationMinutes || 6,
+        billableDurationMinutes: comm.durationMinutes || 6,
       });
-      if (res?.isDuplicate) {
+      if (res?.billingStatus === 'ALREADY_BILLED' || res?.isDuplicate) {
         addToast('Billing entry already recorded for this communication (duplicate prevented).', 'info');
       } else {
-        addToast(`Recorded ${res?.billedUnits || 0.1} hr billable entry to Time Tracking!`, 'success');
+        const billedHours = res?.timeEntry?.hours ?? res?.billedUnits ?? 0.1;
+        addToast(`Recorded ${billedHours} hr billable entry to Time Tracking!`, 'success');
       }
     } catch (err) {
       addToast(err?.message || 'Failed to convert communication to billing entry.', 'error');
@@ -191,6 +192,7 @@ export function CommunicationsList() {
   // Compose State
   const [newSubject, setNewSubject] = useState('');
   const [newType, setNewType] = useState('Email');
+  const [newDirection, setNewDirection] = useState('OUTBOUND');
   const [newClientId, setNewClientId] = useState('');
   const [newMatterId, setNewMatterId] = useState('');
   const [newRecipient, setNewRecipient] = useState('');
@@ -249,7 +251,7 @@ export function CommunicationsList() {
         clientId: effectiveClientId,
         matterId: effectiveMatterId,
         summary: newMessage.trim(),
-        direction: 'OUTBOUND',
+        direction: newDirection || 'OUTBOUND',
         status: 'Filed',
         date: new Date().toISOString(),
       });
@@ -275,6 +277,7 @@ export function CommunicationsList() {
       setNewSubject('');
       setNewRecipient('');
       setNewMessage('');
+      setNewDirection('OUTBOUND');
     } catch (err) {
       console.error('Failed to log communication:', err);
       addToast(err?.message || 'Failed to save communication record.', 'error');
@@ -459,7 +462,7 @@ export function CommunicationsList() {
         maxWidth="max-w-xl"
       >
         <form onSubmit={handleCompose} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <div>
               <Select
                 label="Communication Channel"
@@ -470,6 +473,17 @@ export function CommunicationsList() {
                   { value: 'Telephone Call', label: 'Telephone Call' },
                   { value: 'Written Notice', label: 'Written Notice' },
                   { value: 'In-Person Conference', label: 'In-Person Conference' },
+                ]}
+              />
+            </div>
+            <div>
+              <Select
+                label="Direction"
+                value={newDirection}
+                onChange={(e) => setNewDirection(e.target.value)}
+                options={[
+                  { value: 'OUTBOUND', label: 'Outgoing (Outbound)' },
+                  { value: 'INBOUND', label: 'Incoming (Inbound)' },
                 ]}
               />
             </div>
@@ -591,6 +605,7 @@ export function CommunicationsList() {
       <TextMessageThreadModal
         isOpen={isSmsOpen}
         onClose={() => setIsSmsOpen(false)}
+        matterId={selectedComm?.matterId || newMatterId || undefined}
       />
     </div>
   );

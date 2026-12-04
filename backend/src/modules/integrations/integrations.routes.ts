@@ -25,12 +25,14 @@ integrationsRouter.use(requireAuth);
 
 integrationsRouter.get(
   '/status',
+  blockDemoSensitiveMutation,
   requireAnyPermission(['integrations:view', 'settings:view']),
   IntegrationsController.getStatuses
 );
 
 integrationsRouter.get(
   '/sync-logs',
+  blockDemoSensitiveMutation,
   requireAnyPermission(['integrations:view', 'settings:view']),
   IntegrationsController.getSyncLogs
 );
@@ -93,6 +95,7 @@ integrationsRouter.post(
 // CosmoLex Accounting Bridge (Authoritative System of Record)
 integrationsRouter.get(
   '/cosmolex/status',
+  blockDemoSensitiveMutation,
   requireAnyPermission(['integrations:view', 'cosmolex:view', 'billing:overview_view']),
   IntegrationsController.getCosmolexStatus
 );
@@ -113,6 +116,7 @@ integrationsRouter.post(
 
 integrationsRouter.get(
   '/cosmolex/reconcile/:matterId',
+  blockDemoSensitiveMutation,
   requireAnyPermission(['cosmolex:view', 'trust:view', 'billing:overview_view']),
   IntegrationsController.reconcileCosmolexMatter
 );

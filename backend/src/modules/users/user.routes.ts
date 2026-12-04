@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { UserController } from './user.controller.js';
-import { requireAuth, requirePermission } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, requireRole, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createUserSchema,
@@ -13,8 +13,8 @@ import {
 
 export const userRouter = Router();
 
-// Apply requireAuth globally across all user management endpoints
-userRouter.use(requireAuth);
+// Apply requireAuth and demo firm-data isolation globally across all user management endpoints
+userRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 userRouter.get(
   '/directory',
@@ -62,9 +62,10 @@ userRouter.patch(
   UserController.updateStatus
 );
 
-// Admin force-set any user's password (super_admin permission required)
+// Admin force-set any user's password (super_admin role & permission required)
 userRouter.patch(
   '/:id/set-password',
+  requireRole(['super_admin']),
   requirePermission('users:manage'),
   validateRequest({ body: adminSetPasswordSchema }),
   UserController.adminSetPassword

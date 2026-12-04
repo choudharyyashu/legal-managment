@@ -32,7 +32,7 @@ import { formatDate } from '../../../utils/formatDate';
 export function ThreeWayReconciliation() {
   const { addToast } = useToast();
 
-  const [selectedMonth, setSelectedMonth] = useState('2026-11');
+  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [activeTab, setActiveTab] = useState('ledgers'); // 'ledgers' | 'transactions' | 'history'
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [isReconciling, setIsReconciling] = useState(false);
@@ -71,6 +71,12 @@ export function ThreeWayReconciliation() {
       .then((records) => {
         if (Array.isArray(records)) {
           setAuditHistory(records);
+          const match = records.find((r) => r.reconciliationMonth === selectedMonth);
+          if (match) {
+            setBankStatementBalance((prev) => (prev === null ? match.bankStatementBalance : prev));
+            setDepositsInTransit((prev) => (prev === null ? match.depositsInTransit : prev));
+            setOutstandingChecks((prev) => (prev === null ? match.outstandingChecks : prev));
+          }
         }
       })
       .catch((err) => {

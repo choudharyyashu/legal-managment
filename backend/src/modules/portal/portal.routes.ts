@@ -7,7 +7,7 @@ import { ClientPortalController } from './portal.controller.js';
 import { TokenService } from '../auth/token.service.js';
 import { AuthenticatedRequest } from '../auth/auth.types.js';
 import { AppError } from '../../errors/AppError.js';
-import { requireAuth, requirePermission } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, blockDemoSensitiveMutation } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   portalLoginSchema,
@@ -91,7 +91,7 @@ export async function requireClientPortalAuth(
       throw AppError.unauthorized('Client portal session missing or expired. Please sign in.', 'PORTAL_TOKEN_MISSING');
     }
 
-    const payload = TokenService.verifyAccessToken(token);
+    const payload = await TokenService.verifyAccessToken(token);
 
     if (payload.role !== 'client') {
       throw AppError.forbidden(
@@ -147,6 +147,7 @@ router.post('/auth/logout', ClientPortalController.logout as any);
 router.post(
   '/admin/clients/:clientId/credentials',
   requireAuth,
+  blockDemoSensitiveMutation,
   requirePermission('clients:edit'),
   validateRequest({ body: portalSetCredentialSchema }),
   ClientPortalController.setClientCredential as any

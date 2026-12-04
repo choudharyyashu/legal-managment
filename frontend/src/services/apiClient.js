@@ -7,6 +7,11 @@ const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
 export const TOKEN_STORAGE_KEY = 'hb_access_token';
 export const USER_STORAGE_KEY = 'hb_user_profile';
+export const AUTH_NOTICE_STORAGE_KEY = 'hb_auth_notice';
+export const SESSION_INVALIDATED_MESSAGE =
+  'Your session has expired because your password or security settings changed. Please log in again.';
+
+let unauthorizedDispatchInFlight = false;
 
 export const tokenStorage = {
   get: () => {
@@ -142,11 +147,34 @@ async function request(endpoint, options = {}) {
 
   const errorCode = errorObj.code || data?.code || `HTTP_${status}`;
 
-  // Handle Token Expiration or Authentication Required
+  // Handle Token Expiration, Session Invalidation, or Authentication Required
   if (status === 401) {
+    const hadToken = Boolean(tokenStorage.get());
     tokenStorage.remove();
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('hb:auth:unauthorized', { detail: { status, message: errorMessage } }));
+
+    if (errorCode === 'SESSION_INVALIDATED' && typeof sessionStorage !== 'undefined') {
+      try {
+        sessionStorage.setItem(AUTH_NOTICE_STORAGE_KEY, SESSION_INVALIDATED_MESSAGE);
+      } catch {}
+    }
+
+    if (typeof window !== 'undefined' && !unauthorizedDispatchInFlight && (hadToken || errorCode === 'SESSION_INVALIDATED')) {
+      unauthorizedDispatchInFlight = true;
+      window.dispatchEvent(
+        new CustomEvent('hb:auth:unauthorized', {
+          detail: {
+            status,
+            code: errorCode,
+            message:
+              errorCode === 'SESSION_INVALIDATED'
+                ? SESSION_INVALIDATED_MESSAGE
+                : errorMessage,
+          },
+        })
+      );
+      setTimeout(() => {
+        unauthorizedDispatchInFlight = false;
+      }, 500);
     }
   }
 

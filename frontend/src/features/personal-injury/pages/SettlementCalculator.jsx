@@ -55,6 +55,7 @@ export function SettlementCalculator() {
 
   const [isClosingModalOpen, setIsClosingModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [activeSettlementVersionNumber, setActiveSettlementVersionNumber] = useState(null);
 
   // Sync activeCaseId when global activeMatter changes
   useEffect(() => {
@@ -157,6 +158,7 @@ export function SettlementCalculator() {
         }
 
         if (latestVersion) {
+          setActiveSettlementVersionNumber(latestVersion.versionNumber ?? null);
           const savedGross = Number(latestVersion.grossSettlementAmount ?? 0);
           const savedPct = Number(latestVersion.contingencyFeePercentage ?? signedFee);
           const savedFee = Number(latestVersion.calculatedAttorneyFee ?? 0);
@@ -265,7 +267,7 @@ export function SettlementCalculator() {
     setIsSaving(true);
     try {
       if (activeCaseId && activeCaseId !== 'ALL') {
-        await piService.createSettlement(activeCaseId, {
+        const saved = await piService.createSettlement(activeCaseId, {
           settlementTitle: `Settlement Disbursement - ${activeCase?.title || activeCase?.clientName || 'Matter'}`,
           grossSettlementAmount: numericGross,
           contingencyFeePercentage: feePercentageForStorage,
@@ -277,6 +279,10 @@ export function SettlementCalculator() {
           netClientRecovery: netClientProceeds,
           notes: feeRateOption === 'exact' ? 'Fee Basis: 1/3 (Exact)' : `Fee Basis: ${feeRateDisplay}`,
         });
+        const savedVersionNum = saved?.currentVersionNumber ?? saved?.versions?.[0]?.versionNumber ?? null;
+        if (savedVersionNum !== null) {
+          setActiveSettlementVersionNumber(savedVersionNum);
+        }
         addToast('Settlement disbursement calculation saved to database.', 'success');
       } else {
         addToast('Please select a specific matter to save this settlement.', 'warning');
@@ -649,6 +655,9 @@ export function SettlementCalculator() {
         isOpen={isClosingModalOpen}
         onClose={() => setIsClosingModalOpen(false)}
         settlementModel={fullSettlementObject}
+        matterId={activeCaseId && activeCaseId !== 'ALL' ? activeCaseId : null}
+        matterNumber={activeCase?.matterNumber || ''}
+        settlementVersionNumber={activeSettlementVersionNumber}
       />
     </div>
   );

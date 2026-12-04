@@ -124,7 +124,13 @@ export class CommunicationService {
 
   static async matchCommunication(
     id: string,
-    target: { clientId?: string; matterId?: string; reviewNotes?: string },
+    target: {
+      clientId?: string;
+      matterId?: string;
+      reviewNotes?: string;
+      matchingStatus?: 'Matched' | 'Reviewed' | 'Unmatched';
+      createFiledEntry?: boolean;
+    },
     currentUser: AuthenticatedUser
   ) {
     const item = await prisma.unmatchedCommunication.findUnique({ where: { id } });
@@ -132,41 +138,111 @@ export class CommunicationService {
       throw AppError.notFound('Unmatched communication queue item not found.');
     }
 
-    const comm = await prisma.communication.create({
-      data: {
-        clientId: target.clientId || null,
-        matterId: target.matterId || null,
-        type: item.type === 'email' ? 'Email' : (item.type === 'call' ? 'Phone Call' : 'Mobile Message'),
-        subject: item.subject,
-        sender: item.senderName + (item.senderEmail ? ` <${item.senderEmail}>` : ''),
-        recipient: 'Firm Staff',
-        summary: item.preview,
-        date: item.receivedAt,
-        status: 'Filed',
-        createdById: currentUser.id,
-      },
-    });
+    if (target.clientId) {
+      const client = await prisma.client.findUnique({ where: { id: target.clientId }, select: { id: true } });
+      if (!client) {
+        await createAuditLog({
+          userId: currentUser.id,
+          userRole: currentUser.role,
+          action: 'UNMATCHED_COMMUNICATION_MATCH_FAILED',
+          resourceType: 'UNMATCHED_COMMUNICATION',
+          resourceId: item.id,
+          details: { reason: 'CLIENT_NOT_FOUND', clientId: target.clientId },
+        });
+        throw AppError.notFound('Target client not found.', 'CLIENT_NOT_FOUND');
+      }
+    }
 
-    await prisma.unmatchedCommunication.update({
+    let targetMatter: { id: string; clientId: string } | null = null;
+    if (target.matterId) {
+      targetMatter = await prisma.matter.findUnique({
+        where: { id: target.matterId },
+        select: { id: true, clientId: true },
+      });
+      if (!targetMatter) {
+        await createAuditLog({
+          userId: currentUser.id,
+          userRole: currentUser.role,
+          action: 'UNMATCHED_COMMUNICATION_MATCH_FAILED',
+          resourceType: 'UNMATCHED_COMMUNICATION',
+          resourceId: item.id,
+          details: { reason: 'MATTER_NOT_FOUND', matterId: target.matterId },
+        });
+        throw AppError.notFound('Target matter not found.', 'MATTER_NOT_FOUND');
+      }
+      if (target.clientId && targetMatter.clientId !== target.clientId) {
+        await createAuditLog({
+          userId: currentUser.id,
+          userRole: currentUser.role,
+          action: 'UNMATCHED_COMMUNICATION_MATCH_FAILED',
+          resourceType: 'UNMATCHED_COMMUNICATION',
+          resourceId: item.id,
+          details: { reason: 'CLIENT_MATTER_MISMATCH', clientId: target.clientId, matterId: target.matterId },
+        });
+        throw AppError.badRequest('Matter does not belong to the specified client.', 'CLIENT_MATTER_MISMATCH');
+      }
+    }
+
+    const effectiveClientId = target.clientId || targetMatter?.clientId || item.suggestedClientId || null;
+    const effectiveMatterId = target.matterId || item.suggestedMatterId || null;
+    const nextMatchingStatus = target.matchingStatus || (target.matterId ? 'Matched' : 'Reviewed');
+    const shouldCreateFiled = Boolean(
+      target.matterId &&
+        nextMatchingStatus === 'Matched' &&
+        target.createFiledEntry !== false
+    );
+
+    let comm: any = null;
+    if (shouldCreateFiled) {
+      const existingFiled = await prisma.communication.findFirst({
+        where: { sourceIdentifier: `UNMATCHED:${item.id}` },
+      });
+      if (existingFiled) {
+        comm = existingFiled;
+      } else {
+        comm = await prisma.communication.create({
+          data: {
+            clientId: effectiveClientId,
+            matterId: target.matterId!,
+            type: item.type === 'email' ? 'Email' : (item.type === 'call' ? 'Phone Call' : 'Mobile Message'),
+            subject: item.subject,
+            sender: item.senderName + (item.senderEmail ? ` <${item.senderEmail}>` : ''),
+            recipient: 'Firm Staff',
+            summary: item.preview,
+            date: item.receivedAt,
+            status: 'Filed',
+            sourceIdentifier: `UNMATCHED:${item.id}`,
+            createdById: currentUser.id,
+          },
+        });
+      }
+    }
+
+    const updatedItem = await prisma.unmatchedCommunication.update({
       where: { id },
       data: {
-        matchingStatus: 'Matched',
-        suggestedClientId: target.clientId || item.suggestedClientId,
-        suggestedMatterId: target.matterId || item.suggestedMatterId,
-        reviewNotes: target.reviewNotes || null,
+        matchingStatus: nextMatchingStatus,
+        suggestedClientId: effectiveClientId,
+        suggestedMatterId: effectiveMatterId,
+        reviewNotes: target.reviewNotes !== undefined ? target.reviewNotes : item.reviewNotes,
       },
     });
 
     await createAuditLog({
       userId: currentUser.id,
       userRole: currentUser.role,
-      action: 'UNMATCHED_COMMUNICATION_MATCHED',
+      action: shouldCreateFiled ? 'UNMATCHED_COMMUNICATION_MATCHED' : 'UNMATCHED_COMMUNICATION_REVIEWED',
       resourceType: 'UNMATCHED_COMMUNICATION',
       resourceId: item.id,
-      details: { matchedCommunicationId: comm.id, clientId: target.clientId, matterId: target.matterId },
+      details: {
+        matchingStatus: nextMatchingStatus,
+        matchedCommunicationId: comm?.id || null,
+        clientId: effectiveClientId,
+        matterId: target.matterId || null,
+      },
     });
 
-    return comm;
+    return comm || updatedItem;
   }
 
   /**
@@ -223,6 +299,23 @@ export class CommunicationService {
     let resolvedMatterId = payload.suggestedMatterId || null;
     let resolvedClientId = payload.suggestedClientId || null;
 
+    if (resolvedMatterId && !resolvedClientId) {
+      const matchedSuggested = activeMatters.find((m) => m.id === resolvedMatterId);
+      if (matchedSuggested?.client?.id) {
+        resolvedClientId = matchedSuggested.client.id;
+      } else {
+        const dbMatter = await prisma.matter.findUnique({
+          where: { id: resolvedMatterId },
+          select: { id: true, clientId: true },
+        });
+        if (dbMatter) {
+          resolvedClientId = dbMatter.clientId;
+        } else {
+          resolvedMatterId = null;
+        }
+      }
+    }
+
     if (!resolvedMatterId && matchEvaluation.status === 'EXACT_MATCH') {
       resolvedMatterId = matchEvaluation.matchedMatterId || null;
       const matchedM = activeMatters.find((m) => m.id === resolvedMatterId);
@@ -264,6 +357,23 @@ export class CommunicationService {
         },
       });
 
+      if (currentUser?.id) {
+        await createAuditLog({
+          userId: currentUser.id,
+          userRole: currentUser.role,
+          action: 'COMMUNICATION_INGESTED',
+          resourceType: 'COMMUNICATION',
+          resourceId: comm.id,
+          details: {
+            channel: payload.channel,
+            direction: payload.direction || 'INBOUND',
+            status: 'FILED',
+            matterId: resolvedMatterId,
+            clientId: resolvedClientId,
+          },
+        });
+      }
+
       return { isDuplicate: false, status: 'FILED', communication: comm };
     }
 
@@ -292,6 +402,21 @@ export class CommunicationService {
         reviewNotes: `${matchEvaluation.reason}${extTag}`,
       },
     });
+
+    if (currentUser?.id) {
+      await createAuditLog({
+        userId: currentUser.id,
+        userRole: currentUser.role,
+        action: 'COMMUNICATION_INGESTED',
+        resourceType: 'UNMATCHED_COMMUNICATION',
+        resourceId: unmatched.id,
+        details: {
+          channel: payload.channel,
+          direction: payload.direction || 'INBOUND',
+          status: 'QUEUED_UNMATCHED',
+        },
+      });
+    }
 
     return { isDuplicate: false, status: 'QUEUED_UNMATCHED', queuedItem: unmatched };
   }
@@ -388,15 +513,22 @@ export class CommunicationService {
     let createdTimeEntry = null;
 
     if (review.isBillable && review.status === 'APPROVED' && matterId) {
-      // Check for duplicate billing entry for this communication
+      // Check for duplicate billing entry for this communication across any matter
       const existingTimeEntry = await prisma.timeEntry.findFirst({
         where: {
-          matterId,
           description: { contains: `[COMM_REF:${communicationId}]` },
         },
       });
 
       if (existingTimeEntry) {
+        await createAuditLog({
+          userId: currentUser.id,
+          userRole: currentUser.role,
+          action: 'COMMUNICATION_BILLING_DUPLICATE_PREVENTED',
+          resourceType: 'COMMUNICATION',
+          resourceId: communicationId,
+          details: { existingTimeEntryId: existingTimeEntry.id, matterId },
+        });
         return {
           communication: updatedComm,
           billingStatus: 'ALREADY_BILLED',

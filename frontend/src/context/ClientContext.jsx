@@ -170,6 +170,12 @@ export function ClientProvider({ children }) {
     return result;
   };
 
+  const linkIntakeConversion = async (intakeId, data = {}) => {
+    const result = await intakeService.linkConversion(intakeId, data);
+    await Promise.all([refreshClients(), refreshIntakes()]);
+    return result;
+  };
+
   return (
     <ClientContext.Provider
       value={{
@@ -186,6 +192,7 @@ export function ClientProvider({ children }) {
         updateConflictCheck,
         convertIntakeToClient,
         convertIntakeToMatter,
+        linkIntakeConversion,
       }}
     >
       {children}

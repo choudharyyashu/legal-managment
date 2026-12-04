@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import fs from 'fs/promises';
 import { prisma } from '../../config/database.js';
 import { config } from '../../config/env.js';
 import { AppError } from '../../errors/AppError.js';
@@ -136,7 +137,7 @@ export class ClientPortalService {
    */
   static async logoutClient(token: string, clientId?: string): Promise<void> {
     if (token) {
-      TokenService.revoke(token, 60 * 60 * 1000);
+      await TokenService.revoke(token, 60 * 60 * 1000, { tokenType: 'access', userId: clientId || null });
     }
     if (clientId) {
       await prisma.auditLog
@@ -205,7 +206,7 @@ export class ClientPortalService {
    * Resets client portal credential with a valid single-use reset token.
    */
   static async resetPortalPassword(token: string, newAccessCode: string): Promise<{ message: string }> {
-    const payload = TokenService.verifyPortalResetToken(token);
+    const payload = await TokenService.verifyPortalResetToken(token);
     const client = await prisma.client.findUnique({ where: { id: payload.clientId } });
 
     if (!client || client.status !== 'Active' || !client.portalAccessEnabled) {
@@ -213,7 +214,7 @@ export class ClientPortalService {
     }
 
     await PortalCredentialService.setClientCredential(client.id, newAccessCode);
-    TokenService.revoke(token, 60 * 60 * 1000);
+    await TokenService.revoke(token, 60 * 60 * 1000, { tokenType: 'portal_reset', userId: client.id });
 
     await prisma.auditLog
       .create({
@@ -426,32 +427,42 @@ export class ClientPortalService {
       (await prisma.user.findFirst({ where: { status: 'Active' }, select: { id: true } }))?.id;
 
     if (payload.file && payload.file.buffer) {
-      if (!systemUser) {
-        throw new AppError(
-          'No active firm custodian user is available to record portal binary document upload.',
-          500,
-          'PORTAL_UPLOAD_SYSTEM_USER_MISSING'
-        );
-      }
-      const safeName = payload.file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
-      const relativeKey = `vault/${matter.id}/${docCode}/v1.0_${safeName}`;
-      const meta = await StorageService.writeFile(relativeKey, payload.file.buffer);
-      storedFileSize = meta.fileSizeBytes;
-      hasBinaryFile = true;
+      let writtenKey: string | null = null;
+      try {
+        if (!systemUser) {
+          throw new AppError(
+            'No active firm custodian user is available to record portal binary document upload.',
+            500,
+            'PORTAL_UPLOAD_SYSTEM_USER_MISSING'
+          );
+        }
+        const safeName = payload.file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const relativeKey = `vault/${matter.id}/${docCode}/v1.0_${safeName}`;
+        const meta = await StorageService.writeFile(relativeKey, payload.file.buffer);
+        writtenKey = meta.storageKey;
+        storedFileSize = meta.fileSizeBytes;
+        hasBinaryFile = true;
 
-      await prisma.documentVersion.create({
-        data: {
-          documentId: doc.id,
-          versionLabel: 'v1.0',
-          fileName: payload.file.originalname,
-          fileType: payload.file.mimetype || 'application/octet-stream',
-          fileSizeBytes: BigInt(meta.fileSizeBytes),
-          s3StorageKey: meta.storageKey,
-          sha256Checksum: meta.sha256Checksum,
-          uploadedByUserId: systemUser,
-          revisionNotes: `Uploaded via Independent Client Portal by Client ${clientId}`,
-        },
-      });
+        await prisma.documentVersion.create({
+          data: {
+            documentId: doc.id,
+            versionLabel: 'v1.0',
+            fileName: payload.file.originalname,
+            fileType: payload.file.mimetype || 'application/octet-stream',
+            fileSizeBytes: BigInt(meta.fileSizeBytes),
+            s3StorageKey: meta.storageKey,
+            sha256Checksum: meta.sha256Checksum,
+            uploadedByUserId: systemUser,
+            revisionNotes: `Uploaded via Independent Client Portal by Client ${clientId}`,
+          },
+        });
+      } catch (uploadErr) {
+        if (writtenKey) {
+          await fs.unlink(StorageService.resolvePath(writtenKey)).catch(() => {});
+        }
+        await prisma.document.delete({ where: { id: doc.id } }).catch(() => {});
+        throw uploadErr;
+      }
     }
 
     // Create attorney triage task for uploaded client document

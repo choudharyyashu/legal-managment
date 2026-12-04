@@ -26,6 +26,8 @@ const SPECIALIZED_EVENT_TO_TRIGGER: Record<string, string> = {
   [DOCUMENT_EVENT.PI_MISSING_RECORDS]: 'Received packet marked incomplete',
   [DOCUMENT_EVENT.PI_DEMAND_READY]: 'Demand draft event recorded',
   [DOCUMENT_EVENT.PI_LIEN_PAYOFF_RECORDED]: 'Proposed payoff agreement recorded',
+  [DOCUMENT_EVENT.PI_SETTLEMENT_READY]: 'Settlement model ready for review',
+  [DOCUMENT_EVENT.PI_CLOSURE_REVIEWED]: 'Disbursement and closure review completed',
   [DOCUMENT_EVENT.EVICTION_CLOSURE_REVIEWED]: 'Judgment or settlement closure reviewed',
 };
 

@@ -98,7 +98,12 @@ async function main() {
     // =========================================================================
     console.log('2. Testing RBAC Permissions, Demo Guard & Password Reset Safety...');
 
-    // Mock prisma.user.findUnique + auditLog.create
+    // Mock prisma.user.findUnique + auditLog.create + revokedToken
+    (prisma as any).revokedToken = {
+      findUnique: async () => null,
+      upsert: async () => ({}),
+      deleteMany: async () => ({ count: 0 }),
+    };
     (prisma.auditLog as any).create = async () => ({ id: 'audit-1' });
     (prisma.user as any).findUnique = async ({ where }: any) => {
       if (where?.id === 'user-paralegal') {
@@ -107,6 +112,7 @@ async function main() {
           userCode: 'USR-002',
           email: 'paralegal@heuglylaw.com',
           status: 'Active',
+          tokenVersion: 1,
           roleRel: {
             roleKey: 'paralegal',
             permissions: [{ permissionKey: 'matters:view' }, { permissionKey: 'billing:overview_view' }],
@@ -119,6 +125,7 @@ async function main() {
           userCode: 'USR-001',
           email: 'admin@heuglylaw.com',
           status: 'Active',
+          tokenVersion: 1,
           roleRel: {
             roleKey: 'super_admin',
             permissions: [
@@ -212,8 +219,8 @@ async function main() {
 
     // Password-reset JWT must NEVER be accepted by verifyAccessToken (token purpose confusion guard)
     const resetJwt = TokenService.generatePasswordResetToken('user-admin', 'admin@heuglylaw.com');
-    assert.throws(
-      () => TokenService.verifyAccessToken(resetJwt),
+    await assert.rejects(
+      async () => TokenService.verifyAccessToken(resetJwt),
       (err: any) => err.code === 'TOKEN_INVALID_PURPOSE'
     );
 
