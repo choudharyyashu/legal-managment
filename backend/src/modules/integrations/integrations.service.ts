@@ -7,6 +7,7 @@
 import fs from 'fs';
 import path from 'path';
 import { prisma } from '../../config/database.js';
+import { AppError } from '../../errors/AppError.js';
 import { CredentialVaultService } from './credential-vault.service.js';
 import { OAuthTokenVaultService } from './oauth-token-vault.service.js';
 import { fetchWithRetry } from './http-retry.js';
@@ -55,6 +56,7 @@ export class IntegrationsService {
     if (this.configCache && this.configCachePath === encPath) return this.configCache;
 
     const legacyPath = this.getLegacyStoragePath();
+    const hasPersistedVault = fs.existsSync(encPath) || (legacyPath && fs.existsSync(legacyPath));
     try {
       const loaded = CredentialVaultService.readEncryptedFile<Record<string, Record<string, string>>>(
         encPath,
@@ -66,7 +68,17 @@ export class IntegrationsService {
       this.applyToProcessEnv(this.configCache);
       return this.configCache;
     } catch (err) {
-      console.warn('[IntegrationsService] Failed to load encrypted integration vault:', err);
+      const safeReason = err instanceof Error ? err.message : 'Unknown vault error';
+      console.error('[IntegrationsService] Failed to load encrypted integration vault:', safeReason);
+      if (hasPersistedVault) {
+        this.configCache = null;
+        this.configCachePath = null;
+        throw new AppError(
+          'Failed to decrypt integration configuration vault. Existing configuration was preserved.',
+          500,
+          'INTEGRATION_VAULT_DECRYPTION_FAILED'
+        );
+      }
     }
 
     this.configCache = {};
