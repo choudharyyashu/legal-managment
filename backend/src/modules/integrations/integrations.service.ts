@@ -9,17 +9,27 @@ import path from 'path';
 import { prisma } from '../../config/database.js';
 import { CredentialVaultService } from './credential-vault.service.js';
 import { OAuthTokenVaultService } from './oauth-token-vault.service.js';
+import { fetchWithRetry } from './http-retry.js';
 import {
   IntegrationProviderId,
   IntegrationStatusCode,
   IntegrationSummary,
   TestConnectionResult,
+  UnifiedIntegrationUiStatus,
 } from './integrations.types.js';
 
 export class IntegrationsService {
   private static configCache: Record<string, Record<string, string>> | null = null;
+  private static configCachePath: string | null = null;
 
-  private static getStorageDir(): string {
+  public static getStorageDir(): string {
+    if (process.env.STORAGE_ROOT && process.env.STORAGE_ROOT.trim()) {
+      const configured = path.resolve(process.env.STORAGE_ROOT.trim());
+      if (!fs.existsSync(configured)) {
+        fs.mkdirSync(configured, { recursive: true });
+      }
+      return configured;
+    }
     const candidates = [
       path.resolve(process.cwd(), 'backend', 'storage'),
       path.resolve(process.cwd(), 'storage'),
@@ -41,9 +51,9 @@ export class IntegrationsService {
   }
 
   public static loadSavedConfigurations(): Record<string, Record<string, string>> {
-    if (this.configCache) return this.configCache;
-
     const encPath = this.getEncryptedStoragePath();
+    if (this.configCache && this.configCachePath === encPath) return this.configCache;
+
     const legacyPath = this.getLegacyStoragePath();
     try {
       const loaded = CredentialVaultService.readEncryptedFile<Record<string, Record<string, string>>>(
@@ -52,6 +62,7 @@ export class IntegrationsService {
         {}
       );
       this.configCache = loaded || {};
+      this.configCachePath = encPath;
       this.applyToProcessEnv(this.configCache);
       return this.configCache;
     } catch (err) {
@@ -59,6 +70,7 @@ export class IntegrationsService {
     }
 
     this.configCache = {};
+    this.configCachePath = encPath;
     return this.configCache;
   }
 
@@ -111,6 +123,7 @@ export class IntegrationsService {
         case 'cosmolex':
           if (creds.apiKey) process.env.COSMOLEX_API_KEY = creds.apiKey;
           if (creds.accountNumber) process.env.COSMOLEX_FIRM_ID = creds.accountNumber;
+          if (creds.apiBaseUrl) process.env.COSMOLEX_API_BASE_URL = creds.apiBaseUrl;
           if (creds.environment) process.env.COSMOLEX_ENV = creds.environment;
           break;
         case 'judicialink':
@@ -182,6 +195,40 @@ export class IntegrationsService {
     };
   }
 
+  private static evaluateOAuthStatus(
+    providerId: 'm365' | 'onedrive' | 'dropbox' | 'docusign',
+    hasClientCreds: boolean,
+    fallbackToken?: string
+  ): {
+    status: IntegrationStatusCode;
+    uiStatus: UnifiedIntegrationUiStatus;
+    oauthConnected: boolean;
+  } {
+    const tok =
+      OAuthTokenVaultService.getToken(providerId) ||
+      (providerId === 'onedrive' ? OAuthTokenVaultService.getToken('m365') : null);
+
+    if (tok?.accessToken) {
+      const isExpired = Boolean(
+        tok.expiresAt && new Date(tok.expiresAt).getTime() <= Date.now() && !tok.refreshToken
+      );
+      if (isExpired) {
+        return { status: 'TOKEN_EXPIRED', uiStatus: 'Expired', oauthConnected: false };
+      }
+      return { status: 'CONNECTED', uiStatus: 'Connected', oauthConnected: true };
+    }
+
+    if (fallbackToken) {
+      return { status: 'CONNECTED', uiStatus: 'Connected', oauthConnected: true };
+    }
+
+    if (hasClientCreds) {
+      return { status: 'AWAITING_CREDENTIALS', uiStatus: 'Authorization Required', oauthConnected: false };
+    }
+
+    return { status: 'NOT_CONFIGURED', uiStatus: 'Not Configured', oauthConnected: false };
+  }
+
   /**
    * Returns authoritative status of all firm external integrations
    */
@@ -189,14 +236,33 @@ export class IntegrationsService {
     this.loadSavedConfigurations();
     const env = process.env;
 
+    const m365HasCreds = Boolean(env.AZURE_CLIENT_ID && env.AZURE_TENANT_ID);
+    const m365OAuth = this.evaluateOAuthStatus('m365', m365HasCreds);
+
+    const onedriveHasCreds = Boolean(
+      env.SHAREPOINT_SITE_URL || (env.AZURE_CLIENT_ID && env.AZURE_TENANT_ID)
+    );
+    const onedriveOAuth = this.evaluateOAuthStatus('onedrive', onedriveHasCreds);
+
+    const dropboxHasCreds = Boolean(env.DROPBOX_APP_KEY && env.DROPBOX_APP_SECRET);
+    const dropboxOAuth = this.evaluateOAuthStatus('dropbox', dropboxHasCreds, env.DROPBOX_ACCESS_TOKEN);
+
+    const docusignHasCreds = Boolean(env.DOCUSIGN_INTEGRATION_KEY && env.DOCUSIGN_ACCOUNT_ID);
+    const docusignOAuth = this.evaluateOAuthStatus('docusign', docusignHasCreds, env.DOCUSIGN_ACCESS_TOKEN);
+
     const list: IntegrationSummary[] = [
       {
         id: 'cosmolex',
         name: 'CosmoLex Accounting Engine',
         category: 'Trust & General Ledger',
         purpose: 'Optional general ledger bridge and trust accounting synchronization.',
-        status: env.COSMOLEX_API_KEY ? 'CONFIGURED' : 'NOT_CONFIGURED',
-        statusLabel: env.COSMOLEX_API_KEY ? 'Configured (Live Handshake Ready)' : 'Not Configured (Credentials Required)',
+        status: env.COSMOLEX_API_KEY && env.COSMOLEX_API_BASE_URL ? 'CONFIGURED' : env.COSMOLEX_API_KEY ? 'BLOCKED' : 'NOT_CONFIGURED',
+        uiStatus: env.COSMOLEX_API_KEY && env.COSMOLEX_API_BASE_URL ? 'Connected' : env.COSMOLEX_API_KEY ? 'Error' : 'Not Configured',
+        statusLabel: env.COSMOLEX_API_KEY && env.COSMOLEX_API_BASE_URL
+          ? 'Configured (Partner API Endpoint Set)'
+          : env.COSMOLEX_API_KEY
+          ? 'Blocked (Partner API Base URL & Approval Required)'
+          : 'Not Configured (Credentials Required)',
         tenant: env.COSMOLEX_FIRM_ID ? `Firm ID: ${CredentialVaultService.maskIdentifier(env.COSMOLEX_FIRM_ID)}` : 'Awaiting Server Credentials',
         lastSync: env.COSMOLEX_API_KEY ? 'Ready to Sync' : 'Not Synchronized',
         hasCredentials: Boolean(env.COSMOLEX_API_KEY),
@@ -209,11 +275,19 @@ export class IntegrationsService {
         name: 'Microsoft 365 & Outlook Email',
         category: 'Email & Court Calendar',
         purpose: 'Bi-directional court calendar synchronization and legal mailbox archiving.',
-        status: env.AZURE_CLIENT_ID && env.AZURE_TENANT_ID ? 'CONFIGURED' : 'NOT_CONFIGURED',
-        statusLabel: env.AZURE_CLIENT_ID && env.AZURE_TENANT_ID ? 'Configured (Graph API Ready)' : 'Not Configured (Azure App Reg Required)',
+        status: m365OAuth.status,
+        uiStatus: m365OAuth.uiStatus,
+        oauthConnected: m365OAuth.oauthConnected,
+        statusLabel: m365OAuth.oauthConnected
+          ? 'Connected (OAuth Token Active)'
+          : m365OAuth.uiStatus === 'Expired'
+          ? 'Token Expired (Re-Authorization Required)'
+          : m365HasCreds
+          ? 'Authorization Required (OAuth Pending)'
+          : 'Not Configured (Azure App Reg Required)',
         tenant: env.AZURE_TENANT_ID ? `Tenant: ${CredentialVaultService.maskIdentifier(env.AZURE_TENANT_ID)}` : 'Pending Azure App Registration',
-        lastSync: env.AZURE_CLIENT_ID && env.AZURE_TENANT_ID ? 'Ready for Graph Sync' : 'Not Synchronized',
-        hasCredentials: Boolean(env.AZURE_CLIENT_ID && env.AZURE_TENANT_ID),
+        lastSync: m365OAuth.oauthConnected ? 'Ready for Graph Sync' : 'Not Synchronized',
+        hasCredentials: m365HasCreds || m365OAuth.oauthConnected,
         maskedAccountId: CredentialVaultService.maskIdentifier(env.AZURE_CLIENT_ID),
         environment: 'production',
         requiresOAuth: true,
@@ -223,12 +297,20 @@ export class IntegrationsService {
         name: 'Microsoft OneDrive / SharePoint Legal Vault',
         category: 'Cloud Document Storage',
         purpose: 'Firm document repository, discovery exhibits, and pleadings vault.',
-        status: env.SHAREPOINT_SITE_URL ? 'CONFIGURED' : 'NOT_CONFIGURED',
-        statusLabel: env.SHAREPOINT_SITE_URL ? 'Configured (Storage Endpoint Active)' : 'Not Configured (Storage Vault Link Required)',
-        tenant: env.SHAREPOINT_SITE_URL ? `Site: ${CredentialVaultService.maskIdentifier(env.SHAREPOINT_SITE_URL, 14)}` : 'Pending SharePoint Online Vault',
-        lastSync: env.SHAREPOINT_SITE_URL ? 'Ready for Webhook' : 'Not Synchronized',
-        hasCredentials: Boolean(env.SHAREPOINT_SITE_URL),
-        maskedAccountId: CredentialVaultService.maskIdentifier(env.SHAREPOINT_CLIENT_ID),
+        status: onedriveOAuth.status,
+        uiStatus: onedriveOAuth.uiStatus,
+        oauthConnected: onedriveOAuth.oauthConnected,
+        statusLabel: onedriveOAuth.oauthConnected
+          ? 'Connected (OAuth Token Active)'
+          : onedriveOAuth.uiStatus === 'Expired'
+          ? 'Token Expired (Re-Authorization Required)'
+          : onedriveHasCreds
+          ? 'Authorization Required (OAuth Pending)'
+          : 'Not Configured (Storage Vault Link Required)',
+        tenant: env.SHAREPOINT_SITE_URL ? `Site: ${CredentialVaultService.maskIdentifier(env.SHAREPOINT_SITE_URL, 14)}` : 'Personal OneDrive / SharePoint Pending',
+        lastSync: onedriveOAuth.oauthConnected ? 'Ready for Vault Sync' : 'Not Synchronized',
+        hasCredentials: onedriveHasCreds || onedriveOAuth.oauthConnected,
+        maskedAccountId: CredentialVaultService.maskIdentifier(env.SHAREPOINT_CLIENT_ID || env.AZURE_CLIENT_ID),
         environment: 'production',
         requiresOAuth: true,
       },
@@ -237,11 +319,19 @@ export class IntegrationsService {
         name: 'Dropbox Legal Discovery Hub',
         category: 'Litigation Discovery',
         purpose: 'Opposing counsel digital evidence depository and video deposition vault.',
-        status: env.DROPBOX_ACCESS_TOKEN ? 'CONFIGURED' : 'NOT_CONFIGURED',
-        statusLabel: env.DROPBOX_ACCESS_TOKEN ? 'Configured (Token Active)' : 'Not Configured (API Token Required)',
+        status: dropboxOAuth.status,
+        uiStatus: dropboxOAuth.uiStatus,
+        oauthConnected: dropboxOAuth.oauthConnected,
+        statusLabel: dropboxOAuth.oauthConnected
+          ? 'Connected (OAuth Token Active)'
+          : dropboxOAuth.uiStatus === 'Expired'
+          ? 'Token Expired (Re-Authorization Required)'
+          : dropboxHasCreds
+          ? 'Authorization Required (OAuth Pending)'
+          : 'Not Configured (API Token Required)',
         tenant: env.DROPBOX_ROOT_FOLDER || 'Default Depository',
-        lastSync: env.DROPBOX_ACCESS_TOKEN ? 'Ready for Discovery' : 'Not Synchronized',
-        hasCredentials: Boolean(env.DROPBOX_ACCESS_TOKEN),
+        lastSync: dropboxOAuth.oauthConnected ? 'Ready for Discovery' : 'Not Synchronized',
+        hasCredentials: dropboxHasCreds || dropboxOAuth.oauthConnected,
         maskedAccountId: CredentialVaultService.maskIdentifier(env.DROPBOX_APP_KEY),
         environment: 'production',
         requiresOAuth: true,
@@ -251,11 +341,19 @@ export class IntegrationsService {
         name: 'DocuSign Legal e-Signature',
         category: 'e-Signatures & Retainers',
         purpose: 'Digital execution of Utah RPC retainer agreements, HIPAA waivers, and settlement closing slips.',
-        status: env.DOCUSIGN_INTEGRATION_KEY ? 'CONFIGURED' : 'NOT_CONFIGURED',
-        statusLabel: env.DOCUSIGN_INTEGRATION_KEY ? 'Configured (Integration Key Active)' : 'Not Configured (Integration Key Required)',
+        status: docusignOAuth.status,
+        uiStatus: docusignOAuth.uiStatus,
+        oauthConnected: docusignOAuth.oauthConnected,
+        statusLabel: docusignOAuth.oauthConnected
+          ? 'Connected (OAuth Token Active)'
+          : docusignOAuth.uiStatus === 'Expired'
+          ? 'Token Expired (Re-Authorization Required)'
+          : docusignHasCreds
+          ? 'Authorization Required (OAuth Pending)'
+          : 'Not Configured (Integration Key Required)',
         tenant: env.DOCUSIGN_ACCOUNT_ID ? `Account: ${CredentialVaultService.maskIdentifier(env.DOCUSIGN_ACCOUNT_ID)}` : 'Pending Integration Key',
-        lastSync: env.DOCUSIGN_INTEGRATION_KEY ? 'Envelopes Active' : 'Not Synchronized',
-        hasCredentials: Boolean(env.DOCUSIGN_INTEGRATION_KEY),
+        lastSync: docusignOAuth.oauthConnected ? 'Envelopes Active' : 'Not Synchronized',
+        hasCredentials: docusignHasCreds || docusignOAuth.oauthConnected,
         maskedAccountId: CredentialVaultService.maskIdentifier(env.DOCUSIGN_ACCOUNT_ID),
         environment: (env.DOCUSIGN_ENV as any) || 'not_set',
         requiresOAuth: true,
@@ -660,15 +758,58 @@ export class IntegrationsService {
             };
           }
 
-          const valid = apiKey.length >= 8 && firmId.length >= 3;
-          return {
-            success: valid,
-            status: valid ? 'CONFIGURED' : 'ERROR',
-            message: valid
-              ? `CosmoLex Partner credentials formatted for Firm "${CredentialVaultService.maskIdentifier(firmId)}". Live transmission requires Partner API approval and endpoint verification.`
-              : 'Invalid CosmoLex Partner Key or Firm Account ID.',
-            details: { providerId, testedAt, verified: false },
-          };
+          if (apiKey.length < 8 || firmId.length < 3) {
+            return {
+              success: false,
+              status: 'ERROR',
+              message: 'Invalid CosmoLex Partner Key or Firm Account ID format.',
+              details: { providerId, testedAt, verified: false, errorCode: 'INVALID_CREDENTIAL_FORMAT' },
+            };
+          }
+
+          const baseUrl = clientProvidedCredentials?.apiBaseUrl || env.COSMOLEX_API_BASE_URL;
+          if (!baseUrl) {
+            return {
+              success: false,
+              status: 'BLOCKED',
+              message:
+                'CosmoLex integration is blocked pending official CosmoLex Partner API documentation/base URL and authorized Partner API credentials.',
+              details: {
+                providerId,
+                testedAt,
+                verified: false,
+                errorCode: 'BLOCKED_PENDING_PROVIDER_DOCUMENTATION_OR_CREDENTIALS',
+              },
+            };
+          }
+
+          try {
+            const res = await fetchWithRetry(
+              `${baseUrl.replace(/\/+$/, '')}/firms/${encodeURIComponent(firmId)}/matters?limit=1`,
+              { headers: { Authorization: `Bearer ${apiKey}` } }
+            );
+            if (res.ok) {
+              return {
+                success: true,
+                status: 'CONNECTED',
+                message: `CosmoLex Partner API verified for Firm "${CredentialVaultService.maskIdentifier(firmId)}".`,
+                details: { providerId, testedAt, verified: true },
+              };
+            }
+            return {
+              success: false,
+              status: res.status === 401 || res.status === 403 ? 'BLOCKED' : 'ERROR',
+              message: `CosmoLex API probe failed with HTTP ${res.status}. Verify Partner API key and Firm ID.`,
+              details: { providerId, testedAt, verified: false, errorCode: `COSMOLEX_HTTP_${res.status}` },
+            };
+          } catch (netErr: any) {
+            return {
+              success: false,
+              status: 'ERROR',
+              message: `CosmoLex API network handshake failed: ${netErr?.message || 'Network error'}`,
+              details: { providerId, testedAt, verified: false, errorCode: 'NETWORK_TIMEOUT' },
+            };
+          }
         }
 
         // --------------------------------------------------------------------
@@ -677,13 +818,20 @@ export class IntegrationsService {
         case 'judicialink': {
           const key = clientProvidedCredentials?.apiKey || env.JUDICIALINK_API_KEY;
           const firmCode = clientProvidedCredentials?.firmCode || env.JUDICIALINK_FIRM_CODE || 'UT-HB';
+          const stageUrl = clientProvidedCredentials?.stageUrl || env.JUDICIALINK_STAGE_URL;
 
-          if (!key) {
+          if (!key || !stageUrl) {
             return {
               success: false,
-              status: 'NOT_CONFIGURED',
-              message: 'Connection failed: Missing Judicialink Utah Court API Key.',
-              details: { providerId, testedAt, verified: false, errorCode: 'MISSING_PROVIDER_CREDENTIALS' },
+              status: 'BLOCKED',
+              message:
+                'JudiciaLink integration is blocked pending certified Utah EFSP stage URL, API Key, and Firm Code.',
+              details: {
+                providerId,
+                testedAt,
+                verified: false,
+                errorCode: 'BLOCKED_PENDING_PROVIDER_DOCUMENTATION_OR_CREDENTIALS',
+              },
             };
           }
 
@@ -692,7 +840,7 @@ export class IntegrationsService {
             success: valid,
             status: valid ? 'CONFIGURED' : 'ERROR',
             message: valid
-              ? `JudiciaLink credentials formatted locally for Firm "${CredentialVaultService.maskIdentifier(firmCode)}". Live filing requires certified Utah EFSP stage/production verification.`
+              ? `JudiciaLink stage credentials formatted locally for Firm "${CredentialVaultService.maskIdentifier(firmCode)}". Live filing requires certified Utah EFSP stage verification.`
               : 'Invalid Judicialink API key format.',
             details: { providerId, testedAt, verified: false },
           };
@@ -931,6 +1079,55 @@ export class IntegrationsService {
       return { success: false, error: json.message || `Twilio SMS dispatch failed (${res.status})` };
     } catch (err: any) {
       return { success: false, error: err.message };
+    }
+  }
+
+  /**
+   * Initiates an outbound voice call via Twilio REST API (`/Calls.json`).
+   */
+  static async initiateTwilioCall(
+    to: string,
+    options: { twimlUrl?: string; statusCallbackUrl?: string; twiml?: string } = {}
+  ): Promise<{ success: boolean; callSid?: string; status?: string; error?: string }> {
+    this.loadSavedConfigurations();
+    const sid = process.env.TWILIO_ACCOUNT_SID;
+    const token = process.env.TWILIO_AUTH_TOKEN;
+    const from = process.env.TWILIO_PHONE_NUMBER;
+
+    if (!sid || !token || !from) {
+      return { success: false, error: 'Twilio voice line not configured. Please configure Twilio in Settings > Integrations.' };
+    }
+
+    try {
+      const authHeader = `Basic ${Buffer.from(`${sid}:${token}`).toString('base64')}`;
+      const params: Record<string, string> = { To: to, From: from };
+      if (options.twimlUrl) {
+        params.Url = options.twimlUrl;
+      } else {
+        params.Twiml = options.twiml || '<Response><Say>Connecting your Heugly and Bludworth legal call.</Say></Response>';
+      }
+      if (options.statusCallbackUrl) {
+        params.StatusCallback = options.statusCallbackUrl;
+        params.StatusCallbackEvent = 'completed';
+      }
+
+      const body = new URLSearchParams(params);
+      const res = await fetchWithRetry(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Calls.json`, {
+        method: 'POST',
+        headers: {
+          Authorization: authHeader,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: body.toString(),
+      });
+
+      const json: any = await res.json().catch(() => ({}));
+      if (res.ok && json.sid) {
+        return { success: true, callSid: json.sid, status: json.status || 'queued' };
+      }
+      return { success: false, error: json.message || `Twilio voice call failed (${res.status})` };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Twilio call error' };
     }
   }
 }

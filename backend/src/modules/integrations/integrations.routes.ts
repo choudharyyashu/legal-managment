@@ -53,6 +53,41 @@ integrationsRouter.post(
 );
 
 integrationsRouter.post(
+  '/m365/calendar/sync-upcoming',
+  blockDemoSensitiveMutation,
+  requireAnyPermission(['integrations:manage', 'calendar:view']),
+  IntegrationsController.syncUpcomingCalendar
+);
+
+integrationsRouter.post(
+  '/dropbox/sync-matter/:matterId',
+  blockDemoSensitiveMutation,
+  requireAnyPermission(['integrations:manage', 'documents:upload']),
+  IntegrationsController.syncDropboxMatterDocuments
+);
+
+integrationsRouter.post(
+  '/onedrive/sync-matter/:matterId',
+  blockDemoSensitiveMutation,
+  requireAnyPermission(['integrations:manage', 'documents:upload']),
+  IntegrationsController.syncOneDriveMatterDocuments
+);
+
+integrationsRouter.post(
+  '/m365/send-email',
+  blockDemoSensitiveMutation,
+  requireAnyPermission(['integrations:manage', 'communications:manage']),
+  IntegrationsController.sendM365Email
+);
+
+integrationsRouter.post(
+  '/m365/subscriptions/ensure',
+  blockDemoSensitiveMutation,
+  requireAnyPermission(['integrations:manage', 'settings:manage']),
+  IntegrationsController.ensureM365WebhookSubscription
+);
+
+integrationsRouter.post(
   '/m365/calendar/:eventId/sync',
   blockDemoSensitiveMutation,
   requireAnyPermission(['integrations:manage', 'calendar:view']),
@@ -67,6 +102,28 @@ integrationsRouter.post(
   IntegrationsController.syncSharePointDocument
 );
 
+integrationsRouter.post(
+  '/onedrive/personal/upload',
+  blockDemoSensitiveMutation,
+  requireAnyPermission(['integrations:manage', 'documents:upload']),
+  upload.single('file'),
+  IntegrationsController.uploadOneDrivePersonalDocument
+);
+
+integrationsRouter.get(
+  '/onedrive/personal/files/:matterNumber',
+  blockDemoSensitiveMutation,
+  requireAnyPermission(['integrations:view', 'documents:view']),
+  IntegrationsController.listOneDrivePersonalFiles
+);
+
+integrationsRouter.get(
+  '/onedrive/personal/download/:itemId',
+  blockDemoSensitiveMutation,
+  requireAnyPermission(['integrations:view', 'documents:view']),
+  IntegrationsController.downloadOneDrivePersonalDocument
+);
+
 // Dropbox Business Sync
 integrationsRouter.post(
   '/dropbox/sync-document',
@@ -74,6 +131,20 @@ integrationsRouter.post(
   requireAnyPermission(['integrations:manage', 'documents:upload']),
   upload.single('file'),
   IntegrationsController.syncDropboxDocument
+);
+
+integrationsRouter.get(
+  '/dropbox/files/:matterNumber',
+  blockDemoSensitiveMutation,
+  requireAnyPermission(['integrations:view', 'documents:view']),
+  IntegrationsController.listDropboxMatterFiles
+);
+
+integrationsRouter.get(
+  '/dropbox/download',
+  blockDemoSensitiveMutation,
+  requireAnyPermission(['integrations:view', 'documents:view']),
+  IntegrationsController.downloadDropboxDocument
 );
 
 // Timing Activity Import
@@ -84,12 +155,19 @@ integrationsRouter.post(
   IntegrationsController.importTimingActivities
 );
 
-// Twilio Outbound SMS Dispatch (Reminders / Client Notifications)
+// Twilio Outbound SMS & Voice Call Dispatch
 integrationsRouter.post(
   '/twilio/send-sms',
   blockDemoSensitiveMutation,
   requireAnyPermission(['integrations:manage', 'communications:manage']),
   IntegrationsController.sendTwilioSms
+);
+
+integrationsRouter.post(
+  '/twilio/call',
+  blockDemoSensitiveMutation,
+  requireAnyPermission(['integrations:manage', 'communications:manage']),
+  IntegrationsController.initiateTwilioCall
 );
 
 // CosmoLex Accounting Bridge (Authoritative System of Record)
@@ -121,6 +199,13 @@ integrationsRouter.get(
   IntegrationsController.reconcileCosmolexMatter
 );
 
+integrationsRouter.post(
+  '/cosmolex/matters/:matterId/sync',
+  blockDemoSensitiveMutation,
+  requireAnyPermission(['cosmolex:export', 'integrations:manage']),
+  IntegrationsController.syncCosmolexMatter
+);
+
 // DocuSign, LawPay & JudiciaLink Sandbox Endpoints (Never Production)
 integrationsRouter.post(
   '/docusign/sandbox/envelope',
@@ -130,11 +215,39 @@ integrationsRouter.post(
   IntegrationsController.createDocuSignSandboxEnvelope
 );
 
+integrationsRouter.get(
+  '/docusign/sandbox/envelopes/:envelopeId/status',
+  blockDemoSensitiveMutation,
+  requireAnyPermission(['integrations:view', 'documents:view']),
+  IntegrationsController.getDocuSignEnvelopeStatus
+);
+
+integrationsRouter.post(
+  '/docusign/sandbox/envelopes/:envelopeId/download',
+  blockDemoSensitiveMutation,
+  requireAnyPermission(['integrations:manage', 'documents:upload']),
+  IntegrationsController.downloadDocuSignSignedDocument
+);
+
 integrationsRouter.post(
   '/lawpay/sandbox/charge',
   blockDemoSensitiveMutation,
   requireAnyPermission(['integrations:manage', 'payments:record']),
   IntegrationsController.initiateLawPaySandboxCharge
+);
+
+integrationsRouter.post(
+  '/lawpay/sandbox/payment-link',
+  blockDemoSensitiveMutation,
+  requireAnyPermission(['integrations:manage', 'payments:record']),
+  IntegrationsController.createLawPaySandboxPaymentLink
+);
+
+integrationsRouter.get(
+  '/lawpay/sandbox/transactions/:transactionId/status',
+  blockDemoSensitiveMutation,
+  requireAnyPermission(['integrations:view', 'payments:view']),
+  IntegrationsController.getLawPaySandboxTransactionStatus
 );
 
 integrationsRouter.post(

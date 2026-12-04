@@ -579,4 +579,62 @@ export class CommunicationService {
       timeEntry: createdTimeEntry,
     };
   }
+
+  /**
+   * Processes Twilio SMS delivery or Voice call completion status callbacks idempotently.
+   */
+  static async handleTwilioStatusWebhook(payload: {
+    MessageSid?: string;
+    CallSid?: string;
+    MessageStatus?: string;
+    SmsStatus?: string;
+    CallStatus?: string;
+    CallDuration?: string;
+    ErrorCode?: string;
+  }) {
+    const sid = payload.CallSid || payload.MessageSid;
+    if (!sid) {
+      return { updated: false, reason: 'MISSING_SID' };
+    }
+
+    const existing = await prisma.communication.findFirst({
+      where: { sourceIdentifier: sid },
+    });
+    if (!existing) {
+      return { updated: false, reason: 'COMMUNICATION_NOT_FOUND', sid };
+    }
+
+    const rawStatus = (payload.CallStatus || payload.MessageStatus || payload.SmsStatus || '').toLowerCase();
+    const mappedStatus =
+      rawStatus === 'delivered' || rawStatus === 'completed' || rawStatus === 'sent'
+        ? 'Filed'
+        : rawStatus === 'failed' || rawStatus === 'undelivered' || rawStatus === 'busy' || rawStatus === 'no-answer'
+        ? 'Delivery Failed'
+        : existing.status;
+
+    const durationSec = payload.CallDuration ? Number(payload.CallDuration) : NaN;
+    const durationMinutes =
+      Number.isFinite(durationSec) && durationSec > 0
+        ? Math.max(1, Math.ceil(durationSec / 60))
+        : existing.durationMinutes;
+
+    const updated = await prisma.communication.update({
+      where: { id: existing.id },
+      data: {
+        status: mappedStatus,
+        durationMinutes,
+      },
+    });
+
+    await createAuditLog({
+      userName: 'Twilio Status Webhook',
+      userRole: 'system',
+      action: 'TWILIO_STATUS_WEBHOOK_PROCESSED',
+      resourceType: 'COMMUNICATION',
+      resourceId: existing.id,
+      details: { sid, rawStatus, mappedStatus, durationMinutes, errorCode: payload.ErrorCode || null },
+    }).catch(() => {});
+
+    return { updated: true, communicationId: updated.id, status: updated.status, durationMinutes };
+  }
 }

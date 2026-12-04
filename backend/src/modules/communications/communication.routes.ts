@@ -12,6 +12,7 @@ export const communicationRouter = Router();
 // Verified Provider Webhooks (Twilio HMAC-SHA1 X-Twilio-Signature verification; no staff JWT)
 communicationRouter.post('/webhooks/twilio/sms', CommunicationController.twilioSmsWebhook);
 communicationRouter.post('/webhooks/twilio/voice', CommunicationController.twilioVoiceWebhook);
+communicationRouter.post('/webhooks/twilio/status', CommunicationController.twilioStatusWebhook);
 
 communicationRouter.use(requireAuth, blockDemoFirmDataAccess);
 

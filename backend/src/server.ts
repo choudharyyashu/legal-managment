@@ -10,6 +10,7 @@ import { logger } from './utils/logger.js';
 import { AutoDraftService } from './modules/documents/events/auto-draft.service.js';
 import { BackupService } from './modules/backup/backup.service.js';
 import { IntegrationsService } from './modules/integrations/integrations.service.js';
+import { IntegrationSchedulerService } from './modules/integrations/integration-sync.service.js';
 
 async function bootstrap() {
   console.log('================================================================');
@@ -61,6 +62,9 @@ async function bootstrap() {
 
   // Initialize Automated Restic Encrypted Backup Daemon (Utah RPC 1.6)
   BackupService.initResticDaemon();
+
+  // Background auto-sync for connected integrations (Outlook, Calendar, Timing, Graph webhook renewal)
+  IntegrationSchedulerService.start();
 
   const server = app.listen(config.port, () => {
     logger.info(`API Server listening on http://localhost:${config.port}`, {

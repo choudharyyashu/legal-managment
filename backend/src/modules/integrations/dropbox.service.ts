@@ -12,6 +12,7 @@
 import { AppError } from '../../errors/AppError.js';
 import { IntegrationsService } from './integrations.service.js';
 import { OAuthTokenVaultService } from './oauth-token-vault.service.js';
+import { fetchWithRetry, generatePkcePair } from './http-retry.js';
 
 const DROPBOX_SCOPES = ['account_info.read', 'files.metadata.read', 'files.content.read', 'files.content.write', 'sharing.write'];
 
@@ -27,12 +28,16 @@ export class DropboxService {
     };
   }
 
-  static getAuthorizationUrl(redirectUri: string, state: string): { authUrl: string; scopes: string[] } {
+  static getAuthorizationUrl(
+    redirectUri: string,
+    state: string
+  ): { authUrl: string; scopes: string[]; codeVerifier: string } {
     const { appKey } = this.getConfig();
     if (!appKey) {
       throw AppError.badRequest('Dropbox App Key is required before starting OAuth.', 'DROPBOX_APP_KEY_MISSING');
     }
 
+    const pkce = generatePkcePair();
     const params = new URLSearchParams({
       client_id: appKey,
       response_type: 'code',
@@ -40,15 +45,18 @@ export class DropboxService {
       token_access_type: 'offline',
       scope: DROPBOX_SCOPES.join(' '),
       state,
+      code_challenge: pkce.codeChallenge,
+      code_challenge_method: pkce.codeChallengeMethod,
     });
 
     return {
       authUrl: `https://www.dropbox.com/oauth2/authorize?${params.toString()}`,
       scopes: DROPBOX_SCOPES,
+      codeVerifier: pkce.codeVerifier,
     };
   }
 
-  static async exchangeAuthorizationCode(code: string, redirectUri: string) {
+  static async exchangeAuthorizationCode(code: string, redirectUri: string, codeVerifier?: string) {
     const { appKey, appSecret } = this.getConfig();
     if (!appKey || !appSecret) {
       throw AppError.badRequest('Dropbox App Key and App Secret are required.', 'DROPBOX_CREDENTIALS_MISSING');
@@ -60,13 +68,13 @@ export class DropboxService {
       redirect_uri: redirectUri,
       client_id: appKey,
       client_secret: appSecret,
+      ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
     });
 
-    const res = await fetch('https://api.dropboxapi.com/oauth2/token', {
+    const res = await fetchWithRetry('https://api.dropboxapi.com/oauth2/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
-      signal: AbortSignal.timeout(10000),
     });
 
     const data: any = await res.json();
@@ -254,5 +262,82 @@ export class DropboxService {
       pathDisplay: uploaded.path_display || targetPath,
       revisionCount,
     };
+  }
+
+  /**
+   * Lists files inside a Dropbox matter folder.
+   */
+  static async listMatterFiles(matterNumber: string): Promise<Array<{ id: string; name: string; pathDisplay: string; rev?: string; size?: number }>> {
+    const token = await this.getValidAccessToken();
+    const { rootFolder } = this.getConfig();
+    const cleanRoot = rootFolder.startsWith('/') ? rootFolder : `/${rootFolder}`;
+    const folderPath = `${cleanRoot.replace(/\/+$/, '')}/${matterNumber}`;
+
+    const res = await fetchWithRetry('https://api.dropboxapi.com/2/files/list_folder', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: folderPath, recursive: false }),
+    });
+
+    if (res.status === 409) {
+      return [];
+    }
+    const data: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw AppError.badRequest(
+        `Dropbox list_folder failed (${res.status}): ${data?.error_summary || 'List error'}`,
+        'DROPBOX_LIST_FAILED'
+      );
+    }
+
+    return Array.isArray(data.entries)
+      ? data.entries
+          .filter((e: any) => e['.tag'] === 'file')
+          .map((e: any) => ({
+            id: e.id,
+            name: e.name,
+            pathDisplay: e.path_display || e.path_lower,
+            rev: e.rev,
+            size: e.size,
+          }))
+      : [];
+  }
+
+  /**
+   * Downloads a file from Dropbox using `/2/files/download`.
+   */
+  static async downloadDocument(pathOrId: string): Promise<{ buffer: Buffer; metadata: any }> {
+    const token = await this.getValidAccessToken();
+    const asciiSafeArg = JSON.stringify({ path: pathOrId }).replace(/[\u007f-\uffff]/g, (c) =>
+      '\\u' + ('0000' + c.charCodeAt(0).toString(16)).slice(-4)
+    );
+
+    const res = await fetchWithRetry('https://content.dropboxapi.com/2/files/download', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Dropbox-API-Arg': asciiSafeArg,
+      },
+    });
+
+    if (!res.ok) {
+      const err: any = await res.json().catch(() => ({}));
+      throw AppError.badRequest(
+        `Dropbox download failed (${res.status}): ${err?.error_summary || 'Download error'}`,
+        'DROPBOX_DOWNLOAD_FAILED'
+      );
+    }
+
+    const resultHeader = res.headers.get('dropbox-api-result');
+    let metadata: any = null;
+    if (resultHeader) {
+      try {
+        metadata = JSON.parse(resultHeader);
+      } catch {
+        metadata = null;
+      }
+    }
+    const arrayBuffer = await res.arrayBuffer();
+    return { buffer: Buffer.from(arrayBuffer), metadata };
   }
 }

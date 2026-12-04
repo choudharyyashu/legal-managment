@@ -29,6 +29,7 @@ import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
 import { integrationService } from '../../../services/integrationService';
+import { matterService } from '../../../services/matterService';
 
 const DEFAULT_INTEGRATIONS = [
   {
@@ -50,7 +51,8 @@ const DEFAULT_INTEGRATIONS = [
     fields: [
       { key: 'accountNumber', label: 'CosmoLex Firm Account ID', type: 'text', placeholder: 'e.g. UT-HB-88192', helper: 'Found in CosmoLex Settings > Firm Information > Account #', required: true },
       { key: 'apiKey', label: 'API Partner Secret Key', type: 'password', placeholder: 'cx_live_sec_...', helper: 'Generated under CosmoLex API & Developer Integration menu', required: true },
-      { key: 'environment', label: 'Target Environment', type: 'select', options: [{ value: 'production', label: 'Production (api.cosmolex.com)' }, { value: 'sandbox', label: 'Sandbox / Demo (sandbox-api.cosmolex.com)' }] },
+      { key: 'apiBaseUrl', label: 'CosmoLex Partner API Base URL', type: 'text', placeholder: 'Provided by CosmoLex after Partner API approval', helper: 'Required. Get this and API docs from CosmoLex Partner support.', required: true },
+      { key: 'environment', label: 'Target Environment', type: 'select', options: [{ value: 'production', label: 'Production' }, { value: 'sandbox', label: 'Sandbox / Demo' }] },
       { key: 'autoSyncInterval', label: 'Automatic Sync Schedule', type: 'select', options: [{ value: 'realtime', label: 'Real-time (Instant)' }, { value: 'hourly', label: 'Hourly Batch' }, { value: 'daily', label: 'Daily End-of-Day (11:59 PM)' }] },
       { key: 'autoSyncLedger', label: 'Enable Automatic 3-Way Reconciliation Sync', type: 'checkbox', helper: 'Synchronize cleared trust checks and client sub-ledgers automatically' }
     ]
@@ -77,6 +79,7 @@ const DEFAULT_INTEGRATIONS = [
       { key: 'clientId', label: 'Application (Client) ID', type: 'text', placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', helper: 'App Registration Application ID for Heugly & Bludworth', required: true },
       { key: 'clientSecret', label: 'Client Secret Value', type: 'password', placeholder: 'Azure Client Secret', helper: 'App Registrations > Certificates & secrets > New client secret', required: true },
       { key: 'mailboxEmail', label: 'Primary Firm Mailbox / Service Account', type: 'text', placeholder: 'filings@utahslawyers.com', helper: 'Designated legal inbox for court e-filing notices', required: false },
+      { key: 'webhookSecret', label: 'Webhook Secret (Optional)', type: 'password', placeholder: 'Random string, min 8 chars', helper: 'Needed only for live new-email notifications (Graph webhook clientState)', required: false },
       { key: 'syncCalendar', label: 'Two-Way Court Hearing Calendar Sync', type: 'checkbox', helper: 'Bi-directionally sync court docket appearances to attorneys Outlook calendars' },
       { key: 'archiveCourtEmails', label: 'Auto-Archive Inbound Pleadings to Matter Vault', type: 'checkbox', helper: 'Match inbound emails by Matter Docket # and store in Document Vault' }
     ]
@@ -100,10 +103,10 @@ const DEFAULT_INTEGRATIONS = [
     },
     fields: [
       { key: 'tenantId', label: 'Azure AD Directory (Tenant) ID', type: 'text', placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', helper: 'Optional if already configured in Microsoft 365', required: false },
-      { key: 'siteUrl', label: 'SharePoint Site Root URL', type: 'text', placeholder: 'https://heuglylaw.sharepoint.com/sites/LegalPractice', helper: 'Target SharePoint Online site collection', required: true },
-      { key: 'documentLibrary', label: 'Target Document Library Name', type: 'text', placeholder: 'Legal-Matters-Vault', helper: 'SharePoint document library folder structure', required: true },
-      { key: 'clientId', label: 'Storage Connector Client ID', type: 'text', placeholder: 'Azure Client ID with Files.ReadWrite.All scope', required: true },
-      { key: 'clientSecret', label: 'Connector Client Secret', type: 'password', placeholder: 'Secret value', required: true },
+      { key: 'siteUrl', label: 'SharePoint Site Root URL', type: 'text', placeholder: 'https://heuglylaw.sharepoint.com/sites/LegalPractice', helper: 'Only for SharePoint. Leave empty to use personal OneDrive.', required: false },
+      { key: 'documentLibrary', label: 'Target Document Library Name', type: 'text', placeholder: 'Legal-Matters-Vault', helper: 'Only for SharePoint document library', required: false },
+      { key: 'clientId', label: 'Storage Connector Client ID', type: 'text', placeholder: 'Same Azure Client ID as Microsoft 365 card', helper: 'Optional if Microsoft 365 card is already configured', required: false },
+      { key: 'clientSecret', label: 'Connector Client Secret', type: 'password', placeholder: 'Same secret as Microsoft 365 card', helper: 'Optional if Microsoft 365 card is already configured', required: false },
       { key: 'enableVersionSync', label: 'Enforce Filevine-Style Immutable Revision Retention', type: 'checkbox', helper: 'Maintain full history and prevent deletion of prior legal drafts' }
     ]
   },
@@ -126,7 +129,7 @@ const DEFAULT_INTEGRATIONS = [
     fields: [
       { key: 'appKey', label: 'Dropbox App Key', type: 'text', placeholder: 'App Key from Dropbox Developer Console', required: true },
       { key: 'appSecret', label: 'Dropbox App Secret', type: 'password', placeholder: 'App Secret', required: true },
-      { key: 'accessToken', label: 'Generated Access / Refresh Token', type: 'password', placeholder: 'sl.u.AF...', helper: 'OAuth Scopes: files.content.read, files.content.write, sharing.write', required: true },
+      { key: 'accessToken', label: 'Access Token (Optional)', type: 'password', placeholder: 'Leave empty - use "Authorize OAuth" after saving', helper: 'Not needed. After saving App Key & Secret, click Authorize OAuth on the card.', required: false },
       { key: 'rootFolder', label: 'Discovery Root Folder', type: 'text', placeholder: '/Utah-Litigation-Discovery', helper: 'Root directory for shared opposing counsel discovery folders' }
     ]
   },
@@ -247,6 +250,99 @@ const DEFAULT_INTEGRATIONS = [
   }
 ];
 
+const PROVIDER_GUIDES = {
+  m365: {
+    title: 'Microsoft 365 / Outlook - Credentials kaise nikalein',
+    steps: [
+      'portal.azure.com par firm ke Microsoft admin account se login karo.',
+      'Microsoft Entra ID > App registrations > New registration par jao. Naam: "LegalPro". Account type: "Single tenant".',
+      'Redirect URI (Web) me ye daalo: http://localhost:5000/api/v1/integrations/oauth/m365/callback (production me apna backend domain).',
+      'Register ke baad Overview page se "Application (client) ID" aur "Directory (tenant) ID" copy karo.',
+      'Certificates & secrets > New client secret. "Value" turant copy karo (baad me dobara nahi dikhta).',
+      'API permissions > Add > Microsoft Graph > Delegated: User.Read, Mail.Read, Mail.ReadWrite, Calendars.ReadWrite, Files.ReadWrite.All, Sites.ReadWrite.All. Phir "Grant admin consent" dabao.',
+      'LegalPro me Tenant ID, Client ID, Client Secret save karo, phir card par "Authorize OAuth" dabake Microsoft login karo.',
+    ],
+  },
+  onedrive: {
+    title: 'OneDrive / SharePoint - Credentials kaise nikalein',
+    steps: [
+      'Personal OneDrive ke liye alag key nahi chahiye. Pehle Microsoft 365 card setup karo; wahi login OneDrive ke liye bhi chalta hai.',
+      'SharePoint use karna ho to site ka URL copy karo, jaise https://firmname.sharepoint.com/sites/LegalPractice.',
+      'SharePoint me jis Document Library me files rakhni hain uska naam Library field me daalo.',
+      'Client ID aur Secret wahi daalo jo Microsoft 365 card me use kiye (ya khali chhod do).',
+      'Save karke "Authorize OAuth" dabao.',
+    ],
+  },
+  dropbox: {
+    title: 'Dropbox - Credentials kaise nikalein',
+    steps: [
+      'dropbox.com/developers/apps par firm ke Dropbox account se login karo.',
+      'Create app > Scoped access > Full Dropbox. Naam unique rakho, jaise "LegalPro-Heugly".',
+      'Permissions tab me ye tick karo: account_info.read, files.metadata.read, files.content.read, files.content.write, sharing.write. Submit dabao.',
+      'Settings tab > OAuth 2 > Redirect URIs me daalo: http://localhost:5000/api/v1/integrations/oauth/dropbox/callback (production me apna backend domain). Add dabao.',
+      'Settings tab se "App key" aur "App secret" (Show dabake) copy karo.',
+      'LegalPro me App Key aur App Secret save karo. Access Token khali chhod do. Phir "Authorize OAuth" dabao aur Dropbox me Allow karo.',
+    ],
+  },
+  timing: {
+    title: 'Timing - Credentials kaise nikalein',
+    steps: [
+      'web.timingapp.com par login karo (Timing app ka paid plan chahiye jisme API ho).',
+      'Profile / Settings > Integrations (ya API) section kholo.',
+      'Naya "API token" generate karo aur turant copy karo.',
+      'Team ID Timing Web ke team / organization settings me milta hai.',
+      'LegalPro me Token aur Team ID save karo, phir "Test Connection" dabao.',
+    ],
+  },
+  cosmolex: {
+    title: 'CosmoLex - Credentials kaise nikalein',
+    steps: [
+      'CosmoLex ka public self-service API key page nahi hai. API access ke liye CosmoLex Partner / Support team se likhit approval lena padta hai.',
+      'CosmoLex support ko email karo aur maango: Partner API documentation, API Base URL, API key, aur Firm Account ID.',
+      'Firm Account ID CosmoLex me Settings > Firm Information me bhi dikhta hai.',
+      'Ye cheezein milne par LegalPro me Firm Account ID, API Key aur API Base URL save karo, phir "Test Connection" dabao.',
+      'Jab tak CosmoLex se URL aur approval nahi aata, ye integration "Blocked" dikhega. Ye normal hai.',
+    ],
+  },
+  docusign: {
+    title: 'DocuSign - Credentials kaise nikalein',
+    steps: [
+      'developers.docusign.com par free developer (demo) account banao. Pehle sandbox me hi test karo.',
+      'Settings > Apps and Keys > Add App and Integration Key. Ye "Integration Key" (Client ID) dega.',
+      'Same page par "Authentication" me Authorization Code Grant chuno aur "Add secret key" se Secret generate karke copy karo.',
+      'Redirect URI me daalo: http://localhost:5000/api/v1/integrations/oauth/docusign/callback.',
+      '"API Account ID" usi Apps and Keys page par upar dikhta hai.',
+      'Connect webhook ke liye Settings > Connect me HMAC key banao aur uska URL: <backend>/api/v1/integrations/webhooks/docusign.',
+    ],
+  },
+  lawpay: {
+    title: 'LawPay / AffiniPay - Credentials kaise nikalein',
+    steps: [
+      'LawPay ka account manager ya AffiniPay developer support se sandbox (test) account maango. Live keys abhi mat daalo.',
+      'AffiniPay dashboard > Settings > API Keys se Public Key (pk_test_...) aur Secret Key (sk_test_...) copy karo.',
+      'Merchant ID aur Trust / Operating Account IDs dashboard ke Accounts section me milte hain.',
+      'Webhook secret ke liye dashboard me webhook banao aur URL do: <backend>/api/v1/integrations/webhooks/lawpay.',
+    ],
+  },
+  twilio: {
+    title: 'Twilio - Credentials kaise nikalein',
+    steps: [
+      'twilio.com/console par login karo (ya free trial account banao).',
+      'Console home par "Account SID" aur "Auth Token" (Show dabake) copy karo.',
+      'Phone Numbers > Buy a number se ek number kharido (SMS aur Voice wala). Ye "Sender Phone Number" hai, format +18015550199.',
+      'Number ki settings me Messaging webhook: <backend>/api/v1/communications/webhooks/twilio/sms aur Voice webhook: .../twilio/voice daalo.',
+    ],
+  },
+  judicialink: {
+    title: 'JudiciaLink / Utah e-Filing - Credentials kaise nikalein',
+    steps: [
+      'Ye public self-service nahi hai. Utah Courts ke approved e-filing provider (EFSP) se onboarding chahiye.',
+      'Provider se maango: API key, firm e-filing ID, aur stage / sandbox URL.',
+      'Pehle sirf Stage / Sandbox environment use karo. Live court filing block rakhi gayi hai.',
+    ],
+  },
+};
+
 export function ExternalIntegrations() {
   const { addToast } = useToast();
 
@@ -257,6 +353,47 @@ export function ExternalIntegrations() {
   const [showSecrets, setShowSecrets] = useState({});
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
+  const [showOptionalGateways, setShowOptionalGateways] = useState(false);
+  const [guideIntegrationId, setGuideIntegrationId] = useState(null);
+  const [syncToolsId, setSyncToolsId] = useState(null);
+  const [syncMatters, setSyncMatters] = useState([]);
+  const [syncMatterId, setSyncMatterId] = useState('');
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncResult, setSyncResult] = useState(null);
+
+  const openSyncTools = async (providerId) => {
+    setSyncToolsId(providerId);
+    setSyncResult(null);
+    if (['dropbox', 'onedrive', 'cosmolex'].includes(providerId) && syncMatters.length === 0) {
+      try {
+        const { matters } = await matterService.getMatters({ limit: 200 });
+        setSyncMatters(matters || []);
+      } catch (_) {
+        setSyncMatters([]);
+      }
+    }
+  };
+
+  const runSyncAction = async (label, fn, needsMatter = false) => {
+    if (needsMatter && !syncMatterId) {
+      addToast('Pehle ek matter select karo.', 'warning');
+      return;
+    }
+    setSyncBusy(true);
+    setSyncResult(null);
+    try {
+      const res = await fn();
+      setSyncResult({ ok: true, label, data: res });
+      addToast(`${label} complete.`, 'success');
+      await loadStatuses();
+    } catch (err) {
+      const msg = err?.response?.data?.error?.message || err?.message || `${label} failed.`;
+      setSyncResult({ ok: false, label, message: msg });
+      addToast(msg, 'error');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
 
   // Load authoritative server-side integration status
   const loadStatuses = async () => {
@@ -268,18 +405,29 @@ export function ExternalIntegrations() {
           prev.map((item) => {
             const serverItem = serverList.find((s) => s.id === item.id);
             if (serverItem) {
-              return {
-                ...item,
-                status: serverItem.status === 'CONNECTED'
+              const mappedStatus =
+                serverItem.uiStatus ||
+                (serverItem.status === 'CONNECTED'
                   ? 'Connected'
                   : serverItem.status === 'CONFIGURED'
-                  ? 'Configured'
-                  : 'Credentials Required',
+                  ? 'Connected'
+                  : serverItem.status === 'AWAITING_CREDENTIALS'
+                  ? 'Authorization Required'
+                  : serverItem.status === 'TOKEN_EXPIRED'
+                  ? 'Expired'
+                  : serverItem.status === 'ERROR' || serverItem.status === 'BLOCKED'
+                  ? 'Error'
+                  : 'Not Configured');
+              return {
+                ...item,
+                status: mappedStatus,
                 statusCode: serverItem.status,
                 statusLabel: serverItem.statusLabel,
                 tenant: serverItem.tenant,
                 lastSync: serverItem.lastSync,
                 hasCredentials: serverItem.hasCredentials,
+                requiresOAuth: Boolean(serverItem.requiresOAuth),
+                oauthConnected: Boolean(serverItem.oauthConnected),
               };
             }
             return item;
@@ -299,8 +447,45 @@ export function ExternalIntegrations() {
       localStorage.removeItem('hb_external_integrations_config_v2');
       localStorage.removeItem('hb_external_integrations_config');
     } catch (_) {}
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      const oauthResult = qs.get('oauth');
+      if (oauthResult) {
+        const prov = qs.get('provider') || 'provider';
+        if (oauthResult === 'success') {
+          addToast(`${prov} authorized successfully. Connection is now active.`, 'success');
+        } else {
+          addToast(`${prov} authorization failed: ${qs.get('message') || 'Unknown error'}`, 'error');
+        }
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    } catch (_) {}
     loadStatuses();
   }, []);
+
+  const handleStartOAuth = async (providerId) => {
+    try {
+      const res = await integrationService.startOAuth(providerId);
+      if (res?.authUrl) {
+        window.open(res.authUrl, '_blank', 'noopener,noreferrer');
+        addToast('Authorization window opened. Complete provider sign-in to finish connecting.', 'info');
+      } else {
+        addToast('OAuth URL could not be generated. Verify client credentials first.', 'warning');
+      }
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'OAuth start failed.', 'error');
+    }
+  };
+
+  const handleImportTiming = async () => {
+    try {
+      const res = await integrationService.importTimingActivities({ daysBack: 7 });
+      addToast(`Timing import complete: ${res?.imported ?? 0} new activity entries staged.`, 'success');
+      await loadStatuses();
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'Timing import failed.', 'error');
+    }
+  };
 
   // Open modal for specific integration
   const handleOpenConfig = (item) => {
@@ -428,55 +613,26 @@ export function ExternalIntegrations() {
     }
   };
 
-  const connectedCount = integrations.filter(i => i.status === 'Connected').length;
-  const configuredCount = integrations.filter(i => i.status === 'Configured').length;
+  const PRIMARY_INTEGRATION_IDS = ['m365', 'onedrive', 'dropbox', 'timing', 'cosmolex'];
+  const primaryIntegrations = PRIMARY_INTEGRATION_IDS
+    .map(id => integrations.find(i => i.id === id))
+    .filter(Boolean);
+  const optionalIntegrations = integrations.filter(i => !PRIMARY_INTEGRATION_IDS.includes(i.id));
 
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Third-Party Integrations &amp; Cloud Bridges"
-        subtitle="Manage live production connectors for CosmoLex accounting, Microsoft 365, Dropbox, DocuSign, and LawPay."
-        breadcrumbs={[{ label: 'Reports & Settings', to: '/settings/users' }, { label: 'Integrations' }]}
-      />
+  const connectedCount = primaryIntegrations.filter(i => i.status === 'Connected').length;
+  const configuredCount = primaryIntegrations.filter(i => i.status === 'Configured' || i.status === 'Authorization Required').length;
 
-      {/* Status Bar */}
-      <div className="p-4 bg-white border border-[#D9D6CF] rounded-lg shadow-subtle flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-[#06244B]/10 flex items-center justify-center flex-shrink-0">
-            <Key className="w-5 h-5 text-[#06244B]" />
-          </div>
-          <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-[#06244B] flex items-center gap-2">
-              <span>Production Credential Vault &amp; Live Bridges</span>
-              <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[#287A55]/10 text-[#287A55]">
-                {connectedCount} Connected, {configuredCount} Configured of {integrations.length} Gateways
-              </span>
-            </h4>
-            <p className="text-xs text-[#667085] mt-0.5">
-              Enter API keys, Azure App Secrets, or OAuth tokens directly from this interface to link external practice software.
-            </p>
-          </div>
-        </div>
+  const renderIntegrationCard = (item) => {
+    const Icon = item.icon;
+    const isConnected = item.status === 'Connected';
 
-        <div className="flex items-center gap-2 text-xs">
-          <ShieldCheck className="w-4 h-4 text-[#287A55]" />
-          <span className="text-[#202A35] font-semibold">AES-256-GCM Encrypted Server Vault</span>
-        </div>
-      </div>
-
-      {/* Grid of Connectors */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {integrations.map((item) => {
-          const Icon = item.icon;
-          const isConnected = item.status === 'Connected';
-
-          return (
-            <div 
-              key={item.id} 
-              className={`bg-white rounded-lg border transition-all duration-150 flex flex-col justify-between shadow-subtle ${
-                isConnected ? 'border-[#287A55]/40 ring-1 ring-[#287A55]/20' : 'border-[#D9D6CF]'
-              }`}
-            >
+    return (
+      <div
+        key={item.id}
+        className={`bg-white rounded-lg border transition-all duration-150 flex flex-col justify-between shadow-subtle ${
+          isConnected ? 'border-[#287A55]/40 ring-1 ring-[#287A55]/20' : 'border-[#D9D6CF]'
+        }`}
+      >
               <div className="p-5 space-y-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
@@ -520,6 +676,42 @@ export function ExternalIntegrations() {
                 </span>
 
                 <div className="flex items-center gap-2">
+                  {item.status === 'Connected' && ['m365', 'onedrive', 'dropbox', 'cosmolex'].includes(item.id) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openSyncTools(item.id)}
+                    >
+                      Sync Tools
+                    </Button>
+                  )}
+                  {PROVIDER_GUIDES[item.id] && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setGuideIntegrationId(item.id)}
+                    >
+                      How to get keys
+                    </Button>
+                  )}
+                  {item.requiresOAuth && item.hasCredentials && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleStartOAuth(item.id)}
+                    >
+                      {item.oauthConnected ? 'Reconnect OAuth' : 'Authorize OAuth'}
+                    </Button>
+                  )}
+                  {item.id === 'timing' && item.hasCredentials && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleImportTiming}
+                    >
+                      Import Now
+                    </Button>
+                  )}
                   {isConnected ? (
                     <>
                       <Button
@@ -545,8 +737,180 @@ export function ExternalIntegrations() {
               </div>
             </div>
           );
-        })}
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Third-Party Integrations &amp; Cloud Bridges"
+        subtitle="Manage your 5 core firm integrations: Outlook / Microsoft 365, OneDrive / SharePoint, Dropbox, Timing, and CosmoLex."
+        breadcrumbs={[{ label: 'Reports & Settings', to: '/settings/users' }, { label: 'Integrations' }]}
+      />
+
+      {/* Status Bar */}
+      <div className="p-4 bg-white border border-[#D9D6CF] rounded-lg shadow-subtle flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-full bg-[#06244B]/10 flex items-center justify-center flex-shrink-0">
+            <Key className="w-5 h-5 text-[#06244B]" />
+          </div>
+          <div>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-[#06244B] flex items-center gap-2">
+              <span>Production Credential Vault &amp; Live Bridges</span>
+              <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[#287A55]/10 text-[#287A55]">
+                {connectedCount} Connected, {configuredCount} Pending Auth of {primaryIntegrations.length} Core Integrations
+              </span>
+            </h4>
+            <p className="text-xs text-[#667085] mt-0.5">
+              Configure your 5 primary firm integrations below. Optional gateways (DocuSign, LawPay, Twilio, JudiciaLink) are collapsed below.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 text-xs">
+          <ShieldCheck className="w-4 h-4 text-[#287A55]" />
+          <span className="text-[#202A35] font-semibold">AES-256-GCM Encrypted Server Vault</span>
+        </div>
       </div>
+
+      {/* Primary 5 Firm Integrations */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        {primaryIntegrations.map(renderIntegrationCard)}
+      </div>
+
+      {/* Collapsible Optional Gateways */}
+      {optionalIntegrations.length > 0 && (
+        <div className="pt-2 border-t border-[#D9D6CF]">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#06244B]">
+                Additional Optional Gateways ({optionalIntegrations.length})
+              </h3>
+              <p className="text-xs text-[#667085]">
+                DocuSign e-Signature, LawPay IOLTA Gateway, Twilio SMS/Voice, and JudiciaLink Utah Court e-Filing.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setShowOptionalGateways(prev => !prev)}
+            >
+              {showOptionalGateways ? 'Hide Optional Gateways' : `Show Optional Gateways (${optionalIntegrations.length})`}
+            </Button>
+          </div>
+
+          {showOptionalGateways && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {optionalIntegrations.map(renderIntegrationCard)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Sync Tools Modal */}
+      {syncToolsId && (
+        <Modal
+          isOpen={!!syncToolsId}
+          onClose={() => setSyncToolsId(null)}
+          maxWidth="max-w-xl"
+          title={`Sync Tools - ${integrations.find((i) => i.id === syncToolsId)?.name || syncToolsId}`}
+          subtitle="Manual sync actions. Background auto-sync bhi chalta rehta hai (har 15 min)."
+          footer={
+            <div className="flex justify-end w-full">
+              <Button variant="outline" onClick={() => setSyncToolsId(null)}>Close</Button>
+            </div>
+          }
+        >
+          <div className="space-y-4 py-2 text-sm">
+            {['dropbox', 'onedrive', 'cosmolex'].includes(syncToolsId) && (
+              <div>
+                <label className="block text-xs font-semibold text-[#06244B] mb-1">Matter select karo</label>
+                <select
+                  className="w-full border border-[#D9D6CF] rounded px-2 py-2 text-sm"
+                  value={syncMatterId}
+                  onChange={(e) => setSyncMatterId(e.target.value)}
+                >
+                  <option value="">-- Matter --</option>
+                  {syncMatters.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.matterNumber} - {m.title || m.name || ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              {syncToolsId === 'm365' && (
+                <>
+                  <Button size="sm" variant="primary" disabled={syncBusy} onClick={() => runSyncAction('Outlook inbox sync', () => integrationService.syncM365Emails({ top: 25 }))}>
+                    Sync Outlook Inbox Now
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={syncBusy} onClick={() => runSyncAction('Calendar sync', () => integrationService.syncUpcomingCalendar())}>
+                    Sync Court Calendar to Outlook
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={syncBusy} onClick={() => runSyncAction('Live notifications setup', () => integrationService.enableLiveNotifications())}>
+                    Enable Live Email Notifications
+                  </Button>
+                </>
+              )}
+              {syncToolsId === 'dropbox' && (
+                <Button size="sm" variant="primary" disabled={syncBusy} onClick={() => runSyncAction('Dropbox document sync', () => integrationService.syncMatterDocuments('dropbox', syncMatterId), true)}>
+                  Upload Matter Documents to Dropbox
+                </Button>
+              )}
+              {syncToolsId === 'onedrive' && (
+                <Button size="sm" variant="primary" disabled={syncBusy} onClick={() => runSyncAction('OneDrive document sync', () => integrationService.syncMatterDocuments('onedrive', syncMatterId), true)}>
+                  Upload Matter Documents to OneDrive / SharePoint
+                </Button>
+              )}
+              {syncToolsId === 'cosmolex' && (
+                <>
+                  <Button size="sm" variant="primary" disabled={syncBusy} onClick={() => runSyncAction('CosmoLex matter sync', () => integrationService.syncCosmolexMatter(syncMatterId), true)}>
+                    Sync Matter to CosmoLex
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={syncBusy} onClick={() => runSyncAction('CosmoLex reconcile', () => integrationService.reconcileCosmolexMatter(syncMatterId), true)}>
+                    Reconcile Ledger (CosmoLex = Source of Truth)
+                  </Button>
+                </>
+              )}
+            </div>
+
+            {syncBusy && <p className="text-xs text-[#667085]">Sync chal raha hai...</p>}
+            {syncResult && (
+              <div className={`p-3 rounded border text-xs ${syncResult.ok ? 'bg-[#287A55]/10 border-[#287A55]/30 text-[#287A55]' : 'bg-[#B42318]/10 border-[#B42318]/30 text-[#B42318]'}`}>
+                <strong className="block mb-1">{syncResult.label}: {syncResult.ok ? 'Done' : 'Failed'}</strong>
+                <pre className="whitespace-pre-wrap break-words font-mono text-[11px]">
+                  {syncResult.ok ? JSON.stringify(syncResult.data, null, 2) : syncResult.message}
+                </pre>
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {/* Credential Guide Modal */}
+      {guideIntegrationId && PROVIDER_GUIDES[guideIntegrationId] && (
+        <Modal
+          isOpen={!!guideIntegrationId}
+          onClose={() => setGuideIntegrationId(null)}
+          maxWidth="max-w-2xl"
+          title={PROVIDER_GUIDES[guideIntegrationId].title}
+          subtitle="Step-by-step guide. Keys kabhi kisi ke saath share mat karo; sirf yahan LegalPro me daalo."
+          footer={
+            <div className="flex justify-end w-full">
+              <Button variant="primary" onClick={() => setGuideIntegrationId(null)}>
+                Samajh gaya
+              </Button>
+            </div>
+          }
+        >
+          <ol className="list-decimal pl-5 space-y-2.5 text-sm text-[#202A35] py-2">
+            {PROVIDER_GUIDES[guideIntegrationId].steps.map((step, idx) => (
+              <li key={idx} className="leading-relaxed">{step}</li>
+            ))}
+          </ol>
+        </Modal>
+      )}
 
       {/* Configuration & Key Entry Modal */}
       {selectedIntegration && (

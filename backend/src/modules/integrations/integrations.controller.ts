@@ -5,6 +5,7 @@
 
 import crypto from 'crypto';
 import { Request, Response, NextFunction } from 'express';
+import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { IntegrationsService } from './integrations.service.js';
 import { CosmolexBridgeService } from './cosmolex-bridge.service.js';
@@ -13,9 +14,29 @@ import { DropboxService } from './dropbox.service.js';
 import { TimingService } from './timing.service.js';
 import { SandboxProvidersService } from './sandbox-providers.service.js';
 import { OAuthTokenVaultService } from './oauth-token-vault.service.js';
+import { IntegrationSyncService, IntegrationSchedulerService } from './integration-sync.service.js';
 import { IntegrationProviderId } from './integrations.types.js';
 
-const pendingOAuthStates = new Map<string, { provider: string; redirectUri: string; expiresAt: number }>();
+function buildFrontendIntegrationsUrl(params: Record<string, string>): string {
+  const origin = (process.env.CLIENT_ORIGIN || 'http://localhost:3000').split(',')[0].trim().replace(/\/+$/, '');
+  return `${origin}/settings/integrations?${new URLSearchParams(params).toString()}`;
+}
+
+function isAllowedOAuthRedirectUri(redirectUri: string, req: Request): boolean {
+  try {
+    const parsed = new URL(redirectUri);
+    const reqHost = req.get('host');
+    if (reqHost && parsed.host === reqHost) return true;
+    if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') return true;
+    const allowlist = (process.env.OAUTH_REDIRECT_ALLOWLIST || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return allowlist.some((allowed) => redirectUri.startsWith(allowed));
+  } catch {
+    return false;
+  }
+}
 
 export class IntegrationsController {
   static getStatuses(req: Request, res: Response, next: NextFunction): void {
@@ -129,21 +150,14 @@ export class IntegrationsController {
     try {
       const provider = String(req.params.provider).toLowerCase();
       const now = Date.now();
-      for (const [k, v] of pendingOAuthStates.entries()) {
-        if (v.expiresAt < now) pendingOAuthStates.delete(k);
-      }
 
       const defaultCallback = `${req.protocol}://${req.get('host')}/api/v1/integrations/oauth/${provider}/callback`;
       const requestedRedirect = req.query.redirectUri ? String(req.query.redirectUri) : defaultCallback;
+      if (!isAllowedOAuthRedirectUri(requestedRedirect, req)) {
+        throw AppError.forbidden('OAuth redirectUri is not in the configured allowlist.', 'INVALID_OAUTH_REDIRECT_URI');
+      }
       const redirectUri = requestedRedirect;
       const state = crypto.randomBytes(24).toString('hex');
-      const initiatorUserId = (req as any).user?.id || 'system';
-      pendingOAuthStates.set(state, {
-        provider,
-        redirectUri,
-        userId: initiatorUserId,
-        expiresAt: now + 10 * 60 * 1000,
-      } as any);
 
       let result: any;
       if (provider === 'm365' || provider === 'onedrive') {
@@ -156,7 +170,15 @@ export class IntegrationsController {
         throw AppError.badRequest(`OAuth authorization is not applicable for '${provider}'.`, 'OAUTH_NOT_SUPPORTED');
       }
 
-      res.json({ success: true, data: { ...result, state, redirectUri } });
+      OAuthTokenVaultService.savePendingOAuthState(state, {
+        provider,
+        redirectUri,
+        codeVerifier: result.codeVerifier,
+        expiresAt: now + 10 * 60 * 1000,
+      });
+
+      const { codeVerifier: _omitted, ...publicResult } = result;
+      res.json({ success: true, data: { ...publicResult, state, redirectUri } });
     } catch (err) {
       next(err);
     }
@@ -172,26 +194,39 @@ export class IntegrationsController {
         throw AppError.badRequest('OAuth authorization code and state are required.', 'OAUTH_PARAMS_MISSING');
       }
 
-      const pending = pendingOAuthStates.get(state);
-      if (!pending || pending.provider !== provider || pending.expiresAt < Date.now()) {
+      const pending = OAuthTokenVaultService.consumePendingOAuthState(state);
+      if (!pending || pending.provider !== provider) {
         throw AppError.forbidden('Invalid or expired OAuth state parameter.', 'INVALID_OAUTH_STATE');
       }
-      pendingOAuthStates.delete(state);
 
       let result: any;
       if (provider === 'm365' || provider === 'onedrive') {
-        result = await M365GraphService.exchangeAuthorizationCode(code, pending.redirectUri);
+        result = await M365GraphService.exchangeAuthorizationCode(code, pending.redirectUri, pending.codeVerifier);
       } else if (provider === 'dropbox') {
-        result = await DropboxService.exchangeAuthorizationCode(code, pending.redirectUri);
+        result = await DropboxService.exchangeAuthorizationCode(code, pending.redirectUri, pending.codeVerifier);
       } else if (provider === 'docusign') {
-        result = await SandboxProvidersService.exchangeDocuSignCode(code, pending.redirectUri);
+        result = await SandboxProvidersService.exchangeDocuSignCode(code, pending.redirectUri, pending.codeVerifier);
       } else {
         throw AppError.badRequest(`Unsupported OAuth callback provider '${provider}'.`, 'OAUTH_NOT_SUPPORTED');
       }
 
-      res.json({ success: true, data: result });
-    } catch (err) {
-      next(err);
+      if (req.query.format === 'json') {
+        res.json({ success: true, data: result });
+        return;
+      }
+      res.redirect(buildFrontendIntegrationsUrl({ oauth: 'success', provider }));
+    } catch (err: any) {
+      if (req.query.format === 'json') {
+        next(err);
+        return;
+      }
+      res.redirect(
+        buildFrontendIntegrationsUrl({
+          oauth: 'error',
+          provider: String(req.params.provider || ''),
+          message: String(err?.message || 'OAuth authorization failed').slice(0, 200),
+        })
+      );
     }
   }
 
@@ -366,6 +401,18 @@ export class IntegrationsController {
       return;
     }
 
+    const firstId = notifications[0]?.subscriptionId && notifications[0]?.resourceData?.id
+      ? `m365:${notifications[0].subscriptionId}:${notifications[0].resourceData.id}:${notifications[0].changeType || 'change'}`
+      : null;
+    if (firstId && OAuthTokenVaultService.hasProcessedWebhookEvent(firstId)) {
+      res.status(202).json({ success: true, duplicate: true, received: notifications.length });
+      return;
+    }
+    if (firstId) OAuthTokenVaultService.markWebhookEventProcessed(firstId);
+
+    // Pull the new mail shortly (debounced background sync)
+    IntegrationSchedulerService.triggerOutlookSync();
+
     OAuthTokenVaultService.appendSyncLog({
       providerId: 'm365',
       operation: 'GRAPH_WEBHOOK_RECEIVED',
@@ -375,7 +422,7 @@ export class IntegrationsController {
     res.status(202).json({ success: true, received: notifications.length });
   }
 
-  static handleDocuSignWebhook(req: Request, res: Response): void {
+  static async handleDocuSignWebhook(req: Request, res: Response): Promise<void> {
     const sig = req.get('x-docusign-signature-1');
     const rawBuf = (req as any).rawBody as Buffer | undefined;
     const raw = rawBuf ? rawBuf.toString('utf8') : (typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}));
@@ -384,17 +431,69 @@ export class IntegrationsController {
       return;
     }
 
+    const envelopeId = req.body?.data?.envelopeId || req.body?.envelopeId || null;
+    const eventName = String(req.body?.event || req.body?.status || 'updated');
+    const eventKey = envelopeId ? `docusign:${envelopeId}:${eventName}` : null;
+    if (eventKey && OAuthTokenVaultService.hasProcessedWebhookEvent(eventKey)) {
+      res.status(200).json({ success: true, duplicate: true });
+      return;
+    }
+    if (eventKey) OAuthTokenVaultService.markWebhookEventProcessed(eventKey);
+
+    if (envelopeId && /envelope-completed|completed|signed/i.test(eventName)) {
+      const mapping = OAuthTokenVaultService.getDocumentMapping(`docusign:${envelopeId}`);
+      const matterId = req.body?.matterId || mapping?.folderPath || null;
+      const draftId = req.body?.draftId || mapping?.lastRev || undefined;
+
+      let downloadedDocId: string | null = null;
+      if (matterId && process.env.DOCUSIGN_ACCOUNT_ID) {
+        try {
+          const downloaded = await SandboxProvidersService.downloadSignedEnvelopeDocument({
+            envelopeId: String(envelopeId),
+            matterId: String(matterId),
+            draftId: draftId ? String(draftId) : undefined,
+          });
+          downloadedDocId = downloaded.documentId;
+        } catch {
+          // Non-fatal: still update draft status if known and log audit
+        }
+      }
+
+      if (!downloadedDocId && draftId) {
+        await prisma.documentDraft
+          .update({
+            where: { id: String(draftId) },
+            data: { status: 'Signed' },
+          })
+          .catch(() => {});
+      }
+
+      await prisma.auditLog
+        .create({
+          data: {
+            userId: null,
+            userName: 'DocuSign Connect',
+            userRole: 'system',
+            action: 'DOCUSIGN_ENVELOPE_COMPLETED',
+            resourceType: 'INTEGRATION',
+            resourceId: String(envelopeId),
+            details: { envelopeId, event: eventName, matterId, draftId, downloadedDocId } as any,
+          },
+        })
+        .catch(() => {});
+    }
+
     OAuthTokenVaultService.appendSyncLog({
       providerId: 'docusign',
       operation: 'CONNECT_STATUS_CALLBACK',
       status: 'SUCCESS',
-      externalId: req.body?.data?.envelopeId || req.body?.envelopeId || null,
-      details: `Envelope status event: ${req.body?.event || req.body?.status || 'updated'}`,
+      externalId: envelopeId,
+      details: `Envelope status event: ${eventName}`,
     });
     res.status(200).json({ success: true });
   }
 
-  static handleLawPayWebhook(req: Request, res: Response): void {
+  static async handleLawPayWebhook(req: Request, res: Response): Promise<void> {
     const webhookSecret = process.env.LAWPAY_WEBHOOK_SECRET || '';
     const sig = req.get('x-affinipay-signature') || req.get('x-lawpay-signature') || '';
     if (!webhookSecret || !sig) {
@@ -411,13 +510,304 @@ export class IntegrationsController {
       return;
     }
 
+    const txId = req.body?.id || req.body?.transactionId || null;
+    const eventName = String(req.body?.event || req.body?.status || 'received');
+    const eventKey = txId ? `lawpay:${txId}:${eventName}` : null;
+    if (eventKey && OAuthTokenVaultService.hasProcessedWebhookEvent(eventKey)) {
+      res.status(200).json({ success: true, duplicate: true });
+      return;
+    }
+    if (eventKey) OAuthTokenVaultService.markWebhookEventProcessed(eventKey);
+
+    if (txId && /failed|declined|voided|refunded/i.test(eventName)) {
+      await prisma.auditLog
+        .create({
+          data: {
+            userId: null,
+            userName: 'LawPay Webhook',
+            userRole: 'system',
+            action: 'LAWPAY_PAYMENT_FAILED',
+            resourceType: 'INVOICE',
+            resourceId: String(req.body?.invoiceId || txId),
+            details: { transactionReference: String(txId), event: eventName } as any,
+          },
+        })
+        .catch(() => {});
+
+      OAuthTokenVaultService.appendSyncLog({
+        providerId: 'lawpay',
+        operation: 'LAWPAY_SANDBOX_CALLBACK',
+        status: 'ERROR',
+        externalId: txId,
+        details: `LawPay payment failed/declined event: ${eventName}`,
+      });
+      res.status(200).json({ success: true, recorded: false, status: eventName });
+      return;
+    }
+
+    if (txId && /succeeded|completed|paid/i.test(eventName) && req.body?.invoiceId) {
+      const amountDollars = Number(req.body?.amountCents ? Number(req.body.amountCents) / 100 : req.body?.amount || 0);
+      if (amountDollars > 0) {
+        await prisma
+          .$transaction(async (tx) => {
+            const existingPayment = await tx.paymentRecord.findFirst({
+              where: { transactionReference: String(txId) },
+            });
+            if (existingPayment) return;
+
+            const invoice = await tx.invoice.findUnique({
+              where: { id: String(req.body.invoiceId) },
+            });
+            if (!invoice) return;
+
+            const fallbackUser = await tx.user.findFirst({ select: { id: true } });
+            if (!fallbackUser?.id) return;
+
+            await tx.paymentRecord.create({
+              data: {
+                paymentReference: `PAY-LP-${String(txId).slice(-12)}`,
+                invoiceId: invoice.id,
+                clientId: invoice.clientId,
+                amount: amountDollars,
+                paymentMethod: 'LawPay Sandbox',
+                destinationAccount: req.body?.accountCategory === 'TRUST' ? 'TRUST' : 'OPERATING',
+                transactionReference: String(txId),
+                receivedDate: new Date(),
+                recordedByUserId: fallbackUser.id,
+              },
+            });
+
+            const nextPaidAmount = Number((Number(invoice.paidAmount || 0) + amountDollars).toFixed(2));
+            const nextBalanceDue = Number(Math.max(0, Number(invoice.totalAmount) - nextPaidAmount).toFixed(2));
+            const nextStatus = nextBalanceDue <= 0.009 ? 'Paid' : 'Partially Paid';
+
+            await tx.invoice.update({
+              where: { id: invoice.id },
+              data: {
+                paidAmount: nextPaidAmount,
+                balanceDue: nextBalanceDue,
+                status: nextStatus,
+              },
+            });
+
+            await tx.auditLog.create({
+              data: {
+                userId: null,
+                userName: 'LawPay Webhook',
+                userRole: 'system',
+                action: 'LAWPAY_SANDBOX_PAYMENT_RECORDED',
+                resourceType: 'INVOICE',
+                resourceId: invoice.id,
+                details: {
+                  systemOfRecord: 'COSMOLEX',
+                  transactionReference: String(txId),
+                  amountDollars,
+                  nextPaidAmount,
+                  nextBalanceDue,
+                  nextStatus,
+                } as any,
+              },
+            });
+          })
+          .catch(() => {});
+      }
+    }
+
     OAuthTokenVaultService.appendSyncLog({
       providerId: 'lawpay',
       operation: 'LAWPAY_SANDBOX_CALLBACK',
       status: 'SUCCESS',
-      externalId: req.body?.id || req.body?.transactionId || null,
-      details: `LawPay webhook event: ${req.body?.event || req.body?.status || 'received'}`,
+      externalId: txId,
+      details: `LawPay webhook event: ${eventName}`,
     });
     res.status(200).json({ success: true });
+  }
+
+  // ===========================================================================
+  // EXTENDED PROVIDER OPERATIONS
+  // ===========================================================================
+
+  static async syncDropboxMatterDocuments(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await IntegrationSyncService.syncMatterDocuments('dropbox', String(req.params.matterId));
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async syncOneDriveMatterDocuments(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await IntegrationSyncService.syncMatterDocuments('onedrive', String(req.params.matterId));
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async syncUpcomingCalendar(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await IntegrationSyncService.syncUpcomingCalendar();
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async sendM365Email(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const to = Array.isArray(req.body?.to) ? req.body.to : [String(req.body?.to || '')].filter(Boolean);
+      const data = await M365GraphService.sendOutlookEmail({
+        to,
+        cc: Array.isArray(req.body?.cc) ? req.body.cc : undefined,
+        subject: String(req.body?.subject || ''),
+        bodyText: req.body?.bodyText,
+        bodyHtml: req.body?.bodyHtml,
+        mailboxEmail: req.body?.mailboxEmail,
+        matterId: req.body?.matterId,
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async ensureM365WebhookSubscription(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const defaultUrl = `${req.protocol}://${req.get('host')}/api/v1/integrations/webhooks/m365`;
+      const data = await M365GraphService.ensureWebhookSubscription({
+        notificationUrl: req.body?.notificationUrl || defaultUrl,
+        mailboxEmail: req.body?.mailboxEmail,
+        resource: req.body?.resource,
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async uploadOneDrivePersonalDocument(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const file = (req as any).file;
+      const { matterNumber, matterId } = req.body || {};
+      if (!matterNumber) throw AppError.badRequest('matterNumber is required.', 'MISSING_MATTER_NUMBER');
+      const buffer = file?.buffer || Buffer.from(String(req.body?.content || ''), 'utf8');
+      const fileName = file?.originalname || req.body?.fileName || `document_${Date.now()}.txt`;
+      const data = await M365GraphService.uploadDocumentToOneDrive({ matterNumber, matterId, fileName, buffer });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async listOneDrivePersonalFiles(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await M365GraphService.listOneDriveMatterFiles(String(req.params.matterNumber));
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async downloadOneDrivePersonalDocument(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { buffer, contentType } = await M365GraphService.downloadOneDriveDocument(String(req.params.itemId));
+      res.status(200).type(contentType).send(buffer);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async listDropboxMatterFiles(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await DropboxService.listMatterFiles(String(req.params.matterNumber));
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async downloadDropboxDocument(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const pathOrId = String(req.query.path || req.body?.path || '');
+      if (!pathOrId) throw AppError.badRequest('Dropbox path or file id is required.', 'MISSING_DROPBOX_PATH');
+      const { buffer } = await DropboxService.downloadDocument(pathOrId);
+      res.status(200).type('application/octet-stream').send(buffer);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async initiateTwilioCall(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { to, twimlUrl, statusCallbackUrl, twiml } = req.body || {};
+      if (!to) throw AppError.badRequest('Recipient phone number (to) is required.', 'MISSING_RECIPIENT');
+      const data = await IntegrationsService.initiateTwilioCall(to, { twimlUrl, statusCallbackUrl, twiml });
+      if (!data.success) {
+        res.status(400).json({ success: false, error: { code: 'TWILIO_CALL_FAILED', message: data.error } });
+        return;
+      }
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async syncCosmolexMatter(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const user = (req as any).user;
+      const data = await CosmolexBridgeService.syncMatterWithCosmoLex(String(req.params.matterId), user?.id);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getDocuSignEnvelopeStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await SandboxProvidersService.getDocuSignEnvelopeStatus(String(req.params.envelopeId));
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async downloadDocuSignSignedDocument(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { matterId, documentTitle } = req.body || {};
+      if (!matterId) throw AppError.badRequest('matterId is required.', 'MISSING_MATTER_ID');
+      const data = await SandboxProvidersService.downloadSignedEnvelopeDocument({
+        envelopeId: String(req.params.envelopeId),
+        matterId,
+        documentTitle,
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async createLawPaySandboxPaymentLink(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { matterId, amountCents, accountCategory, description } = req.body || {};
+      const data = await SandboxProvidersService.createLawPaySandboxPaymentLink({
+        matterId,
+        amountCents: Number(amountCents),
+        accountCategory,
+        description,
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getLawPaySandboxTransactionStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await SandboxProvidersService.getLawPaySandboxTransactionStatus(String(req.params.transactionId));
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
   }
 }

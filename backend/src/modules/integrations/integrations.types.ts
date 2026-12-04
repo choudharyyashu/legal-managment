@@ -24,12 +24,22 @@ export type IntegrationStatusCode =
   | 'ERROR'
   | 'TOKEN_EXPIRED';
 
+export type UnifiedIntegrationUiStatus =
+  | 'Not Configured'
+  | 'Authorization Required'
+  | 'Connected'
+  | 'Syncing'
+  | 'Error'
+  | 'Expired';
+
 export interface IntegrationSummary {
   id: IntegrationProviderId;
   name: string;
   category: string;
   purpose: string;
   status: IntegrationStatusCode;
+  uiStatus?: UnifiedIntegrationUiStatus;
+  oauthConnected?: boolean;
   statusLabel: string;
   tenant: string;
   lastSync: string;

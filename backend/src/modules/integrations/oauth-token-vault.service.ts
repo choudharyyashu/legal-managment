@@ -30,11 +30,32 @@ export interface SyncLogEntry {
   timestamp: string;
 }
 
+export interface OAuthPendingStateRecord {
+  provider: string;
+  redirectUri: string;
+  codeVerifier?: string;
+  expiresAt: number;
+  createdAt: string;
+}
+
+export interface WebhookSubscriptionRecord {
+  id: string;
+  providerId: string;
+  resource: string;
+  notificationUrl: string;
+  clientState?: string;
+  expiresAt: string;
+  updatedAt: string;
+}
+
 interface TokenVaultData {
   tokens: Record<string, OAuthTokenRecord>;
   calendarMappings: Record<string, { outlookEventId: string; mailboxEmail: string; updatedAt: string }>;
   documentMappings: Record<string, { provider: string; externalId: string; folderPath: string; lastRev?: string; updatedAt: string }>;
   syncLogs: SyncLogEntry[];
+  pendingOAuthStates?: Record<string, OAuthPendingStateRecord>;
+  webhookSubscriptions?: Record<string, WebhookSubscriptionRecord>;
+  processedWebhookEvents?: Record<string, string>;
 }
 
 const DEFAULT_DATA: TokenVaultData = {
@@ -42,12 +63,23 @@ const DEFAULT_DATA: TokenVaultData = {
   calendarMappings: {},
   documentMappings: {},
   syncLogs: [],
+  pendingOAuthStates: {},
+  webhookSubscriptions: {},
+  processedWebhookEvents: {},
 };
 
 export class OAuthTokenVaultService {
   private static cache: TokenVaultData | null = null;
+  private static cachePath: string | null = null;
 
   private static getPath(): string {
+    if (process.env.STORAGE_ROOT && process.env.STORAGE_ROOT.trim()) {
+      const configuredDir = path.resolve(process.env.STORAGE_ROOT.trim());
+      if (!fs.existsSync(configuredDir)) {
+        fs.mkdirSync(configuredDir, { recursive: true });
+      }
+      return path.resolve(configuredDir, 'oauth_tokens.enc.json');
+    }
     const candidates = [
       path.resolve(process.cwd(), 'backend', 'storage'),
       path.resolve(process.cwd(), 'storage'),
@@ -61,8 +93,8 @@ export class OAuthTokenVaultService {
   }
 
   private static load(): TokenVaultData {
-    if (this.cache) return this.cache;
     const vaultPath = this.getPath();
+    if (this.cache && this.cachePath === vaultPath) return this.cache;
     try {
       const data = CredentialVaultService.readEncryptedFile<TokenVaultData>(vaultPath, null, DEFAULT_DATA);
       this.cache = {
@@ -70,7 +102,11 @@ export class OAuthTokenVaultService {
         calendarMappings: data?.calendarMappings || {},
         documentMappings: data?.documentMappings || {},
         syncLogs: Array.isArray(data?.syncLogs) ? data.syncLogs : [],
+        pendingOAuthStates: data?.pendingOAuthStates || {},
+        webhookSubscriptions: data?.webhookSubscriptions || {},
+        processedWebhookEvents: data?.processedWebhookEvents || {},
       };
+      this.cachePath = vaultPath;
       return this.cache;
     } catch (err: any) {
       if (fs.existsSync(vaultPath)) {
@@ -78,13 +114,16 @@ export class OAuthTokenVaultService {
         throw new Error(`OAUTH_VAULT_DECRYPTION_FAILED: ${err?.message || 'Unable to decrypt OAuth vault'}`);
       }
       this.cache = { ...DEFAULT_DATA };
+      this.cachePath = vaultPath;
       return this.cache;
     }
   }
 
   private static save(data: TokenVaultData): void {
+    const vaultPath = this.getPath();
     this.cache = data;
-    CredentialVaultService.writeEncryptedFile(this.getPath(), data);
+    this.cachePath = vaultPath;
+    CredentialVaultService.writeEncryptedFile(vaultPath, data);
   }
 
   static getToken(providerId: string): OAuthTokenRecord | null {
@@ -146,5 +185,70 @@ export class OAuthTokenVaultService {
   static getSyncLogs(providerId?: string): SyncLogEntry[] {
     const logs = this.load().syncLogs;
     return providerId ? logs.filter((l) => l.providerId === providerId) : logs;
+  }
+
+  static savePendingOAuthState(
+    state: string,
+    record: Omit<OAuthPendingStateRecord, 'createdAt'>
+  ): void {
+    const data = this.load();
+    const now = Date.now();
+    const pending: Record<string, OAuthPendingStateRecord> = {};
+    for (const [key, val] of Object.entries(data.pendingOAuthStates || {})) {
+      if (val && typeof val.expiresAt === 'number' && val.expiresAt > now) {
+        pending[key] = val;
+      }
+    }
+    pending[state] = { ...record, createdAt: new Date(now).toISOString() };
+    data.pendingOAuthStates = pending;
+    this.save(data);
+  }
+
+  static consumePendingOAuthState(state: string): OAuthPendingStateRecord | null {
+    const data = this.load();
+    const pending = data.pendingOAuthStates || {};
+    const record = pending[state] || null;
+    if (record) {
+      delete pending[state];
+      data.pendingOAuthStates = pending;
+      this.save(data);
+    }
+    if (!record || record.expiresAt < Date.now()) {
+      return null;
+    }
+    return record;
+  }
+
+  static getWebhookSubscription(providerId: string): WebhookSubscriptionRecord | null {
+    return (this.load().webhookSubscriptions || {})[providerId] || null;
+  }
+
+  static saveWebhookSubscription(record: Omit<WebhookSubscriptionRecord, 'updatedAt'>): void {
+    const data = this.load();
+    data.webhookSubscriptions = data.webhookSubscriptions || {};
+    data.webhookSubscriptions[record.providerId] = {
+      ...record,
+      updatedAt: new Date().toISOString(),
+    };
+    this.save(data);
+  }
+
+  static hasProcessedWebhookEvent(eventKey: string): boolean {
+    const events = this.load().processedWebhookEvents || {};
+    return Boolean(events[eventKey]);
+  }
+
+  static markWebhookEventProcessed(eventKey: string): void {
+    const data = this.load();
+    const events = data.processedWebhookEvents || {};
+    events[eventKey] = new Date().toISOString();
+    const keys = Object.keys(events);
+    if (keys.length > 1000) {
+      for (const oldKey of keys.slice(0, keys.length - 1000)) {
+        delete events[oldKey];
+      }
+    }
+    data.processedWebhookEvents = events;
+    this.save(data);
   }
 }

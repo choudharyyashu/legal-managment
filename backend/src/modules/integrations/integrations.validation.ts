@@ -61,6 +61,7 @@ export const integrationCredentialsBodySchema = z
     // CosmoLex
     accountNumber: z.string().max(128).optional().or(z.literal('')),
     apiKey: z.string().max(512).optional().or(z.literal('')),
+    apiBaseUrl: z.string().url().optional().or(z.literal('')),
     autoSyncLedger: z.boolean().optional(),
     autoSyncInterval: z.enum(['realtime', 'hourly', 'daily']).optional(),
 

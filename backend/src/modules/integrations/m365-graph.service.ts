@@ -17,6 +17,7 @@ import { StorageService } from '../documents/storage/storage.service.js';
 import { CommunicationIngestionEngine } from '../communications/communication-ingestion.js';
 import { OAuthTokenVaultService } from './oauth-token-vault.service.js';
 import { IntegrationsService } from './integrations.service.js';
+import { fetchWithRetry, generatePkcePair } from './http-retry.js';
 
 const M365_DELEGATED_SCOPES = [
   'offline_access',
@@ -41,7 +42,10 @@ export class M365GraphService {
     return { tenantId, clientId, clientSecret, mailboxEmail, siteUrl, documentLibrary };
   }
 
-  static getAuthorizationUrl(redirectUri: string, state: string): { authUrl: string; scopes: string[] } {
+  static getAuthorizationUrl(
+    redirectUri: string,
+    state: string
+  ): { authUrl: string; scopes: string[]; codeVerifier: string } {
     const { tenantId, clientId } = this.getConfig();
     if (!tenantId || !clientId) {
       throw AppError.badRequest(
@@ -50,6 +54,7 @@ export class M365GraphService {
       );
     }
 
+    const pkce = generatePkcePair();
     const params = new URLSearchParams({
       client_id: clientId,
       response_type: 'code',
@@ -57,15 +62,18 @@ export class M365GraphService {
       response_mode: 'query',
       scope: M365_DELEGATED_SCOPES.join(' '),
       state,
+      code_challenge: pkce.codeChallenge,
+      code_challenge_method: pkce.codeChallengeMethod,
     });
 
     return {
       authUrl: `https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/oauth2/v2.0/authorize?${params.toString()}`,
       scopes: M365_DELEGATED_SCOPES,
+      codeVerifier: pkce.codeVerifier,
     };
   }
 
-  static async exchangeAuthorizationCode(code: string, redirectUri: string) {
+  static async exchangeAuthorizationCode(code: string, redirectUri: string, codeVerifier?: string) {
     const { tenantId, clientId, clientSecret } = this.getConfig();
     if (!tenantId || !clientId || !clientSecret) {
       throw AppError.badRequest('M365 Tenant ID, Client ID, and Client Secret are required.', 'M365_CREDENTIALS_MISSING');
@@ -78,13 +86,13 @@ export class M365GraphService {
       code,
       redirect_uri: redirectUri,
       scope: M365_DELEGATED_SCOPES.join(' '),
+      ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
     });
 
-    const res = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`, {
+    const res = await fetchWithRetry(`https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
-      signal: AbortSignal.timeout(10000),
     });
 
     const data: any = await res.json();
@@ -569,5 +577,287 @@ export class M365GraphService {
     const b = Buffer.from(expectedSecret);
     if (a.length !== b.length) return false;
     return crypto.timingSafeEqual(a, b);
+  }
+
+  /**
+   * Sends an outbound email via Microsoft Graph (`/users/{mailbox}/sendMail` or `/me/sendMail`).
+   */
+  static async sendOutlookEmail(params: {
+    to: string[];
+    cc?: string[];
+    subject: string;
+    bodyText?: string;
+    bodyHtml?: string;
+    mailboxEmail?: string;
+    matterId?: string;
+  }): Promise<{ sent: boolean; mailbox: string }> {
+    const token = await this.getValidAccessToken();
+    const { mailboxEmail: defaultMailbox } = this.getConfig();
+    const mailbox = params.mailboxEmail || defaultMailbox;
+    const endpoint = mailbox
+      ? `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(mailbox)}/sendMail`
+      : 'https://graph.microsoft.com/v1.0/me/sendMail';
+
+    const content = params.bodyHtml || params.bodyText || '';
+    const contentType = params.bodyHtml ? 'HTML' : 'Text';
+
+    const payload = {
+      message: {
+        subject: params.subject,
+        body: { contentType, content },
+        toRecipients: params.to.map((address) => ({ emailAddress: { address } })),
+        ...(params.cc?.length
+          ? { ccRecipients: params.cc.map((address) => ({ emailAddress: { address } })) }
+          : {}),
+      },
+      saveToSentItems: true,
+    };
+
+    const res = await fetchWithRetry(endpoint, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+      const err: any = await res.json().catch(() => ({}));
+      throw AppError.badRequest(
+        `Outlook sendMail failed (${res.status}): ${err?.error?.message || 'Graph API error'}`,
+        'M365_SEND_MAIL_FAILED'
+      );
+    }
+
+    OAuthTokenVaultService.appendSyncLog({
+      providerId: 'm365',
+      operation: 'SEND_OUTLOOK_EMAIL',
+      status: 'SUCCESS',
+      matterId: params.matterId,
+      details: `Sent email '${params.subject}' to ${params.to.join(', ')}`,
+    });
+
+    return { sent: true, mailbox: mailbox || 'me' };
+  }
+
+  /**
+   * Creates or renews a Microsoft Graph change-notification webhook subscription for Outlook messages.
+   */
+  static async ensureWebhookSubscription(params: {
+    notificationUrl: string;
+    mailboxEmail?: string;
+    resource?: string;
+  }): Promise<{ subscriptionId: string; expiresAt: string; renewed: boolean }> {
+    const token = await this.getValidAccessToken();
+    const clientState = process.env.M365_WEBHOOK_SECRET || '';
+    if (!clientState) {
+      throw AppError.badRequest('M365_WEBHOOK_SECRET must be configured before creating subscriptions.', 'M365_WEBHOOK_SECRET_MISSING');
+    }
+
+    const { mailboxEmail: defaultMailbox } = this.getConfig();
+    const mailbox = params.mailboxEmail || defaultMailbox;
+    const resource = params.resource || (mailbox ? `users/${mailbox}/messages` : 'me/messages');
+    const expirationDateTime = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString();
+
+    const existing = OAuthTokenVaultService.getWebhookSubscription('m365');
+    if (existing?.id) {
+      const renewRes = await fetchWithRetry(`https://graph.microsoft.com/v1.0/subscriptions/${encodeURIComponent(existing.id)}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expirationDateTime }),
+      });
+      if (renewRes.ok) {
+        const updated: any = await renewRes.json();
+        const nextExpiry = updated.expirationDateTime || expirationDateTime;
+        OAuthTokenVaultService.saveWebhookSubscription({
+          ...existing,
+          expiresAt: nextExpiry,
+        });
+        return { subscriptionId: existing.id, expiresAt: nextExpiry, renewed: true };
+      }
+    }
+
+    const createRes = await fetchWithRetry('https://graph.microsoft.com/v1.0/subscriptions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        changeType: 'created,updated',
+        notificationUrl: params.notificationUrl,
+        resource,
+        expirationDateTime,
+        clientState,
+      }),
+    });
+
+    const created: any = await createRes.json().catch(() => ({}));
+    if (!createRes.ok || !created.id) {
+      throw AppError.badRequest(
+        `Failed to create Microsoft Graph webhook subscription (${createRes.status}): ${created?.error?.message || 'Graph API error'}`,
+        'M365_SUBSCRIPTION_FAILED'
+      );
+    }
+
+    const nextExpiry = created.expirationDateTime || expirationDateTime;
+    OAuthTokenVaultService.saveWebhookSubscription({
+      id: created.id,
+      providerId: 'm365',
+      resource,
+      notificationUrl: params.notificationUrl,
+      clientState,
+      expiresAt: nextExpiry,
+    });
+
+    return { subscriptionId: created.id, expiresAt: nextExpiry, renewed: false };
+  }
+
+  /**
+   * Downloads a file from a SharePoint drive item.
+   */
+  static async downloadSharePointDocument(params: {
+    driveId: string;
+    itemId: string;
+  }): Promise<{ buffer: Buffer; contentType: string }> {
+    const token = await this.getValidAccessToken();
+    const res = await fetchWithRetry(
+      `https://graph.microsoft.com/v1.0/drives/${encodeURIComponent(params.driveId)}/items/${encodeURIComponent(params.itemId)}/content`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (!res.ok) {
+      throw AppError.badRequest(`SharePoint download failed (${res.status}).`, 'SHAREPOINT_DOWNLOAD_FAILED');
+    }
+    const arrayBuffer = await res.arrayBuffer();
+    return {
+      buffer: Buffer.from(arrayBuffer),
+      contentType: res.headers.get('content-type') || 'application/octet-stream',
+    };
+  }
+
+  /**
+   * Ensures a matter folder exists in personal OneDrive (`/me/drive/root:/LegalPro/{matterNumber}`).
+   */
+  static async ensureOneDriveMatterFolder(matterNumber: string): Promise<{ folderId: string; folderPath: string }> {
+    const token = await this.getValidAccessToken();
+    const rootFolder = 'LegalPro';
+    const checkRoot = await fetchWithRetry(
+      `https://graph.microsoft.com/v1.0/me/drive/root:/${rootFolder}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (checkRoot.status === 404) {
+      await fetchWithRetry('https://graph.microsoft.com/v1.0/me/drive/root/children', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: rootFolder, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }),
+      });
+    }
+
+    const folderPath = `${rootFolder}/${matterNumber}`;
+    const checkMatter = await fetchWithRetry(
+      `https://graph.microsoft.com/v1.0/me/drive/root:/${encodeURIComponent(rootFolder)}/${encodeURIComponent(matterNumber)}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (checkMatter.ok) {
+      const existing: any = await checkMatter.json();
+      return { folderId: existing.id, folderPath };
+    }
+
+    const createRes = await fetchWithRetry(
+      `https://graph.microsoft.com/v1.0/me/drive/root:/${encodeURIComponent(rootFolder)}:/children`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: matterNumber, folder: {}, '@microsoft.graph.conflictBehavior': 'rename' }),
+      }
+    );
+    const created: any = await createRes.json().catch(() => ({}));
+    if (!createRes.ok || !created.id) {
+      throw AppError.badRequest(
+        `OneDrive matter folder creation failed (${createRes.status}): ${created?.error?.message || 'Graph API error'}`,
+        'ONEDRIVE_FOLDER_FAILED'
+      );
+    }
+    return { folderId: created.id, folderPath };
+  }
+
+  /**
+   * Uploads or revises a document inside the user's personal OneDrive matter folder (`/me/drive`).
+   */
+  static async uploadDocumentToOneDrive(params: {
+    matterNumber: string;
+    matterId?: string;
+    fileName: string;
+    buffer: Buffer;
+  }): Promise<{ itemId: string; webUrl: string; folderPath: string }> {
+    const token = await this.getValidAccessToken();
+    const { folderPath } = await this.ensureOneDriveMatterFolder(params.matterNumber);
+    const safeName = params.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+
+    const uploadRes = await fetchWithRetry(
+      `https://graph.microsoft.com/v1.0/me/drive/root:/${encodeURIComponent('LegalPro')}/${encodeURIComponent(params.matterNumber)}/${encodeURIComponent(safeName)}:/content`,
+      {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/octet-stream' },
+        body: new Uint8Array(params.buffer),
+      }
+    );
+    const uploaded: any = await uploadRes.json().catch(() => ({}));
+    if (!uploadRes.ok || !uploaded.id) {
+      throw AppError.badRequest(
+        `OneDrive upload failed (${uploadRes.status}): ${uploaded?.error?.message || 'Upload error'}`,
+        'ONEDRIVE_UPLOAD_FAILED'
+      );
+    }
+
+    OAuthTokenVaultService.setDocumentMapping(`od:${params.matterNumber}:${safeName}`, {
+      provider: 'onedrive',
+      externalId: uploaded.id,
+      folderPath,
+    });
+
+    OAuthTokenVaultService.appendSyncLog({
+      providerId: 'onedrive',
+      operation: 'UPLOAD_ONEDRIVE_DOCUMENT',
+      status: 'SUCCESS',
+      matterId: params.matterId,
+      externalId: uploaded.id,
+      details: `Uploaded '${safeName}' to OneDrive folder '${folderPath}'`,
+    });
+
+    return { itemId: uploaded.id, webUrl: uploaded.webUrl || '', folderPath };
+  }
+
+  /**
+   * Lists files in a personal OneDrive matter folder.
+   */
+  static async listOneDriveMatterFiles(matterNumber: string): Promise<Array<{ id: string; name: string; size: number; webUrl?: string }>> {
+    const token = await this.getValidAccessToken();
+    const res = await fetchWithRetry(
+      `https://graph.microsoft.com/v1.0/me/drive/root:/LegalPro/${encodeURIComponent(matterNumber)}:/children`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (res.status === 404) return [];
+    const data: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw AppError.badRequest(`OneDrive list files failed (${res.status}): ${data?.error?.message || 'Graph API error'}`, 'ONEDRIVE_LIST_FAILED');
+    }
+    return Array.isArray(data.value)
+      ? data.value.map((item: any) => ({ id: item.id, name: item.name, size: Number(item.size || 0), webUrl: item.webUrl }))
+      : [];
+  }
+
+  /**
+   * Downloads a file from personal OneDrive (`/me/drive/items/{itemId}/content`).
+   */
+  static async downloadOneDriveDocument(itemId: string): Promise<{ buffer: Buffer; contentType: string }> {
+    const token = await this.getValidAccessToken();
+    const res = await fetchWithRetry(
+      `https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(itemId)}/content`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (!res.ok) {
+      throw AppError.badRequest(`OneDrive download failed (${res.status}).`, 'ONEDRIVE_DOWNLOAD_FAILED');
+    }
+    const arrayBuffer = await res.arrayBuffer();
+    return {
+      buffer: Buffer.from(arrayBuffer),
+      contentType: res.headers.get('content-type') || 'application/octet-stream',
+    };
   }
 }

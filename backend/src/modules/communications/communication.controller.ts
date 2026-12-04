@@ -115,4 +115,23 @@ export class CommunicationController {
       next(err);
     }
   }
+
+  static async twilioStatusWebhook(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const signature = req.get('x-twilio-signature');
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      if (!CommunicationService.verifyTwilioSignature(fullUrl, req.body, signature)) {
+        res.status(403).json({
+          success: false,
+          error: { code: 'INVALID_TWILIO_SIGNATURE', message: 'Twilio webhook signature verification failed.' },
+        });
+        return;
+      }
+
+      const data = await CommunicationService.handleTwilioStatusWebhook(req.body || {});
+      res.status(200).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
 }

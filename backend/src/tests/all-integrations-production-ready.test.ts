@@ -1,0 +1,685 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+// Isolated temp storage root before importing vault services
+const tempStorageRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'legalpro-int-test-'));
+process.env.STORAGE_ROOT = tempStorageRoot;
+process.env.INTEGRATIONS_ENCRYPTION_KEY = 'test-integration-vault-key-32-chars!!';
+
+import { OAuthTokenVaultService } from '../modules/integrations/oauth-token-vault.service.js';
+import { fetchWithRetry, generatePkcePair } from '../modules/integrations/http-retry.js';
+import { M365GraphService } from '../modules/integrations/m365-graph.service.js';
+import { DropboxService } from '../modules/integrations/dropbox.service.js';
+import { IntegrationsService } from '../modules/integrations/integrations.service.js';
+import { IntegrationsController } from '../modules/integrations/integrations.controller.js';
+import { IntegrationSyncService, IntegrationSchedulerService } from '../modules/integrations/integration-sync.service.js';
+import { StorageService } from '../modules/documents/storage/storage.service.js';
+import { SandboxProvidersService } from '../modules/integrations/sandbox-providers.service.js';
+import { CosmolexBridgeService } from '../modules/integrations/cosmolex-bridge.service.js';
+import { CommunicationService } from '../modules/communications/communication.service.js';
+import { prisma } from '../config/database.js';
+
+let passed = 0;
+let failed = 0;
+
+async function runTest(name: string, fn: () => Promise<void>) {
+  try {
+    await fn();
+    console.log(`PASS: ${name}`);
+    passed++;
+  } catch (err: any) {
+    console.error(`FAIL: ${name} -> ${err?.stack || err?.message || err}`);
+    failed++;
+  }
+}
+
+function jsonResponse(body: any, status = 200, headers: Record<string, string> = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json', ...headers },
+  });
+}
+
+async function main() {
+  const originalFetch = globalThis.fetch;
+
+  await runTest('1. OAuthTokenVaultService honors STORAGE_ROOT & persists PKCE state + webhook dedup', async () => {
+    const pkce = generatePkcePair();
+    assert.ok(pkce.codeVerifier.length >= 32);
+    assert.ok(pkce.codeChallenge.length >= 32);
+
+    OAuthTokenVaultService.savePendingOAuthState('state-123', {
+      provider: 'm365',
+      redirectUri: 'http://localhost:5000/api/v1/integrations/oauth/m365/callback',
+      codeVerifier: pkce.codeVerifier,
+      expiresAt: Date.now() + 60_000,
+    });
+
+    const vaultFile = path.resolve(tempStorageRoot, 'oauth_tokens.enc.json');
+    assert.ok(fs.existsSync(vaultFile), 'Vault file should be created under STORAGE_ROOT');
+
+    const consumed = OAuthTokenVaultService.consumePendingOAuthState('state-123');
+    assert.equal(consumed?.provider, 'm365');
+    assert.equal(consumed?.codeVerifier, pkce.codeVerifier);
+    assert.equal(OAuthTokenVaultService.consumePendingOAuthState('state-123'), null);
+
+    assert.equal(OAuthTokenVaultService.hasProcessedWebhookEvent('evt-1'), false);
+    OAuthTokenVaultService.markWebhookEventProcessed('evt-1');
+    assert.equal(OAuthTokenVaultService.hasProcessedWebhookEvent('evt-1'), true);
+  });
+
+  await runTest('2. fetchWithRetry retries transient 503 and succeeds on retry', async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      if (calls === 1) return jsonResponse({ error: 'busy' }, 503);
+      return jsonResponse({ ok: true }, 200);
+    }) as any;
+
+    const res = await fetchWithRetry('https://example.test/api', {}, { maxRetries: 2, baseDelayMs: 10 });
+    assert.equal(res.status, 200);
+    assert.equal(calls, 2);
+    globalThis.fetch = originalFetch;
+  });
+
+  await runTest('3. M365 Graph PKCE OAuth, sendOutlookEmail, webhook subscription, and personal OneDrive CRUD', async () => {
+    process.env.AZURE_TENANT_ID = 'tenant-test-id';
+    process.env.AZURE_CLIENT_ID = 'client-test-id';
+    process.env.AZURE_CLIENT_SECRET = 'client-test-secret';
+    process.env.M365_WEBHOOK_SECRET = 'm365-webhook-secret-123';
+
+    const auth = M365GraphService.getAuthorizationUrl('http://localhost:5000/cb', 'st-m365');
+    assert.ok(auth.authUrl.includes('code_challenge='));
+    assert.ok(auth.authUrl.includes('code_challenge_method=S256'));
+    assert.ok(auth.codeVerifier);
+
+    const fetchCalls: string[] = [];
+    globalThis.fetch = (async (url: string, init?: any) => {
+      fetchCalls.push(`${init?.method || 'GET'} ${url}`);
+      if (url.includes('/oauth2/v2.0/token')) {
+        return jsonResponse({ access_token: 'm365-tok', refresh_token: 'm365-ref', expires_in: 3600 });
+      }
+      if (url.includes('/sendMail')) {
+        return new Response('', { status: 202 });
+      }
+      if (url.includes('/subscriptions')) {
+        return jsonResponse({ id: 'sub-999', expirationDateTime: new Date(Date.now() + 86400_000).toISOString() }, 201);
+      }
+      if (url.includes('/me/drive/root:/LegalPro/26-PI-0101:/children')) {
+        return jsonResponse({ value: [{ id: 'od-1', name: 'Demand.pdf', size: 120 }] });
+      }
+      if (url.includes('/me/drive/root:/LegalPro/26-PI-0101/Demand.pdf:/content')) {
+        return jsonResponse({ id: 'od-1', webUrl: 'https://onedrive.live.com/od-1' }, 201);
+      }
+      if (url.includes('/me/drive/root:/LegalPro/26-PI-0101')) {
+        return jsonResponse({ id: 'folder-1', name: '26-PI-0101' });
+      }
+      if (url.includes('/me/drive/root:/LegalPro')) {
+        return jsonResponse({ id: 'root-1', name: 'LegalPro' });
+      }
+      if (url.includes('/me/drive/items/od-1/content')) {
+        return new Response('PDF-BYTES', { status: 200, headers: { 'content-type': 'application/pdf' } });
+      }
+      return jsonResponse({}, 404);
+    }) as any;
+
+    const tok = await M365GraphService.exchangeAuthorizationCode('code-1', 'http://localhost:5000/cb', auth.codeVerifier);
+    assert.equal(tok.connected, true);
+
+    const mail = await M365GraphService.sendOutlookEmail({ to: ['client@example.com'], subject: 'Case Update', bodyText: 'Hello' });
+    assert.equal(mail.sent, true);
+
+    const sub = await M365GraphService.ensureWebhookSubscription({ notificationUrl: 'https://app.test/webhooks/m365' });
+    assert.equal(sub.subscriptionId, 'sub-999');
+
+    const uploaded = await M365GraphService.uploadDocumentToOneDrive({
+      matterNumber: '26-PI-0101',
+      fileName: 'Demand.pdf',
+      buffer: Buffer.from('PDF-BYTES'),
+    });
+    assert.equal(uploaded.itemId, 'od-1');
+
+    const listed = await M365GraphService.listOneDriveMatterFiles('26-PI-0101');
+    assert.equal(listed.length, 1);
+
+    const downloaded = await M365GraphService.downloadOneDriveDocument('od-1');
+    assert.equal(downloaded.buffer.toString('utf8'), 'PDF-BYTES');
+
+    assert.ok(fetchCalls.some((c) => c.includes('/sendMail')));
+    globalThis.fetch = originalFetch;
+  });
+
+  await runTest('4. Dropbox PKCE OAuth, downloadDocument, and IntegrationsService status check', async () => {
+    process.env.DROPBOX_APP_KEY = 'dbx-key';
+    process.env.DROPBOX_APP_SECRET = 'dbx-secret';
+
+    const auth = DropboxService.getAuthorizationUrl('http://localhost:5000/cb', 'st-dbx');
+    assert.ok(auth.authUrl.includes('code_challenge='));
+
+    globalThis.fetch = (async (url: string) => {
+      if (url.includes('oauth2/token')) {
+        return jsonResponse({ access_token: 'dbx-tok', refresh_token: 'dbx-ref', expires_in: 14400 });
+      }
+      if (url.includes('/2/files/download')) {
+        return new Response('DROPBOX-FILE', {
+          status: 200,
+          headers: { 'dropbox-api-result': JSON.stringify({ id: 'id:1', name: 'ExhibitA.pdf' }) },
+        });
+      }
+      return jsonResponse({});
+    }) as any;
+
+    const exchanged = await DropboxService.exchangeAuthorizationCode('dbx-code', 'http://localhost:5000/cb', auth.codeVerifier);
+    assert.equal(exchanged.connected, true);
+
+    const dl = await DropboxService.downloadDocument('/Utah-Litigation-Discovery/26-PI-0101/ExhibitA.pdf');
+    assert.equal(dl.buffer.toString('utf8'), 'DROPBOX-FILE');
+    assert.equal(dl.metadata?.name, 'ExhibitA.pdf');
+
+    const statuses = IntegrationsService.getStatuses();
+    const dbxStatus = statuses.find((s) => s.id === 'dropbox');
+    assert.equal(dbxStatus?.status, 'CONNECTED');
+    assert.equal(dbxStatus?.uiStatus, 'Connected');
+    assert.equal(dbxStatus?.oauthConnected, true);
+
+    globalThis.fetch = originalFetch;
+  });
+
+  await runTest('5. CosmoLex real API handshake in testConnection & syncMatterWithCosmoLex', async () => {
+    process.env.COSMOLEX_API_KEY = 'clx_test_api_key_12345';
+    process.env.COSMOLEX_FIRM_ID = 'FIRM-UT-01';
+    process.env.COSMOLEX_API_BASE_URL = 'https://sandbox-api.cosmolex.com/v1';
+
+    globalThis.fetch = (async (url: string) => {
+      if (url.includes('/matters?limit=1')) {
+        return jsonResponse({ data: [] }, 200);
+      }
+      if (url.includes('/matters/sync')) {
+        return jsonResponse({ id: 'clx-matter-88' }, 200);
+      }
+      return jsonResponse({ message: 'Unauthorized' }, 401);
+    }) as any;
+
+    const okProbe = await IntegrationsService.testConnection('cosmolex');
+    assert.equal(okProbe.success, true);
+    assert.equal(okProbe.status, 'CONNECTED');
+    assert.equal(okProbe.details?.verified, true);
+
+    const origFindUnique = prisma.matter.findUnique;
+    (prisma.matter as any).findUnique = async () => ({
+      id: 'm-1',
+      matterNumber: '26-PI-0101',
+      title: 'Test PI Matter',
+      status: 'Active',
+      practiceArea: 'Personal Injury',
+      client: { clientNumber: 'CL-001', name: 'Jane Doe' },
+    });
+
+    const synced = await CosmolexBridgeService.syncMatterWithCosmoLex('m-1');
+    assert.equal(synced.systemOfRecord, 'COSMOLEX');
+    assert.equal(synced.synced, true);
+    assert.equal(synced.externalMatterId, 'clx-matter-88');
+
+    (prisma.matter as any).findUnique = origFindUnique;
+    globalThis.fetch = originalFetch;
+  });
+
+  await runTest('6. Twilio outbound call & status webhook update', async () => {
+    process.env.TWILIO_ACCOUNT_SID = 'AC' + '0'.repeat(32);
+    process.env.TWILIO_AUTH_TOKEN = 'twilio-auth-token-123';
+    process.env.TWILIO_PHONE_NUMBER = '+18015550199';
+
+    globalThis.fetch = (async () => jsonResponse({ sid: 'CA999', status: 'queued' }, 201)) as any;
+
+    const callRes = await IntegrationsService.initiateTwilioCall('+18015550100');
+    assert.equal(callRes.success, true);
+    assert.equal(callRes.callSid, 'CA999');
+
+    const origFindFirst = prisma.communication.findFirst;
+    const origUpdate = prisma.communication.update;
+    (prisma.communication as any).findFirst = async () => ({ id: 'comm-1', status: 'Pending Review', durationMinutes: 1 });
+    (prisma.communication as any).update = async ({ data }: any) => ({ id: 'comm-1', ...data });
+
+    const webhookRes = await CommunicationService.handleTwilioStatusWebhook({
+      CallSid: 'CA999',
+      CallStatus: 'completed',
+      CallDuration: '125',
+    });
+    assert.equal(webhookRes.updated, true);
+    assert.equal(webhookRes.status, 'Filed');
+    assert.equal(webhookRes.durationMinutes, 3);
+
+    (prisma.communication as any).findFirst = origFindFirst;
+    (prisma.communication as any).update = origUpdate;
+    globalThis.fetch = originalFetch;
+  });
+
+  await runTest('7. DocuSign & LawPay sandbox extensions + live-key guards', async () => {
+    process.env.DOCUSIGN_ENV = 'demo';
+    process.env.DOCUSIGN_INTEGRATION_KEY = 'ds-key';
+    process.env.DOCUSIGN_SECRET_KEY = 'ds-secret';
+    process.env.DOCUSIGN_ACCOUNT_ID = 'ds-acct';
+    OAuthTokenVaultService.saveToken({
+      providerId: 'docusign',
+      accessToken: 'ds-tok',
+      updatedAt: new Date().toISOString(),
+    });
+
+    process.env.LAWPAY_ENV = 'sandbox';
+    process.env.LAWPAY_SECRET_KEY = 'sk_test_lawpay_123';
+    process.env.LAWPAY_TRUST_ACCOUNT_ID = 'acct_trust_1';
+
+    const origFindUnique = prisma.matter.findUnique;
+    const origDocCreate = prisma.document.create;
+    (prisma.matter as any).findUnique = async () => ({ id: 'm-1', matterNumber: '26-PI-0101' });
+    (prisma.document as any).create = async ({ data }: any) => ({ id: 'doc-1', ...data });
+
+    globalThis.fetch = (async (url: string) => {
+      if (url.includes('/documents/combined')) {
+        return new Response('SIGNED-PDF', { status: 200, headers: { 'content-type': 'application/pdf' } });
+      }
+      if (url.includes('/envelopes/env-1')) {
+        return jsonResponse({ envelopeId: 'env-1', status: 'completed' });
+      }
+      if (url.includes('/payment_links')) {
+        return jsonResponse({ id: 'pl-1', url: 'https://sandbox.lawpay.com/pay/pl-1' });
+      }
+      if (url.includes('/charges/ch-1')) {
+        return jsonResponse({ id: 'ch-1', status: 'succeeded', amount: 50000 });
+      }
+      return jsonResponse({});
+    }) as any;
+
+    const envStatus = await SandboxProvidersService.getDocuSignEnvelopeStatus('env-1');
+    assert.equal(envStatus.status, 'completed');
+
+    const signedDoc = await SandboxProvidersService.downloadSignedEnvelopeDocument({
+      envelopeId: 'env-1',
+      matterId: 'm-1',
+    });
+    assert.equal(signedDoc.documentId, 'doc-1');
+
+    const payLink = await SandboxProvidersService.createLawPaySandboxPaymentLink({
+      matterId: 'm-1',
+      amountCents: 50000,
+      accountCategory: 'TRUST',
+    });
+    assert.equal(payLink.paymentLinkId, 'pl-1');
+
+    const txStatus = await SandboxProvidersService.getLawPaySandboxTransactionStatus('ch-1');
+    assert.equal(txStatus.status, 'succeeded');
+
+    // Verify live key guard
+    process.env.LAWPAY_SECRET_KEY = 'sk_live_forbidden';
+    await assert.rejects(
+      () => SandboxProvidersService.createLawPaySandboxPaymentLink({ matterId: 'm-1', amountCents: 1000, accountCategory: 'TRUST' }),
+      /LIVE_PAYMENT_PROHIBITED|strictly prohibited/i
+    );
+
+    (prisma.matter as any).findUnique = origFindUnique;
+    (prisma.document as any).create = origDocCreate;
+    globalThis.fetch = originalFetch;
+  });
+
+  await runTest('8. IntegrationsService.getStorageDir honors STORAGE_ROOT & encrypts configs', async () => {
+    const dir = IntegrationsService.getStorageDir();
+    assert.equal(path.resolve(dir), path.resolve(tempStorageRoot));
+    await IntegrationsService.saveConfiguration('timing', { apiToken: 'tok_test_timing_123456' });
+    const encConfig = path.resolve(tempStorageRoot, 'integrations_config.enc.json');
+    assert.ok(fs.existsSync(encConfig), 'Encrypted integration config should be written under STORAGE_ROOT');
+    const raw = fs.readFileSync(encConfig, 'utf8');
+    assert.ok(!raw.includes('tok_test_timing_123456'), 'Secret must be encrypted at rest');
+    assert.ok(raw.includes('__encrypted'), 'Encrypted envelope expected');
+  });
+
+  await runTest('9. Unified OAuth statuses across m365, onedrive, dropbox & docusign (Connected/Auth Required/Expired)', async () => {
+    // Clear tokens and verify Authorization Required when client creds exist
+    OAuthTokenVaultService.clearToken('m365');
+    OAuthTokenVaultService.clearToken('onedrive');
+    OAuthTokenVaultService.clearToken('dropbox');
+    OAuthTokenVaultService.clearToken('docusign');
+    delete process.env.DROPBOX_ACCESS_TOKEN;
+    delete process.env.DOCUSIGN_ACCESS_TOKEN;
+
+    process.env.AZURE_TENANT_ID = 'tenant-1';
+    process.env.AZURE_CLIENT_ID = 'client-1';
+    process.env.SHAREPOINT_SITE_URL = 'https://contoso.sharepoint.com/sites/legal';
+    process.env.DROPBOX_APP_KEY = 'dbx-key';
+    process.env.DROPBOX_APP_SECRET = 'dbx-secret';
+    process.env.DOCUSIGN_INTEGRATION_KEY = 'ds-key';
+    process.env.DOCUSIGN_ACCOUNT_ID = 'ds-acct';
+
+    let statuses = IntegrationsService.getStatuses();
+    for (const id of ['m365', 'onedrive', 'dropbox', 'docusign']) {
+      const s = statuses.find((i) => i.id === id);
+      assert.equal(s?.uiStatus, 'Authorization Required', `${id} should be Authorization Required without token`);
+      assert.equal(s?.oauthConnected, false);
+    }
+
+    // Expired token without refreshToken -> Expired
+    OAuthTokenVaultService.saveToken({
+      providerId: 'docusign',
+      accessToken: 'expired-tok',
+      expiresAt: new Date(Date.now() - 60_000).toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    statuses = IntegrationsService.getStatuses();
+    const dsExpired = statuses.find((i) => i.id === 'docusign');
+    assert.equal(dsExpired?.uiStatus, 'Expired');
+    assert.equal(dsExpired?.status, 'TOKEN_EXPIRED');
+    assert.equal(dsExpired?.oauthConnected, false);
+
+    // Valid token -> Connected
+    OAuthTokenVaultService.saveToken({
+      providerId: 'm365',
+      accessToken: 'valid-m365-tok',
+      refreshToken: 'valid-m365-ref',
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    statuses = IntegrationsService.getStatuses();
+    assert.equal(statuses.find((i) => i.id === 'm365')?.uiStatus, 'Connected');
+    assert.equal(statuses.find((i) => i.id === 'onedrive')?.uiStatus, 'Connected');
+  });
+
+  await runTest('10. DocuSign token refresh & signed webhook DocumentDraft + Document lifecycle', async () => {
+    process.env.DOCUSIGN_ENV = 'demo';
+    process.env.DOCUSIGN_INTEGRATION_KEY = 'ds-key';
+    process.env.DOCUSIGN_SECRET_KEY = 'ds-secret';
+    process.env.DOCUSIGN_ACCOUNT_ID = 'ds-acct';
+    process.env.DOCUSIGN_CONNECT_HMAC_KEY = 'ds-hmac-secret';
+
+    OAuthTokenVaultService.saveToken({
+      providerId: 'docusign',
+      accessToken: 'old-expired-tok',
+      refreshToken: 'ds-refresh-tok',
+      expiresAt: new Date(Date.now() - 10_000).toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    OAuthTokenVaultService.setDocumentMapping('docusign:env-webhook-1', {
+      provider: 'docusign',
+      externalId: 'env-webhook-1',
+      folderPath: 'm-1',
+      lastRev: 'draft-1',
+    });
+
+    let refreshedCalled = false;
+    let draftUpdatedData: any = null;
+    const origMatterFind = prisma.matter.findUnique;
+    const origDocCreate = prisma.document.create;
+    const origDraftUpdate = prisma.documentDraft.update;
+    const origAuditCreate = prisma.auditLog.create;
+
+    (prisma.matter as any).findUnique = async () => ({ id: 'm-1', clientId: 'c-1', matterNumber: '26-PI-0101' });
+    (prisma.document as any).create = async ({ data }: any) => ({ id: 'doc-signed-1', ...data });
+    (prisma.documentDraft as any).update = async ({ data }: any) => {
+      draftUpdatedData = data;
+      return { id: 'draft-1', ...data };
+    };
+    (prisma.auditLog as any).create = async () => ({ id: 'audit-1' });
+
+    globalThis.fetch = (async (url: string) => {
+      if (url.includes('/oauth/token')) {
+        refreshedCalled = true;
+        return jsonResponse({ access_token: 'new-ds-tok', refresh_token: 'new-ds-ref', expires_in: 28800 });
+      }
+      if (url.includes('/documents/combined')) {
+        return new Response('SIGNED-DOC-BYTES', { status: 200, headers: { 'content-type': 'application/pdf' } });
+      }
+      return jsonResponse({});
+    }) as any;
+
+    const payload = { event: 'envelope-completed', data: { envelopeId: 'env-webhook-1' } };
+    const raw = JSON.stringify(payload);
+    const sig = crypto.createHmac('sha256', 'ds-hmac-secret').update(raw, 'utf8').digest('base64');
+
+    let statusCode = 200;
+    let jsonBody: any = null;
+    const req: any = {
+      body: payload,
+      rawBody: Buffer.from(raw, 'utf8'),
+      get: (h: string) => (h.toLowerCase() === 'x-docusign-signature-1' ? sig : undefined),
+    };
+    const res: any = {
+      status: (c: number) => {
+        statusCode = c;
+        return res;
+      },
+      json: (b: any) => {
+        jsonBody = b;
+        return res;
+      },
+    };
+
+    await IntegrationsController.handleDocuSignWebhook(req, res);
+    assert.equal(statusCode, 200);
+    assert.equal(jsonBody?.success, true);
+    assert.equal(refreshedCalled, true);
+    assert.equal(draftUpdatedData?.status, 'Signed');
+    assert.equal(draftUpdatedData?.finalDocumentId, 'doc-signed-1');
+
+    // Duplicate webhook should short-circuit
+    await IntegrationsController.handleDocuSignWebhook(req, res);
+    assert.equal(jsonBody?.duplicate, true);
+
+    (prisma.matter as any).findUnique = origMatterFind;
+    (prisma.document as any).create = origDocCreate;
+    (prisma.documentDraft as any).update = origDraftUpdate;
+    (prisma.auditLog as any).create = origAuditCreate;
+    globalThis.fetch = originalFetch;
+  });
+
+  await runTest('11. LawPay transactional webhook: partial/full invoice update, duplicate dedup, failed & unverified rejection', async () => {
+    process.env.LAWPAY_WEBHOOK_SECRET = 'lp-webhook-secret';
+
+    const invoiceState = {
+      id: 'inv-1',
+      clientId: 'c-1',
+      totalAmount: 1000,
+      paidAmount: 0,
+      balanceDue: 1000,
+      status: 'Sent',
+    };
+    const createdPayments: any[] = [];
+    const origTx = prisma.$transaction;
+
+    (prisma as any).$transaction = async (fn: any) => {
+      const tx = {
+        paymentRecord: {
+          findFirst: async ({ where }: any) =>
+            createdPayments.find((p) => p.transactionReference === where.transactionReference) || null,
+          create: async ({ data }: any) => {
+            createdPayments.push(data);
+            return { id: `pay-${createdPayments.length}`, ...data };
+          },
+        },
+        invoice: {
+          findUnique: async ({ where }: any) => (where.id === invoiceState.id ? { ...invoiceState } : null),
+          update: async ({ data }: any) => {
+            Object.assign(invoiceState, data);
+            return invoiceState;
+          },
+        },
+        user: {
+          findFirst: async () => ({ id: 'u-1' }),
+        },
+        auditLog: {
+          create: async () => ({ id: 'audit-lp' }),
+        },
+      };
+      return fn(tx);
+    };
+
+    const callWebhook = async (body: any, overrideSig?: string) => {
+      const raw = JSON.stringify(body);
+      const sig = overrideSig ?? crypto.createHmac('sha256', 'lp-webhook-secret').update(raw, 'utf8').digest('hex');
+      let statusCode = 200;
+      let jsonBody: any = null;
+      const req: any = {
+        body,
+        rawBody: Buffer.from(raw, 'utf8'),
+        get: (h: string) => (h.toLowerCase() === 'x-affinipay-signature' ? sig : undefined),
+      };
+      const res: any = {
+        status: (c: number) => {
+          statusCode = c;
+          return res;
+        },
+        json: (b: any) => {
+          jsonBody = b;
+          return res;
+        },
+      };
+      await IntegrationsController.handleLawPayWebhook(req, res);
+      return { statusCode, jsonBody };
+    };
+
+    // Unverified signature -> 403
+    const badSig = await callWebhook({ id: 'tx-0', status: 'succeeded', invoiceId: 'inv-1', amountCents: 10000 }, 'bad-sig');
+    assert.equal(badSig.statusCode, 403);
+
+    // Partial payment $400 -> Partially Paid, balanceDue 600
+    const partial = await callWebhook({ id: 'tx-1', status: 'succeeded', invoiceId: 'inv-1', amountCents: 40000, accountCategory: 'OPERATING' });
+    assert.equal(partial.statusCode, 200);
+    assert.equal(invoiceState.paidAmount, 400);
+    assert.equal(invoiceState.balanceDue, 600);
+    assert.equal(invoiceState.status, 'Partially Paid');
+
+    // Duplicate webhook -> no double counting
+    const dup = await callWebhook({ id: 'tx-1', status: 'succeeded', invoiceId: 'inv-1', amountCents: 40000 });
+    assert.equal(dup.jsonBody?.duplicate, true);
+    assert.equal(invoiceState.paidAmount, 400);
+
+    // Failed payment -> no invoice mutation
+    const origAuditCreate = prisma.auditLog.create;
+    (prisma.auditLog as any).create = async () => ({ id: 'audit-fail' });
+    const failedPay = await callWebhook({ id: 'tx-fail', status: 'failed', invoiceId: 'inv-1', amountCents: 60000 });
+    assert.equal(failedPay.jsonBody?.recorded, false);
+    assert.equal(invoiceState.paidAmount, 400);
+    (prisma.auditLog as any).create = origAuditCreate;
+
+    // Remaining $600 -> Paid, balanceDue 0
+    const full = await callWebhook({ id: 'tx-2', status: 'succeeded', invoiceId: 'inv-1', amountCents: 60000, accountCategory: 'TRUST' });
+    assert.equal(full.statusCode, 200);
+    assert.equal(invoiceState.paidAmount, 1000);
+    assert.equal(invoiceState.balanceDue, 0);
+    assert.equal(invoiceState.status, 'Paid');
+
+    (prisma as any).$transaction = origTx;
+  });
+
+  await runTest('12. CosmoLex & JudiciaLink report BLOCKED_PENDING_PROVIDER_DOCUMENTATION_OR_CREDENTIALS when official spec/URL missing', async () => {
+    delete process.env.COSMOLEX_API_BASE_URL;
+    process.env.COSMOLEX_API_KEY = 'clx_key_123456';
+    process.env.COSMOLEX_FIRM_ID = 'FIRM-1';
+    const clx = await IntegrationsService.testConnection('cosmolex');
+    assert.equal(clx.success, false);
+    assert.equal(clx.status, 'BLOCKED');
+    assert.equal(clx.details?.errorCode, 'BLOCKED_PENDING_PROVIDER_DOCUMENTATION_OR_CREDENTIALS');
+
+    delete process.env.JUDICIALINK_STAGE_URL;
+    process.env.JUDICIALINK_API_KEY = 'jl_key_123456';
+    const jl = await IntegrationsService.testConnection('judicialink');
+    assert.equal(jl.success, false);
+    assert.equal(jl.status, 'BLOCKED');
+    assert.equal(jl.details?.errorCode, 'BLOCKED_PENDING_PROVIDER_DOCUMENTATION_OR_CREDENTIALS');
+  });
+
+  await runTest('13. Matter document sync to Dropbox is checksum-idempotent (no duplicate uploads)', async () => {
+    process.env.DROPBOX_APP_KEY = 'dbx-key';
+    process.env.DROPBOX_APP_SECRET = 'dbx-secret';
+    OAuthTokenVaultService.saveToken({
+      providerId: 'dropbox',
+      accessToken: 'dbx-tok',
+      refreshToken: 'dbx-ref',
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    const origMatter = prisma.matter.findUnique;
+    const origDocs = prisma.document.findMany;
+    const origRead = StorageService.readFile;
+    (prisma.matter as any).findUnique = async () => ({ id: 'm-9', matterNumber: '26-TEST-0009' });
+    (prisma.document as any).findMany = async () => [
+      {
+        id: 'doc-a',
+        documentCode: 'DOC-A',
+        versions: [{ fileName: 'Demand.pdf', s3StorageKey: 'vault/x/demand.pdf', sha256Checksum: 'sum-1' }],
+      },
+    ];
+    (StorageService as any).readFile = async () => Buffer.from('PDF');
+
+    let uploads = 0;
+    globalThis.fetch = (async (url: string) => {
+      if (url.includes('create_folder_v2')) return jsonResponse({ metadata: {} });
+      if (url.includes('get_metadata')) return jsonResponse({}, 409);
+      if (url.includes('/2/files/upload')) {
+        uploads++;
+        return jsonResponse({ id: 'id:99', rev: 'rev1', path_display: '/Root/26-TEST-0009/Demand.pdf' });
+      }
+      if (url.includes('list_revisions')) return jsonResponse({ entries: [{}] });
+      return jsonResponse({});
+    }) as any;
+
+    const first = await IntegrationSyncService.syncMatterDocuments('dropbox', 'm-9');
+    assert.equal(first.uploaded, 1);
+    const second = await IntegrationSyncService.syncMatterDocuments('dropbox', 'm-9');
+    assert.equal(second.uploaded, 0);
+    assert.equal(second.unchanged, 1);
+    assert.equal(uploads, 1);
+
+    (prisma.matter as any).findUnique = origMatter;
+    (prisma.document as any).findMany = origDocs;
+    (StorageService as any).readFile = origRead;
+    globalThis.fetch = originalFetch;
+  });
+
+  await runTest('14. CosmoLex has no guessed fallback URL: transmit/reconcile/sync fail closed without official Base URL', async () => {
+    process.env.COSMOLEX_API_KEY = 'clx_key_123456';
+    process.env.COSMOLEX_FIRM_ID = 'FIRM-1';
+    delete process.env.COSMOLEX_API_BASE_URL;
+
+    let fetchCalled = false;
+    globalThis.fetch = (async () => {
+      fetchCalled = true;
+      return jsonResponse({});
+    }) as any;
+
+    const tx = await CosmolexBridgeService.transmitApprovedEntries(['e1'], {
+      userId: 'u1',
+      userName: 'T',
+      userRole: 'billing',
+    });
+    assert.equal(tx.transmitted, false);
+    assert.equal(tx.status, 'BLOCKED_CREDENTIALS_REQUIRED');
+    assert.equal(fetchCalled, false, 'No request may be sent to a guessed CosmoLex URL');
+    globalThis.fetch = originalFetch;
+  });
+
+  await runTest('15. Scheduler stays idle without stored OAuth tokens / credentials (no provider calls)', async () => {
+    OAuthTokenVaultService.clearToken('m365');
+    delete process.env.TIMING_API_TOKEN;
+    let fetchCalled = false;
+    globalThis.fetch = (async () => {
+      fetchCalled = true;
+      return jsonResponse({});
+    }) as any;
+
+    await IntegrationSchedulerService.runCycle();
+    assert.equal(fetchCalled, false);
+    globalThis.fetch = originalFetch;
+  });
+
+  fs.rmSync(tempStorageRoot, { recursive: true, force: true });
+  console.log(`\nSummary: ${passed} passed, ${failed} failed`);
+  if (failed > 0) process.exit(1);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

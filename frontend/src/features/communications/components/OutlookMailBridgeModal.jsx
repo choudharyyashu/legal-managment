@@ -10,19 +10,11 @@ export function OutlookMailBridgeModal({ isOpen, onClose, onFileEmail }) {
   const { addToast } = useToast();
   const [inboxEmails, setInboxEmails] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [syncingM365, setSyncingM365] = useState(false);
   const [isM365Configured, setIsM365Configured] = useState(false);
 
-  useEffect(() => {
-    if (!isOpen) return;
+  const loadQueue = () => {
     setLoading(true);
-
-    integrationService.getStatuses()
-      .then((list) => {
-        const item = (list || []).find((i) => i.id === 'm365');
-        setIsM365Configured(Boolean(item?.hasCredentials));
-      })
-      .catch(() => setIsM365Configured(false));
-
     communicationService.getUnmatchedQueue()
       .then((items) => {
         const list = Array.isArray(items) ? items : (items?.data || []);
@@ -42,14 +34,35 @@ export function OutlookMailBridgeModal({ isOpen, onClose, onFileEmail }) {
         }));
         setInboxEmails(emails);
       })
-      .catch((err) => {
-        console.warn('Failed to load bridge emails:', err?.message);
-        setInboxEmails([]);
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    integrationService.getStatuses()
+      .then((list) => {
+        const item = (list || []).find((i) => i.id === 'm365');
+        setIsM365Configured(Boolean(item?.hasCredentials));
       })
-      .finally(() => {
-        setLoading(false);
-      });
+      .catch(() => setIsM365Configured(false));
+
+    loadQueue();
   }, [isOpen]);
+
+  const handleSyncM365 = async () => {
+    setSyncingM365(true);
+    try {
+      const res = await integrationService.syncM365Emails({ top: 20 });
+      addToast(`Outlook sync complete: ${res?.imported ?? 0} imported, ${res?.matched ?? 0} matched.`, 'success');
+      loadQueue();
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'Outlook sync failed.', 'error');
+    } finally {
+      setSyncingM365(false);
+    }
+  };
 
   const handleFileToMatter = async (email) => {
     try {
@@ -158,7 +171,12 @@ export function OutlookMailBridgeModal({ isOpen, onClose, onFileEmail }) {
         )}
         </div>
 
-        <div className="flex justify-end pt-2 border-t border-[#D9D6CF]">
+        <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
+          {isM365Configured && (
+            <Button size="sm" variant="primary" onClick={handleSyncM365} disabled={syncingM365}>
+              {syncingM365 ? 'Syncing Outlook...' : 'Sync Live Outlook Inbox'}
+            </Button>
+          )}
           <Button size="sm" variant="outline" onClick={onClose}>
             Close Inbox Viewer
           </Button>
