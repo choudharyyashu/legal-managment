@@ -314,6 +314,8 @@ async function runTests() {
       const origTimeEntryCreate = prisma.timeEntry.create;
       const origSuggestedUpdate = prisma.suggestedBillingCapture.update;
       const origAuditCreate = prisma.auditLog.create;
+      const origUserFindUnique = prisma.user.findUnique;
+      const origTransaction = prisma.$transaction;
 
       originals.push(() => {
         (prisma.unmatchedCommunication as any).findUnique = origUnmatchedFind;
@@ -331,6 +333,8 @@ async function runTests() {
         (prisma.timeEntry as any).create = origTimeEntryCreate;
         (prisma.suggestedBillingCapture as any).update = origSuggestedUpdate;
         (prisma.auditLog as any).create = origAuditCreate;
+        (prisma.user as any).findUnique = origUserFindUnique;
+        (prisma as any).$transaction = origTransaction;
       });
 
       const auditActions: string[] = [];
@@ -355,8 +359,14 @@ async function runTests() {
       });
       (prisma.unmatchedCommunication as any).update = async ({ data }: any) => ({ id: 'unm-1', ...data });
       (prisma.client as any).findUnique = async ({ where }: any) => (where.id === 'cli-1' ? { id: 'cli-1' } : null);
-      (prisma.matter as any).findUnique = async ({ where }: any) =>
-        where.id === 'mat-1' ? { id: 'mat-1', clientId: 'cli-1', matterNumber: '26-FAM-0101' } : null;
+      (prisma as any).$transaction = async (cb: any) => cb(prisma);
+      (prisma.user as any).findUnique = async ({ where }: any) =>
+        where.id === 'usr-1' ? { id: 'usr-1', billingRate: 350 } : null;
+      (prisma.matter as any).findUnique = async ({ where }: any) => {
+        if (where.id === 'mat-1') return { id: 'mat-1', clientId: 'cli-1', matterNumber: '26-FAM-0101' };
+        if (where.id === 'mat-other') return { id: 'mat-other', clientId: 'cli-1', matterNumber: '26-FAM-0102' };
+        return null;
+      };
       (prisma.communication as any).findFirst = async () => null;
       (prisma.communication as any).create = async ({ data }: any) => {
         commCreatedCount++;

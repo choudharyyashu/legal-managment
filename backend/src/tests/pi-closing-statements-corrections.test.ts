@@ -197,7 +197,11 @@ async function runTests() {
   console.log('LEGALPRO — PI CLOSING STATEMENTS CORRECTION VERIFICATION SUITE');
   console.log('================================================================\n');
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'legalpro-pi-corrections-'));
+  const explicitOutDir = process.env.PI_TEST_OUT_DIR ? path.resolve(process.env.PI_TEST_OUT_DIR) : null;
+  if (explicitOutDir) {
+    fs.mkdirSync(explicitOutDir, { recursive: true });
+  }
+  const tmpDir = explicitOutDir || fs.mkdtempSync(path.join(os.tmpdir(), 'legalpro-pi-corrections-'));
 
   try {
     // ------------------------------------------------------------------
@@ -387,9 +391,113 @@ async function runTests() {
     );
     console.log('4. Unapproved Lien Reduction / Source Mismatch Guard (blocks $6,500 vs $7,000 contradiction) PASSED.');
 
+    // ------------------------------------------------------------------
+    // 5. Verify customOverrides CANNOT bypass financial/identity source validation
+    // ------------------------------------------------------------------
+    const bypassAttempt = DraftDataResolver.resolve(
+      mismatchedMatter,
+      { templateCode: 'CAT-143', fieldMappings: [] } as any,
+      {
+        settlementVersionNumber: 24,
+        settlementLiens: [
+          { lienholderName: 'Forged Override IHC', status: 'APPROVED', assertedAmount: 10000, finalPayoffAmount: 6500 },
+        ],
+        'Settlement.TotalLiensFormatted': '$6,500.00',
+        'Client.Id': 'foreign-client-id',
+      }
+    );
+    assert.strictEqual(bypassAttempt.isValid, false, 'customOverrides bypass attempt MUST fail validation');
+    assert.ok(
+      bypassAttempt.missingFields.some(
+        (f) => f.reason === 'SOURCE_DATA_MISMATCH' && f.sourceField === 'customOverrides'
+      ),
+      'customOverrides bypass attempt must emit explicit customOverrides SOURCE_DATA_MISMATCH flag'
+    );
+    assert.strictEqual(
+      bypassAttempt.resolvedData.settlementLiens[0]?.payoffAmount,
+      7000,
+      'resolvedData.settlementLiens must retain authoritative $7,000 matter lien, never customOverride'
+    );
+    console.log('5. Custom override financial/identity bypass prevention PASSED.');
+
+    // ------------------------------------------------------------------
+    // 6. Verify Cross-Client & Cross-Matter Reference Blocking
+    // ------------------------------------------------------------------
+    const crossClientMatter: any = buildBasePiMatter(7000);
+    crossClientMatter.clientId = 'different-client-id';
+    const crossClientRes = DraftDataResolver.resolve(
+      crossClientMatter,
+      { templateCode: 'CAT-143', fieldMappings: [] } as any,
+      { settlementVersionNumber: 23 }
+    );
+    assert.strictEqual(crossClientRes.isValid, false, 'Cross-client matter reference must be blocked');
+    assert.ok(
+      crossClientRes.missingFields.some(
+        (f) => f.reason === 'SOURCE_DATA_MISMATCH' && f.sourceEntity === 'Client'
+      ),
+      'Cross-client violation must emit Client SOURCE_DATA_MISMATCH'
+    );
+
+    const crossMatterLien: any = buildBasePiMatter(7000);
+    crossMatterLien.liens[0].matterId = 'unrelated-matter-id';
+    const crossLienRes = DraftDataResolver.resolve(
+      crossMatterLien,
+      { templateCode: 'CAT-143', fieldMappings: [] } as any,
+      { settlementVersionNumber: 23 }
+    );
+    assert.strictEqual(crossLienRes.isValid, false, 'Foreign lien matterId must be blocked');
+    console.log('6. Cross-client & cross-matter reference blocking PASSED.');
+
+    // ------------------------------------------------------------------
+    // 7. Verify Settlement Version Arithmetic Integrity Guard
+    // ------------------------------------------------------------------
+    const badMathMatter: any = buildBasePiMatter(7000);
+    badMathMatter.settlementDisbursements[0].versions[0].netClientRecovery = 65000; // Tampered net (should be 60000)
+    const badMathRes = DraftDataResolver.resolve(
+      badMathMatter,
+      { templateCode: 'CAT-143', fieldMappings: [] } as any,
+      { settlementVersionNumber: 23 }
+    );
+    assert.strictEqual(badMathRes.isValid, false, 'Tampered settlement arithmetic must be blocked');
+    assert.ok(
+      badMathRes.missingFields.some(
+        (f) => f.reason === 'SOURCE_DATA_MISMATCH' && f.sourceField === 'netClientRecovery'
+      ),
+      'Arithmetic imbalance must emit netClientRecovery SOURCE_DATA_MISMATCH'
+    );
+    console.log('7. Settlement arithmetic imbalance guard PASSED.');
+
+    // ------------------------------------------------------------------
+    // 8. Verify Multi-Page PDF Conversion Produces Zero Footer-Only Blank Pages
+    // ------------------------------------------------------------------
+    const longParagraphs = Array.from({ length: 75 }, (_, i) =>
+      `${i + 1}. Paragraph verifying multi-page legal instrument pagination and margin-safe footer rendering without creating orphaned footer-only pages.`
+    );
+    const longDocx = DraftEngine.buildDocxFromText('Multi-Page Pagination Verification', longParagraphs.join('\n'));
+    const longPdf = await DraftEngine.convertDocxToPdf(longDocx, 'MULTIPAGE-VERIFY', {
+      title: 'Multi-Page Pagination Verification',
+      draftCode: 'TEST-MULTI-01',
+      matterNumber: '26-PI-0101',
+      clientName: 'Johnathan Smith',
+    });
+    const longPdfInfo = await parsePdfDetails(longPdf);
+    assert.ok(longPdfInfo.total >= 2, `75-line document should span >= 2 pages (got ${longPdfInfo.total})`);
+    for (let idx = 0; idx < longPdfInfo.pages.length; idx++) {
+      const pText = longPdfInfo.pages[idx];
+      const bodyOnly = pText.replace(/CONFIDENTIAL LEGAL INSTRUMENT\s*[—-]\s*Page \d+ of \d+/g, '').trim();
+      assert.ok(bodyOnly.length > 20, `Multi-page PDF page ${idx + 1} is footer-only/empty: "${pText}"`);
+      assert.ok(
+        pText.includes(`Page ${idx + 1} of ${longPdfInfo.total}`),
+        `Multi-page PDF page ${idx + 1} missing footer "Page ${idx + 1} of ${longPdfInfo.total}"`
+      );
+    }
+    console.log(`8. Multi-page PDF regression check (${longPdfInfo.total} pages, 0 footer-only pages) PASSED.`);
+
     console.log('\n✓ ALL PI CLOSING STATEMENTS CORRECTION & ISOLATION TESTS PASSED.');
   } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    if (!explicitOutDir) {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   }
 }
 
