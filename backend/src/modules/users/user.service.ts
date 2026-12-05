@@ -481,29 +481,49 @@ export class UserService {
     });
     const matrix: Record<string, string[]> = {};
     for (const r of roles) {
-      matrix[r.name] = r.permissions.map((p) => p.permissionKey);
+      // Role.id is the canonical role key (super_admin, attorney, paralegal, billing, supervisor).
+      // Role.name is only a human-readable display label.
+      matrix[r.id] = r.permissions.map((p) => p.permissionKey);
     }
     return matrix;
   }
 
   /**
    * Atomically replaces the permission keys for a non-super_admin role in MySQL.
+   * Valid permission keys are the universe of keys granted to the immutable super_admin role.
    */
   static async updateRolePermissions(
     roleKey: string,
     permissionKeys: string[],
     adminContext: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<string[]> {
+    if (adminContext.userRole !== 'super_admin') {
+      throw AppError.forbidden('Only Super Admin can modify role permissions.', 'INSUFFICIENT_ROLE');
+    }
     if (roleKey === 'super_admin') {
       throw AppError.forbidden('Super Admin permissions are immutable and cannot be modified.', 'SUPER_ADMIN_IMMUTABLE');
     }
 
-    const role = await prisma.role.findFirst({ where: { name: roleKey } });
+    const role = await prisma.role.findUnique({ where: { id: roleKey } });
     if (!role) {
       throw AppError.notFound(`Role '${roleKey}' not found.`, 'ROLE_NOT_FOUND');
     }
 
     const uniqueKeys = Array.from(new Set((permissionKeys || []).map((k) => String(k).trim()).filter(Boolean)));
+
+    const universe = await prisma.rolePermission.findMany({
+      where: { roleId: 'super_admin' },
+      select: { permissionKey: true },
+    });
+    const validKeys = new Set(universe.map((p) => p.permissionKey));
+    const invalidKeys = uniqueKeys.filter((k) => !validKeys.has(k));
+    if (invalidKeys.length > 0) {
+      throw AppError.unprocessable(
+        `Unknown permission key(s): ${invalidKeys.join(', ')}`,
+        { invalidKeys },
+        'INVALID_PERMISSION_KEY'
+      );
+    }
 
     await prisma.$transaction(async (tx) => {
       await tx.rolePermission.deleteMany({ where: { roleId: role.id } });

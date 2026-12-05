@@ -110,25 +110,26 @@ export function ThreeWayReconciliation() {
   const loadUnclearedTransactions = (month = selectedMonth) => {
     setLoadingTransactions(true);
     setTransactionsError(null);
-    trustService
-      .getTransactions({ limit: 100, month })
-      .then((res) => {
+    Promise.all([
+      trustService.getTransactions({ limit: 100, month }),
+      reconciliationService.getClearance(month).catch((err) => {
+        console.warn('Could not load server-side clearance state:', err?.message);
+        return {};
+      }),
+    ])
+      .then(([res, clearance]) => {
         const raw = Array.isArray(res) ? res : (res?.transactions || res?.data || []);
         if (raw.length > 0) {
           setUnclearedItems(
-            raw.map((t) => {
-              const savedCleared = localStorage.getItem(`reconciliation_cleared_${month}_${t.id}`);
-              const isCleared = savedCleared !== null ? savedCleared === 'true' : false;
-              return {
-                id: t.id,
-                date: t.createdAt ? t.createdAt.split('T')[0] : '',
-                type: t.transactionType === 'DEPOSIT' ? 'Deposit in Transit' : 'Outstanding Draft',
-                description: t.purpose || t.sourceReference || 'Trust Transaction',
-                matterNumber: t.matterNumber || t.matter?.matterNumber || 'Matter Trust',
-                amount: t.transactionType === 'DEPOSIT' ? Number(t.amount) : -Number(t.amount),
-                cleared: isCleared,
-              };
-            })
+            raw.map((t) => ({
+              id: t.id,
+              date: t.createdAt ? t.createdAt.split('T')[0] : '',
+              type: t.transactionType === 'DEPOSIT' ? 'Deposit in Transit' : 'Outstanding Draft',
+              description: t.purpose || t.sourceReference || 'Trust Transaction',
+              matterNumber: t.matterNumber || t.matter?.matterNumber || 'Matter Trust',
+              amount: t.transactionType === 'DEPOSIT' ? Number(t.amount) : -Number(t.amount),
+              cleared: clearance[t.id] === true,
+            }))
           );
         } else {
           setUnclearedItems([]);
@@ -251,22 +252,20 @@ export function ThreeWayReconciliation() {
     }
   };
 
-  const handleToggleClear = (id) => {
-    setUnclearedItems((prev) =>
-      prev.map((item) => {
-        if (item.id === id) {
-          const nextCleared = !item.cleared;
-          try {
-            localStorage.setItem(`reconciliation_cleared_${selectedMonth}_${id}`, String(nextCleared));
-          } catch (e) {
-            console.warn('Could not persist clearance to localStorage', e);
-          }
-          return { ...item, cleared: nextCleared };
-        }
-        return item;
-      })
-    );
-    addToast('Transaction clearance state updated and persisted.', 'info');
+  const handleToggleClear = async (id) => {
+    const target = unclearedItems.find((item) => item.id === id);
+    if (!target) return;
+    const nextCleared = !target.cleared;
+    try {
+      // Server-side durable persistence is the source of truth; UI updates only after the API confirms.
+      await reconciliationService.setClearance(selectedMonth, id, nextCleared);
+      setUnclearedItems((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, cleared: nextCleared } : item))
+      );
+      addToast('Transaction clearance state saved to the server.', 'info');
+    } catch (err) {
+      addToast(err?.message || 'Could not save clearance state to the server.', 'error');
+    }
   };
 
   // Direct Formal 3-Way Reconciliation Compliance File Generator (Utah RPC 1.15)

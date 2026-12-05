@@ -238,7 +238,11 @@ export class DraftService {
     }
 
     // 3. Resolve Field Mappings
-    const resolved = DraftDataResolver.resolve(matter, version, input.customOverrides);
+    const resolved = DraftDataResolver.resolve(
+      matter,
+      { ...(version as any), templateCode: template.templateCode },
+      input.customOverrides
+    );
 
     // Build preview dictionary
     const preview: Record<string, any> = {};
@@ -357,7 +361,11 @@ export class DraftService {
     }
 
     // 3. Resolve Data & Validate Required Information
-    const resolved = DraftDataResolver.resolve(matter, version, input.customOverrides);
+    const resolved = DraftDataResolver.resolve(
+      matter,
+      { ...(version as any), templateCode: template.templateCode },
+      input.customOverrides
+    );
 
     if (!resolved.isValid && !input.allowIncomplete) {
       throw AppError.unprocessable(
@@ -802,7 +810,11 @@ export class DraftService {
     if (dbDraft.settlementVersionNumber !== null && dbDraft.settlementVersionNumber !== undefined) {
       versionOverrides.settlementVersionNumber = dbDraft.settlementVersionNumber;
     }
-    const resolved = DraftDataResolver.resolve(matter, dbDraft.templateVersion as any, versionOverrides);
+    const resolved = DraftDataResolver.resolve(
+      matter,
+      { ...(dbDraft.templateVersion as any), templateCode: draft.templateCode },
+      versionOverrides
+    );
     const regeneratedBuffer = DraftEngine.generateDocx(templateBuffer, resolved.resolvedData);
 
     const targetKey = dbDraft.docxStorageKey || `drafts/${dbDraft.matterId}/${dbDraft.draftCode}.docx`;

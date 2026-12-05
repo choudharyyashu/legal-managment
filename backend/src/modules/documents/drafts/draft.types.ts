@@ -2,7 +2,7 @@ export interface MissingFieldFlag {
   placeholderTag: string;
   sourceEntity: string;
   sourceField: string;
-  reason: 'MISSING_DATA' | 'INVALID_FORMAT' | 'NULL_VALUE';
+  reason: 'MISSING_DATA' | 'INVALID_FORMAT' | 'NULL_VALUE' | 'SOURCE_DATA_MISMATCH';
   description: string;
   isRequired?: boolean;
   sourceRecordType?: string;

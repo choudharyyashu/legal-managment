@@ -5,6 +5,8 @@ import { validateRequest } from '../../middleware/validate.js';
 import {
   liveReconciliationQuerySchema,
   submitReconciliationSchema,
+  clearanceQuerySchema,
+  setClearanceSchema,
   operatingReconciliationQuerySchema,
   saveOperatingDraftSchema,
   finalizeOperatingSchema,
@@ -36,6 +38,20 @@ reconciliationRouter.get(
   '/history',
   requireAnyPermission(['trust:view', 'reports:financial_view']),
   ReconciliationController.getHistory
+);
+
+reconciliationRouter.get(
+  '/clearance',
+  requireAnyPermission(['trust:view', 'reports:financial_view']),
+  validateRequest({ query: clearanceQuerySchema }),
+  ReconciliationController.getClearance
+);
+
+reconciliationRouter.put(
+  '/clearance',
+  requireAnyPermission(['trust:view', 'reports:financial_view']),
+  validateRequest({ body: setClearanceSchema }),
+  ReconciliationController.setClearance
 );
 
 // =========================================================================
