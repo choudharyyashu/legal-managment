@@ -20,6 +20,7 @@ export function OperatingAccount() {
 
   const [disbDesc, setDisbDesc] = useState('');
   const [disbAmount, setDisbAmount] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   // Load live operating account transactions from General Ledger
   const loadOperatingLedger = async () => {
@@ -99,9 +100,11 @@ export function OperatingAccount() {
 
   const handleCreateDisbursement = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     const amt = Number(disbAmount);
     if (!disbDesc.trim() || !Number.isFinite(amt) || amt <= 0) return;
 
+    setSubmitting(true);
     try {
       await ledgerService.createJournal({
         transactionDate: new Date().toISOString().split('T')[0],
@@ -127,7 +130,15 @@ export function OperatingAccount() {
       loadOperatingLedger();
     } catch (err) {
       console.error('Failed to post disbursement:', err);
-      addToast(err?.response?.data?.message || err?.message || 'Failed to post disbursement.', 'error');
+      addToast(
+        err?.response?.data?.error?.message ||
+          err?.response?.data?.message ||
+          err?.message ||
+          'Failed to post disbursement.',
+        'error'
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -285,8 +296,10 @@ export function OperatingAccount() {
             <Input
               label="Disbursement Amount ($)"
               type="number"
+              min="0.01"
+              step="0.01"
               value={disbAmount}
-              onChange={(e) => setDisbAmount(Number(e.target.value))}
+              onChange={(e) => setDisbAmount(e.target.value)}
               required
             />
           </div>
@@ -296,11 +309,11 @@ export function OperatingAccount() {
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
-            <Button size="sm" variant="outline" type="button" onClick={() => setIsDisbursementOpen(false)}>
+            <Button size="sm" variant="outline" type="button" disabled={submitting} onClick={() => setIsDisbursementOpen(false)}>
               Cancel
             </Button>
-            <Button size="sm" variant="primary" type="submit" icon={Plus}>
-              Confirm Disbursement
+            <Button size="sm" variant="primary" type="submit" icon={Plus} disabled={submitting}>
+              {submitting ? 'Posting...' : 'Confirm Disbursement'}
             </Button>
           </div>
         </form>

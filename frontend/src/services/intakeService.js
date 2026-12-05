@@ -27,8 +27,8 @@ export const intakeService = {
     return res?.data;
   },
 
-  async getConflictLogs(id) {
-    const res = await apiClient.get(`/intakes/${id}/conflict-logs`);
+  async getConflictLogs(id, params = {}) {
+    const res = await apiClient.get(`/intakes/${id}/conflict-logs`, params);
     return res?.data;
   },
 

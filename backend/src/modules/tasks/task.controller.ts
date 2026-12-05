@@ -46,7 +46,7 @@ export class TaskController {
         userId: req.user!.id,
         userRole: req.user!.role,
         ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
+        userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
       });
 
       res.status(201).json({
@@ -67,7 +67,7 @@ export class TaskController {
         userRole: req.user!.role,
         restrictToUserId,
         ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
+        userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
       });
 
       res.status(200).json({
@@ -88,7 +88,7 @@ export class TaskController {
         userRole: req.user!.role,
         restrictToUserId,
         ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
+        userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
       });
 
       res.status(200).json({
@@ -109,7 +109,7 @@ export class TaskController {
         userRole: req.user!.role,
         restrictToUserId,
         ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
+        userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
       });
 
       res.status(200).json({

@@ -256,9 +256,13 @@ export class RelatedPartyService {
       }
     };
 
+    const validTextTerms = terms.textTerms.filter((t) => t.trim().length >= 2);
+    const hasMatchableTerms =
+      validTextTerms.length > 0 || terms.emailTerms.length > 0 || terms.phoneDigits.length > 0;
+
     const orFiltersFor = (columns: string[], phoneCols: string[] = []) => {
       const or: Array<Record<string, unknown>> = [];
-      for (const t of [...terms.textTerms, ...terms.emailTerms]) {
+      for (const t of [...validTextTerms, ...terms.emailTerms]) {
         for (const col of columns) {
           or.push({ [col]: { contains: t } });
         }
@@ -272,361 +276,411 @@ export class RelatedPartyService {
       return or;
     };
 
-    // 1. Clients
-    const clientDelegate = (prisma as any).client;
-    if (clientDelegate?.findMany) {
-      try {
-        const clientOr = orFiltersFor(['name', 'email', 'primaryContact', 'notes'], ['phone']);
-        const clients = await clientDelegate.findMany({
-          where: {
-            ...(options.excludeClientId ? { id: { not: options.excludeClientId } } : {}),
-            ...(clientOr.length ? { OR: clientOr } : {}),
-          },
-          select: {
-            id: true,
-            clientNumber: true,
-            name: true,
-            email: true,
-            phone: true,
-            primaryContact: true,
-            status: true,
-            notes: true,
-          },
-          take: 500,
-        });
-        searchedCategories.push({ category: 'Clients', status: 'searched', scannedCount: clients.length });
-        for (const c of clients) {
-          if (options.excludeClientId && c.id === options.excludeClientId) continue;
-          const hit = matchFields(
-            [
-              { field: 'name', value: c.name },
-              { field: 'email', value: c.email },
-              { field: 'primaryContact', value: c.primaryContact },
-              { field: 'phone', value: c.phone, isPhone: true },
-              { field: 'notes', value: c.notes },
-            ],
-            terms
-          );
-          if (hit) {
-            addMatch({
-              entityType: 'Client',
-              recordId: c.id,
-              recordCode: c.clientNumber,
-              displayName: c.name,
-              roleOrType: `Existing Client (${c.status || 'Active'})`,
-              clientId: c.id,
-              ...hit,
-            });
-          }
-        }
-      } catch {
-        searchedCategories.push({ category: 'Clients', status: 'unavailable', scannedCount: 0 });
-      }
-    }
+    type CategoryScanResult = {
+      category?: ConflictCategoryStatus;
+      found: ConflictMatchEvidence[];
+    };
 
-    // 2. Matters
-    const matterDelegate = (prisma as any).matter;
-    if (matterDelegate?.findMany) {
-      try {
-        const matterOr = orFiltersFor(['title', 'description', 'matterNumber']);
-        const matters = await matterDelegate.findMany({
-          where: {
-            ...(options.excludeMatterId ? { id: { not: options.excludeMatterId } } : {}),
-            ...(matterOr.length ? { OR: matterOr } : {}),
-          },
-          select: {
-            id: true,
-            matterNumber: true,
-            title: true,
-            description: true,
-            clientId: true,
-            status: true,
-          },
-          take: 500,
-        });
-        searchedCategories.push({ category: 'Matters', status: 'searched', scannedCount: matters.length });
-        for (const m of matters) {
-          if (options.excludeMatterId && m.id === options.excludeMatterId) continue;
-          const hit = matchFields(
-            [
-              { field: 'title', value: m.title },
-              { field: 'description', value: m.description },
-            ],
-            terms
-          );
-          if (hit) {
-            addMatch({
-              entityType: 'Matter',
-              recordId: m.id,
-              recordCode: m.matterNumber,
-              displayName: m.title,
-              roleOrType: `Legal Matter (${m.status || 'Active'})`,
-              matterId: m.id,
-              clientId: m.clientId,
-              ...hit,
-            });
-          }
-        }
-      } catch {
-        searchedCategories.push({ category: 'Matters', status: 'unavailable', scannedCount: 0 });
+    const runCategoryScan = async (
+      category: string,
+      delegate: any,
+      queryFn: () => Promise<any[]>,
+      extractFn: (rows: any[]) => ConflictMatchEvidence[],
+      mapErrorStatus?: (err: unknown) => ConflictCategoryStatus['status']
+    ): Promise<CategoryScanResult> => {
+      if (!delegate?.findMany) {
+        return { found: [] };
       }
-    }
-
-    // 3. Intakes (former & prospective intakes, opposing parties)
-    const intakeDelegate = (prisma as any).intake;
-    if (intakeDelegate?.findMany) {
-      try {
-        const intakeOr = orFiltersFor(
-          ['prospectiveClient', 'contactPerson', 'email', 'adverseParties'],
-          ['phone']
-        );
-        const intakes = await intakeDelegate.findMany({
-          where: {
-            ...(options.excludeIntakeId ? { id: { not: options.excludeIntakeId } } : {}),
-            ...(intakeOr.length ? { OR: intakeOr } : {}),
-          },
-          select: {
-            id: true,
-            intakeNumber: true,
-            prospectiveClient: true,
-            contactPerson: true,
-            email: true,
-            phone: true,
-            adverseParties: true,
-            conflictStatus: true,
-          },
-          take: 500,
-        });
-        searchedCategories.push({ category: 'Intakes', status: 'searched', scannedCount: intakes.length });
-        for (const i of intakes) {
-          if (options.excludeIntakeId && i.id === options.excludeIntakeId) continue;
-          const hit = matchFields(
-            [
-              { field: 'prospectiveClient', value: i.prospectiveClient },
-              { field: 'adverseParties', value: i.adverseParties },
-              { field: 'contactPerson', value: i.contactPerson },
-              { field: 'email', value: i.email },
-              { field: 'phone', value: i.phone, isPhone: true },
-            ],
-            terms
-          );
-          if (hit) {
-            addMatch({
-              entityType: 'Intake',
-              recordId: i.id,
-              recordCode: i.intakeNumber,
-              displayName: i.prospectiveClient,
-              roleOrType: `Prospective / Prior Intake (${i.conflictStatus || 'Intake'})`,
-              intakeId: i.id,
-              ...hit,
-            });
-          }
-        }
-      } catch {
-        searchedCategories.push({ category: 'Intakes', status: 'unavailable', scannedCount: 0 });
+      if (!hasMatchableTerms) {
+        return {
+          category: { category, status: 'searched', scannedCount: 0 },
+          found: [],
+        };
       }
-    }
-
-    // 4. Related Parties (table may be pending migration on live DB)
-    const rpDelegate = (prisma as any).relatedParty;
-    if (rpDelegate?.findMany) {
       try {
-        const rpOr = orFiltersFor(
-          ['name', 'aliases', 'firmName', 'contactPerson', 'email'],
-          ['phone']
-        );
-        const relatedParties = await rpDelegate.findMany({
-          where: rpOr.length ? { OR: rpOr } : undefined,
-          select: {
-            id: true,
-            name: true,
-            aliases: true,
-            roleId: true,
-            roleLabel: true,
-            firmName: true,
-            contactPerson: true,
-            email: true,
-            phone: true,
-            matterId: true,
-            clientId: true,
-            intakeId: true,
-          },
-          take: 500,
-        });
-        searchedCategories.push({
-          category: 'RelatedParties',
-          status: 'searched',
-          scannedCount: relatedParties.length,
-        });
-        for (const rp of relatedParties) {
-          if (options.excludeIntakeId && rp.intakeId === options.excludeIntakeId) continue;
-          if (options.excludeMatterId && rp.matterId === options.excludeMatterId) continue;
-          const hit = matchFields(
-            [
-              { field: 'name', value: rp.name },
-              { field: 'aliases', value: rp.aliases },
-              { field: 'firmName', value: rp.firmName },
-              { field: 'contactPerson', value: rp.contactPerson },
-              { field: 'email', value: rp.email },
-              { field: 'phone', value: rp.phone, isPhone: true },
-            ],
-            terms
-          );
-          if (hit) {
-            addMatch({
-              entityType: 'RelatedParty',
-              recordId: rp.id,
-              displayName: rp.name,
-              roleOrType: `Related Party: ${rp.roleLabel || rp.roleId}`,
-              matterId: rp.matterId,
-              clientId: rp.clientId,
-              intakeId: rp.intakeId,
-              ...hit,
-            });
-          }
-        }
+        const rows = await queryFn();
+        return {
+          category: { category, status: 'searched', scannedCount: rows.length },
+          found: extractFn(rows),
+        };
       } catch (err) {
-        searchedCategories.push({
-          category: 'RelatedParties',
-          status: isMissingTableError(err, 'related_parties') ? 'skipped_unmigrated' : 'unavailable',
-          scannedCount: 0,
-        });
+        return {
+          category: {
+            category,
+            status: mapErrorStatus ? mapErrorStatus(err) : 'unavailable',
+            scannedCount: 0,
+          },
+          found: [],
+        };
       }
-    }
+    };
 
-    // 5. Personal Injury Incident Parties
+    const clientDelegate = (prisma as any).client;
+    const matterDelegate = (prisma as any).matter;
+    const intakeDelegate = (prisma as any).intake;
+    const rpDelegate = (prisma as any).relatedParty;
     const piPartyDelegate = (prisma as any).incidentParty;
-    if (piPartyDelegate?.findMany) {
-      try {
-        const piOr = orFiltersFor(['fullName', 'insuranceCarrier'], ['phone']);
-        const piParties = await piPartyDelegate.findMany({
-          where: piOr.length ? { OR: piOr } : undefined,
-          select: {
-            id: true,
-            fullName: true,
-            partyType: true,
-            phone: true,
-            insuranceCarrier: true,
-            incident: { select: { matterId: true } },
-          },
-          take: 500,
-        });
-        searchedCategories.push({
-          category: 'PIIncidentParties',
-          status: 'searched',
-          scannedCount: piParties.length,
-        });
-        for (const pip of piParties) {
-          if (options.excludeMatterId && pip.incident?.matterId === options.excludeMatterId) continue;
-          const hit = matchFields(
-            [
-              { field: 'fullName', value: pip.fullName },
-              { field: 'insuranceCarrier', value: pip.insuranceCarrier },
-              { field: 'phone', value: pip.phone, isPhone: true },
-            ],
-            terms
-          );
-          if (hit) {
-            addMatch({
-              entityType: 'PIIncidentParty',
-              recordId: pip.id,
-              displayName: pip.fullName,
-              roleOrType: `PI Incident Party (${pip.partyType})`,
-              matterId: pip.incident?.matterId || null,
-              ...hit,
-            });
-          }
-        }
-      } catch {
-        searchedCategories.push({ category: 'PIIncidentParties', status: 'unavailable', scannedCount: 0 });
-      }
-    }
-
-    // 6. Immigration Parties
     const immPartyDelegate = (prisma as any).immigrationParty;
-    if (immPartyDelegate?.findMany) {
-      try {
-        const immOr = orFiltersFor(['name', 'email'], ['phone']);
-        const immParties = await immPartyDelegate.findMany({
-          where: immOr.length ? { OR: immOr } : undefined,
-          select: {
-            id: true,
-            name: true,
-            relationshipRole: true,
-            email: true,
-            phone: true,
-            immigrationCase: { select: { matterId: true } },
-          },
-          take: 500,
-        });
-        searchedCategories.push({
-          category: 'ImmigrationParties',
-          status: 'searched',
-          scannedCount: immParties.length,
-        });
-        for (const imp of immParties) {
-          if (options.excludeMatterId && imp.immigrationCase?.matterId === options.excludeMatterId) continue;
-          const hit = matchFields(
-            [
-              { field: 'name', value: imp.name },
-              { field: 'email', value: imp.email },
-              { field: 'phone', value: imp.phone, isPhone: true },
-            ],
-            terms
-          );
-          if (hit) {
-            addMatch({
-              entityType: 'ImmigrationParty',
-              recordId: imp.id,
-              displayName: imp.name,
-              roleOrType: `Immigration Party (${imp.relationshipRole})`,
-              matterId: imp.immigrationCase?.matterId || null,
-              ...hit,
-            });
-          }
-        }
-      } catch {
-        searchedCategories.push({ category: 'ImmigrationParties', status: 'unavailable', scannedCount: 0 });
-      }
-    }
-
-    // 7. Bankruptcy Creditors
     const bkCredDelegate = (prisma as any).bankruptcyCreditor;
-    if (bkCredDelegate?.findMany) {
-      try {
-        const bkOr = orFiltersFor(['creditorName']);
-        const creditors = await bkCredDelegate.findMany({
-          where: bkOr.length ? { OR: bkOr } : undefined,
-          select: {
-            id: true,
-            creditorName: true,
-            claimType: true,
-            bankruptcyCase: { select: { matterId: true } },
-          },
-          take: 500,
-        });
-        searchedCategories.push({
-          category: 'BankruptcyCreditors',
-          status: 'searched',
-          scannedCount: creditors.length,
-        });
-        for (const cr of creditors) {
-          if (options.excludeMatterId && cr.bankruptcyCase?.matterId === options.excludeMatterId) continue;
-          const hit = matchFields([{ field: 'creditorName', value: cr.creditorName }], terms);
-          if (hit) {
-            addMatch({
-              entityType: 'BankruptcyCreditor',
-              recordId: cr.id,
-              displayName: cr.creditorName,
-              roleOrType: `Bankruptcy Creditor (${cr.claimType})`,
-              matterId: cr.bankruptcyCase?.matterId || null,
-              ...hit,
-            });
+
+    // Scan all 7 entity sources concurrently to avoid compounding network latency
+    const categoryResults = await Promise.all([
+      // 1. Clients
+      runCategoryScan(
+        'Clients',
+        clientDelegate,
+        () => {
+          const clientOr = orFiltersFor(['name', 'email', 'primaryContact', 'notes'], ['phone']);
+          return clientDelegate.findMany({
+            where: {
+              ...(options.excludeClientId ? { id: { not: options.excludeClientId } } : {}),
+              ...(clientOr.length ? { OR: clientOr } : {}),
+            },
+            select: {
+              id: true,
+              clientNumber: true,
+              name: true,
+              email: true,
+              phone: true,
+              primaryContact: true,
+              status: true,
+              notes: true,
+            },
+            take: 500,
+          });
+        },
+        (clients) => {
+          const found: ConflictMatchEvidence[] = [];
+          for (const c of clients) {
+            if (options.excludeClientId && c.id === options.excludeClientId) continue;
+            const hit = matchFields(
+              [
+                { field: 'name', value: c.name },
+                { field: 'email', value: c.email },
+                { field: 'primaryContact', value: c.primaryContact },
+                { field: 'phone', value: c.phone, isPhone: true },
+                { field: 'notes', value: c.notes },
+              ],
+              terms
+            );
+            if (hit) {
+              found.push({
+                entityType: 'Client',
+                recordId: c.id,
+                recordCode: c.clientNumber,
+                displayName: c.name,
+                roleOrType: `Existing Client (${c.status || 'Active'})`,
+                clientId: c.id,
+                ...hit,
+              });
+            }
           }
+          return found;
         }
-      } catch {
-        searchedCategories.push({ category: 'BankruptcyCreditors', status: 'unavailable', scannedCount: 0 });
-      }
+      ),
+
+      // 2. Matters
+      runCategoryScan(
+        'Matters',
+        matterDelegate,
+        () => {
+          const matterOr = orFiltersFor(['title', 'description', 'matterNumber']);
+          return matterDelegate.findMany({
+            where: {
+              ...(options.excludeMatterId ? { id: { not: options.excludeMatterId } } : {}),
+              ...(matterOr.length ? { OR: matterOr } : {}),
+            },
+            select: {
+              id: true,
+              matterNumber: true,
+              title: true,
+              description: true,
+              clientId: true,
+              status: true,
+            },
+            take: 500,
+          });
+        },
+        (matters) => {
+          const found: ConflictMatchEvidence[] = [];
+          for (const m of matters) {
+            if (options.excludeMatterId && m.id === options.excludeMatterId) continue;
+            const hit = matchFields(
+              [
+                { field: 'title', value: m.title },
+                { field: 'description', value: m.description },
+              ],
+              terms
+            );
+            if (hit) {
+              found.push({
+                entityType: 'Matter',
+                recordId: m.id,
+                recordCode: m.matterNumber,
+                displayName: m.title,
+                roleOrType: `Legal Matter (${m.status || 'Active'})`,
+                matterId: m.id,
+                clientId: m.clientId,
+                ...hit,
+              });
+            }
+          }
+          return found;
+        }
+      ),
+
+      // 3. Intakes (former & prospective intakes, opposing parties)
+      runCategoryScan(
+        'Intakes',
+        intakeDelegate,
+        () => {
+          const intakeOr = orFiltersFor(
+            ['prospectiveClient', 'contactPerson', 'email', 'adverseParties'],
+            ['phone']
+          );
+          return intakeDelegate.findMany({
+            where: {
+              ...(options.excludeIntakeId ? { id: { not: options.excludeIntakeId } } : {}),
+              ...(intakeOr.length ? { OR: intakeOr } : {}),
+            },
+            select: {
+              id: true,
+              intakeNumber: true,
+              prospectiveClient: true,
+              contactPerson: true,
+              email: true,
+              phone: true,
+              adverseParties: true,
+              conflictStatus: true,
+            },
+            take: 500,
+          });
+        },
+        (intakes) => {
+          const found: ConflictMatchEvidence[] = [];
+          for (const i of intakes) {
+            if (options.excludeIntakeId && i.id === options.excludeIntakeId) continue;
+            const hit = matchFields(
+              [
+                { field: 'prospectiveClient', value: i.prospectiveClient },
+                { field: 'adverseParties', value: i.adverseParties },
+                { field: 'contactPerson', value: i.contactPerson },
+                { field: 'email', value: i.email },
+                { field: 'phone', value: i.phone, isPhone: true },
+              ],
+              terms
+            );
+            if (hit) {
+              found.push({
+                entityType: 'Intake',
+                recordId: i.id,
+                recordCode: i.intakeNumber,
+                displayName: i.prospectiveClient,
+                roleOrType: `Prospective / Prior Intake (${i.conflictStatus || 'Intake'})`,
+                intakeId: i.id,
+                ...hit,
+              });
+            }
+          }
+          return found;
+        }
+      ),
+
+      // 4. Related Parties (table may be pending migration on live DB)
+      runCategoryScan(
+        'RelatedParties',
+        rpDelegate,
+        () => {
+          const rpOr = orFiltersFor(
+            ['name', 'aliases', 'firmName', 'contactPerson', 'email'],
+            ['phone']
+          );
+          return rpDelegate.findMany({
+            where: rpOr.length ? { OR: rpOr } : undefined,
+            select: {
+              id: true,
+              name: true,
+              aliases: true,
+              roleId: true,
+              roleLabel: true,
+              firmName: true,
+              contactPerson: true,
+              email: true,
+              phone: true,
+              matterId: true,
+              clientId: true,
+              intakeId: true,
+            },
+            take: 500,
+          });
+        },
+        (relatedParties) => {
+          const found: ConflictMatchEvidence[] = [];
+          for (const rp of relatedParties) {
+            if (options.excludeIntakeId && rp.intakeId === options.excludeIntakeId) continue;
+            if (options.excludeMatterId && rp.matterId === options.excludeMatterId) continue;
+            const hit = matchFields(
+              [
+                { field: 'name', value: rp.name },
+                { field: 'aliases', value: rp.aliases },
+                { field: 'firmName', value: rp.firmName },
+                { field: 'contactPerson', value: rp.contactPerson },
+                { field: 'email', value: rp.email },
+                { field: 'phone', value: rp.phone, isPhone: true },
+              ],
+              terms
+            );
+            if (hit) {
+              found.push({
+                entityType: 'RelatedParty',
+                recordId: rp.id,
+                displayName: rp.name,
+                roleOrType: `Related Party: ${rp.roleLabel || rp.roleId}`,
+                matterId: rp.matterId,
+                clientId: rp.clientId,
+                intakeId: rp.intakeId,
+                ...hit,
+              });
+            }
+          }
+          return found;
+        },
+        (err) => (isMissingTableError(err, 'related_parties') ? 'skipped_unmigrated' : 'unavailable')
+      ),
+
+      // 5. Personal Injury Incident Parties
+      runCategoryScan(
+        'PIIncidentParties',
+        piPartyDelegate,
+        () => {
+          const piOr = orFiltersFor(['fullName', 'insuranceCarrier'], ['phone']);
+          return piPartyDelegate.findMany({
+            where: piOr.length ? { OR: piOr } : undefined,
+            select: {
+              id: true,
+              fullName: true,
+              partyType: true,
+              phone: true,
+              insuranceCarrier: true,
+              incident: { select: { matterId: true } },
+            },
+            take: 500,
+          });
+        },
+        (piParties) => {
+          const found: ConflictMatchEvidence[] = [];
+          for (const pip of piParties) {
+            if (options.excludeMatterId && pip.incident?.matterId === options.excludeMatterId) continue;
+            const hit = matchFields(
+              [
+                { field: 'fullName', value: pip.fullName },
+                { field: 'insuranceCarrier', value: pip.insuranceCarrier },
+                { field: 'phone', value: pip.phone, isPhone: true },
+              ],
+              terms
+            );
+            if (hit) {
+              found.push({
+                entityType: 'PIIncidentParty',
+                recordId: pip.id,
+                displayName: pip.fullName,
+                roleOrType: `PI Incident Party (${pip.partyType})`,
+                matterId: pip.incident?.matterId || null,
+                ...hit,
+              });
+            }
+          }
+          return found;
+        }
+      ),
+
+      // 6. Immigration Parties
+      runCategoryScan(
+        'ImmigrationParties',
+        immPartyDelegate,
+        () => {
+          const immOr = orFiltersFor(['name', 'email'], ['phone']);
+          return immPartyDelegate.findMany({
+            where: immOr.length ? { OR: immOr } : undefined,
+            select: {
+              id: true,
+              name: true,
+              relationshipRole: true,
+              email: true,
+              phone: true,
+              immigrationCase: { select: { matterId: true } },
+            },
+            take: 500,
+          });
+        },
+        (immParties) => {
+          const found: ConflictMatchEvidence[] = [];
+          for (const imp of immParties) {
+            if (options.excludeMatterId && imp.immigrationCase?.matterId === options.excludeMatterId) continue;
+            const hit = matchFields(
+              [
+                { field: 'name', value: imp.name },
+                { field: 'email', value: imp.email },
+                { field: 'phone', value: imp.phone, isPhone: true },
+              ],
+              terms
+            );
+            if (hit) {
+              found.push({
+                entityType: 'ImmigrationParty',
+                recordId: imp.id,
+                displayName: imp.name,
+                roleOrType: `Immigration Party (${imp.relationshipRole})`,
+                matterId: imp.immigrationCase?.matterId || null,
+                ...hit,
+              });
+            }
+          }
+          return found;
+        }
+      ),
+
+      // 7. Bankruptcy Creditors
+      runCategoryScan(
+        'BankruptcyCreditors',
+        bkCredDelegate,
+        () => {
+          const bkOr = orFiltersFor(['creditorName']);
+          return bkCredDelegate.findMany({
+            where: bkOr.length ? { OR: bkOr } : undefined,
+            select: {
+              id: true,
+              creditorName: true,
+              claimType: true,
+              bankruptcyCase: { select: { matterId: true } },
+            },
+            take: 500,
+          });
+        },
+        (creditors) => {
+          const found: ConflictMatchEvidence[] = [];
+          for (const cr of creditors) {
+            if (options.excludeMatterId && cr.bankruptcyCase?.matterId === options.excludeMatterId) continue;
+            const hit = matchFields([{ field: 'creditorName', value: cr.creditorName }], terms);
+            if (hit) {
+              found.push({
+                entityType: 'BankruptcyCreditor',
+                recordId: cr.id,
+                displayName: cr.creditorName,
+                roleOrType: `Bankruptcy Creditor (${cr.claimType})`,
+                matterId: cr.bankruptcyCase?.matterId || null,
+                ...hit,
+              });
+            }
+          }
+          return found;
+        }
+      ),
+    ]);
+
+    for (const res of categoryResults) {
+      if (res.category) searchedCategories.push(res.category);
+      for (const m of res.found) addMatch(m);
     }
 
     return {

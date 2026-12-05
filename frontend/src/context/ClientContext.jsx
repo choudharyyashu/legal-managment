@@ -150,7 +150,14 @@ export function ClientProvider({ children }) {
       notes: notes || `Utah RPC 1.7 Conflict review completed by ${reviewerName || 'Counsel'}.`,
     };
     const result = await intakeService.clearConflict(id, payload);
-    await refreshIntakes();
+    if (result?.intake) {
+      const normalized = normalizeIntake(result.intake);
+      setIntakes((prev) =>
+        prev.map((i) => (i.id === id || i.intakeNumber === id || i.id === normalized.id ? normalized : i))
+      );
+    } else {
+      await refreshIntakes();
+    }
     return result;
   };
 

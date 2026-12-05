@@ -8,6 +8,8 @@ import assert from 'assert';
 import { prisma } from '../config/database.js';
 import { TaskController } from '../modules/tasks/task.controller.js';
 import { TaskService } from '../modules/tasks/task.service.js';
+import { LedgerService } from '../modules/ledger/ledger.service.js';
+import { errorHandler } from '../middleware/errorHandler.js';
 
 async function runTests() {
   console.log('================================================================');
@@ -101,7 +103,7 @@ async function runTests() {
           return this;
         },
       };
-      await fn(req, res, (err: any) => {
+      await fn({ get: () => 'test-agent', ...req }, res, (err: any) => {
         nextErr = err;
       });
       return { status, body, nextErr };
@@ -159,6 +161,87 @@ async function runTests() {
     assert.strictEqual(allowedView.status, 200);
     assert.strictEqual(allowedView.body.data.task.assignedToUserId, 'usr-paralegal');
     console.log('4. Assigned user own-task retrieval & delegation continuity PASSED.');
+
+    // 5. Verify LedgerService.executePostJournal uses 1 batched chartOfAccount.findMany & retries P2002,
+    //    and errorHandler sanitizes P2028/expired transaction errors without leaking local paths
+    let findManyCalls = 0;
+    let createCalls = 0;
+    const mockTx: any = {
+      chartOfAccount: {
+        findMany: async ({ where }: any) => {
+          findManyCalls++;
+          return where.accountNumber.in.map((n: number) => ({ accountNumber: n }));
+        },
+      },
+      generalLedgerJournal: {
+        findFirst: async () => ({ journalNumber: 'GLJ-26-00012' }),
+        create: async ({ data }: any) => {
+          createCalls++;
+          if (createCalls === 1) {
+            const dupErr: any = new Error('Unique constraint failed');
+            dupErr.code = 'P2002';
+            throw dupErr;
+          }
+          return {
+            id: 'glj-new',
+            ...data,
+            createdByUser: { id: 'usr-admin', name: 'Superadmin' },
+            entries: data.entries.create.map((e: any, idx: number) => ({
+              id: `gle-${idx}`,
+              ...e,
+              account: { accountName: e.accountNumber === 1010 ? 'Operating Cash' : 'Operating Expense' },
+              matter: null,
+            })),
+          };
+        },
+      },
+    };
+
+    const posted = await LedgerService.executePostJournal(
+      {
+        transactionDate: '2026-12-05',
+        memo: 'Vendor Check Test',
+        entries: [
+          { accountNumber: 5000, debit: 1100, credit: 0 },
+          { accountNumber: 1010, debit: 0, credit: 1100 },
+        ],
+      },
+      { userId: 'usr-admin', userRole: 'super_admin' },
+      mockTx
+    );
+    assert.strictEqual(findManyCalls, 1, 'Must validate Chart of Accounts in 1 batched findMany query');
+    assert.strictEqual(createCalls, 2, 'Must retry cleanly on P2002 journalNumber collision');
+    assert.strictEqual(posted.journalNumber, 'GLJ-26-00014', 'Retry attempt=1 increments sequence cleanly');
+
+    let errStatus = 0;
+    let errPayload: any = null;
+    const txTimeoutErr: any = new Error(
+      'Invalid `tx.generalLedgerJournal.create()` invocation in C:\\Users\\abc\\secret\\ledger.service.ts:308:51 Transaction already closed: A query cannot be executed on an expired transaction.'
+    );
+    txTimeoutErr.code = 'P2028';
+    errorHandler(
+      txTimeoutErr,
+      { method: 'POST', originalUrl: '/api/v1/ledger/journals', ip: '127.0.0.1' } as any,
+      {
+        status(c: number) {
+          errStatus = c;
+          return this;
+        },
+        json(p: any) {
+          errPayload = p;
+          return this;
+        },
+      } as any,
+      (() => {}) as any
+    );
+    assert.strictEqual(errStatus, 503);
+    assert.strictEqual(errPayload?.error?.code, 'DATABASE_TRANSACTION_TIMEOUT');
+    assert.strictEqual(
+      JSON.stringify(errPayload).includes('C:\\Users'),
+      false,
+      'Sanitized error response must never leak local file paths'
+    );
+    console.log('5. Ledger batched CoA check, P2002 retry & sanitized P2028 timeout handling PASSED.');
 
     console.log('\n✓ ALL TASK DELEGATION & RBAC ISOLATION TESTS PASSED!');
   } finally {

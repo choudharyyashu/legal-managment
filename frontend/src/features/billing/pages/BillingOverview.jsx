@@ -26,6 +26,7 @@ import {
 } from 'recharts';
 import { useTime } from '../../../context/TimeContext';
 import { useMatters } from '../../../context/MatterContext';
+import { usePermissions } from '../../../hooks/usePermissions';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { StatCard } from '../../../components/shared/StatCard';
 import { Button } from '../../../components/ui/Button';
@@ -35,6 +36,10 @@ export function BillingOverview() {
   const navigate = useNavigate();
   const { timeEntries, expenses, invoices, payments } = useTime();
   const { matters } = useMatters();
+  const { hasPermission } = usePermissions();
+  const canViewInvoices = hasPermission('invoices:view');
+  const canViewCosmoLex = hasPermission('cosmolex:view');
+  const canApproveTime = hasPermission('time:approve');
 
   const totalBillableHours = timeEntries.filter(t => t.isBillable).reduce((sum, t) => sum + (t.hours || 0), 0);
   const approvedHours = timeEntries.filter(t => t.status === 'Approved' || t.status === 'Exported').reduce((sum, t) => sum + (t.hours || 0), 0);
@@ -130,22 +135,26 @@ export function BillingOverview() {
         breadcrumbs={[{ label: 'Billing & Accounting', to: '/billing' }, { label: 'Overview' }]}
         actions={
           <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              icon={Database}
-              onClick={() => navigate('/billing/cosmolex')}
-            >
-              CosmoLex Export Bridge
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              icon={CreditCard}
-              onClick={() => navigate('/billing/invoices')}
-            >
-              Generate Invoices
-            </Button>
+            {canViewCosmoLex && (
+              <Button
+                variant="outline"
+                size="sm"
+                icon={Database}
+                onClick={() => navigate('/billing/cosmolex')}
+              >
+                CosmoLex Export Bridge
+              </Button>
+            )}
+            {canViewInvoices && (
+              <Button
+                variant="primary"
+                size="sm"
+                icon={CreditCard}
+                onClick={() => navigate('/billing/invoices')}
+              >
+                Generate Invoices
+              </Button>
+            )}
           </div>
         }
       />
@@ -176,7 +185,7 @@ export function BillingOverview() {
           value={formatHours(pendingHours)}
           subtitle="Awaiting partner signoff"
           icon={TrendingUp}
-          onClick={() => navigate('/time/approvals')}
+          onClick={canApproveTime ? () => navigate('/time/approvals') : undefined}
         />
 
         <StatCard
@@ -184,7 +193,7 @@ export function BillingOverview() {
           value={formatCurrency(totalInvoiced)}
           subtitle={`Collected: ${formatCurrency(totalCollected)}`}
           icon={FileText}
-          onClick={() => navigate('/billing/invoices')}
+          onClick={canViewInvoices ? () => navigate('/billing/invoices') : undefined}
         />
 
         <StatCard
@@ -192,7 +201,7 @@ export function BillingOverview() {
           value={formatCurrency(outstandingInvoices)}
           subtitle="Outstanding client balance"
           icon={DollarSign}
-          onClick={() => navigate('/billing/invoices')}
+          onClick={canViewInvoices ? () => navigate('/billing/invoices') : undefined}
         />
       </div>
 

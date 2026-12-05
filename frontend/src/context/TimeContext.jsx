@@ -308,7 +308,7 @@ export function TimeProvider({ children }) {
         invoiceId,
         amount: Number(paymentAmount) || 0,
         paymentMethod: method || 'Check',
-        destinationAccount: 'Operating Account (1000)',
+        destinationAccount: method === 'Trust Transfer' ? 'Trust Account (1020)' : 'Operating Account (1010)',
         transactionReference: reference || undefined,
         receivedDate: new Date().toISOString().split('T')[0],
       };
