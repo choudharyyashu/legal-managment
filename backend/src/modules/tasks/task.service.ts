@@ -61,16 +61,31 @@ export class TaskService {
     const skip = (page - 1) * limit;
 
     const where: any = {};
+    const andFilters: any[] = [];
     if (query.matterId) where.matterId = query.matterId;
-    if (query.assignedToUserId) where.assignedToUserId = query.assignedToUserId;
+    if (query.restrictToUserId) {
+      andFilters.push({
+        OR: [
+          { assignedToUserId: query.restrictToUserId },
+          { createdByUserId: query.restrictToUserId },
+        ],
+      });
+    } else if (query.assignedToUserId) {
+      where.assignedToUserId = query.assignedToUserId;
+    }
     if (query.status) where.status = query.status;
     if (query.priority) where.priority = query.priority;
     if (query.search) {
-      where.OR = [
-        { title: { contains: query.search } },
-        { taskCode: { contains: query.search } },
-        { description: { contains: query.search } },
-      ];
+      andFilters.push({
+        OR: [
+          { title: { contains: query.search } },
+          { taskCode: { contains: query.search } },
+          { description: { contains: query.search } },
+        ],
+      });
+    }
+    if (andFilters.length > 0) {
+      where.AND = andFilters;
     }
 
     const [total, records] = await Promise.all([
@@ -99,7 +114,7 @@ export class TaskService {
     };
   }
 
-  static async getTaskByIdOrCode(idOrCode: string): Promise<TaskResponse> {
+  static async getTaskByIdOrCode(idOrCode: string, restrictToUserId?: string): Promise<TaskResponse> {
     const task = await prisma.task.findFirst({
       where: {
         OR: [{ id: idOrCode }, { taskCode: idOrCode }],
@@ -113,6 +128,16 @@ export class TaskService {
 
     if (!task) {
       throw AppError.notFound(`Task '${idOrCode}' not found.`, 'TASK_NOT_FOUND');
+    }
+    if (
+      restrictToUserId &&
+      task.assignedToUserId !== restrictToUserId &&
+      task.createdByUserId !== restrictToUserId
+    ) {
+      throw AppError.forbidden(
+        'You do not have permission to access or modify another staff member\'s task.',
+        'TASK_ACCESS_DENIED'
+      );
     }
     return this.formatResponse(task);
   }
@@ -238,9 +263,9 @@ export class TaskService {
   static async updateTask(
     id: string,
     input: UpdateTaskInput,
-    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+    context: { userId: string; userRole: string; restrictToUserId?: string; ipAddress?: string; userAgent?: string }
   ): Promise<TaskResponse> {
-    const existing = await this.getTaskByIdOrCode(id);
+    const existing = await this.getTaskByIdOrCode(id, context.restrictToUserId);
 
     const data: any = { ...input };
     if (input.assignedToUserId) {
@@ -296,9 +321,9 @@ export class TaskService {
   static async updateStatus(
     id: string,
     input: UpdateTaskStatusInput,
-    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+    context: { userId: string; userRole: string; restrictToUserId?: string; ipAddress?: string; userAgent?: string }
   ): Promise<TaskResponse> {
-    const existing = await this.getTaskByIdOrCode(id);
+    const existing = await this.getTaskByIdOrCode(id, context.restrictToUserId);
 
     const completedAt = input.status === 'Completed' ? new Date() : null;
 
@@ -331,9 +356,9 @@ export class TaskService {
 
   static async deleteTask(
     id: string,
-    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+    context: { userId: string; userRole: string; restrictToUserId?: string; ipAddress?: string; userAgent?: string }
   ): Promise<void> {
-    const existing = await this.getTaskByIdOrCode(id);
+    const existing = await this.getTaskByIdOrCode(id, context.restrictToUserId);
 
     await prisma.task.delete({ where: { id: existing.id } });
 

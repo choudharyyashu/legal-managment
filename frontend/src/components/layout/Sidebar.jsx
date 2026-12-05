@@ -51,7 +51,7 @@ export function Sidebar({ collapsed, setCollapsed }) {
   const { tasks } = useTasks();
 
   const pendingApprovalsCount = timeEntries.filter(t => t.status === 'Submitted').length;
-  const urgentTasksCount = tasks.filter(t => t.priority === 'Urgent' && t.status !== 'Completed').length;
+  const urgentTasksCount = tasks.filter(t => (t.priority === 'Critical' || t.priority === 'Urgent') && t.status !== 'Completed').length;
 
   // Track expanded menu state in sidebar
   const [expandedMenus, setExpandedMenus] = useState({

@@ -3,9 +3,20 @@ import { TaskService } from './task.service.js';
 import { AuthenticatedRequest } from '../auth/auth.types.js';
 
 export class TaskController {
+  private static hasTeamScope(user: AuthenticatedRequest['user']): boolean {
+    if (!user) return false;
+    if (user.role === 'super_admin') return true;
+    const perms = Array.isArray(user.permissions) ? user.permissions : [];
+    return perms.includes('tasks:view_team');
+  }
+
   static async getTasks(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = await TaskService.getTasks(req.query as any);
+      const restrictToUserId = TaskController.hasTeamScope(req.user) ? undefined : req.user!.id;
+      const result = await TaskService.getTasks({
+        ...(req.query as any),
+        restrictToUserId,
+      });
       res.status(200).json({
         success: true,
         data: result.tasks,
@@ -18,7 +29,8 @@ export class TaskController {
 
   static async getTaskById(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const task = await TaskService.getTaskByIdOrCode(req.params.id);
+      const restrictToUserId = TaskController.hasTeamScope(req.user) ? undefined : req.user!.id;
+      const task = await TaskService.getTaskByIdOrCode(req.params.id, restrictToUserId);
       res.status(200).json({
         success: true,
         data: { task },
@@ -49,9 +61,11 @@ export class TaskController {
 
   static async updateTask(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
+      const restrictToUserId = TaskController.hasTeamScope(req.user) ? undefined : req.user!.id;
       const task = await TaskService.updateTask(req.params.id, req.body, {
         userId: req.user!.id,
         userRole: req.user!.role,
+        restrictToUserId,
         ipAddress: req.ip,
         userAgent: req.get('user-agent'),
       });
@@ -68,9 +82,11 @@ export class TaskController {
 
   static async updateStatus(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
+      const restrictToUserId = TaskController.hasTeamScope(req.user) ? undefined : req.user!.id;
       const task = await TaskService.updateStatus(req.params.id, req.body, {
         userId: req.user!.id,
         userRole: req.user!.role,
+        restrictToUserId,
         ipAddress: req.ip,
         userAgent: req.get('user-agent'),
       });
@@ -87,9 +103,11 @@ export class TaskController {
 
   static async deleteTask(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
+      const restrictToUserId = TaskController.hasTeamScope(req.user) ? undefined : req.user!.id;
       await TaskService.deleteTask(req.params.id, {
         userId: req.user!.id,
         userRole: req.user!.role,
+        restrictToUserId,
         ipAddress: req.ip,
         userAgent: req.get('user-agent'),
       });

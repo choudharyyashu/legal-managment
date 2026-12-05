@@ -28,6 +28,7 @@ export interface TaskListQuery {
   limit?: number;
   matterId?: string;
   assignedToUserId?: string;
+  restrictToUserId?: string;
   status?: string;
   priority?: string;
   dueBefore?: string;

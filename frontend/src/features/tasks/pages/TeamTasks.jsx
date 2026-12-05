@@ -3,6 +3,7 @@ import { Users, Plus, Search, Filter, CheckSquare, Calendar, UserCheck, RotateCc
 import { useTasks } from '../../../context/TaskContext';
 import { useMatters } from '../../../context/MatterContext';
 import { useAuth } from '../../../hooks/useAuth';
+import { usePermissions } from '../../../hooks/usePermissions';
 import { useToast } from '../../../components/ui/Toast';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { DataTable } from '../../../components/ui/DataTable';
@@ -17,10 +18,13 @@ import { DatePicker } from '../../../components/ui/DatePicker';
 import { formatDate } from '../../../utils/formatDate';
 
 export function TeamTasks() {
-  const { tasks, addTask, updateTaskStatus, updateTask } = useTasks();
+  const { tasks, addTask, updateTaskStatus, updateTask, refreshTasks } = useTasks();
   const { matters, refreshMatters } = useMatters();
   const { allUsers, currentUser } = useAuth();
+  const { hasPermission } = usePermissions();
   const { addToast } = useToast();
+  const canCreateTask = hasPermission('tasks:create');
+  const canEditTask = hasPermission('tasks:edit');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [assigneeFilter, setAssigneeFilter] = useState('');
@@ -37,6 +41,10 @@ export function TeamTasks() {
   const [description, setDescription] = useState('');
 
   useEffect(() => {
+    refreshTasks?.();
+  }, [refreshTasks]);
+
+  useEffect(() => {
     if (matters.length === 0 && refreshMatters) {
       refreshMatters();
     }
@@ -48,13 +56,20 @@ export function TeamTasks() {
     }
   }, [matters, matterId]);
 
+  useEffect(() => {
+    if (!assignedToId && allUsers.length > 0) {
+      setAssignedToId(allUsers[0].id);
+    }
+  }, [allUsers, assignedToId]);
+
   const filteredTasks = useMemo(() => {
+    const q = searchQuery.toLowerCase();
     return tasks.filter(t => {
       const matchesSearch =
-        searchQuery === '' ||
-        t.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        t.assignedToName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        t.matterTitle.toLowerCase().includes(searchQuery.toLowerCase());
+        q === '' ||
+        (t.title || '').toLowerCase().includes(q) ||
+        (t.assignedToName || '').toLowerCase().includes(q) ||
+        (t.matterTitle || t.matterName || '').toLowerCase().includes(q);
 
       const matchesAssignee = assigneeFilter === '' || t.assignedToId === assigneeFilter;
       const matchesPriority = priorityFilter === '' || t.priority === priorityFilter;
@@ -64,8 +79,12 @@ export function TeamTasks() {
     });
   }, [tasks, searchQuery, assigneeFilter, priorityFilter, statusFilter]);
 
-  const handleCreateTask = (e) => {
+  const handleCreateTask = async (e) => {
     e.preventDefault();
+    if (!canCreateTask) {
+      addToast('You do not have permission to assign team tasks.', 'error');
+      return;
+    }
     if (!title.trim() || !matterId || !assignedToId) {
       addToast('Please complete all required fields.', 'error');
       return;
@@ -74,26 +93,30 @@ export function TeamTasks() {
     const matter = matters.find(m => m.id === matterId);
     const assignee = allUsers.find(u => u.id === assignedToId);
 
-    addTask({
-      title,
-      matterId,
-      matterTitle: matter?.title || 'Matter',
-      clientId: matter?.clientId || 'CLI-1001',
-      clientName: matter?.clientName || 'Client',
-      assignedToId,
-      assignedToName: assignee?.name || 'Staff',
-      createdById: currentUser.id,
-      createdByName: currentUser.name,
-      dueDate,
-      priority,
-      description,
-      status: 'Not Started',
-    });
+    try {
+      await addTask({
+        title,
+        matterId,
+        matterTitle: matter?.title || 'Matter',
+        clientId: matter?.clientId || 'CLI-1001',
+        clientName: matter?.clientName || 'Client',
+        assignedToId,
+        assignedToName: assignee?.name || 'Staff',
+        createdById: currentUser.id,
+        createdByName: currentUser.name,
+        dueDate,
+        priority,
+        description,
+        status: 'Not Started',
+      });
 
-    addToast(`Delegated task "${title}" to ${assignee?.name}.`, 'success');
-    setIsDelegateModalOpen(false);
-    setTitle('');
-    setDescription('');
+      addToast(`Delegated task "${title}" to ${assignee?.name}.`, 'success');
+      setIsDelegateModalOpen(false);
+      setTitle('');
+      setDescription('');
+    } catch (err) {
+      addToast(err?.message || 'Failed to assign team task.', 'error');
+    }
   };
 
   const columns = [
@@ -141,16 +164,23 @@ export function TeamTasks() {
       render: (val, row) => (
         <select
           value={row.status}
-          onChange={(e) => {
-            updateTaskStatus(row.id, e.target.value);
-            addToast(`Updated status for ${row.title}`, 'info');
+          disabled={!canEditTask}
+          onChange={async (e) => {
+            const nextStatus = e.target.value;
+            try {
+              await updateTaskStatus(row.id, nextStatus);
+              addToast(`Updated status for ${row.title}`, 'info');
+            } catch (err) {
+              addToast(err?.message || 'Failed to update task status.', 'error');
+            }
           }}
-          className="text-xs py-1 px-1.5 rounded border border-[#D9D6CF] bg-white text-[#06244B] cursor-pointer"
+          className={`text-xs py-1 px-1.5 rounded border border-[#D9D6CF] bg-white text-[#06244B] ${canEditTask ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'}`}
         >
           <option value="Not Started">Not Started</option>
           <option value="In Progress">In Progress</option>
-          <option value="Waiting">Waiting</option>
+          <option value="Waiting on Client">Waiting on Client</option>
           <option value="Completed">Completed</option>
+          <option value="Deferred">Deferred</option>
         </select>
       ),
     },
@@ -163,14 +193,16 @@ export function TeamTasks() {
         subtitle="Cross-practice task assignments, paralegal support tracking, and supervisor oversight."
         breadcrumbs={[{ label: 'Tasks & Activities', to: '/tasks' }, { label: 'Team Tasks' }]}
         actions={
-          <Button
-            variant="primary"
-            size="sm"
-            icon={Plus}
-            onClick={() => setIsDelegateModalOpen(true)}
-          >
-            Assign Team Task
-          </Button>
+          canCreateTask ? (
+            <Button
+              variant="primary"
+              size="sm"
+              icon={Plus}
+              onClick={() => setIsDelegateModalOpen(true)}
+            >
+              Assign Team Task
+            </Button>
+          ) : null
         }
       />
 
@@ -214,8 +246,9 @@ export function TeamTasks() {
             <option value="">Status: All</option>
             <option value="Not Started">Not Started</option>
             <option value="In Progress">In Progress</option>
-            <option value="Waiting">Waiting</option>
+            <option value="Waiting on Client">Waiting on Client</option>
             <option value="Completed">Completed</option>
+            <option value="Deferred">Deferred</option>
           </select>
 
           <select
@@ -224,7 +257,7 @@ export function TeamTasks() {
             className="px-3 py-2 text-xs border border-[#D0D5DD] rounded-lg bg-[#F9FAFB] text-[#344054] focus:outline-none focus:ring-2 focus:ring-[#06244B] cursor-pointer"
           >
             <option value="">Priority: All</option>
-            <option value="Urgent">Urgent</option>
+            <option value="Critical">Critical (Urgent)</option>
             <option value="High">High</option>
             <option value="Medium">Medium</option>
             <option value="Low">Low</option>
@@ -310,7 +343,7 @@ export function TeamTasks() {
                 value={priority}
                 onChange={(e) => setPriority(e.target.value)}
                 options={[
-                  { value: 'Urgent', label: 'Urgent' },
+                  { value: 'Critical', label: 'Critical (Urgent)' },
                   { value: 'High', label: 'High' },
                   { value: 'Medium', label: 'Medium' },
                   { value: 'Low', label: 'Low' },

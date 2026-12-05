@@ -47,6 +47,9 @@ export function AuthProvider({ children }) {
         if (isMounted && user) {
           setCurrentUser(user);
           setIsAuthenticated(true);
+          if (Array.isArray(user.permissions)) {
+            setRolePermissions((prev) => ({ ...prev, [user.role]: user.permissions }));
+          }
           await refreshUsers(user.role);
           if (user.role === 'super_admin' || (Array.isArray(user.permissions) && user.permissions.includes('roles:view'))) {
             try {
@@ -103,8 +106,20 @@ export function AuthProvider({ children }) {
       if (data?.user) {
         setCurrentUser(data.user);
         setIsAuthenticated(true);
-        // Sync full users roster in background without blocking immediate login redirect
+        if (Array.isArray(data.user.permissions)) {
+          setRolePermissions((prev) => ({ ...prev, [data.user.role]: data.user.permissions }));
+        }
+        // Sync full users roster and roles in background without blocking immediate login redirect
         refreshUsers(data.user.role);
+        if (data.user.role === 'super_admin' || (Array.isArray(data.user.permissions) && data.user.permissions.includes('roles:view'))) {
+          userService.getRoles()
+            .then((dbRoles) => {
+              if (dbRoles && Object.keys(dbRoles).length > 0) {
+                setRolePermissions((prev) => ({ ...prev, ...dbRoles }));
+              }
+            })
+            .catch(() => {});
+        }
         return {
           success: true,
           user: data.user,
