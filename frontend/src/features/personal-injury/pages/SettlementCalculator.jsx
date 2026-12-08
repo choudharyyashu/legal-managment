@@ -13,6 +13,7 @@ import {
   TrendingUp,
   Scale,
   Save,
+  ShieldCheck,
 } from 'lucide-react';
 import { PINavigationHeader } from '../components/PINavigationHeader';
 import { ClosingStatementModal } from '../components/ClosingStatementModal';
@@ -55,7 +56,10 @@ export function SettlementCalculator() {
 
   const [isClosingModalOpen, setIsClosingModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isExecuting, setIsExecuting] = useState(false);
   const [activeSettlementVersionNumber, setActiveSettlementVersionNumber] = useState(null);
+  const [activeSettlementVersionId, setActiveSettlementVersionId] = useState(null);
+  const [executedRecord, setExecutedRecord] = useState(null);
 
   // Sync activeCaseId when global activeMatter changes
   useEffect(() => {
@@ -159,6 +163,8 @@ export function SettlementCalculator() {
 
         if (latestVersion) {
           setActiveSettlementVersionNumber(latestVersion.versionNumber ?? null);
+          setActiveSettlementVersionId(latestVersion.id ?? null);
+          setExecutedRecord(latestVersion.executionRecord || null);
           const savedGross = Number(latestVersion.grossSettlementAmount ?? 0);
           const savedPct = Number(latestVersion.contingencyFeePercentage ?? signedFee);
           const savedFee = Number(latestVersion.calculatedAttorneyFee ?? 0);
@@ -210,18 +216,52 @@ export function SettlementCalculator() {
   const attorneySharePercentage = numericGross > 0 ? (contingencyFeeAmount / numericGross) * 100 : 0;
   const costsLiensPercentage = numericGross > 0 ? ((totalCaseExpenses + totalMedicalLiens + totalOtherDeductions) / numericGross) * 100 : 0;
 
-  // Add new expense handler
-  const handleAddExpense = (e) => {
+  // Add new expense handler (persists to Billing DB when a specific matter is selected)
+  const handleAddExpense = async (e) => {
     e.preventDefault();
-    if (!newExpenseDesc || !newExpenseAmt) return;
-    setCaseExpenses(prev => [...prev, { description: newExpenseDesc.trim(), label: newExpenseDesc.trim(), amount: Number(newExpenseAmt) }]);
+    if (!newExpenseDesc || !newExpenseAmt || Number(newExpenseAmt) <= 0) return;
+    const desc = newExpenseDesc.trim();
+    const amt = Number(newExpenseAmt);
+    if (activeCaseId && activeCaseId !== 'ALL') {
+      try {
+        const created = await expenseService.createExpense({
+          matterId: activeCaseId,
+          date: new Date().toISOString().split('T')[0],
+          category: desc,
+          amount: amt,
+          vendorName: desc,
+          isBillable: true,
+        });
+        const label = created?.vendorName ? `${created.category || desc}: ${created.vendorName}` : desc;
+        setCaseExpenses((prev) => [
+          ...prev,
+          { id: created?.id, description: label, label, category: created?.category || desc, vendor: created?.vendorName || desc, amount: Number(created?.amount ?? amt), status: created?.status || 'Unbilled' },
+        ]);
+        setNewExpenseDesc('');
+        setNewExpenseAmt('');
+        addToast('Case expense saved to Billing and added to settlement.', 'success');
+      } catch (err) {
+        addToast(err?.response?.data?.message || err?.message || 'Failed to save expense to Billing.', 'error');
+      }
+      return;
+    }
+    setCaseExpenses((prev) => [...prev, { description: desc, label: desc, amount: amt }]);
     setNewExpenseDesc('');
     setNewExpenseAmt('');
-    addToast('Case expense item added to ledger.', 'success');
+    addToast('Case expense added to modeling calculator.', 'success');
   };
 
-  const handleRemoveExpense = (index) => {
-    setCaseExpenses(prev => prev.filter((_, i) => i !== index));
+  const handleRemoveExpense = async (index) => {
+    const target = caseExpenses[index];
+    if (target?.id && !String(target.id).startsWith('saved-') && activeCaseId && activeCaseId !== 'ALL') {
+      try {
+        await expenseService.deleteExpense(target.id);
+      } catch (err) {
+        addToast(err?.response?.data?.message || err?.message || 'Could not delete billed expense from Billing.', 'error');
+        return;
+      }
+    }
+    setCaseExpenses((prev) => prev.filter((_, i) => i !== index));
   };
 
   // Add new other deduction handler
@@ -280,8 +320,13 @@ export function SettlementCalculator() {
           notes: feeRateOption === 'exact' ? 'Fee Basis: 1/3 (Exact)' : `Fee Basis: ${feeRateDisplay}`,
         });
         const savedVersionNum = saved?.currentVersionNumber ?? saved?.versions?.[0]?.versionNumber ?? null;
+        const savedVersionObj = saved?.versions?.find((v) => v.versionNumber === savedVersionNum) || saved?.versions?.[0] || null;
         if (savedVersionNum !== null) {
           setActiveSettlementVersionNumber(savedVersionNum);
+        }
+        if (savedVersionObj?.id) {
+          setActiveSettlementVersionId(savedVersionObj.id);
+          setExecutedRecord(savedVersionObj.executionRecord || null);
         }
         addToast('Settlement disbursement calculation saved to database.', 'success');
       } else {
@@ -291,6 +336,28 @@ export function SettlementCalculator() {
       addToast(err?.response?.data?.message || err?.message || 'Error saving settlement', 'error');
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleExecuteSettlement = async () => {
+    if (isExecuting) return;
+    if (!activeCaseId || activeCaseId === 'ALL' || !activeSettlementVersionId) {
+      addToast('Save the settlement calculation to a specific matter before executing trust disbursements.', 'warning');
+      return;
+    }
+    setIsExecuting(true);
+    try {
+      const result = await piService.executeSettlement(activeCaseId, activeSettlementVersionId);
+      setExecutedRecord(result?.execution || { id: 'executed', totalDisbursed: result?.totalDisbursed });
+      if (result?.idempotent) {
+        addToast('Settlement was already executed to IOLTA Trust (no duplicate transactions posted).', 'info');
+      } else {
+        addToast(`Settlement executed atomically to IOLTA Trust (${formatCurrency(result?.totalDisbursed ?? numericGross)} disbursed).`, 'success');
+      }
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || 'Failed to execute settlement to trust.', 'error');
+    } finally {
+      setIsExecuting(false);
     }
   };
 
@@ -313,6 +380,18 @@ export function SettlementCalculator() {
             >
               {isSaving ? 'Saving...' : 'Save to Database'}
             </Button>
+            {activeSettlementVersionId && (
+              <Button
+                size="sm"
+                variant="outline"
+                icon={ShieldCheck}
+                onClick={handleExecuteSettlement}
+                disabled={isExecuting || Boolean(executedRecord)}
+                className={executedRecord ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : ''}
+              >
+                {executedRecord ? 'Executed to Trust' : (isExecuting ? 'Executing...' : 'Execute to Trust')}
+              </Button>
+            )}
             <Button
               size="sm"
               variant="primary"

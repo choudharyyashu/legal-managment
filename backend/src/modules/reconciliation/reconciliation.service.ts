@@ -36,18 +36,41 @@ export class ReconciliationService {
   }
 
   static async calculateLiveStatus(query: LiveReconciliationQuery): Promise<ReconciliationStatusResponse> {
-    // 1. Calculate sum of all active client trust sub-ledgers (Pillar 3)
-    const subLedgers = await prisma.trustSubLedger.findMany({ select: { balance: true } });
-    const clientSubledgersTotalBalance = subLedgers.reduce((sum, l) => sum + Number(l.balance), 0);
+    let cutoffDate: Date | null = null;
+    if (query.reconciliationMonth && /^\d{4}-\d{2}$/.test(query.reconciliationMonth)) {
+      const [year, month] = query.reconciliationMonth.split('-').map(Number);
+      cutoffDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
+    }
+
+    // 1. Calculate sum of all active client trust sub-ledgers as of cutoffDate (Pillar 3)
+    const subLedgers = await prisma.trustSubLedger.findMany({ select: { id: true, balance: true } });
+    let clientSubledgersTotalBalance = 0;
+
+    if (cutoffDate && typeof (prisma.trustTransaction as any)?.findMany === 'function') {
+      const historicalTx = await prisma.trustTransaction.findMany({
+        where: { createdAt: { lte: cutoffDate } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { trustSubLedgerId: true, runningBalance: true },
+      });
+      if (historicalTx && historicalTx.length > 0) {
+        const latestByLedger = new Map<string, number>();
+        for (const t of historicalTx) {
+          latestByLedger.set(t.trustSubLedgerId, Number(t.runningBalance));
+        }
+        clientSubledgersTotalBalance = Array.from(latestByLedger.values()).reduce((sum, b) => sum + b, 0);
+      } else {
+        clientSubledgersTotalBalance = subLedgers.reduce((sum, l) => sum + Number(l.balance), 0);
+      }
+    } else {
+      clientSubledgersTotalBalance = subLedgers.reduce((sum, l) => sum + Number(l.balance), 0);
+    }
 
     // 2. Calculate GL Trust Liability Balance from Pillar 2 control accounts (Account 2100 Client Trust Liability, or Account 1020 IOLTA Trust Bank)
     //    We deliberately DO NOT query Operating Account 1010 to prevent commingling or operating expense contamination.
     //    We deliberately DO NOT fall back to clientSubledgersTotalBalance when GL entries are absent.
     //    An empty GL is a data-availability problem, not a balanced state.
     const glWhere: any = { accountNumber: { in: [2100, 1020] } };
-    if (query.reconciliationMonth && /^\d{4}-\d{2}$/.test(query.reconciliationMonth)) {
-      const [year, month] = query.reconciliationMonth.split('-').map(Number);
-      const cutoffDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
+    if (cutoffDate) {
       glWhere.journal = { transactionDate: { lte: cutoffDate } };
     }
 
@@ -110,6 +133,20 @@ export class ReconciliationService {
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<ReconciliationRecordResponse> {
     const liveStatus = await this.calculateLiveStatus(input);
+
+    if (!liveStatus.glDataAvailable) {
+      throw AppError.badRequest(
+        'Cannot certify three-way trust reconciliation without General Ledger entries for Accounts 2100/1020 in this period.',
+        'RECONCILIATION_GL_DATA_MISSING'
+      );
+    }
+
+    if (!liveStatus.isBalanced) {
+      throw AppError.badRequest(
+        `Cannot certify unbalanced three-way trust reconciliation (variance $${liveStatus.reconciliationVariance.toFixed(2)}). Reconcile all three pillars before submitting.`,
+        'RECONCILIATION_UNBALANCED'
+      );
+    }
 
     const record = await prisma.threeWayReconciliation.upsert({
       where: { reconciliationMonth: input.reconciliationMonth },

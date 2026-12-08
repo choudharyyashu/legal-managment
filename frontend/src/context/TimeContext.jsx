@@ -53,8 +53,8 @@ export function TimeProvider({ children }) {
     matterTitle: e.matter?.title || e.matterTitle || e.matterName || 'Matter',
     clientName: e.matter?.client?.name || e.clientName || 'Client',
     category: e.category || 'Other',
-    description: e.vendorName || e.description || '',
-    vendorName: e.vendorName || 'Vendor',
+    description: e.vendorName ? `${e.category || 'Expense'} — ${e.vendorName}` : (e.description || e.category || ''),
+    vendorName: e.vendorName || '',
     date: e.date ? new Date(e.date).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
     isBillable: e.isBillable !== false,
     status: e.status || 'Unbilled',
@@ -150,6 +150,7 @@ export function TimeProvider({ children }) {
   useEffect(() => {
     if (isAuthenticated) {
       refreshTimeEntries();
+      refreshExpenses();
       refreshReviewSlots();
       if (canViewInvoices) {
         refreshInvoices();
@@ -162,7 +163,7 @@ export function TimeProvider({ children }) {
       setPayments([]);
       setReviewSlots([]);
     }
-  }, [isAuthenticated, canViewInvoices, refreshTimeEntries, refreshReviewSlots, refreshInvoices, refreshPayments]);
+  }, [isAuthenticated, canViewInvoices, refreshTimeEntries, refreshExpenses, refreshReviewSlots, refreshInvoices, refreshPayments]);
 
   const markSlotReviewed = async (slotId, dateStr) => {
     // Optimistic UI update
@@ -232,9 +233,9 @@ export function TimeProvider({ children }) {
       const payload = {
         matterId: expenseData.matterId,
         date: expenseData.date || new Date().toISOString().split('T')[0],
-        category: expenseData.category || 'Court Filing Fee',
+        category: expenseData.category || 'Court Filing Fees',
         amount: Number(expenseData.amount) || 0,
-        vendorName: expenseData.vendorName || expenseData.description || undefined,
+        vendorName: (expenseData.vendorName || expenseData.description || '').trim() || undefined,
         isBillable: expenseData.isBillable !== false,
       };
 
@@ -245,6 +246,25 @@ export function TimeProvider({ children }) {
     } catch (err) {
       throw err;
     }
+  };
+
+  const updateExpense = async (id, expenseData) => {
+    const payload = {
+      ...(expenseData.date ? { date: expenseData.date } : {}),
+      ...(expenseData.category ? { category: expenseData.category } : {}),
+      ...(expenseData.amount !== undefined ? { amount: Number(expenseData.amount) } : {}),
+      ...(expenseData.vendorName !== undefined ? { vendorName: expenseData.vendorName.trim() } : {}),
+      ...(expenseData.isBillable !== undefined ? { isBillable: expenseData.isBillable } : {}),
+    };
+    const updated = await expenseService.updateExpense(id, payload);
+    const normalized = normalizeExpense(updated);
+    setExpenses((prev) => prev.map((e) => (e.id === id ? normalized : e)));
+    return normalized;
+  };
+
+  const deleteExpense = async (id) => {
+    await expenseService.deleteExpense(id);
+    setExpenses((prev) => prev.filter((e) => e.id !== id));
   };
 
   const addInvoice = async (invoiceData) => {
@@ -374,6 +394,8 @@ export function TimeProvider({ children }) {
         rejectTimeEntry,
         expenses,
         addExpense,
+        updateExpense,
+        deleteExpense,
         invoices,
         addInvoice,
         payments,

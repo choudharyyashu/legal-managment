@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   DollarSign,
   Plus,
@@ -23,6 +24,7 @@ import { matchesPracticeArea } from '../../../data/practiceAreas';
 import { piService } from '../../../services/piService';
 
 export function LienRegister() {
+  const navigate = useNavigate();
   const { addToast } = useToast();
   const { matters, activeMatter, setActiveMatter } = useMatters();
   const cases = React.useMemo(() => {
@@ -246,14 +248,24 @@ export function LienRegister() {
         title="Healthcare Lien Register & Statutory Reductions"
         subtitle="Manage Medicare (CMS BCRC super-liens), Utah Medicaid statutory subrogation, ERISA self-funded private health plans, hospital liens (UCA § 38-7-1), and common fund fee reductions."
         actions={
-          <Button
-            size="sm"
-            variant="primary"
-            icon={Plus}
-            onClick={openAddModal}
-          >
-            Register New Lien
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              icon={FileText}
+              onClick={() => navigate('/personal-injury/settlements')}
+            >
+              Closing Statement
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={Plus}
+              onClick={openAddModal}
+            >
+              Register New Lien
+            </Button>
+          </div>
         }
       />
 

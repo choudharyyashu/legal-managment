@@ -23,6 +23,7 @@ export function ClosingStatementModal({
   const { hasPermission } = usePermissions();
   const [draftsByCode, setDraftsByCode] = useState({ 'CAT-143': null, 'CAT-150': null });
   const [busyAction, setBusyAction] = useState(null);
+  const [modalError, setModalError] = useState('');
 
   const canApproveDocuments = Boolean(
     currentUser?.role === 'super_admin' ||
@@ -47,8 +48,7 @@ export function ClosingStatementModal({
         const forCode = list.filter((d) => (d.templateCode || d.template?.templateCode) === code);
         if (resolvedSelectedVersion !== null && resolvedSelectedVersion !== undefined) {
           const exact = forCode.find((d) => Number(d.settlementVersionNumber) === Number(resolvedSelectedVersion));
-          if (exact) return exact;
-          return forCode.find((d) => d.settlementVersionNumber == null) || null;
+          return exact || null;
         }
         return forCode[0] || null;
       };
@@ -71,14 +71,15 @@ export function ClosingStatementModal({
       return;
     }
     setBusyAction(`gen-${templateCode}`);
+    setModalError('');
     try {
       const label = templateCode === 'CAT-143' ? 'Settlement Disbursement Statement' : 'PI Closing Letter & Final Recovery Summary';
       const resolvedVersionNum = settlementVersionNumber ?? model?.settlementVersionNumber ?? null;
       const createdRes = await documentService.generateDraft({
         templateId: templateCode,
         matterId,
-        allowIncomplete: true,
-        title: `${label} (${templateCode}) - ${matterNumber || model.matterTitle || 'PI Matter'}`,
+        allowIncomplete: false,
+        title: `${label} (${templateCode}) - ${matterNumber || model.matterTitle || 'PI Matter'}${resolvedVersionNum ? ` (v${resolvedVersionNum})` : ''}`,
         ...(resolvedVersionNum !== null && resolvedVersionNum !== undefined
           ? { customOverrides: { settlementVersionNumber: resolvedVersionNum } }
           : {}),
@@ -90,7 +91,9 @@ export function ClosingStatementModal({
       await loadClosingDrafts();
       addToast(`${templateCode} DOCX and PDF generated successfully.`, 'success');
     } catch (err) {
-      addToast(err?.message || `Failed to generate ${templateCode}.`, 'error');
+      const msg = err?.response?.data?.message || err?.message || `Failed to generate ${templateCode}.`;
+      setModalError(msg);
+      addToast(msg, 'error');
     } finally {
       setBusyAction(null);
     }
@@ -307,9 +310,19 @@ export function ClosingStatementModal({
         {/* CAT-143 & CAT-150 Document Automation Actions */}
         {matterId && (
           <div className="bg-slate-50 border border-[#D9D6CF] rounded-lg p-3 space-y-2.5">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#06244B]">
-              Official Word (DOCX) &amp; PDF Deliverables (CAT-143 / CAT-150)
+            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#06244B]">
+              <span>Official Word (DOCX) &amp; PDF Deliverables (CAT-143 / CAT-150)</span>
+              {resolvedSelectedVersion !== null && resolvedSelectedVersion !== undefined && (
+                <span className="bg-[#06244B] text-white px-2 py-0.5 rounded text-[10px]">
+                  Settlement Version v{resolvedSelectedVersion}
+                </span>
+              )}
             </div>
+            {modalError && (
+              <div className="p-2.5 rounded border border-rose-300 bg-rose-50 text-xs text-rose-800">
+                {modalError}
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {['CAT-143', 'CAT-150'].map((code) => {
                 const draft = draftsByCode[code];

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   CheckCircle2,
   XCircle,
@@ -18,6 +19,7 @@ import { useToast } from '../../../components/ui/Toast';
 import { useAuth } from '../../../hooks/useAuth';
 
 export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
+  const navigate = useNavigate();
   const { addToast } = useToast();
   const { currentUser } = useAuth();
 
@@ -511,6 +513,7 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
                         <th className="py-2 px-3">Missing Field Tag</th>
                         <th className="py-2 px-3">Entity</th>
                         <th className="py-2 px-3">Remedy</th>
+                        <th className="py-2 px-3 text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EAECF0]">
@@ -522,6 +525,37 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
                           <td className="py-2 px-3 text-slate-600">{flag.sourceEntity || 'Matter'}</td>
                           <td className="py-2 px-3 text-slate-500 text-[11px]">
                             {flag.suggestedTaskTitle || flag.description || 'Update matter record'}
+                          </td>
+                          <td className="py-2 px-3 text-right whitespace-nowrap space-x-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const target = flag.navigationUrl || '/personal-injury/insurance';
+                                onClose?.();
+                                navigate(target);
+                              }}
+                              className="px-2 py-1 rounded border border-[#06244B]/30 text-[11px] font-semibold text-[#06244B] hover:bg-slate-100"
+                            >
+                              Complete Record
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await documentService.createFollowUpTask({
+                                    draftId: draft.id,
+                                    sourceEntity: flag.sourceEntity || 'Insurance',
+                                    sourceField: flag.sourceField || 'insuredName',
+                                  });
+                                  addToast('Follow-up task created for missing field.', 'success');
+                                } catch (err) {
+                                  addToast(err?.message || 'Could not create follow-up task.', 'error');
+                                }
+                              }}
+                              className="px-2 py-1 rounded border border-amber-300 text-[11px] font-semibold text-amber-800 hover:bg-amber-50"
+                            >
+                              Follow-up Task
+                            </button>
                           </td>
                         </tr>
                       ))}
