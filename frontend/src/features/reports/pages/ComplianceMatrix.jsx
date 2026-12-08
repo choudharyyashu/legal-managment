@@ -79,7 +79,7 @@ export const COMPLIANCE_REQUIREMENTS_DATA = [
     routeLabel: '/billing/reconciliation & /billing/settlements',
     techDetails: 'Full 3-way reconciliation matrix balancing Adjusted Bank Balance, General Ledger, and Individual Client Sub-ledgers with zero variance; uncleared item matcher; printable Utah RPC 1.15 Audit Certificate; contingency recovery calculator itemizing gross recovery, legal fee %, costs, and medical liens.',
     citations: 'Utah RPC 1.15(a)-(d) (Trust Accounting) • Utah RPC 1.5(c) (Contingency Settlement Statements)',
-    cosmolexStrategy: '100% replacement of CosmoLex. Legacy /billing/cosmolex route permanently redirected to native 3-way tool. Zero external accounting software required.',
+    cosmolexStrategy: 'Independent internal ledger and three-way reconciliation operate with zero CosmoLex dependency; CosmoLex remains the firm\'s external System of Record until Dusten approves a reconciled transition.',
     testSteps: 'Go to Billing > Three-Way Reconciliation > Review $0 variance cards and click "Generate Audit Certificate". Then check Billing > Settlement Calculator.'
   },
   {

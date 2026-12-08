@@ -55,10 +55,16 @@ import { documentService } from '../../../services/documentService';
 import { matterService } from '../../../services/matterService';
 import { calendarService } from '../../../services/calendarService';
 import { communicationService } from '../../../services/communicationService';
+import { trustService } from '../../../services/trustService';
+import { piService } from '../../../services/piService';
+import { expenseService } from '../../../services/expenseService';
+import { calculateSettlement } from '../../../utils/settlementCalculations';
 import { StageProgressBar } from '../components/StageProgressBar';
 import { RelatedPartiesTab } from '../components/RelatedPartiesTab';
 import { RelativeDeadlineCalculator } from '../../calendar/components/RelativeDeadlineCalculator';
 import { DocumentRequestModal } from '../components/DocumentRequestModal';
+import { ClosingStatementModal } from '../../personal-injury/components/ClosingStatementModal';
+import { DraftReviewModal } from '../../documents/components/DraftReviewModal';
 
 const buildRelatedCases = (matter, allMatters = []) => {
   if (!matter || !Array.isArray(allMatters) || !matter.clientId) return [];
@@ -153,6 +159,23 @@ export function MatterDetails() {
   const [matterDocuments, setMatterDocuments] = useState([]);
   const [matterDrafts, setMatterDrafts] = useState([]);
   const [matterComms, setMatterComms] = useState([]);
+  const [matterTrustLedger, setMatterTrustLedger] = useState(null);
+  const [matterTrustTransactions, setMatterTrustTransactions] = useState([]);
+  const [isMatterClosingOpen, setIsMatterClosingOpen] = useState(false);
+  const [matterClosingModel, setMatterClosingModel] = useState(null);
+  const [matterSettlementVersion, setMatterSettlementVersion] = useState(null);
+  const [reviewingDraft, setReviewingDraft] = useState(null);
+
+  const reloadMatterDrafts = async () => {
+    if (!matter?.id) return;
+    try {
+      const res = await documentService.getDrafts({ matterId: matter.id });
+      const rows = Array.isArray(res) ? res : (res?.drafts || res?.data || []);
+      setMatterDrafts(rows);
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -182,9 +205,23 @@ export function MatterDetails() {
         .catch(() => {
           if (isMounted) setMatterComms([]);
         });
+
+      Promise.all([
+        trustService.getLedgers({ matterId: matter.id }).catch(() => ({ ledgers: [] })),
+        trustService.getTransactions({ matterId: matter.id }).catch(() => ({ transactions: [] })),
+      ]).then(([ledgerRes, txRes]) => {
+        if (!isMounted) return;
+        const ledgers = ledgerRes?.ledgers || [];
+        setMatterTrustLedger(ledgers[0] || null);
+        const txs = Array.isArray(txRes) ? txRes : (txRes?.transactions || []);
+        setMatterTrustTransactions(txs);
+      });
     } else {
       setMatterDocuments([]);
+      setMatterDrafts([]);
       setMatterComms([]);
+      setMatterTrustLedger(null);
+      setMatterTrustTransactions([]);
     }
     return () => { isMounted = false; };
   }, [matter?.id]);
@@ -282,12 +319,80 @@ export function MatterDetails() {
   const totalLoggedHours = matterTimeEntries.reduce((sum, e) => sum + (e.hours || 0), 0);
   const totalLoggedAmount = matterTimeEntries.reduce((sum, e) => sum + (e.amount || 0), 0);
 
+  const isPIMatter = Boolean(
+    matter?.practiceArea?.code === 'PI' ||
+    matter?.practiceAreaName?.toLowerCase().includes('personal injury') ||
+    matter?.matterNumber?.toUpperCase().includes('-PI-')
+  );
+
+  const handleOpenClosingFromMatter = async () => {
+    if (!matter?.id) return;
+    try {
+      const [settlements, dbLiens, expRes] = await Promise.all([
+        piService.getSettlements(matter.id).catch(() => []),
+        piService.getLiens(matter.id).catch(() => []),
+        expenseService.getExpenses({ matterId: matter.id }).catch(() => ({ expenses: [] })),
+      ]);
+      const latestVer = Array.isArray(settlements) ? settlements[0]?.versions?.[0] : null;
+      const rawExpenses = expRes?.expenses || expRes?.data || (Array.isArray(expRes) ? expRes : []);
+      const caseExpenses = rawExpenses
+        .filter((e) => !['DRAFT', 'VOID', 'VOIDED', 'REJECTED', 'DELETED'].includes(String(e?.status || '').toUpperCase()))
+        .map((e) => ({
+          id: e.id,
+          description: e.vendorName ? `${e.category || 'Expense'}: ${e.vendorName}` : (e.category || 'Case Expense'),
+          amount: Number(e.amount || 0),
+        }));
+      const rawLiens = Array.isArray(dbLiens) ? dbLiens : (dbLiens?.data || []);
+      const medicalLiens = rawLiens
+        .filter((l) => !['REJECTED', 'DISPUTED', 'VOID', 'UNAPPROVED', 'EXCLUDED'].includes(String(l?.status || '').toUpperCase()))
+        .map((l) => ({
+          id: l.id,
+          holder: l.lienholderName || l.provider?.providerName || 'Medical Provider',
+          negotiatedAmount: Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0),
+          amount: Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0),
+        }));
+
+      const calc = calculateSettlement({
+        grossRecovery: Number(latestVer?.grossSettlementAmount ?? matter.budget ?? 0),
+        feeRate: Number(latestVer?.contingencyFeePercentage ?? matter.contingencyPercentage ?? 33.33),
+        feeRateOption: latestVer?.notes?.includes('1/3 (Exact)') ? 'exact' : 'standard',
+        caseExpenses: caseExpenses.length > 0 ? caseExpenses : (Number(latestVer?.totalLitigationCosts ?? 0) > 0 ? [{ description: 'Saved Litigation Costs', amount: Number(latestVer.totalLitigationCosts) }] : []),
+        medicalLiens: medicalLiens.length > 0 ? medicalLiens : (Number(latestVer?.totalMedicalLiens ?? 0) > 0 ? [{ holder: 'Approved Medical Liens', amount: Number(latestVer.totalMedicalLiens), negotiatedAmount: Number(latestVer.totalMedicalLiens) }] : []),
+        otherDeductions: Number(latestVer?.otherDeductions ?? 0) > 0 ? [{ description: 'Other Deductions', amount: Number(latestVer.otherDeductions) }] : [],
+      });
+
+      setMatterSettlementVersion(latestVer?.versionNumber ?? null);
+      setMatterClosingModel({
+        matterTitle: matter.title,
+        clientName: matter.clientName || 'Client',
+        attorneyName: matter.responsibleAttorneyName || 'Managing Attorney',
+        grossRecovery: calc.numericGross,
+        contingencyFeePercentage: calc.feePercentageForStorage,
+        feeRateLabel: calc.feeRateDisplay,
+        contingencyFeeAmount: calc.contingencyFeeAmount,
+        caseExpenses: calc.caseExpenses,
+        totalCaseExpenses: calc.totalCaseExpenses,
+        medicalLiens: calc.medicalLiens,
+        totalMedicalLiens: calc.totalMedicalLiens,
+        otherDeductions: calc.otherDeductions,
+        totalOtherDeductions: calc.totalOtherDeductions,
+        netClientProceeds: calc.netClientProceeds,
+        settlementVersionNumber: latestVer?.versionNumber ?? null,
+        statementDate: new Date().toISOString().split('T')[0],
+      });
+      setIsMatterClosingOpen(true);
+    } catch (err) {
+      addToast(err?.message || 'Unable to load matter settlement figures.', 'error');
+    }
+  };
+
   const tabs = [
     { id: 'overview', label: 'Matter Overview', icon: Briefcase },
     { id: 'related-parties', label: 'Related Parties & Adversaries', icon: Users },
     { id: 'tasks', label: 'Tasks & Deadlines', count: matterTasks.length, icon: CheckSquare },
-    { id: 'documents', label: 'Pleadings & Documents', count: matterDocuments.length, icon: FileText },
+    { id: 'documents', label: 'Pleadings & Documents', count: matterDocuments.length + matterDrafts.length, icon: FileText },
     { id: 'time', label: 'Time & Expenses', count: matterTimeEntries.length, icon: Clock },
+    { id: 'trust', label: 'IOLTA Trust Ledger', count: matterTrustTransactions.length, icon: Landmark },
     { id: 'comms', label: 'Communications', icon: MessageSquare },
     { id: 'notes', label: 'Work Product & Notes', icon: Scale },
   ];
@@ -736,6 +841,18 @@ export function MatterDetails() {
             Doc Requests
           </Button>
 
+          {isPIMatter && (
+            <Button
+              variant="outline"
+              size="sm"
+              icon={DollarSign}
+              onClick={handleOpenClosingFromMatter}
+              className="text-[#06244B] border-[#06244B]/40"
+            >
+              Closing Statement
+            </Button>
+          )}
+
           <Button
             variant="primary"
             size="sm"
@@ -756,7 +873,9 @@ export function MatterDetails() {
           <div>
             <span className="text-[#667085] block font-medium">Billing Model:</span>
             <span className="text-sm font-semibold text-[#06244B]">
-              {matter.billingType} {matter.hourlyRate ? `($${matter.hourlyRate}/hr)` : ''}
+              {matter.billingType}
+              {matter.billingType === 'Hourly' && matter.hourlyRate ? ` ($${matter.hourlyRate}/hr)` : ''}
+              {matter.billingType === 'Contingency' && matter.contingencyPercentage ? ` (${Number(matter.contingencyPercentage).toFixed(2)}%)` : ''}
             </span>
           </div>
           <div>
@@ -1508,37 +1627,61 @@ export function MatterDetails() {
                   No automated drafts generated for this matter yet.
                 </div>
               ) : (
-                matterDrafts.map((d) => (
-                  <div key={d.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded bg-[#F5F0E5] text-[#06244B]">
-                        <FileText className="w-5 h-5 text-[#A4432B]" />
+                matterDrafts.map((d) => {
+                  const missingCount = Array.isArray(d.missingFieldsFlags)
+                    ? d.missingFieldsFlags.filter((f) => f && !['REJECTION_NOTICE', 'TRANSMISSION_EVIDENCE', 'STALE_SOURCE_NOTICE'].includes(f.type)).length
+                    : 0;
+                  return (
+                    <div key={d.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="p-2 rounded bg-[#F5F0E5] text-[#06244B]">
+                          <FileText className="w-5 h-5 text-[#A4432B]" />
+                        </div>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-semibold text-[#06244B]">{d.title}</p>
+                            {missingCount > 0 && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+                                {missingCount} Missing Field(s)
+                              </span>
+                            )}
+                            {d.isStale && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-800">
+                                Stale — Regenerate
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-[#667085] mt-0.5">
+                            {d.draftCode} • {d.templateCode || 'Template'} • Status: <strong>{d.status}</strong>
+                          </p>
+                        </div>
                       </div>
-                      <div>
-                        <p className="text-sm font-semibold text-[#06244B]">{d.title}</p>
-                        <p className="text-xs text-[#667085] mt-0.5">
-                          {d.draftCode} • {d.templateCode || 'Template'} • Status: <strong>{d.status}</strong>
-                        </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setReviewingDraft(d)}
+                        >
+                          Review / Approve
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => documentService.downloadDraft(d, 'docx').catch((e) => addToast(e?.message || 'DOCX download failed', 'error'))}
+                        >
+                          DOCX
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          onClick={() => documentService.downloadDraft(d, 'pdf').catch((e) => addToast(e?.message || 'PDF download failed', 'error'))}
+                        >
+                          PDF
+                        </Button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => documentService.downloadDraft(d, 'docx').catch((e) => addToast(e?.message || 'DOCX download failed', 'error'))}
-                      >
-                        DOCX
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        onClick={() => documentService.downloadDraft(d, 'pdf').catch((e) => addToast(e?.message || 'PDF download failed', 'error'))}
-                      >
-                        PDF
-                      </Button>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
@@ -1575,7 +1718,7 @@ export function MatterDetails() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => documentService.downloadDocument(doc.id, undefined, doc.fileName).catch((e) => addToast(e?.message || 'Download failed', 'error'))}
+                      onClick={() => documentService.downloadDocument(doc.id, doc).catch((e) => addToast(e?.message || 'Download failed', 'error'))}
                     >
                       Download
                     </Button>
@@ -1667,6 +1810,80 @@ export function MatterDetails() {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {activeTab === 'trust' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-serif text-lg font-bold text-[#06244B]">
+                Matter IOLTA Trust Sub-Ledger
+              </h3>
+              <p className="text-xs text-[#667085]">
+                Segregated client trust balance: <strong>{formatCurrency(matterTrustLedger?.balance ?? 0)}</strong>
+                {matterTrustLedger?.ledgerCode ? ` • Ledger ${matterTrustLedger.ledgerCode}` : ''} • CosmoLex Disconnected (External System of Record)
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {isPIMatter && (
+                <Button size="sm" variant="outline" onClick={handleOpenClosingFromMatter}>
+                  Closing Statement
+                </Button>
+              )}
+              <Button size="sm" variant="primary" onClick={() => navigate('/billing/trust')}>
+                Open Trust &amp; Recon
+              </Button>
+            </div>
+          </div>
+
+          <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle overflow-hidden">
+            {matterTrustTransactions.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[#667085]">
+                No trust ledger transactions recorded for this matter yet.
+              </div>
+            ) : (
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#F8F9FC] border-b border-[#D9D6CF] text-[#667085] uppercase text-[11px]">
+                  <tr>
+                    <th className="py-2.5 px-4">Date</th>
+                    <th className="py-2.5 px-4">Type</th>
+                    <th className="py-2.5 px-4">Reference</th>
+                    <th className="py-2.5 px-4">Purpose / Payee</th>
+                    <th className="py-2.5 px-4 text-right">Amount</th>
+                    <th className="py-2.5 px-4 text-right">Running Balance</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#D9D6CF]/60">
+                  {matterTrustTransactions.map((tx) => {
+                    const isDeposit = String(tx.transactionType || '').toLowerCase() === 'deposit';
+                    return (
+                      <tr key={tx.id} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-4 text-[#06244B] font-medium">
+                          {tx.createdAt ? formatDate(tx.createdAt, { short: true }) : '—'}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <span className={`px-2 py-0.5 rounded font-semibold text-[10px] ${isDeposit ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                            {tx.transactionType}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 font-mono text-[11px] text-[#667085]">
+                          {tx.sourceReference || '—'}
+                        </td>
+                        <td className="py-2.5 px-4 text-[#202A35]">{tx.purpose || '—'}</td>
+                        <td className={`py-2.5 px-4 text-right font-bold ${isDeposit ? 'text-emerald-700' : 'text-[#B42318]'}`}>
+                          {isDeposit ? '+' : '-'}{formatCurrency(tx.amount)}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono font-semibold text-[#06244B]">
+                          {formatCurrency(tx.runningBalance)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
         </div>
       )}
 
@@ -2103,6 +2320,30 @@ export function MatterDetails() {
           </div>
         </div>
       </Modal>
+      {/* Matter-Scoped Closing Statement & Draft Review Modals */}
+      <ClosingStatementModal
+        isOpen={isMatterClosingOpen}
+        onClose={() => { setIsMatterClosingOpen(false); reloadMatterDrafts(); }}
+        settlementModel={matterClosingModel}
+        matterId={matter.id}
+        matterNumber={matter.matterNumber}
+        settlementVersionNumber={matterSettlementVersion}
+      />
+
+      {reviewingDraft && (
+        <DraftReviewModal
+          isOpen={Boolean(reviewingDraft)}
+          onClose={() => setReviewingDraft(null)}
+          draft={reviewingDraft}
+          onStatusChanged={(updated) => {
+            setReviewingDraft(updated);
+            reloadMatterDrafts();
+            documentService.getDocuments({ matterId: matter.id }).then((docs) => {
+              if (Array.isArray(docs)) setMatterDocuments(docs);
+            }).catch(() => {});
+          }}
+        />
+      )}
     </div>
   );
 }
