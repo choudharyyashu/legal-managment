@@ -22,7 +22,7 @@ ledgerRouter.get(
 
 ledgerRouter.post(
   '/accounts',
-  requireAnyPermission(['invoices:manage', 'payments:record', 'billing:overview_view']),
+  requireAnyPermission(['invoices:manage', 'payments:record']),
   validateRequest({ body: createAccountSchema }),
   LedgerController.createAccount
 );
@@ -41,7 +41,7 @@ ledgerRouter.get(
 
 ledgerRouter.post(
   '/journals',
-  requireAnyPermission(['invoices:manage', 'payments:record', 'billing:overview_view']),
+  requireAnyPermission(['invoices:manage', 'payments:record']),
   validateRequest({ body: createJournalSchema }),
   LedgerController.createJournal
 );

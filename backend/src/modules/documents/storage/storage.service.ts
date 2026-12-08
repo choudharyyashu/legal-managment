@@ -144,8 +144,7 @@ export class StorageService {
     expectedSha256: string,
     legacyFallbackRelative?: string
   ): Promise<{ exists: boolean; verified: boolean; actualSha256: string | null; expectedSha256: string; fileSizeBytes: number }> {
-    const resolved = this.resolvePath(storageKey, legacyFallbackRelative);
-    if (!fsSync.existsSync(resolved)) {
+    if (!this.exists(storageKey, legacyFallbackRelative)) {
       return {
         exists: false,
         verified: false,
@@ -155,7 +154,7 @@ export class StorageService {
       };
     }
 
-    const buffer = await fs.readFile(resolved);
+    const buffer = await this.readFile(storageKey, legacyFallbackRelative);
     const actualSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
 
     return {

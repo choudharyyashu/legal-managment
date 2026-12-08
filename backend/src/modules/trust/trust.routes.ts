@@ -27,14 +27,14 @@ trustRouter.get(
 
 trustRouter.post(
   '/deposits',
-  requireAnyPermission(['payments:record', 'trust:view']),
+  requireAnyPermission(['payments:record']),
   validateRequest({ body: createTrustDepositSchema }),
   TrustController.depositToTrust
 );
 
 trustRouter.post(
   '/disbursements',
-  requireAnyPermission(['invoices:manage', 'payments:record', 'trust:view']),
+  requireAnyPermission(['invoices:manage', 'payments:record']),
   validateRequest({ body: createTrustDisbursementSchema }),
   TrustController.disburseFromTrust
 );

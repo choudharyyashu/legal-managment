@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import { prisma } from '../../../config/database.js';
 import { AppError } from '../../../errors/AppError.js';
 import { createAuditLog } from '../../../utils/auditLogger.js';
+import { logger } from '../../../utils/logger.js';
 import { MatterService } from '../../matters/matter.service.js';
 import { AuthenticatedUser } from '../../auth/auth.types.js';
 import { DraftDataResolver } from './draft.data-resolver.js';
@@ -366,6 +367,18 @@ export class DraftService {
       { ...(version as any), templateCode: template.templateCode },
       input.customOverrides
     );
+
+    const financialBlockers = (resolved.missingFields || []).filter((f: any) =>
+      ['SOURCE_DATA_MISMATCH', 'ARITHMETIC_IMBALANCE', 'FINANCIAL_SAFEGUARD'].includes(String(f?.type || f?.code || '')) ||
+      /mismatch|imbalance/i.test(String(f?.message || f?.label || ''))
+    );
+    if (financialBlockers.length > 0) {
+      throw AppError.unprocessable(
+        `Cannot generate financial closing document due to source-data mismatch or arithmetic imbalance (${financialBlockers.length} issue(s)).`,
+        { missingFields: financialBlockers },
+        'FINANCIAL_SOURCE_MISMATCH'
+      );
+    }
 
     if (!resolved.isValid && !input.allowIncomplete) {
       throw AppError.unprocessable(
@@ -1077,11 +1090,17 @@ export class DraftService {
       throw AppError.badRequest(`Draft '${draft.draftCode}' is marked stale due to underlying matter data changes. Regenerate before approval.`, 'DRAFT_STALE');
     }
 
-    // 4. File existence (with on-the-fly regeneration fallback), checksum calculation, and OCR text extraction
-    let fileSizeBytes = BigInt(0);
-    let sha256Checksum = 'pending-checksum';
-    let extractedOcrText: string | null = null;
+    const blockingFlags = this.getBlockingDraftFlags(draft.missingFieldsFlags);
+    if (blockingFlags.length > 0) {
+      throw AppError.unprocessable(
+        `Cannot approve draft '${draft.draftCode}' while ${blockingFlags.length} required field(s) or validation flag(s) remain unresolved. Complete the missing data and regenerate before approval.`,
+        { missingFields: blockingFlags },
+        'MISSING_REQUIRED_LEGAL_DATA'
+      );
+    }
 
+    // 4. PREPARATION (outside any database transaction): file read, checksum and OCR.
+    //    Slow file I/O / OCR must never run while an interactive DB transaction is open.
     const isPdf = Boolean(
       (draft.pdfStorageKey && !draft.docxStorageKey) ||
       (draft.docxStorageKey && draft.docxStorageKey.toLowerCase().endsWith('.pdf'))
@@ -1092,73 +1111,202 @@ export class DraftService {
     const resolvedFileType = isPdf
       ? 'application/pdf'
       : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+    let fileBuffer: Buffer;
+    try {
+      fileBuffer = isPdf && draft.pdfStorageKey && StorageService.exists(draft.pdfStorageKey)
+        ? await StorageService.readFile(draft.pdfStorageKey)
+        : await this.ensureDraftDocxBuffer(draft, currentUser);
+    } catch (err: any) {
+      // Fail closed: never create a legal Document/Version pointing at a file that cannot be read.
+      if (err instanceof AppError) throw err;
+      throw AppError.notFound(
+        `Draft '${draft.draftCode}' file could not be read; approval aborted before any record was created.`,
+        'DRAFT_FILE_UNAVAILABLE'
+      );
+    }
     const resolvedStorageKey = isPdf
       ? (draft.pdfStorageKey || draft.docxStorageKey || '')
       : (draft.docxStorageKey || '');
+    const fileSizeBytes = BigInt(fileBuffer.length);
+    const sha256Checksum = crypto.createHash('sha256').update(fileBuffer).digest('hex');
 
+    let extractedOcrText: string | null = null;
     try {
-      const fileBuffer = isPdf && draft.pdfStorageKey && StorageService.exists(draft.pdfStorageKey)
-        ? await StorageService.readFile(draft.pdfStorageKey)
-        : await this.ensureDraftDocxBuffer(draft, currentUser);
-      fileSizeBytes = BigInt(fileBuffer.length);
-      sha256Checksum = crypto.createHash('sha256').update(fileBuffer).digest('hex');
       const ocr = await OcrService.extract(fileBuffer, resolvedFileName, resolvedFileType);
       if (ocr.text) extractedOcrText = ocr.text;
-    } catch {
-      sha256Checksum = crypto.createHash('sha256').update(Buffer.from(draft.id)).digest('hex');
+    } catch (err) {
+      // OCR is best-effort enrichment and never blocks approval.
+      logger.warn('Draft approval OCR extraction failed; continuing without OCR text', {
+        draftId: draft.id,
+        error: String(err),
+      });
     }
 
-    // 5. Generate permanent Document code
-    const documentCode = await DocumentService.generateDocumentCode();
+    // Snapshot of the draft AFTER preparation (preparation may restore missing docxStorageKey).
+    const snapshot = await prisma.documentDraft.findFirst({ where: { id: draft.id } });
+    if (!snapshot) {
+      throw AppError.notFound(`Draft '${draftId}' not found.`, 'DRAFT_NOT_FOUND');
+    }
+    const snapshotFingerprint = this.draftApprovalFingerprint(snapshot);
 
-    // 6. Create permanent Document record and Version (Utah RPC 1.1 / 1.3 audit preservation)
-    const finalizedDoc = await prisma.document.create({
-      data: {
-        documentCode,
-        matterId: draft.matterId,
-        clientId: draft.clientId,
-        title: draft.title,
-        category: (draft.template as any)?.category || 'Legal Draft',
-        currentVersion: 'v1.0',
-        isPrivileged: false,
-        ocrContent: extractedOcrText,
-      },
-    });
+    // 5. ATOMIC APPROVAL: re-verify state, authorization, and file hash inside one transaction
+    //    so Document + DocumentVersion + draft update + audit record commit or roll back together.
+    const { finalizedDoc, updatedDraft } = await prisma.$transaction(
+      async (tx) => {
+        const current = await tx.documentDraft.findFirst({ where: { id: draft.id } });
+        if (!current) {
+          throw AppError.notFound(`Draft '${draftId}' not found.`, 'DRAFT_NOT_FOUND');
+        }
+        if (current.matterId !== draft.matterId) {
+          throw AppError.conflict('Draft matter association changed during approval.', 'DRAFT_CHANGED_DURING_APPROVAL');
+        }
 
-    await prisma.documentVersion.create({
-      data: {
-        documentId: finalizedDoc.id,
-        versionLabel: 'v1.0',
-        fileName: resolvedFileName,
-        fileType: resolvedFileType,
-        fileSizeBytes,
-        s3StorageKey: resolvedStorageKey,
-        sha256Checksum,
-        uploadedByUserId: currentUser.id,
-        revisionNotes: `Approved and finalized from draft '${draft.draftCode}' by attorney ${(currentUser as any).name || currentUser.email || currentUser.id}.`,
-      },
-    });
+        // Re-validate authorization / Ethical Wall at commit time.
+        await MatterService.getMatterByIdOrNumber(current.matterId, currentUser);
 
-    // 7. Update draft status to Approved
-    const updatedDraft = await prisma.documentDraft.update({
-      where: { id: draft.id },
-      data: {
-        status: 'Approved',
-        reviewedByUserId: currentUser.id,
-        reviewedAt: new Date(),
-        finalDocumentId: finalizedDoc.id,
-      },
-      include: {
-        matter: { select: { id: true, matterNumber: true, title: true } },
-        client: { select: { id: true, clientNumber: true, name: true } },
-        template: { select: { id: true, templateCode: true, templateName: true } },
-        templateVersion: { select: { id: true, versionNumber: true } },
-        generatedByUser: { select: { id: true, name: true } },
-        reviewedByUser: { select: { id: true, name: true } },
-      },
-    });
+        // Re-validate state, staleness and required data.
+        if (current.status === 'Approved' || current.finalDocumentId) {
+          throw AppError.badRequest(`Draft '${current.draftCode}' has already been approved.`, 'DRAFT_ALREADY_APPROVED');
+        }
+        if (current.status === 'Sent' || current.status === 'Rejected') {
+          throw AppError.badRequest(
+            `Draft '${current.draftCode}' is '${current.status}' and cannot be approved.`,
+            'INVALID_STATE_TRANSITION'
+          );
+        }
+        if (current.isStale) {
+          throw AppError.badRequest(
+            `Draft '${current.draftCode}' is marked stale due to underlying matter data changes. Regenerate before approval.`,
+            'DRAFT_STALE'
+          );
+        }
+        const txBlocking = this.getBlockingDraftFlags(current.missingFieldsFlags);
+        if (txBlocking.length > 0) {
+          throw AppError.unprocessable(
+            `Cannot approve draft '${current.draftCode}' while ${txBlocking.length} required field(s) or validation flag(s) remain unresolved.`,
+            { missingFields: txBlocking },
+            'MISSING_REQUIRED_LEGAL_DATA'
+          );
+        }
+        if (this.draftApprovalFingerprint(current) !== snapshotFingerprint) {
+          throw AppError.conflict(
+            `Draft '${current.draftCode}' changed after approval preparation. Retry the approval.`,
+            'DRAFT_CHANGED_DURING_APPROVAL'
+          );
+        }
 
-    // 8. Auto-complete associated review tasks
+        // Re-check file identity/hash so pre-transaction OCR cannot bind to a modified file.
+        if (resolvedStorageKey) {
+          let integrity;
+          try {
+            integrity = await StorageService.verifyIntegrity(resolvedStorageKey, sha256Checksum);
+          } catch {
+            throw AppError.conflict(
+              `Draft '${current.draftCode}' file could not be verified before commit. Retry the approval.`,
+              'DRAFT_FILE_UNAVAILABLE'
+            );
+          }
+          if (!integrity.exists || !integrity.verified) {
+            throw AppError.conflict(
+              `Draft '${current.draftCode}' file changed after OCR preparation. Retry the approval.`,
+              'DRAFT_FILE_CHANGED'
+            );
+          }
+        }
+
+        const docCode = await DocumentService.generateDocumentCode(tx);
+
+        const doc = await tx.document.create({
+          data: {
+            documentCode: docCode,
+            matterId: draft.matterId,
+            clientId: draft.clientId,
+            title: draft.title,
+            category: (draft.template as any)?.category || 'Legal Draft',
+            currentVersion: 'v1.0',
+            isPrivileged: false,
+            ocrContent: extractedOcrText,
+          },
+        });
+
+        await tx.documentVersion.create({
+          data: {
+            documentId: doc.id,
+            versionLabel: 'v1.0',
+            fileName: resolvedFileName,
+            fileType: resolvedFileType,
+            fileSizeBytes,
+            s3StorageKey: resolvedStorageKey,
+            sha256Checksum,
+            uploadedByUserId: currentUser.id,
+            revisionNotes: `Approved and finalized from draft '${draft.draftCode}' by attorney ${(currentUser as any).name || currentUser.email || currentUser.id}.`,
+          },
+        });
+
+        const claim = await tx.documentDraft.updateMany({
+          where: {
+            id: draft.id,
+            status: current.status,
+            isStale: false,
+            finalDocumentId: null,
+            updatedAt: current.updatedAt,
+          },
+          data: {
+            status: 'Approved',
+            reviewedByUserId: currentUser.id,
+            reviewedAt: new Date(),
+            finalDocumentId: doc.id,
+          },
+        });
+        if (claim.count !== 1) {
+          throw AppError.conflict(
+            `Draft '${draft.draftCode}' was modified or approved concurrently. Retry the approval.`,
+            'DRAFT_CHANGED_DURING_APPROVAL'
+          );
+        }
+
+        const approved = await tx.documentDraft.findFirst({
+          where: { id: draft.id },
+          include: {
+            matter: { select: { id: true, matterNumber: true, title: true } },
+            client: { select: { id: true, clientNumber: true, name: true } },
+            template: { select: { id: true, templateCode: true, templateName: true } },
+            templateVersion: { select: { id: true, versionNumber: true } },
+            generatedByUser: { select: { id: true, name: true } },
+            reviewedByUser: { select: { id: true, name: true } },
+          },
+        });
+        if (!approved) {
+          throw AppError.internal('Approved draft could not be re-read inside the approval transaction.', 'DRAFT_REREAD_FAILED');
+        }
+
+        await createAuditLog({
+          userId: currentUser.id,
+          userRole: currentUser.role,
+          action: 'DOCUMENT_DRAFT_APPROVED',
+          resourceType: 'DOCUMENT_DRAFT',
+          resourceId: draft.id,
+          details: {
+            draftCode: draft.draftCode,
+            finalDocumentId: doc.id,
+            finalDocumentCode: docCode,
+            reviewedByUserId: currentUser.id,
+            reviewedAt: new Date().toISOString(),
+            notes: input.notes,
+          },
+          ipAddress: context.ipAddress,
+          userAgent: context.userAgent,
+          client: tx,
+          throwOnError: true,
+        });
+
+        return { finalizedDoc: doc, updatedDraft: approved };
+      },
+      { maxWait: 10000, timeout: 20000 }
+    );
+
+    // 6. POST-COMMIT, NON-BLOCKING: auto-complete associated review tasks.
     let completedTasksCount = 0;
     try {
       const reviewTasks = await prisma.task.findMany({
@@ -1174,44 +1322,66 @@ export class DraftService {
       });
 
       for (const t of reviewTasks) {
-        await prisma.task.update({
-          where: { id: t.id },
-          data: {
-            status: 'Completed',
-            completedAt: new Date(),
-          },
-        });
-        completedTasksCount++;
+        try {
+          await prisma.task.update({
+            where: { id: t.id },
+            data: {
+              status: 'Completed',
+              completedAt: new Date(),
+            },
+          });
+          completedTasksCount++;
+        } catch (taskErr) {
+          logger.error('Post-approval review task completion failed for one task (approval already committed)', {
+            draftId: draft.id,
+            taskId: t.id,
+            error: String(taskErr),
+          });
+        }
       }
-    } catch {
-      // Non-blocking task completion
-    }
-
-    // 9. Audit Logging (Utah RPC 1.6 compliant)
-    await createAuditLog({
-      userId: currentUser.id,
-      userRole: currentUser.role,
-      action: 'DOCUMENT_DRAFT_APPROVED',
-      resourceType: 'DOCUMENT_DRAFT',
-      resourceId: draft.id,
-      details: {
+    } catch (taskErr) {
+      logger.error('Post-approval review task lookup failed (approval already committed; tasks can be completed manually)', {
+        draftId: draft.id,
         draftCode: draft.draftCode,
-        finalDocumentId: finalizedDoc.id,
-        finalDocumentCode: documentCode,
-        reviewedByUserId: currentUser.id,
-        reviewedAt: new Date().toISOString(),
-        notes: input.notes,
-        completedTasksCount,
-      },
-      ipAddress: context.ipAddress,
-      userAgent: context.userAgent,
-    });
+        error: String(taskErr),
+      });
+    }
 
     return {
       draft: this.formatDraft(updatedDraft),
       finalDocument: finalizedDoc,
       completedTasksCount,
     };
+  }
+
+  private static getBlockingDraftFlags(rawFlags: unknown): any[] {
+    let parsedFlags: any[] = [];
+    if (rawFlags) {
+      try {
+        parsedFlags = typeof rawFlags === 'string'
+          ? JSON.parse(rawFlags)
+          : (Array.isArray(rawFlags) ? rawFlags : []);
+      } catch {
+        parsedFlags = [];
+      }
+    }
+    return parsedFlags.filter((f: any) => {
+      const t = String(f?.type || '');
+      return !['REJECTION_NOTICE', 'TRANSMISSION_EVIDENCE', 'STALE_SOURCE_NOTICE'].includes(t);
+    });
+  }
+
+  private static draftApprovalFingerprint(d: any): string {
+    return JSON.stringify([
+      d.matterId,
+      d.status,
+      Boolean(d.isStale),
+      d.finalDocumentId ?? null,
+      d.docxStorageKey ?? null,
+      d.pdfStorageKey ?? null,
+      d.updatedAt ? new Date(d.updatedAt).getTime() : null,
+      typeof d.missingFieldsFlags === 'string' ? d.missingFieldsFlags : JSON.stringify(d.missingFieldsFlags ?? null),
+    ]);
   }
 
   /**

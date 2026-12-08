@@ -5,7 +5,7 @@ import { AuthenticatedRequest } from '../auth/auth.types.js';
 export class TrustController {
   static async getLedgers(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = await TrustService.getLedgers(req.query as any);
+      const result = await TrustService.getLedgers(req.query as any, req.user!);
       res.status(200).json({
         success: true,
         data: result.ledgers,
@@ -18,7 +18,7 @@ export class TrustController {
 
   static async getLedgerById(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const ledger = await TrustService.getLedgerByIdOrMatter(req.params.id);
+      const ledger = await TrustService.getLedgerByIdOrMatter(req.params.id, req.user!);
       res.status(200).json({
         success: true,
         data: { ledger },
@@ -68,7 +68,7 @@ export class TrustController {
 
   static async getTransactions(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = await TrustService.getTransactions(req.query as any);
+      const result = await TrustService.getTransactions(req.query as any, req.user!);
       res.status(200).json({
         success: true,
         data: result.transactions,

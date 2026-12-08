@@ -14,18 +14,22 @@ export interface AuditLogParams {
   ipAddress?: string | null;
   userAgent?: string | null;
   req?: Request;
+  client?: any;
+  throwOnError?: boolean;
 }
 
 /**
  * Creates an immutable audit log record compliant with Utah RPC 1.6 & Utah State Bar guidelines.
- * Audit log failures are logged to Winston without throwing to prevent breaking core user transactions.
+ * By default audit log failures are logged to Winston without throwing; callers inside an interactive
+ * Prisma transaction can pass `{ client: tx, throwOnError: true }` to enforce atomic commit/rollback.
  */
 export async function createAuditLog(params: AuditLogParams): Promise<void> {
   try {
     const ip = params.ipAddress || (params.req ? params.req.ip || params.req.socket.remoteAddress : null);
     const ua = params.userAgent || (params.req ? params.req.get('user-agent') : null);
+    const db = params.client || prisma;
 
-    await prisma.auditLog.create({
+    await db.auditLog.create({
       data: {
         userId: params.userId || null,
         userName: params.userName || 'SYSTEM',
@@ -51,5 +55,8 @@ export async function createAuditLog(params: AuditLogParams): Promise<void> {
       action: params.action,
       resourceType: params.resourceType,
     });
+    if (params.throwOnError) {
+      throw err;
+    }
   }
 }

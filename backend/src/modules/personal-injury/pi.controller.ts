@@ -365,6 +365,22 @@ export class PersonalInjuryController {
     }
   }
 
+  static async executeSettlement(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { matterId, versionId } = req.params;
+      const user = (req as any).user;
+      const lienAllocations = Array.isArray(req.body?.lienAllocations) ? req.body.lienAllocations : undefined;
+      const data = await PersonalInjuryService.executeSettlement(matterId, versionId, user, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        lienAllocations,
+      });
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // VENDOR CONTROLLERS
   // ---------------------------------------------------------------------------

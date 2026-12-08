@@ -85,6 +85,7 @@ export const FIELD_DICTIONARY: FieldDictionaryEntity[] = [
     label: 'PI Insurance & Adjuster',
     fields: [
       { field: 'insuranceCompany', label: 'Carrier Name', exampleTag: '{{Insurance.CarrierName}}' },
+      { field: 'insuredName', label: 'Named Insured / Policyholder', exampleTag: '{{Insurance.InsuredName}}' },
       { field: 'policyNumber', label: 'Policy Number', exampleTag: '{{Insurance.PolicyNumber}}' },
       { field: 'claimNumber', label: 'Claim Number', exampleTag: '{{Insurance.ClaimNumber}}' },
       { field: 'adjusterName', label: 'Adjuster Name', exampleTag: '{{Insurance.AdjusterName}}' },
@@ -333,6 +334,8 @@ export class DraftDataResolver {
           ? 'Follow-up: Missing Adverse Insurance Claim Number'
           : sField.includes('adjuster')
           ? 'Follow-up: Missing Adverse Adjuster Details'
+          : sField.includes('insured')
+          ? 'Follow-up: Missing Named Insured / Policyholder'
           : 'Follow-up: Missing Insurance Policy Details',
         suggestedDescription: `Missing ${sourceEntity}.${sourceField} is required for document generation. Please contact the carrier or client to obtain and update this record.`,
         priority: 'High',
@@ -690,6 +693,7 @@ export class DraftDataResolver {
       Insurance: {
         insuranceCompany: customOverrides?.insurance_company || policyRecord.insuranceCompany || customOverrides?.['Insurance.insuranceCompany'] || null,
         carrierName: customOverrides?.insurance_company || policyRecord.insuranceCompany || customOverrides?.['Insurance.carrierName'] || null,
+        insuredName: customOverrides?.insured_name || customOverrides?.insuredName || policyRecord.insuredName || customOverrides?.['Insurance.insuredName'] || customOverrides?.['Insurance.InsuredName'] || null,
         claimNumber: customOverrides?.claim_number || policyRecord.claimNumber || customOverrides?.['Insurance.claimNumber'] || null,
         policyNumber: customOverrides?.policy_number || policyRecord.policyNumber || customOverrides?.['Insurance.policyNumber'] || null,
         adjusterName: customOverrides?.adjuster_name || policyRecord.adjusterName || customOverrides?.['Insurance.adjusterName'] || null,

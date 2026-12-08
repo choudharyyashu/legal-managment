@@ -154,13 +154,13 @@ export function EvictionsWorkspace() {
 
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
             <p className="text-[11px] font-semibold text-[#667085] uppercase">Statutory Notice Status</p>
-            <p className="text-xs font-bold text-[#101828] mt-0.5 truncate">{activeCase.statutoryNotice.type.split('(')[0]}</p>
-            <p className="text-[11px] text-[#A4432B] font-medium mt-1">{activeCase.statutoryNotice.cureStatus}</p>
+            <p className="text-xs font-bold text-[#101828] mt-0.5 truncate">{(activeCase.statutoryNotice?.type || activeCase.noticeServiceType || 'Pending Service').split('(')[0]}</p>
+            <p className="text-[11px] text-[#A4432B] font-medium mt-1">{activeCase.statutoryNotice?.cureStatus || activeCase.threeDayExpiryDate || 'Pending'}</p>
           </div>
 
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
             <p className="text-[11px] font-semibold text-[#667085] uppercase">Sheriff Restitution Status</p>
-            <p className="text-xs font-bold text-[#101828] mt-0.5 truncate">{activeCase.courtAction.occupancyOutcome}</p>
+            <p className="text-xs font-bold text-[#101828] mt-0.5 truncate">{activeCase.courtAction?.occupancyOutcome || 'Pending'}</p>
             <p className="text-[11px] text-emerald-700 font-medium mt-1">Lockout Complete / Stored</p>
           </div>
         </div>
@@ -201,15 +201,15 @@ export function EvictionsWorkspace() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="p-4 border border-[#EAECF0] rounded-xl bg-[#F8F9FC]">
               <span className="text-xs text-[#667085] uppercase font-semibold">Notice Type</span>
-              <p className="text-sm font-bold text-[#101828] mt-1">{activeCase.statutoryNotice.type}</p>
+              <p className="text-sm font-bold text-[#101828] mt-1">{activeCase.statutoryNotice?.type || activeCase.noticeServiceType || 'Pending Service'}</p>
             </div>
             <div className="p-4 border border-[#EAECF0] rounded-xl bg-[#F8F9FC]">
               <span className="text-xs text-[#667085] uppercase font-semibold">Service Method</span>
-              <p className="text-sm font-bold text-[#101828] mt-1">{activeCase.statutoryNotice.serviceMethod}</p>
+              <p className="text-sm font-bold text-[#101828] mt-1">{activeCase.statutoryNotice?.serviceMethod || 'Not served'}</p>
             </div>
             <div className="p-4 border border-[#EAECF0] rounded-xl bg-[#F8F9FC]">
               <span className="text-xs text-[#667085] uppercase font-semibold">Cure Deadline</span>
-              <p className="text-sm font-bold text-rose-700 mt-1">{activeCase.statutoryNotice.cureDeadline}</p>
+              <p className="text-sm font-bold text-rose-700 mt-1">{activeCase.statutoryNotice?.cureDeadline || activeCase.threeDayExpiryDate || 'N/A'}</p>
             </div>
           </div>
         </div>
@@ -222,11 +222,11 @@ export function EvictionsWorkspace() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="p-4 border border-[#EAECF0] rounded-xl bg-[#F8F9FC] space-y-1">
               <span className="text-xs text-[#667085] font-semibold uppercase">Occupancy Hearing Scheduled</span>
-              <p className="text-sm font-bold text-[#101828]">{activeCase.courtAction.occupancyHearingDate}</p>
+              <p className="text-sm font-bold text-[#101828]">{activeCase.courtAction?.occupancyHearingDate || 'Not scheduled'}</p>
             </div>
             <div className="p-4 border border-[#EAECF0] rounded-xl bg-[#F8F9FC] space-y-1">
               <span className="text-xs text-[#667085] font-semibold uppercase">Court Restitution Order</span>
-              <p className="text-sm font-bold text-emerald-700">{activeCase.courtAction.occupancyOutcome}</p>
+              <p className="text-sm font-bold text-emerald-700">{activeCase.courtAction?.occupancyOutcome || 'Pending'}</p>
             </div>
           </div>
         </div>

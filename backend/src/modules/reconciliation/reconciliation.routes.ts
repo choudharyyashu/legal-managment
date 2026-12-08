@@ -29,7 +29,7 @@ reconciliationRouter.get(
 
 reconciliationRouter.post(
   '/',
-  requireAnyPermission(['trust:view', 'reports:financial_view']),
+  requireAnyPermission(['payments:record', 'invoices:manage']),
   validateRequest({ body: submitReconciliationSchema }),
   ReconciliationController.submitReconciliation
 );
@@ -49,7 +49,7 @@ reconciliationRouter.get(
 
 reconciliationRouter.put(
   '/clearance',
-  requireAnyPermission(['trust:view', 'reports:financial_view']),
+  requireAnyPermission(['payments:record', 'invoices:manage']),
   validateRequest({ body: setClearanceSchema }),
   ReconciliationController.setClearance
 );
@@ -68,14 +68,14 @@ reconciliationRouter.get(
 
 reconciliationRouter.post(
   '/operating/draft',
-  requireAnyPermission(['billing:view', 'reports:financial_view', 'trust:view']),
+  requireAnyPermission(['payments:record', 'invoices:manage']),
   validateRequest({ body: saveOperatingDraftSchema }),
   ReconciliationController.saveOperatingDraft
 );
 
 reconciliationRouter.post(
   '/operating/finalize',
-  requireAnyPermission(['billing:view', 'reports:financial_view', 'trust:view']),
+  requireAnyPermission(['payments:record', 'invoices:manage']),
   validateRequest({ body: finalizeOperatingSchema }),
   ReconciliationController.finalizeOperating
 );

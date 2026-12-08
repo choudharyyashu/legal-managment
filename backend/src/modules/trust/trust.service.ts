@@ -11,6 +11,8 @@ import {
   TrustTransactionListQuery,
 } from './trust.types.js';
 import { DocumentEventBus, buildDomainEventContext } from '../documents/events/event-bus.js';
+import { MatterService } from '../matters/matter.service.js';
+import { AuthenticatedUser } from '../auth/auth.types.js';
 
 export class TrustService {
   private static async generateLedgerCode(client: any = prisma): Promise<string> {
@@ -78,7 +80,14 @@ export class TrustService {
     return subLedger;
   }
 
-  static async getLedgers(query: TrustLedgerListQuery): Promise<{ ledgers: TrustSubLedgerResponse[]; pagination: any }> {
+  static async getLedgers(
+    query: TrustLedgerListQuery,
+    currentUser?: AuthenticatedUser
+  ): Promise<{ ledgers: TrustSubLedgerResponse[]; pagination: any }> {
+    if (currentUser && query.matterId) {
+      await MatterService.getMatterByIdOrNumber(query.matterId, currentUser);
+    }
+
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(100, Math.max(1, query.limit || 50));
     const skip = (page - 1) * limit;
@@ -96,30 +105,56 @@ export class TrustService {
         orderBy: { balance: 'desc' },
         include: {
           client: { select: { id: true, clientNumber: true, name: true } },
-          matter: { select: { id: true, matterNumber: true, title: true } },
+          matter: {
+            select: {
+              id: true,
+              matterNumber: true,
+              title: true,
+              description: true,
+              responsibleAttorneyId: true,
+              staffAssignments: { select: { userId: true } },
+            },
+          },
         },
       }),
     ]);
 
+    const visibleRecords =
+      currentUser && currentUser.role !== 'super_admin'
+        ? records.filter((r: any) => !r.matter || MatterService.isUserAuthorizedForMatter(r.matter, currentUser))
+        : records;
+
     return {
-      ledgers: records.map(this.formatResponse),
+      ledgers: visibleRecords.map(this.formatResponse),
       pagination: {
         page,
         limit,
-        total,
-        totalPages: Math.ceil(total / limit),
+        total: visibleRecords.length < records.length ? visibleRecords.length : total,
+        totalPages: Math.ceil((visibleRecords.length < records.length ? visibleRecords.length : total) / limit),
       },
     };
   }
 
-  static async getLedgerByIdOrMatter(idOrMatterId: string): Promise<TrustSubLedgerResponse> {
+  static async getLedgerByIdOrMatter(
+    idOrMatterId: string,
+    currentUser?: AuthenticatedUser
+  ): Promise<TrustSubLedgerResponse> {
     const ledger = await prisma.trustSubLedger.findFirst({
       where: {
         OR: [{ id: idOrMatterId }, { matterId: idOrMatterId }, { ledgerCode: idOrMatterId }],
       },
       include: {
         client: { select: { id: true, clientNumber: true, name: true } },
-        matter: { select: { id: true, matterNumber: true, title: true } },
+        matter: {
+          select: {
+            id: true,
+            matterNumber: true,
+            title: true,
+            description: true,
+            responsibleAttorneyId: true,
+            staffAssignments: { select: { userId: true } },
+          },
+        },
         transactions: {
           orderBy: { createdAt: 'desc' },
           include: { authorizedByUser: { select: { id: true, name: true } } },
@@ -129,6 +164,14 @@ export class TrustService {
 
     if (!ledger) {
       throw AppError.notFound(`Trust sub-ledger '${idOrMatterId}' not found.`, 'TRUST_LEDGER_NOT_FOUND');
+    }
+    if (
+      currentUser &&
+      currentUser.role !== 'super_admin' &&
+      ledger.matter &&
+      !MatterService.isUserAuthorizedForMatter(ledger.matter, currentUser)
+    ) {
+      throw AppError.forbidden('Access denied by matter-level Ethical Wall or assignment policy.', 'MATTER_ACCESS_DENIED');
     }
     return this.formatResponse(ledger);
   }
@@ -282,24 +325,47 @@ export class TrustService {
     const matterNumber = ledgerRecord.matter?.matterNumber || 'Matter';
     const memo = `Trust Disbursement - Matter ${matterNumber} (${input.purpose || input.sourceReference || 'Disbursement'})`;
 
+    const isOperatingTransfer =
+      /operating/i.test(String((input as any).destinationAccount || '')) ||
+      /earned\s*fee/i.test(String(input.purpose || ''));
+
+    const entries: Array<{ accountNumber: number; debit: number; credit: number; matterId: string }> = [
+      {
+        accountNumber: 2100, // Client Trust Liability
+        debit: disburseAmount.toNumber(),
+        credit: 0.0,
+        matterId: input.matterId,
+      },
+      {
+        accountNumber: 1020, // IOLTA Trust Bank
+        debit: 0.0,
+        credit: disburseAmount.toNumber(),
+        matterId: input.matterId,
+      },
+    ];
+
+    if (isOperatingTransfer) {
+      entries.push(
+        {
+          accountNumber: 1010, // Operating Cash Account
+          debit: disburseAmount.toNumber(),
+          credit: 0.0,
+          matterId: input.matterId,
+        },
+        {
+          accountNumber: 4000, // Legal Fee Revenue
+          debit: 0.0,
+          credit: disburseAmount.toNumber(),
+          matterId: input.matterId,
+        }
+      );
+    }
+
     await LedgerService.executePostJournal(
       {
         transactionDate: txDate,
         memo,
-        entries: [
-          {
-            accountNumber: 2100, // Client Trust Liability
-            debit: disburseAmount.toNumber(),
-            credit: 0.0,
-            matterId: input.matterId,
-          },
-          {
-            accountNumber: 1020, // IOLTA Trust Bank
-            debit: 0.0,
-            credit: disburseAmount.toNumber(),
-            matterId: input.matterId,
-          },
-        ],
+        entries,
       },
       { userId: context.userId },
       tx
@@ -312,6 +378,12 @@ export class TrustService {
     input: CreateTrustDepositInput,
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<{ transaction: TrustTransactionResponse; ledger: TrustSubLedgerResponse }> {
+    if (context.userRole !== 'super_admin' && input.matterId) {
+      await MatterService.getMatterByIdOrNumber(input.matterId, {
+        id: context.userId,
+        role: context.userRole,
+      } as AuthenticatedUser);
+    }
     const { transaction, updatedLedger, newBalance } = await prisma.$transaction(async (tx) => {
       return this.executeDepositOperation(input, context, tx);
     });
@@ -364,6 +436,12 @@ export class TrustService {
     input: CreateTrustDisbursementInput,
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<{ transaction: TrustTransactionResponse; ledger: TrustSubLedgerResponse }> {
+    if (context.userRole !== 'super_admin' && input.matterId) {
+      await MatterService.getMatterByIdOrNumber(input.matterId, {
+        id: context.userId,
+        role: context.userRole,
+      } as AuthenticatedUser);
+    }
     const { transaction, updatedLedger, newBalance } = await prisma.$transaction(async (tx) => {
       return this.executeDisbursementOperation(input, context, tx);
     });
@@ -417,7 +495,8 @@ export class TrustService {
   }
 
   static async getTransactions(
-    query?: TrustTransactionListQuery
+    query?: TrustTransactionListQuery,
+    currentUser?: AuthenticatedUser
   ): Promise<{ transactions: TrustTransactionResponse[]; pagination: { total: number; page: number; limit: number; totalPages: number } }> {
     const limit = Math.min(Math.max(Number(query?.limit || 50), 1), 200);
     const page = Math.max(Number(query?.page || 1), 1);
@@ -455,7 +534,16 @@ export class TrustService {
           authorizedByUser: { select: { id: true, name: true } },
           trustSubLedger: {
             include: {
-              matter: { select: { id: true, matterNumber: true, title: true } },
+              matter: {
+                select: {
+                  id: true,
+                  matterNumber: true,
+                  title: true,
+                  description: true,
+                  responsibleAttorneyId: true,
+                  staffAssignments: { select: { userId: true } },
+                },
+              },
               client: { select: { id: true, name: true } },
             },
           },
@@ -464,7 +552,14 @@ export class TrustService {
       prisma.trustTransaction.count({ where }),
     ]);
 
-    const formatted = transactions.map((t) => ({
+    const visibleTransactions =
+      currentUser && currentUser.role !== 'super_admin'
+        ? transactions.filter(
+            (t: any) => !t.trustSubLedger?.matter || MatterService.isUserAuthorizedForMatter(t.trustSubLedger.matter, currentUser)
+          )
+        : transactions;
+
+    const formatted = visibleTransactions.map((t) => ({
       id: t.id,
       trustSubLedgerId: t.trustSubLedgerId,
       transactionType: t.transactionType,

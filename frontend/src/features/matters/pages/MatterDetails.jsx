@@ -151,6 +151,7 @@ export function MatterDetails() {
   const [isLitigationConfirmOpen, setIsLitigationConfirmOpen] = useState(false);
   const [isLitigationWorkspaceOpen, setIsLitigationWorkspaceOpen] = useState(false);
   const [matterDocuments, setMatterDocuments] = useState([]);
+  const [matterDrafts, setMatterDrafts] = useState([]);
   const [matterComms, setMatterComms] = useState([]);
 
   useEffect(() => {
@@ -162,6 +163,15 @@ export function MatterDetails() {
         })
         .catch(() => {
           if (isMounted) setMatterDocuments([]);
+        });
+
+      documentService.getDrafts({ matterId: matter.id })
+        .then((res) => {
+          const rows = Array.isArray(res) ? res : (res?.drafts || res?.data || []);
+          if (isMounted) setMatterDrafts(rows);
+        })
+        .catch(() => {
+          if (isMounted) setMatterDrafts([]);
         });
 
       communicationService.getCommunications({ matterId: matter.id })
@@ -1482,7 +1492,57 @@ export function MatterDetails() {
       )}
 
       {activeTab === 'documents' && (
-        <div className="space-y-4">
+        <div className="space-y-6">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-serif text-lg font-bold text-[#06244B]">
+                Automated Drafts &amp; Letters ({matterDrafts.length})
+              </h3>
+              <Button size="sm" variant="outline" onClick={() => navigate('/documents')}>
+                Open Document Studio
+              </Button>
+            </div>
+            <div className="bg-white rounded border border-[#D9D6CF] divide-y divide-[#D9D6CF]/50 shadow-subtle">
+              {matterDrafts.length === 0 ? (
+                <div className="p-6 text-center text-xs text-[#667085]">
+                  No automated drafts generated for this matter yet.
+                </div>
+              ) : (
+                matterDrafts.map((d) => (
+                  <div key={d.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 rounded bg-[#F5F0E5] text-[#06244B]">
+                        <FileText className="w-5 h-5 text-[#A4432B]" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-[#06244B]">{d.title}</p>
+                        <p className="text-xs text-[#667085] mt-0.5">
+                          {d.draftCode} • {d.templateCode || 'Template'} • Status: <strong>{d.status}</strong>
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => documentService.downloadDraft(d, 'docx').catch((e) => addToast(e?.message || 'DOCX download failed', 'error'))}
+                      >
+                        DOCX
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        onClick={() => documentService.downloadDraft(d, 'pdf').catch((e) => addToast(e?.message || 'PDF download failed', 'error'))}
+                      >
+                        PDF
+                      </Button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
           <div className="flex items-center justify-between">
             <h3 className="font-serif text-lg font-bold text-[#06244B]">
               Pleadings, Discovery &amp; Orders ({matterDocuments.length})
@@ -1515,9 +1575,9 @@ export function MatterDetails() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => addToast(`Opening secure document preview: ${doc.fileName}`, 'info')}
+                      onClick={() => documentService.downloadDocument(doc.id, undefined, doc.fileName).catch((e) => addToast(e?.message || 'Download failed', 'error'))}
                     >
-                      Preview
+                      Download
                     </Button>
                   </div>
                 </div>

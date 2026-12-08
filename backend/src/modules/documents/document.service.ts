@@ -11,15 +11,15 @@ import { MatterService } from '../matters/matter.service.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 
 export class DocumentService {
-  public static async generateDocumentCode(): Promise<string> {
+  public static async generateDocumentCode(client: any = prisma): Promise<string> {
     const year = new Date().getFullYear().toString().slice(-2);
     let attempts = 0;
     while (attempts < 10) {
       attempts++;
-      const count = await prisma.document.count();
+      const count = await client.document.count();
       const sequence = String(count + attempts).padStart(4, '0');
       const candidate = `DOC-${year}-${sequence}`;
-      const existing = await prisma.document.findUnique({ where: { documentCode: candidate } });
+      const existing = await client.document.findUnique({ where: { documentCode: candidate } });
       if (!existing) return candidate;
     }
     return `DOC-${year}-${Date.now().toString().slice(-4)}`;
@@ -71,7 +71,14 @@ export class DocumentService {
     };
   }
 
-  static async getDocuments(query: DocumentListQuery): Promise<{ documents: DocumentResponse[]; pagination: any }> {
+  static async getDocuments(
+    query: DocumentListQuery,
+    currentUser?: AuthenticatedUser
+  ): Promise<{ documents: DocumentResponse[]; pagination: any }> {
+    if (currentUser && query.matterId) {
+      await MatterService.getMatterByIdOrNumber(query.matterId, currentUser);
+    }
+
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(100, Math.max(1, query.limit || 20));
     const skip = (page - 1) * limit;
@@ -113,7 +120,16 @@ export class DocumentService {
         take: limit,
         orderBy: { createdAt: 'desc' },
         include: {
-          matter: { select: { id: true, matterNumber: true, title: true } },
+          matter: {
+            select: {
+              id: true,
+              matterNumber: true,
+              title: true,
+              description: true,
+              responsibleAttorneyId: true,
+              staffAssignments: { select: { userId: true } },
+            },
+          },
           client: { select: { id: true, clientNumber: true, name: true } },
           versions: {
             orderBy: { uploadedAt: 'desc' },
@@ -123,13 +139,18 @@ export class DocumentService {
       }),
     ]);
 
+    const visibleRecords =
+      currentUser && currentUser.role !== 'super_admin'
+        ? records.filter((doc: any) => !doc.matter || MatterService.isUserAuthorizedForMatter(doc.matter, currentUser))
+        : records;
+
     return {
-      documents: records.map((doc) => DocumentService.formatResponse(doc)),
+      documents: visibleRecords.map((doc) => DocumentService.formatResponse(doc)),
       pagination: {
         page,
         limit,
-        total,
-        totalPages: Math.ceil(total / limit) || 1,
+        total: visibleRecords.length < records.length ? visibleRecords.length : total,
+        totalPages: Math.ceil((visibleRecords.length < records.length ? visibleRecords.length : total) / limit) || 1,
       },
     };
   }

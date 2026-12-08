@@ -191,7 +191,11 @@ export function LienModal({ isOpen, onClose, onSave, lien, cases = [], defaultCa
               type="number"
               step="0.01"
               value={formData.finalPayoffAmount}
-              onChange={(e) => setFormData({ ...formData, finalPayoffAmount: e.target.value })}
+              onChange={(e) => setFormData({
+                ...formData,
+                finalPayoffAmount: e.target.value,
+                negotiatedAmount: e.target.value,
+              })}
               required
             />
           </div>
@@ -203,6 +207,8 @@ export function LienModal({ isOpen, onClose, onSave, lien, cases = [], defaultCa
             value={formData.confirmationStatus}
             onChange={(e) => setFormData({ ...formData, confirmationStatus: e.target.value })}
             options={[
+              { value: 'APPROVED', label: 'APPROVED (Payoff Confirmed)' },
+              { value: 'ASSERTED', label: 'ASSERTED (Initial Claim)' },
               { value: 'Written Payoff Confirmed', label: 'Written Payoff Confirmed' },
               { value: 'Reduction Request Submitted (Under Review)', label: 'Reduction Request Submitted (Under Review)' },
               { value: 'Initial Notice Received (Awaiting Claims Detail)', label: 'Initial Notice Received (Awaiting Claims Detail)' },

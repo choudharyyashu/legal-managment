@@ -205,11 +205,11 @@ export function TrustAccount() {
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
           <span>
-            <strong>Client Trust Accounting (Utah RPC 1.15):</strong> Segregated client sub-ledgers and monthly three-way reconciliation are tracked here for front-office operations. CosmoLex remains the financial System of Record until the firm approves any transition.
+            <strong>Independent Internal Trust Ledger (CosmoLex Disconnected):</strong> Segregated client sub-ledgers and monthly three-way reconciliation operate independently here without requiring CosmoLex credentials. CosmoLex remains the firm&apos;s external financial System of Record until Dusten approves any transition.
           </span>
         </div>
-        <span className="bg-emerald-200 text-emerald-900 font-bold px-2 py-0.5 rounded text-[10px]">
-          COSMOLEX = SYSTEM OF RECORD
+        <span className="bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded text-[10px] whitespace-nowrap">
+          COSMOLEX DISCONNECTED (SOR)
         </span>
       </div>
 
