@@ -99,6 +99,11 @@ export const piService = {
     return res?.data;
   },
 
+  async executeSettlement(matterId, versionId, data = {}) {
+    const res = await apiClient.post(`/pi/matters/${matterId}/settlements/${versionId}/execute`, data);
+    return res?.data;
+  },
+
   async getVendors() {
     const res = await apiClient.get('/pi/vendors');
     return res?.data;
