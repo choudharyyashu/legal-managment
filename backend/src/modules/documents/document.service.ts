@@ -7,6 +7,8 @@ import { CreateDocumentInput, UpdateDocumentInput, UploadVersionInput } from './
 import { DocumentResponse, DocumentListQuery, DocumentVersionResponse } from './document.types.js';
 import { StorageService } from './storage/storage.service.js';
 import { OcrService, OcrExtractionResult } from './ocr/ocr.service.js';
+import { MatterService } from '../matters/matter.service.js';
+import { AuthenticatedUser } from '../auth/auth.types.js';
 
 export class DocumentService {
   public static async generateDocumentCode(): Promise<string> {
@@ -132,7 +134,7 @@ export class DocumentService {
     };
   }
 
-  static async getDocumentByIdOrCode(idOrCode: string): Promise<DocumentResponse> {
+  static async getDocumentByIdOrCode(idOrCode: string, currentUser?: AuthenticatedUser): Promise<DocumentResponse> {
     const doc = await prisma.document.findFirst({
       where: {
         OR: [{ id: idOrCode }, { documentCode: idOrCode }],
@@ -150,6 +152,12 @@ export class DocumentService {
     if (!doc) {
       throw AppError.notFound(`Document '${idOrCode}' not found.`, 'DOCUMENT_NOT_FOUND');
     }
+
+    // Enforce matter-level authorization & ethical walls
+    if (currentUser) {
+      await MatterService.getMatterByIdOrNumber(doc.matterId, currentUser);
+    }
+
     return this.formatResponse(doc);
   }
 
@@ -339,8 +347,8 @@ export class DocumentService {
     };
   }
 
-  static async getVersions(documentId: string): Promise<DocumentVersionResponse[]> {
-    const doc = await this.getDocumentByIdOrCode(documentId);
+  static async getVersions(documentId: string, currentUser?: AuthenticatedUser): Promise<DocumentVersionResponse[]> {
+    const doc = await this.getDocumentByIdOrCode(documentId, currentUser);
     const versions = await prisma.documentVersion.findMany({
       where: { documentId: doc.id },
       orderBy: { uploadedAt: 'desc' },
@@ -351,9 +359,10 @@ export class DocumentService {
 
   static async downloadDocument(
     documentId: string,
-    versionIdOrLabel?: string
+    versionIdOrLabel?: string,
+    currentUser?: AuthenticatedUser
   ): Promise<{ version: DocumentVersionResponse; content: Buffer }> {
-    const doc = await this.getDocumentByIdOrCode(documentId);
+    const doc = await this.getDocumentByIdOrCode(documentId, currentUser);
 
     const targetVersion = versionIdOrLabel
       ? await prisma.documentVersion.findFirst({
@@ -486,14 +495,14 @@ export class DocumentService {
     };
   }
 
-  static async getOcrDetails(documentId: string): Promise<{
+  static async getOcrDetails(documentId: string, currentUser?: AuthenticatedUser): Promise<{
     documentId: string;
     documentCode: string;
     title: string;
     ocrContent: string;
     extractedFields: ReturnType<typeof OcrService.extractStructuredEntities>;
   }> {
-    const doc = await this.getDocumentByIdOrCode(documentId);
+    const doc = await this.getDocumentByIdOrCode(documentId, currentUser);
     const text = doc.ocrContent || '';
     return {
       documentId: doc.id,
@@ -504,7 +513,7 @@ export class DocumentService {
     };
   }
 
-  static async verifyDocumentIntegrity(documentId: string): Promise<{
+  static async verifyDocumentIntegrity(documentId: string, currentUser?: AuthenticatedUser): Promise<{
     documentId: string;
     documentCode: string;
     allVerified: boolean;

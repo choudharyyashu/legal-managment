@@ -133,8 +133,11 @@ export function SettlementCalculator() {
           const savedGross = Number(latest.grossSettlementAmount ?? 0);
           const savedPct = Number(latest.contingencyFeePercentage ?? signedFee);
           const isExact = Boolean(latest.notes?.includes('1/3 (Exact)')) || latest.feeBasis === 'EXACT_ONE_THIRD';
-          if (savedGross > 0) setGrossSettlement(savedGross);
+          setGrossSettlement(savedGross > 0 ? savedGross : 0);
           setFeeSelection(isExact ? 'exact_one_third' : String(savedPct));
+        } else {
+          setGrossSettlement(0);
+          setFeeSelection(String(signedFee));
         }
       })
       .catch(() => {});
@@ -309,7 +312,7 @@ export function SettlementCalculator() {
               icon={CheckCircle2}
               onClick={handleSaveSettlement}
             >
-              Post to Trust Ledger
+              Save Closing Statement
             </Button>
           </div>
         }

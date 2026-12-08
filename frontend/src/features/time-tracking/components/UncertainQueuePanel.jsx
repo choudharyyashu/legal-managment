@@ -52,15 +52,15 @@ export function UncertainQueuePanel({
 
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
-      const matchesSlot = !activeSlotId || item.slotId === activeSlotId;
+      const matchesSlot = !activeSlotId || !item.slotId || item.slotId === activeSlotId;
       const matchesStatus = !statusFilter || item.reviewStatus === statusFilter;
       const q = searchQuery.trim().toLowerCase();
       const matchesQuery =
         !q ||
-        item.clientName.toLowerCase().includes(q) ||
-        item.matterTitle.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q) ||
-        item.uncertaintyReason.toLowerCase().includes(q);
+        (item.clientName || '').toLowerCase().includes(q) ||
+        (item.matterTitle || '').toLowerCase().includes(q) ||
+        (item.description || item.activityDescription || '').toLowerCase().includes(q) ||
+        (item.uncertaintyReason || '').toLowerCase().includes(q);
       return matchesSlot && matchesStatus && matchesQuery;
     });
   }, [items, activeSlotId, statusFilter, searchQuery]);

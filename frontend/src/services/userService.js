@@ -53,4 +53,29 @@ export const userService = {
     const res = await apiClient.patch(`/users/${userId}/set-password`, { newPassword });
     return res?.data;
   },
+
+  async getUserInvitations(userId) {
+    const res = await apiClient.get(`/users/${userId}/invitations`);
+    return res?.data?.invitations || res?.invitations || [];
+  },
+
+  async createInvitation(userId) {
+    const res = await apiClient.post(`/users/${userId}/invitations`, {});
+    return res?.data || res;
+  },
+
+  async revokeInvitation(invitationId) {
+    const res = await apiClient.post(`/users/invitations/${invitationId}/revoke`, {});
+    return res?.data || res;
+  },
+
+  async getRoles() {
+    const res = await apiClient.get('/users/roles');
+    return res?.data?.roles || {};
+  },
+
+  async updateRolePermissions(roleKey, permissions) {
+    const res = await apiClient.put(`/users/roles/${roleKey}/permissions`, { permissions });
+    return res?.data?.permissions || permissions;
+  },
 };

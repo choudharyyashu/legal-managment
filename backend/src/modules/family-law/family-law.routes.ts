@@ -5,15 +5,15 @@
 
 import { Router } from 'express';
 import { FamilyLawController } from './family-law.controller.js';
-import { requireAuth } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 
 export const familyLawRouter = Router();
 
 // Enforce authentication
-familyLawRouter.use(requireAuth);
+familyLawRouter.use(requireAuth, blockDemoFirmDataAccess);
 
-familyLawRouter.get('/matter/:matterId', FamilyLawController.getFamilyLawCase);
-familyLawRouter.post('/matter/:matterId', FamilyLawController.saveFamilyLawCase);
+familyLawRouter.get('/matter/:matterId', requirePermission('matters:view'), FamilyLawController.getFamilyLawCase);
+familyLawRouter.post('/matter/:matterId', requirePermission('matters:edit'), FamilyLawController.saveFamilyLawCase);
 
-familyLawRouter.get('/matter/:matterId/orders', FamilyLawController.getOrders);
-familyLawRouter.post('/matter/:matterId/orders', FamilyLawController.createOrder);
+familyLawRouter.get('/matter/:matterId/orders', requirePermission('matters:view'), FamilyLawController.getOrders);
+familyLawRouter.post('/matter/:matterId/orders', requirePermission('matters:edit'), FamilyLawController.createOrder);

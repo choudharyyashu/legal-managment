@@ -3,6 +3,7 @@ import { CheckSquare, Plus, Search, Filter, Calendar, Clock, AlertTriangle, Chec
 import { useTasks } from '../../../context/TaskContext';
 import { useMatters } from '../../../context/MatterContext';
 import { useAuth } from '../../../hooks/useAuth';
+import { usePermissions } from '../../../hooks/usePermissions';
 import { useToast } from '../../../components/ui/Toast';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { DataTable } from '../../../components/ui/DataTable';
@@ -18,10 +19,14 @@ import { formatDate, formatRelativeDays } from '../../../utils/formatDate';
 import { RecurringTaskModal } from '../../calendar/components/RecurringTaskModal';
 
 export function MyTasks() {
-  const { tasks, addTask, updateTaskStatus, deleteTask, updateTask } = useTasks();
+  const { tasks, addTask, updateTaskStatus, deleteTask, updateTask, refreshTasks } = useTasks();
   const { matters, refreshMatters } = useMatters();
   const { currentUser } = useAuth();
+  const { hasPermission } = usePermissions();
   const { addToast } = useToast();
+  const canCreateTask = hasPermission('tasks:create');
+  const canEditTask = hasPermission('tasks:edit');
+  const canDeleteTask = hasPermission('tasks:delete');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -36,6 +41,10 @@ export function MyTasks() {
   const [dueDate, setDueDate] = useState(new Date().toISOString().split('T')[0]);
   const [priority, setPriority] = useState('High');
   const [description, setDescription] = useState('');
+
+  useEffect(() => {
+    refreshTasks?.();
+  }, [refreshTasks]);
 
   useEffect(() => {
     if (matters.length === 0 && refreshMatters) {
@@ -64,12 +73,13 @@ export function MyTasks() {
 
   // Filter tasks assigned to current user
   const myTasks = useMemo(() => {
+    const q = searchQuery.toLowerCase();
     return tasks.filter(t => {
       const isMine = t.assignedToId === currentUser.id;
       const matchesSearch =
-        searchQuery === '' ||
-        t.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        t.matterTitle.toLowerCase().includes(searchQuery.toLowerCase());
+        q === '' ||
+        (t.title || '').toLowerCase().includes(q) ||
+        (t.matterTitle || t.matterName || '').toLowerCase().includes(q);
       const matchesStatus = statusFilter === '' || t.status === statusFilter;
       const matchesPriority = priorityFilter === '' || t.priority === priorityFilter;
 
@@ -77,46 +87,70 @@ export function MyTasks() {
     });
   }, [tasks, currentUser.id, searchQuery, statusFilter, priorityFilter]);
 
-  const handleCreateTask = (e) => {
+  const handleCreateTask = async (e) => {
     e.preventDefault();
+    if (!canCreateTask) {
+      addToast('You do not have permission to create tasks.', 'error');
+      return;
+    }
     if (!title.trim() || !matterId) {
       addToast('Please enter a task title and select a matter.', 'error');
       return;
     }
 
     const matter = matters.find(m => m.id === matterId);
-    addTask({
-      title,
-      matterId,
-      matterTitle: matter?.title || 'Matter',
-      clientId: matter?.clientId || 'CLI-1001',
-      clientName: matter?.clientName || 'Client',
-      assignedToId: currentUser.id,
-      assignedToName: currentUser.name,
-      createdById: currentUser.id,
-      createdByName: currentUser.name,
-      dueDate,
-      priority,
-      description,
-      status: 'Not Started',
-    });
+    try {
+      await addTask({
+        title,
+        matterId,
+        matterTitle: matter?.title || 'Matter',
+        clientId: matter?.clientId || 'CLI-1001',
+        clientName: matter?.clientName || 'Client',
+        assignedToId: currentUser.id,
+        assignedToName: currentUser.name,
+        createdById: currentUser.id,
+        createdByName: currentUser.name,
+        dueDate,
+        priority,
+        description,
+        status: 'Not Started',
+      });
 
-    addToast(`Task "${title}" created and added to your schedule.`, 'success');
-    setIsAddModalOpen(false);
-    setTitle('');
-    setDescription('');
+      addToast(`Task "${title}" created and added to your schedule.`, 'success');
+      setIsAddModalOpen(false);
+      setTitle('');
+      setDescription('');
+    } catch (err) {
+      addToast(err?.message || 'Failed to create task.', 'error');
+    }
   };
 
-  const handleStatusChange = (taskId, newStatus) => {
-    updateTaskStatus(taskId, newStatus);
-    addToast(`Task status updated to ${newStatus}.`, 'info');
+  const handleStatusChange = async (taskId, newStatus) => {
+    if (!canEditTask) {
+      addToast('You do not have permission to update tasks.', 'error');
+      return;
+    }
+    try {
+      await updateTaskStatus(taskId, newStatus);
+      addToast(`Task status updated to ${newStatus}.`, 'info');
+    } catch (err) {
+      addToast(err?.message || 'Failed to update task status.', 'error');
+    }
   };
 
-  const handleDelete = (id, taskTitle) => {
+  const handleDelete = async (id, taskTitle) => {
+    if (!canDeleteTask) {
+      addToast('You do not have permission to delete tasks.', 'error');
+      return;
+    }
     if (confirm(`Are you sure you want to delete task "${taskTitle}"?`)) {
-      deleteTask(id);
-      addToast('Task removed.', 'info');
-      if (selectedTask?.id === id) setSelectedTask(null);
+      try {
+        await deleteTask(id);
+        addToast('Task removed.', 'info');
+        if (selectedTask?.id === id) setSelectedTask(null);
+      } catch (err) {
+        addToast(err?.message || 'Failed to delete task.', 'error');
+      }
     }
   };
 
@@ -222,6 +256,7 @@ export function MyTasks() {
         <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
           <select
             value={row.status}
+            disabled={!canEditTask}
             onChange={(e) => {
               const predInfo = getPredecessorInfo(row);
               if (e.target.value === 'Completed' && predInfo && !predInfo.isCompleted) {
@@ -230,21 +265,23 @@ export function MyTasks() {
               }
               handleStatusChange(row.id, e.target.value);
             }}
-            className="text-xs py-1 px-1.5 rounded border border-[#D9D6CF] bg-white text-[#06244B] cursor-pointer"
+            className={`text-xs py-1 px-1.5 rounded border border-[#D9D6CF] bg-white text-[#06244B] ${canEditTask ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'}`}
           >
             <option value="Not Started">Not Started</option>
             <option value="In Progress">In Progress</option>
-            <option value="Waiting">Waiting</option>
+            <option value="Waiting on Client">Waiting on Client</option>
             <option value="Completed">Completed</option>
-            <option value="Cancelled">Cancelled</option>
+            <option value="Deferred">Deferred</option>
           </select>
-          <button
-            onClick={() => handleDelete(row.id, row.title)}
-            className="p-1 rounded text-red-600 hover:bg-red-50"
-            title="Delete task"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
+          {canDeleteTask && (
+            <button
+              onClick={() => handleDelete(row.id, row.title)}
+              className="p-1 rounded text-red-600 hover:bg-red-50"
+              title="Delete task"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
         </div>
       ),
     },
@@ -257,24 +294,26 @@ export function MyTasks() {
         subtitle={`Action items, court filing deadlines, and discovery tasks assigned to ${currentUser.name}.`}
         breadcrumbs={[{ label: 'Tasks & Activities', to: '/tasks' }, { label: 'My Tasks' }]}
         actions={
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              icon={Repeat}
-              onClick={() => setIsRecurringModalOpen(true)}
-            >
-              Recurring Rules
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              icon={Plus}
-              onClick={() => setIsAddModalOpen(true)}
-            >
-              Create Task
-            </Button>
-          </div>
+          canCreateTask ? (
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                icon={Repeat}
+                onClick={() => setIsRecurringModalOpen(true)}
+              >
+                Recurring Rules
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                icon={Plus}
+                onClick={() => setIsAddModalOpen(true)}
+              >
+                Create Task
+              </Button>
+            </div>
+          ) : null
         }
       />
 
@@ -307,8 +346,9 @@ export function MyTasks() {
             <option value="">Status: All</option>
             <option value="Not Started">Not Started</option>
             <option value="In Progress">In Progress</option>
-            <option value="Waiting">Waiting</option>
+            <option value="Waiting on Client">Waiting on Client</option>
             <option value="Completed">Completed</option>
+            <option value="Deferred">Deferred</option>
           </select>
 
           <select
@@ -317,7 +357,7 @@ export function MyTasks() {
             className="px-3 py-2 text-xs border border-[#D0D5DD] rounded-lg bg-[#F9FAFB] text-[#344054] focus:outline-none focus:ring-2 focus:ring-[#06244B] cursor-pointer"
           >
             <option value="">Priority: All</option>
-            <option value="Urgent">Urgent</option>
+            <option value="Critical">Critical (Urgent)</option>
             <option value="High">High</option>
             <option value="Medium">Medium</option>
             <option value="Low">Low</option>
@@ -394,7 +434,7 @@ export function MyTasks() {
                 value={priority}
                 onChange={(e) => setPriority(e.target.value)}
                 options={[
-                  { value: 'Urgent', label: 'Urgent' },
+                  { value: 'Critical', label: 'Critical (Urgent)' },
                   { value: 'High', label: 'High' },
                   { value: 'Medium', label: 'Medium' },
                   { value: 'Low', label: 'Low' },

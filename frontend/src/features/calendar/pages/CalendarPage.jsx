@@ -166,22 +166,10 @@ export function CalendarPage() {
       addToast(`Recurring schedule "${newTask.title}" persisted to firm calendar.`, 'success');
     } catch (err) {
       console.warn('Could not persist recurring event to API:', err?.message);
-      // Fallback local update
-      setEvents((prev) => [
-        {
-          id: newTask.id,
-          title: newTask.title,
-          matterTitle: newTask.matterId,
-          clientName: 'Heugly & Bludworth Recurring Docket',
-          date: newTask.nextDueDate,
-          startTime: '09:00 AM',
-          endTime: '10:00 AM',
-          type: 'Court Deadline',
-          location: 'Simulated Firm Calendar',
-          notes: `Recurrence: ${newTask.frequency} (Reminder: ${newTask.reminderDays} days prior).`,
-        },
-        ...prev,
-      ]);
+      addToast(
+        err?.response?.data?.message || err?.message || 'Could not save recurring schedule to server.',
+        'error'
+      );
     }
   };
 

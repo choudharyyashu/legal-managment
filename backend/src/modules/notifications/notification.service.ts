@@ -244,4 +244,49 @@ export class NotificationService {
       updatedAt,
     };
   }
+
+  static async getReadNotificationIds(userId: string): Promise<string[]> {
+    const logs = await prisma.auditLog.findMany({
+      where: {
+        userId,
+        action: 'NOTIFICATION_READ',
+        resourceType: 'NOTIFICATION_FEED',
+      },
+      orderBy: { timestamp: 'desc' },
+      take: 200,
+      select: { resourceId: true },
+    });
+    return Array.from(new Set(logs.map((l) => l.resourceId).filter((v): v is string => Boolean(v))));
+  }
+
+  static async markNotificationsRead(
+    userId: string,
+    ids: string[],
+    context: { userName?: string; userRole?: string; ipAddress?: string; userAgent?: string }
+  ): Promise<string[]> {
+    const cleanIds = Array.from(new Set((ids || []).map((id) => String(id).trim()).filter(Boolean))).slice(0, 50);
+    if (cleanIds.length === 0) return [];
+
+    const existing = await this.getReadNotificationIds(userId);
+    const existingSet = new Set(existing);
+    const toInsert = cleanIds.filter((id) => !existingSet.has(id));
+
+    if (toInsert.length > 0) {
+      await prisma.auditLog.createMany({
+        data: toInsert.map((notifId) => ({
+          userId,
+          userName: context.userName || 'User',
+          userRole: context.userRole || 'staff',
+          action: 'NOTIFICATION_READ',
+          resourceType: 'NOTIFICATION_FEED',
+          resourceId: notifId,
+          details: { notifId, readAt: new Date().toISOString() } as any,
+          ipAddress: context.ipAddress,
+          userAgent: context.userAgent,
+        })),
+      });
+    }
+
+    return Array.from(new Set([...existing, ...toInsert]));
+  }
 }

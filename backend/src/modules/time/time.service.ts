@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
@@ -225,6 +226,9 @@ export class TimeService {
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<TimeEntryResponse> {
     const existing = await this.getTimeEntryById(id);
+    if (existing.status === 'Billed') {
+      throw AppError.badRequest('Cannot alter approval status of an already billed time entry.', 'ENTRY_ALREADY_BILLED');
+    }
 
     const updated = await prisma.timeEntry.update({
       where: { id: existing.id },
@@ -262,59 +266,272 @@ export class TimeService {
       include: { matter: { select: { id: true, matterNumber: true } } },
     });
 
-    return items.map((item) => ({
-      id: item.id,
-      sourceType: item.sourceType,
-      sourceIdentifier: item.sourceIdentifier,
-      matterId: item.matterId || null,
-      matterNumber: item.matter?.matterNumber || null,
-      date: item.date.toISOString().split('T')[0],
-      actualDurationSeconds: item.actualDurationSeconds,
-      suggestedHours: Number(item.suggestedHours),
-      matchConfidence: item.matchConfidence,
-      activityDescription: item.activityDescription,
-      detectedRate: item.detectedRate ? Number(item.detectedRate) : null,
-      isConverted: item.isConverted,
-      convertedTimeEntryId: item.convertedTimeEntryId || null,
-      isDismissed: item.isDismissed,
-      createdAt: item.createdAt.toISOString(),
-    }));
+    const reviewLogs =
+      items.length > 0
+        ? await prisma.auditLog.findMany({
+            where: {
+              resourceType: 'SUGGESTED_BILLING',
+              action: 'SUGGESTED_BILLING_REVIEWED',
+              resourceId: { in: items.map((i) => i.id) },
+            },
+            orderBy: { timestamp: 'desc' },
+            select: { resourceId: true, details: true },
+          })
+        : [];
+
+    const latestReviewById = new Map<string, { reviewStatus?: 'Pending' | 'Reviewed'; reviewNote?: string | null }>();
+    for (const log of reviewLogs) {
+      if (!log.resourceId || latestReviewById.has(log.resourceId)) continue;
+      const details = (log.details && typeof log.details === 'object' ? log.details : {}) as Record<string, any>;
+      latestReviewById.set(log.resourceId, {
+        reviewStatus: details.reviewStatus === 'Pending' ? 'Pending' : 'Reviewed',
+        reviewNote: typeof details.reviewNote === 'string' ? details.reviewNote : null,
+      });
+    }
+
+    return items.map((item) => {
+      const savedReview = latestReviewById.get(item.id);
+      return {
+        id: item.id,
+        sourceType: item.sourceType,
+        sourceIdentifier: item.sourceIdentifier,
+        matterId: item.matterId || null,
+        matterNumber: item.matter?.matterNumber || null,
+        date: item.date.toISOString().split('T')[0],
+        actualDurationSeconds: item.actualDurationSeconds,
+        suggestedHours: Number(item.suggestedHours),
+        matchConfidence: item.matchConfidence,
+        activityDescription: item.activityDescription,
+        detectedRate: item.detectedRate ? Number(item.detectedRate) : null,
+        isConverted: item.isConverted,
+        convertedTimeEntryId: item.convertedTimeEntryId || null,
+        isDismissed: item.isDismissed,
+        reviewStatus: savedReview?.reviewStatus || (item.matterId ? 'Reviewed' : 'Pending'),
+        reviewNote: savedReview?.reviewNote ?? null,
+        createdAt: item.createdAt.toISOString(),
+      };
+    });
   }
 
   static async convertSuggestedBilling(
     suggestedId: string,
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<TimeEntryResponse> {
-    const suggested = await prisma.suggestedBillingCapture.findUnique({ where: { id: suggestedId } });
-    if (!suggested || suggested.isConverted) {
-      throw AppError.notFound('Suggested billing record not found or already converted.');
+    const deterministicCode = `TE-SB-${crypto
+      .createHash('sha1')
+      .update(suggestedId)
+      .digest('hex')
+      .slice(0, 12)
+      .toUpperCase()}`;
+
+    return prisma.$transaction(async (tx) => {
+      const existing = await tx.suggestedBillingCapture.findUnique({ where: { id: suggestedId } });
+      if (!existing) {
+        throw AppError.notFound('Suggested billing record not found.', 'SUGGESTED_BILLING_NOT_FOUND');
+      }
+      if (existing.isDismissed) {
+        throw AppError.badRequest('Dismissed billing suggestions cannot be converted.', 'SUGGESTED_BILLING_DISMISSED');
+      }
+      if (existing.isConverted) {
+        throw AppError.conflict('Suggested billing record has already been converted.', 'ALREADY_CONVERTED');
+      }
+      if (!existing.matterId) {
+        throw AppError.badRequest('Suggested billing item must be associated with a matter before conversion.', 'MATTER_REQUIRED');
+      }
+
+      const claimed = await tx.suggestedBillingCapture.updateMany({
+        where: {
+          id: suggestedId,
+          isConverted: false,
+          isDismissed: false,
+          matterId: { not: null },
+        },
+        data: { isConverted: true },
+      });
+
+      if (claimed.count !== 1) {
+        throw AppError.conflict('Suggested billing record was already converted or dismissed.', 'ALREADY_CONVERTED');
+      }
+
+      const matter = await tx.matter.findUnique({
+        where: { id: existing.matterId },
+        select: { id: true, matterNumber: true, hourlyRate: true },
+      });
+      if (!matter) {
+        throw AppError.badRequest('Referenced matter was not found.', 'MATTER_NOT_FOUND');
+      }
+
+      const user = await tx.user.findUnique({ where: { id: context.userId } });
+      if (!user) throw AppError.unauthorized('User not found.');
+
+      const hours = Number(existing.suggestedHours);
+      const rate =
+        existing.detectedRate !== null && existing.detectedRate !== undefined
+          ? Number(existing.detectedRate)
+          : Number(user.billingRate || matter.hourlyRate || 0);
+      const amount = Number((hours * rate).toFixed(2));
+
+      const created = await tx.timeEntry.create({
+        data: {
+          entryCode: deterministicCode,
+          matterId: matter.id,
+          userId: context.userId,
+          date: existing.date,
+          hours,
+          rate,
+          amount,
+          activityType: existing.sourceType,
+          description: existing.activityDescription,
+          isBillable: true,
+          status: 'Submitted',
+        },
+        include: {
+          matter: { select: { id: true, matterNumber: true, title: true } },
+          user: { select: { id: true, name: true } },
+        },
+      });
+
+      await tx.suggestedBillingCapture.update({
+        where: { id: existing.id },
+        data: {
+          isConverted: true,
+          convertedTimeEntryId: created.id,
+        },
+      });
+
+      await createAuditLog({
+        userId: context.userId,
+        userRole: context.userRole,
+        action: 'TIME_ENTRY_CREATED',
+        resourceType: 'BILLING',
+        resourceId: created.id,
+        details: { entryCode: deterministicCode, hours, amount, matterNumber: matter.matterNumber, suggestedId },
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+      });
+
+      return this.formatResponse(created);
+    });
+  }
+
+  static async assignMatterToSuggestedBilling(
+    suggestedId: string,
+    matterId: string,
+    context?: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ): Promise<SuggestedBillingResponse> {
+    const matter = await prisma.matter.findUnique({ where: { id: matterId }, select: { id: true, matterNumber: true } });
+    if (!matter) {
+      if (context?.userId) {
+        await createAuditLog({
+          userId: context.userId,
+          userRole: context.userRole,
+          action: 'SUGGESTED_BILLING_ASSIGN_FAILED',
+          resourceType: 'SUGGESTED_BILLING',
+          resourceId: suggestedId,
+          details: { matterId, reason: 'MATTER_NOT_FOUND' },
+          ipAddress: context.ipAddress,
+          userAgent: context.userAgent,
+        });
+      }
+      throw AppError.notFound('Target matter not found.', 'MATTER_NOT_FOUND');
     }
 
-    if (!suggested.matterId) {
-      throw AppError.badRequest('Suggested billing item must be associated with a matter before conversion.');
-    }
-
-    const timeEntry = await this.createTimeEntry(
-      {
-        matterId: suggested.matterId,
-        date: suggested.date.toISOString().split('T')[0],
-        hours: Number(suggested.suggestedHours),
-        activityType: suggested.sourceType,
-        description: suggested.activityDescription,
-        isBillable: true,
-      },
-      context
-    );
-
-    await prisma.suggestedBillingCapture.update({
-      where: { id: suggested.id },
-      data: {
-        isConverted: true,
-        convertedTimeEntryId: timeEntry.id,
-      },
+    const updated = await prisma.suggestedBillingCapture.update({
+      where: { id: suggestedId },
+      data: { matterId: matter.id, matchConfidence: 100 },
+      include: { matter: { select: { id: true, matterNumber: true } } },
     });
 
-    return timeEntry;
+    if (context?.userId) {
+      await createAuditLog({
+        userId: context.userId,
+        userRole: context.userRole,
+        action: 'SUGGESTED_BILLING_MATTER_ASSIGNED',
+        resourceType: 'SUGGESTED_BILLING',
+        resourceId: updated.id,
+        details: { matterId: matter.id, matterNumber: matter.matterNumber },
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+      });
+    }
+
+    return {
+      id: updated.id,
+      sourceType: updated.sourceType,
+      sourceIdentifier: updated.sourceIdentifier,
+      matterId: updated.matterId || null,
+      matterNumber: updated.matter?.matterNumber || null,
+      date: updated.date.toISOString().split('T')[0],
+      actualDurationSeconds: updated.actualDurationSeconds,
+      suggestedHours: Number(updated.suggestedHours),
+      matchConfidence: updated.matchConfidence,
+      activityDescription: updated.activityDescription,
+      detectedRate: updated.detectedRate ? Number(updated.detectedRate) : null,
+      isConverted: updated.isConverted,
+      convertedTimeEntryId: updated.convertedTimeEntryId || null,
+      isDismissed: updated.isDismissed,
+      createdAt: updated.createdAt.toISOString(),
+    };
+  }
+
+  static async dismissSuggestedBilling(
+    suggestedId: string,
+    context?: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ): Promise<void> {
+    await prisma.suggestedBillingCapture.update({
+      where: { id: suggestedId },
+      data: { isDismissed: true },
+    });
+
+    if (context?.userId) {
+      await createAuditLog({
+        userId: context.userId,
+        userRole: context.userRole,
+        action: 'SUGGESTED_BILLING_DISMISSED',
+        resourceType: 'SUGGESTED_BILLING',
+        resourceId: suggestedId,
+        details: { isDismissed: true },
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+      });
+    }
+  }
+
+  static async markSuggestedBillingReviewed(
+    suggestedId: string,
+    input: { reviewStatus?: 'Reviewed' | 'Pending'; reviewNote?: string },
+    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ): Promise<{ id: string; reviewStatus: 'Reviewed' | 'Pending'; reviewNote: string | null }> {
+    const existing = await prisma.suggestedBillingCapture.findUnique({ where: { id: suggestedId } });
+    if (!existing) {
+      throw AppError.notFound('Suggested billing record not found.', 'SUGGESTED_BILLING_NOT_FOUND');
+    }
+    if (existing.isDismissed) {
+      throw AppError.badRequest('Dismissed billing suggestions cannot be reviewed.', 'SUGGESTED_BILLING_DISMISSED');
+    }
+    if (existing.isConverted) {
+      throw AppError.conflict('Suggested billing record has already been converted.', 'ALREADY_CONVERTED');
+    }
+
+    const reviewStatus: 'Reviewed' | 'Pending' = input.reviewStatus === 'Pending' ? 'Pending' : 'Reviewed';
+    const reviewNote = typeof input.reviewNote === 'string' ? input.reviewNote.trim().slice(0, 1000) : null;
+
+    await createAuditLog({
+      userId: context.userId,
+      userRole: context.userRole,
+      action: 'SUGGESTED_BILLING_REVIEWED',
+      resourceType: 'SUGGESTED_BILLING',
+      resourceId: suggestedId,
+      details: {
+        reviewStatus,
+        reviewNote,
+        reviewedAt: new Date().toISOString(),
+      },
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent,
+    });
+
+    return { id: suggestedId, reviewStatus, reviewNote };
   }
 
   static async deleteTimeEntry(

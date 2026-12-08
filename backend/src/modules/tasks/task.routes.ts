@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { TaskController } from './task.controller.js';
 import { PersonalInjuryController } from '../personal-injury/pi.controller.js';
-import { requireAuth, requirePermission, requireAnyPermission } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createTaskSchema,
@@ -12,7 +12,7 @@ import {
 
 export const taskRouter = Router();
 
-taskRouter.use(requireAuth);
+taskRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 taskRouter.get(
   '/',

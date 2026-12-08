@@ -71,7 +71,7 @@ export interface CompiledEfilingPackage {
   };
   packageZipBuffer: Buffer;
   packageSizeBytes: number;
-  courtTransmissionStatus: 'PACKAGE_COMPILED_CREDENTIALS_REQUIRED' | 'TRANSMITTED_TO_COURT';
+  courtTransmissionStatus: 'PACKAGE_COMPILED_CREDENTIALS_REQUIRED' | 'PACKAGE_COMPILED_READY_FOR_STAGE' | 'TRANSMITTED_TO_COURT';
   courtGatewayRequirements: {
     providerName: string;
     requiredCredentials: string[];
@@ -147,9 +147,9 @@ export class EfilingCompilerService {
       });
     });
 
-    // Check environment credentials for Utah Odyssey / GreenFiling
-    const odysseyApiKey = process.env.UTAH_EFILING_API_KEY;
-    const odysseyFirmId = process.env.UTAH_EFILING_FIRM_ID;
+    // Check environment credentials for Utah Odyssey / GreenFiling / JudiciaLink
+    const odysseyApiKey = process.env.UTAH_EFILING_API_KEY || process.env.JUDICIALINK_API_KEY;
+    const odysseyFirmId = process.env.UTAH_EFILING_FIRM_ID || process.env.JUDICIALINK_FIRM_CODE;
     const hasLiveCourtCredentials = Boolean(odysseyApiKey && odysseyFirmId);
 
     const manifest = {
@@ -176,7 +176,7 @@ export class EfilingCompilerService {
       packageZipBuffer: zipBuffer,
       packageSizeBytes: zipBuffer.length,
       courtTransmissionStatus: hasLiveCourtCredentials
-        ? 'TRANSMITTED_TO_COURT'
+        ? 'PACKAGE_COMPILED_READY_FOR_STAGE'
         : 'PACKAGE_COMPILED_CREDENTIALS_REQUIRED',
       courtGatewayRequirements: {
         providerName: envelope.jurisdiction === 'US_BANKRUPTCY_COURT_UTAH' ? 'Federal CM/ECF Gateway' : 'Tyler Odyssey / GreenFiling Utah State Courts',

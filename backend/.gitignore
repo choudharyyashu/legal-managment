@@ -5,5 +5,9 @@ dist/
 .DS_Store
 vault/
 backups/
+storage/integrations_config.json
+storage/*.enc.json
+storage/portal_credentials.json
+storage/oauth_tokens.json
 
 

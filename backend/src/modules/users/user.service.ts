@@ -403,7 +403,15 @@ export class UserService {
     if (!strength.valid) throw AppError.badRequest(strength.reason!, 'WEAK_PASSWORD');
 
     const newHash = await PasswordService.hash(newPassword);
-    await prisma.user.update({ where: { id: userId }, data: { passwordHash: newHash } });
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          passwordHash: newHash,
+          tokenVersion: { increment: 1 },
+        },
+      });
+    });
 
     await createAuditLog({
       userId,
@@ -439,7 +447,15 @@ export class UserService {
     if (!strength.valid) throw AppError.badRequest(strength.reason!, 'WEAK_PASSWORD');
 
     const newHash = await PasswordService.hash(newPassword);
-    await prisma.user.update({ where: { id: targetUserId }, data: { passwordHash: newHash } });
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: targetUserId },
+        data: {
+          passwordHash: newHash,
+          tokenVersion: { increment: 1 },
+        },
+      });
+    });
 
     const admin = await prisma.user.findUnique({ where: { id: adminId }, select: { name: true, userCode: true } });
 
@@ -454,6 +470,85 @@ export class UserService {
       ipAddress: updaterContext.ipAddress,
       userAgent: updaterContext.userAgent,
     });
+  }
+
+  /**
+   * Lists all RBAC roles and their granted permission keys from MySQL.
+   */
+  static async getRolesWithPermissions(): Promise<Record<string, string[]>> {
+    const roles = await prisma.role.findMany({
+      include: { permissions: { select: { permissionKey: true } } },
+    });
+    const matrix: Record<string, string[]> = {};
+    for (const r of roles) {
+      // Role.id is the canonical role key (super_admin, attorney, paralegal, billing, supervisor).
+      // Role.name is only a human-readable display label.
+      matrix[r.id] = r.permissions.map((p) => p.permissionKey);
+    }
+    return matrix;
+  }
+
+  /**
+   * Atomically replaces the permission keys for a non-super_admin role in MySQL.
+   * Valid permission keys are the universe of keys granted to the immutable super_admin role.
+   */
+  static async updateRolePermissions(
+    roleKey: string,
+    permissionKeys: string[],
+    adminContext: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ): Promise<string[]> {
+    if (adminContext.userRole !== 'super_admin') {
+      throw AppError.forbidden('Only Super Admin can modify role permissions.', 'INSUFFICIENT_ROLE');
+    }
+    if (roleKey === 'super_admin') {
+      throw AppError.forbidden('Super Admin permissions are immutable and cannot be modified.', 'SUPER_ADMIN_IMMUTABLE');
+    }
+
+    const role = await prisma.role.findUnique({ where: { id: roleKey } });
+    if (!role) {
+      throw AppError.notFound(`Role '${roleKey}' not found.`, 'ROLE_NOT_FOUND');
+    }
+
+    const uniqueKeys = Array.from(new Set((permissionKeys || []).map((k) => String(k).trim()).filter(Boolean)));
+
+    const universe = await prisma.rolePermission.findMany({
+      where: { roleId: 'super_admin' },
+      select: { permissionKey: true },
+    });
+    const validKeys = new Set(universe.map((p) => p.permissionKey));
+    const invalidKeys = uniqueKeys.filter((k) => !validKeys.has(k));
+    if (invalidKeys.length > 0) {
+      throw AppError.unprocessable(
+        `Unknown permission key(s): ${invalidKeys.join(', ')}`,
+        { invalidKeys },
+        'INVALID_PERMISSION_KEY'
+      );
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.rolePermission.deleteMany({ where: { roleId: role.id } });
+      if (uniqueKeys.length > 0) {
+        await tx.rolePermission.createMany({
+          data: uniqueKeys.map((permissionKey) => ({
+            roleId: role.id,
+            permissionKey,
+          })),
+        });
+      }
+    });
+
+    await createAuditLog({
+      userId: adminContext.userId,
+      userRole: adminContext.userRole,
+      action: 'ROLE_PERMISSIONS_UPDATED',
+      resourceType: 'ROLE',
+      resourceId: role.id,
+      details: { roleKey, permissionsCount: uniqueKeys.length },
+      ipAddress: adminContext.ipAddress,
+      userAgent: adminContext.userAgent,
+    });
+
+    return uniqueKeys;
   }
 }
 

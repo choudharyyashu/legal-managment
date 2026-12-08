@@ -58,5 +58,44 @@ export const authService = {
   hasToken() {
     return Boolean(tokenStorage.get());
   },
+
+  async validateInvitation(token) {
+    const res = await apiClient.get(`/auth/invitations/validate?token=${encodeURIComponent(token || '')}`);
+    return res?.data;
+  },
+
+  async acceptInvitation(token, newPassword) {
+    return apiClient.post('/auth/invitations/accept', { token, newPassword });
+  },
+
+  async forgotPassword(email) {
+    const res = await apiClient.post('/auth/forgot-password', { email });
+    return res?.data || res;
+  },
+
+  async resetPassword(token, newPassword) {
+    const res = await apiClient.post('/auth/reset-password', { token, newPassword });
+    return res?.data || res;
+  },
+
+  async getMfaStatus() {
+    const res = await apiClient.get('/auth/mfa/status');
+    return res?.data;
+  },
+
+  async setupMfa() {
+    const res = await apiClient.post('/auth/mfa/setup', {});
+    return res?.data;
+  },
+
+  async verifyAndEnableMfa(code) {
+    const res = await apiClient.post('/auth/mfa/verify-enable', { code });
+    return res?.data;
+  },
+
+  async disableMfa() {
+    const res = await apiClient.post('/auth/mfa/disable', {});
+    return res?.data;
+  },
 };
 

@@ -31,7 +31,7 @@ export class DocumentController {
 
   static async getDocumentById(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const document = await DocumentService.getDocumentByIdOrCode(req.params.id);
+      const document = await DocumentService.getDocumentByIdOrCode(req.params.id, req.user!);
       res.status(200).json({
         success: true,
         data: { document },
@@ -136,7 +136,7 @@ export class DocumentController {
 
   static async getVersions(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const versions = await DocumentService.getVersions(req.params.id);
+      const versions = await DocumentService.getVersions(req.params.id, req.user!);
       res.status(200).json({
         success: true,
         data: { versions },
@@ -149,7 +149,7 @@ export class DocumentController {
   static async downloadDocument(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const versionId = req.params.versionId || (req.query.versionId as string | undefined);
-      const { version, content } = await DocumentService.downloadDocument(req.params.id, versionId);
+      const { version, content } = await DocumentService.downloadDocument(req.params.id, versionId, req.user!);
       res.setHeader('Content-Type', version.fileType || 'application/octet-stream');
       res.setHeader('Content-Disposition', `attachment; filename="${version.fileName}"`);
       res.setHeader('X-Document-Version', version.versionLabel);
@@ -199,7 +199,7 @@ export class DocumentController {
 
   static async getOcrDetails(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const data = await DocumentService.getOcrDetails(req.params.id);
+      const data = await DocumentService.getOcrDetails(req.params.id, req.user!);
       res.status(200).json({
         success: true,
         data,
@@ -211,7 +211,7 @@ export class DocumentController {
 
   static async verifyIntegrity(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = await DocumentService.verifyDocumentIntegrity(req.params.id);
+      const result = await DocumentService.verifyDocumentIntegrity(req.params.id, req.user!);
       res.status(200).json({
         success: true,
         data: result,

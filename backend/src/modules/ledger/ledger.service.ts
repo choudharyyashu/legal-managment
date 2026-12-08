@@ -6,18 +6,24 @@ import { CreateJournalInput, CreateAccountInput, ChartOfAccountQueryInput } from
 import { ChartOfAccountResponse, GeneralLedgerJournalResponse, TrialBalanceResponse, JournalQueryInput } from './ledger.types.js';
 
 export class LedgerService {
-  private static async generateJournalNumber(client: any = prisma): Promise<string> {
+  private static async generateJournalNumber(client: any = prisma, offset: number = 0): Promise<string> {
     const year = new Date().getFullYear().toString().slice(-2);
-    let attempts = 0;
-    while (attempts < 10) {
-      attempts++;
-      const count = await client.generalLedgerJournal.count();
-      const sequence = String(count + attempts).padStart(5, '0');
-      const candidate = `GLJ-${year}-${sequence}`;
-      const existing = await client.generalLedgerJournal.findUnique({ where: { journalNumber: candidate } });
-      if (!existing) return candidate;
+    const prefix = `GLJ-${year}-`;
+    const latest = await client.generalLedgerJournal.findFirst({
+      where: { journalNumber: { startsWith: prefix } },
+      orderBy: { journalNumber: 'desc' },
+      select: { journalNumber: true },
+    });
+    let baseSeq = 0;
+    if (latest?.journalNumber) {
+      const tail = latest.journalNumber.slice(prefix.length);
+      const parsed = parseInt(tail, 10);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        baseSeq = parsed;
+      }
     }
-    return `GLJ-${year}-${Date.now().toString().slice(-5)}`;
+    const nextSeq = baseSeq + 1 + offset;
+    return `${prefix}${String(nextSeq).padStart(5, '0')}`;
   }
 
   private static formatResponse(j: any): GeneralLedgerJournalResponse {
@@ -284,11 +290,16 @@ export class LedgerService {
     context: { userId: string; userRole?: string; ipAddress?: string; userAgent?: string },
     tx: any = prisma
   ): Promise<any> {
-    // 1. Validate all referenced accounts exist in Chart of Accounts
-    for (const entry of input.entries) {
-      const account = await tx.chartOfAccount.findUnique({ where: { accountNumber: entry.accountNumber } });
-      if (!account) {
-        throw AppError.badRequest(`Chart of account #${entry.accountNumber} does not exist.`, 'INVALID_ACCOUNT');
+    // 1. Validate all referenced accounts exist in Chart of Accounts (single batched query)
+    const uniqueAccountNumbers = Array.from(new Set(input.entries.map((e) => e.accountNumber)));
+    const existingAccounts = await tx.chartOfAccount.findMany({
+      where: { accountNumber: { in: uniqueAccountNumbers } },
+      select: { accountNumber: true },
+    });
+    const foundSet = new Set(existingAccounts.map((a: any) => a.accountNumber));
+    for (const accNum of uniqueAccountNumbers) {
+      if (!foundSet.has(accNum)) {
+        throw AppError.badRequest(`Chart of account #${accNum} does not exist.`, 'INVALID_ACCOUNT');
       }
     }
 
@@ -302,43 +313,61 @@ export class LedgerService {
       );
     }
 
-    // 3. Generate journal number and insert journal record with lines
-    const journalNumber = await this.generateJournalNumber(tx);
-
-    const created = await tx.generalLedgerJournal.create({
-      data: {
-        journalNumber,
-        transactionDate: new Date(input.transactionDate),
-        memo: input.memo,
-        createdByUserId: context.userId,
-        entries: {
-          create: input.entries.map((e) => ({
-            accountNumber: e.accountNumber,
-            debit: e.debit || 0.0,
-            credit: e.credit || 0.0,
-            matterId: e.matterId,
-          })),
-        },
-      },
-      include: {
-        createdByUser: { select: { id: true, name: true } },
-        entries: {
-          include: {
-            account: { select: { accountName: true } },
-            matter: { select: { matterNumber: true } },
+    // 3. Generate journal number and insert journal record with lines (retry on P2002 collision)
+    let lastErr: any = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const journalNumber =
+        attempt < 4
+          ? await this.generateJournalNumber(tx, attempt)
+          : `GLJ-${new Date().getFullYear().toString().slice(-2)}-${Date.now().toString().slice(-5)}`;
+      try {
+        const created = await tx.generalLedgerJournal.create({
+          data: {
+            journalNumber,
+            transactionDate: new Date(input.transactionDate),
+            memo: input.memo,
+            createdByUserId: context.userId,
+            entries: {
+              create: input.entries.map((e) => ({
+                accountNumber: e.accountNumber,
+                debit: e.debit || 0.0,
+                credit: e.credit || 0.0,
+                matterId: e.matterId,
+              })),
+            },
           },
-        },
-      },
-    });
+          include: {
+            createdByUser: { select: { id: true, name: true } },
+            entries: {
+              include: {
+                account: { select: { accountName: true } },
+                matter: { select: { matterNumber: true } },
+              },
+            },
+          },
+        });
 
-    return created;
+        return created;
+      } catch (err: any) {
+        lastErr = err;
+        if (err?.code === 'P2002') {
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    throw lastErr;
   }
 
   static async createJournal(
     input: CreateJournalInput,
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<GeneralLedgerJournalResponse> {
-    const created = await this.executePostJournal(input, context, prisma);
+    const created = await prisma.$transaction(
+      (tx) => this.executePostJournal(input, context, tx),
+      { maxWait: 10000, timeout: 20000 }
+    );
 
     await createAuditLog({
       userId: context.userId,

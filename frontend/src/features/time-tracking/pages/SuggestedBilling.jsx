@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Sparkles,
   Clock,
@@ -22,6 +22,8 @@ import { useTime } from '../../../context/TimeContext';
 import { useAuth } from '../../../hooks/useAuth';
 import { useMatters } from '../../../context/MatterContext';
 import { useToast } from '../../../components/ui/Toast';
+import { timeService } from '../../../services/timeService';
+import { apiClient } from '../../../services/apiClient';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
@@ -47,131 +49,162 @@ export function SuggestedBilling() {
   const [isProposalModalOpen, setIsProposalModalOpen] = useState(false);
   const [reassigningItem, setReassigningItem] = useState(null);
   const [newSelectedMatterId, setNewSelectedMatterId] = useState('');
+  const [importingTiming, setImportingTiming] = useState(false);
 
-  const handleMarkUncertainReviewed = (id, note) => {
-    setUncertainItems((prev) =>
-      prev.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              reviewStatus: 'Reviewed',
-              reviewNote: note !== undefined ? note : item.reviewNote,
-            }
-          : item
-      )
-    );
-    addToast('Uncertain entry marked as Reviewed. Still requires explicit Approval before billing.', 'info');
+  const loadSuggestedCaptures = useCallback(async () => {
+    try {
+      const items = await timeService.getSuggestedBilling();
+      const mapped = (Array.isArray(items) ? items : []).map((it) => {
+        const m = matters.find((mt) => mt.id === it.matterId);
+        return {
+          ...it,
+          description: it.description || it.activityDescription || 'Captured activity',
+          uncertaintyReason: it.uncertaintyReason || (it.matterId ? '' : 'Matter assignment required'),
+          sourceIcon: it.sourceType === 'Outlook' || it.sourceType === 'Email' ? Mail : it.sourceType === 'Phone' || it.sourceType === 'SMS' ? Phone : Clock,
+          matterNumber: it.matterNumber || m?.matterNumber || 'Unassigned',
+          matterTitle: m?.title || 'Unmatched Activity',
+          clientName: m?.clientName || 'Needs Assignment',
+          actualDuration: `${Math.max(1, Math.round((it.actualDurationSeconds || 360) / 60))} min`,
+          date: it.date || (it.createdAt ? String(it.createdAt).split('T')[0] : ''),
+          detectedRate: it.detectedRate || m?.hourlyRate || 350,
+          converted: it.isConverted,
+          dismissed: it.isDismissed,
+          reviewStatus: it.reviewStatus || (it.matterId ? 'Reviewed' : 'Pending'),
+          reviewNote: it.reviewNote ?? '',
+        };
+      });
+      setSuggestions(mapped.filter((x) => Boolean(x.matterId)));
+      setUncertainItems(mapped.filter((x) => !x.matterId));
+    } catch (err) {
+      console.warn('Could not fetch suggested billing items:', err?.message);
+    }
+  }, [matters]);
+
+  useEffect(() => {
+    loadSuggestedCaptures();
+  }, [loadSuggestedCaptures]);
+
+  const handleMarkUncertainReviewed = async (id, note) => {
+    try {
+      const saved = await timeService.reviewSuggestedBilling(id, {
+        reviewStatus: 'Reviewed',
+        reviewNote: note,
+      });
+      setUncertainItems((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                reviewStatus: saved?.reviewStatus || 'Reviewed',
+                reviewNote: saved?.reviewNote !== undefined ? saved.reviewNote : (note !== undefined ? note : item.reviewNote),
+              }
+            : item
+        )
+      );
+      addToast('Uncertain entry marked as Reviewed and saved. Still requires explicit Approval before billing.', 'info');
+    } catch (err) {
+      addToast(err?.message || 'Failed to save review status.', 'error');
+    }
   };
 
-  const handleApproveUncertainConfirmed = (item) => {
-    addTimeEntry({
-      userId: currentUser.id,
-      userName: currentUser.name,
-      clientId: item.clientId || 'CLI-1001',
-      clientName: item.clientName,
-      matterId: item.matterId || 'MAT-2025-0101',
-      matterTitle: item.matterTitle,
-      date: item.date,
-      hours: item.suggestedHours,
-      rate: item.detectedRate,
-      amount: item.suggestedHours * item.detectedRate,
-      description: `${item.description} [Manual Review Approved from ${item.sourceType}]`,
-      isBillable: true,
-      status: 'Submitted',
-    });
-    setUncertainItems((prev) =>
-      prev.map((entry) =>
-        entry.id === item.id
-          ? { ...entry, reviewStatus: 'Approved', reviewNote: item.reviewNote || entry.reviewNote }
-          : entry
-      )
-    );
-    addToast(
-      `Confirmed & posted ${item.suggestedHours} hrs (${formatCurrency(item.suggestedHours * item.detectedRate)}) to Time Tracking!`,
-      'success'
-    );
+  const handleApproveUncertainConfirmed = async (item) => {
+    if (!item.matterId) {
+      addToast('Assign a matter before converting an unmatched activity to billable time.', 'error');
+      return;
+    }
+    try {
+      await timeService.convertSuggestedBilling(item.id);
+      await loadSuggestedCaptures();
+      addToast(
+        `Converted & posted ${item.suggestedHours} hrs (${formatCurrency(item.suggestedHours * item.detectedRate)}) to Time Tracking!`,
+        'success'
+      );
+    } catch (err) {
+      addToast(err?.message || 'Conversion failed.', 'error');
+    }
   };
 
-  const handleRejectUncertainConfirmed = (id, reason) => {
-    setUncertainItems((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, reviewStatus: 'Rejected', reviewNote: reason } : item
-      )
-    );
-    addToast('Uncertain suggestion rejected and excluded from billing.', 'info');
+  const handleRejectUncertainConfirmed = async (id) => {
+    try {
+      await timeService.dismissSuggestedBilling(id);
+      setUncertainItems((prev) => prev.filter((item) => item.id !== id));
+      addToast('Uncertain suggestion dismissed and excluded from billing.', 'info');
+    } catch (err) {
+      addToast(err?.message || 'Failed to dismiss suggestion.', 'error');
+    }
   };
 
-  const handleEditUncertainSaved = (id, updates) => {
-    setUncertainItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, ...updates } : item))
-    );
-    addToast('Uncertain billing suggestion updated.', 'success');
+  const handleEditUncertainSaved = async (id, updates) => {
+    if (updates?.matterId) {
+      try {
+        await timeService.assignSuggestedBillingMatter(id, updates.matterId);
+        await loadSuggestedCaptures();
+        addToast('Activity assigned to matter and persisted.', 'success');
+        return;
+      } catch (err) {
+        addToast(err?.message || 'Failed to assign matter.', 'error');
+        return;
+      }
+    }
+    setUncertainItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...updates } : item)));
   };
 
-  const handleConvert = (sug) => {
-    addTimeEntry({
-      userId: currentUser.id,
-      userName: currentUser.name,
-      clientId: 'CLI-1001',
-      clientName: sug.clientName,
-      matterId: sug.matterId,
-      matterTitle: sug.matterTitle,
-      date: sug.date,
-      hours: sug.suggestedHours,
-      rate: sug.detectedRate,
-      amount: sug.suggestedHours * sug.detectedRate,
-      description: `${sug.activityDescription} [Captured from ${sug.sourceType} - Actual Duration: ${sug.actualDuration}]`,
-      isBillable: true,
-      status: 'Submitted',
-    });
-
-    setSuggestions(prev => prev.map(s => s.id === sug.id ? { ...s, converted: true } : s));
-    addToast(
-      `Activity converted to billable entry (${sug.suggestedHours} hrs = ${formatCurrency(sug.suggestedHours * sug.detectedRate)}) and routed to Billing Approval queue!`,
-      'success'
-    );
+  const handleConvert = async (sug) => {
+    try {
+      await timeService.convertSuggestedBilling(sug.id);
+      setSuggestions((prev) => prev.map((s) => (s.id === sug.id ? { ...s, converted: true } : s)));
+      addToast(
+        `Activity converted to billable entry (${sug.suggestedHours} hrs = ${formatCurrency(sug.suggestedHours * sug.detectedRate)}) and routed to Billing Approval queue!`,
+        'success'
+      );
+    } catch (err) {
+      addToast(err?.message || 'Failed to convert suggested entry.', 'error');
+    }
   };
 
-  const handleDismiss = (id) => {
-    setSuggestions(prev => prev.map(s => s.id === id ? { ...s, dismissed: true } : s));
-    addToast('Suggestion dismissed.', 'info');
+  const handleDismiss = async (id) => {
+    try {
+      await timeService.dismissSuggestedBilling(id);
+      setSuggestions((prev) => prev.map((s) => (s.id === id ? { ...s, dismissed: true } : s)));
+      addToast('Suggestion dismissed.', 'info');
+    } catch (err) {
+      addToast(err?.message || 'Failed to dismiss suggestion.', 'error');
+    }
   };
 
-  const handleReassignMatter = (e) => {
+  const handleReassignMatter = async (e) => {
     e.preventDefault();
     if (!reassigningItem || !newSelectedMatterId) return;
 
-    const target = matters.find(m => m.id === newSelectedMatterId);
-    if (!target) return;
-
-    setSuggestions(prev =>
-      prev.map(s =>
-        s.id === reassigningItem.id
-          ? {
-              ...s,
-              matterId: target.id,
-              matterNumber: target.matterNumber,
-              matterTitle: target.title,
-              clientName: target.clientName,
-              matchConfidence: 100, // Explicitly corrected by attorney
-            }
-          : s
-      )
-    );
-
-    addToast(`Matter assignment corrected to "${target.matterNumber}"!`, 'success');
-    setReassigningItem(null);
+    try {
+      await timeService.assignSuggestedBillingMatter(reassigningItem.id, newSelectedMatterId);
+      await loadSuggestedCaptures();
+      addToast('Matter assignment updated in backend database.', 'success');
+      setReassigningItem(null);
+    } catch (err) {
+      addToast(err?.message || 'Failed to reassign matter.', 'error');
+    }
   };
 
-  const handleSimulateDuplicateImport = () => {
-    addToast(
-      'Duplicate Prevention Active: Re-scanned Outlook & VoIP logs. Found 4 existing activities, 0 duplicates created. Audit signature verified.',
-      'success'
-    );
+  const handleImportTiming = async () => {
+    setImportingTiming(true);
+    try {
+      const res = await apiClient.post('/integrations/timing/import', {});
+      const d = res?.data || {};
+      await loadSuggestedCaptures();
+      addToast(
+        `Timing import complete: ${d.imported || 0} new, ${d.duplicatesSkipped || 0} duplicates skipped.`,
+        'success'
+      );
+    } catch (err) {
+      addToast(err?.message || 'Timing API token required in Settings > Integrations.', 'warning');
+    } finally {
+      setImportingTiming(false);
+    }
   };
 
   const activeSuggestions = suggestions.filter(
-    (s) => !s.dismissed && (!activeSlotId || s.slotId === activeSlotId)
+    (s) => !s.dismissed && (!activeSlotId || !s.slotId || s.slotId === activeSlotId)
   );
 
   const pendingUncertainCount = uncertainItems.filter(
@@ -228,9 +261,10 @@ export function SuggestedBilling() {
               variant="outline"
               size="sm"
               icon={RotateCcw}
-              onClick={handleSimulateDuplicateImport}
+              onClick={handleImportTiming}
+              disabled={importingTiming}
             >
-              Test Duplicate-Safe Import
+              {importingTiming ? 'Importing Timing...' : 'Import Timing Activities'}
             </Button>
             <Button
               variant="primary"
@@ -324,7 +358,7 @@ export function SuggestedBilling() {
             </thead>
             <tbody className="divide-y divide-[#D9D6CF]/60">
               {activeSuggestions.map((sug) => {
-                const Icon = sug.sourceIcon;
+                const Icon = sug.sourceIcon || Clock;
                 return (
                   <tr
                     key={sug.id}

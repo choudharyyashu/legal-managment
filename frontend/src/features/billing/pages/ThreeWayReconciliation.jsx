@@ -32,7 +32,7 @@ import { formatDate } from '../../../utils/formatDate';
 export function ThreeWayReconciliation() {
   const { addToast } = useToast();
 
-  const [selectedMonth, setSelectedMonth] = useState('2026-11');
+  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [activeTab, setActiveTab] = useState('ledgers'); // 'ledgers' | 'transactions' | 'history'
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [isReconciling, setIsReconciling] = useState(false);
@@ -71,6 +71,12 @@ export function ThreeWayReconciliation() {
       .then((records) => {
         if (Array.isArray(records)) {
           setAuditHistory(records);
+          const match = records.find((r) => r.reconciliationMonth === selectedMonth);
+          if (match) {
+            setBankStatementBalance((prev) => (prev === null ? match.bankStatementBalance : prev));
+            setDepositsInTransit((prev) => (prev === null ? match.depositsInTransit : prev));
+            setOutstandingChecks((prev) => (prev === null ? match.outstandingChecks : prev));
+          }
         }
       })
       .catch((err) => {
@@ -104,25 +110,26 @@ export function ThreeWayReconciliation() {
   const loadUnclearedTransactions = (month = selectedMonth) => {
     setLoadingTransactions(true);
     setTransactionsError(null);
-    trustService
-      .getTransactions({ limit: 100, month })
-      .then((res) => {
+    Promise.all([
+      trustService.getTransactions({ limit: 100, month }),
+      reconciliationService.getClearance(month).catch((err) => {
+        console.warn('Could not load server-side clearance state:', err?.message);
+        return {};
+      }),
+    ])
+      .then(([res, clearance]) => {
         const raw = Array.isArray(res) ? res : (res?.transactions || res?.data || []);
         if (raw.length > 0) {
           setUnclearedItems(
-            raw.map((t) => {
-              const savedCleared = localStorage.getItem(`reconciliation_cleared_${month}_${t.id}`);
-              const isCleared = savedCleared !== null ? savedCleared === 'true' : false;
-              return {
-                id: t.id,
-                date: t.createdAt ? t.createdAt.split('T')[0] : '',
-                type: t.transactionType === 'DEPOSIT' ? 'Deposit in Transit' : 'Outstanding Draft',
-                description: t.purpose || t.sourceReference || 'Trust Transaction',
-                matterNumber: t.matterNumber || t.matter?.matterNumber || 'Matter Trust',
-                amount: t.transactionType === 'DEPOSIT' ? Number(t.amount) : -Number(t.amount),
-                cleared: isCleared,
-              };
-            })
+            raw.map((t) => ({
+              id: t.id,
+              date: t.createdAt ? t.createdAt.split('T')[0] : '',
+              type: t.transactionType === 'DEPOSIT' ? 'Deposit in Transit' : 'Outstanding Draft',
+              description: t.purpose || t.sourceReference || 'Trust Transaction',
+              matterNumber: t.matterNumber || t.matter?.matterNumber || 'Matter Trust',
+              amount: t.transactionType === 'DEPOSIT' ? Number(t.amount) : -Number(t.amount),
+              cleared: clearance[t.id] === true,
+            }))
           );
         } else {
           setUnclearedItems([]);
@@ -245,22 +252,20 @@ export function ThreeWayReconciliation() {
     }
   };
 
-  const handleToggleClear = (id) => {
-    setUnclearedItems((prev) =>
-      prev.map((item) => {
-        if (item.id === id) {
-          const nextCleared = !item.cleared;
-          try {
-            localStorage.setItem(`reconciliation_cleared_${selectedMonth}_${id}`, String(nextCleared));
-          } catch (e) {
-            console.warn('Could not persist clearance to localStorage', e);
-          }
-          return { ...item, cleared: nextCleared };
-        }
-        return item;
-      })
-    );
-    addToast('Transaction clearance state updated and persisted.', 'info');
+  const handleToggleClear = async (id) => {
+    const target = unclearedItems.find((item) => item.id === id);
+    if (!target) return;
+    const nextCleared = !target.cleared;
+    try {
+      // Server-side durable persistence is the source of truth; UI updates only after the API confirms.
+      await reconciliationService.setClearance(selectedMonth, id, nextCleared);
+      setUnclearedItems((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, cleared: nextCleared } : item))
+      );
+      addToast('Transaction clearance state saved to the server.', 'info');
+    } catch (err) {
+      addToast(err?.message || 'Could not save clearance state to the server.', 'error');
+    }
   };
 
   // Direct Formal 3-Way Reconciliation Compliance File Generator (Utah RPC 1.15)
@@ -381,7 +386,7 @@ export function ThreeWayReconciliation() {
           </div>
 
           <div class="box-summary">
-            <h3>{!glDataAvailable ? 'RECONCILIATION WORKSHEET: GL DATA UNAVAILABLE' : isReconciled ? 'THREE-WAY RECONCILIATION WORKSHEET (0 VARIANCE IN FIGURES)' : 'THREE-WAY RECONCILIATION WORKSHEET (VARIANCE DETECTED)'}</h3>
+            <h3>${!glDataAvailable ? 'RECONCILIATION WORKSHEET: GL DATA UNAVAILABLE' : isReconciled ? 'THREE-WAY RECONCILIATION WORKSHEET (0 VARIANCE IN FIGURES)' : 'THREE-WAY RECONCILIATION WORKSHEET (VARIANCE DETECTED)'}</h3>
             <div class="pillars-summary">
               <div>Pillar 1 (Adjusted Bank): ${adjustedBankBalance !== null ? '$' + adjustedBankBalance.toLocaleString('en-US', { minimumFractionDigits: 2 }) : 'N/A'}</div>
               <div>= Pillar 2 (General Ledger #2100): ${glDataAvailable && glTrustBalance !== null ? '$' + glTrustBalance.toLocaleString('en-US', { minimumFractionDigits: 2 }) : 'N/A'}</div>
@@ -956,7 +961,7 @@ export function ThreeWayReconciliation() {
               <p className="font-bold text-sm text-[#06244B]">HEUGLY &amp; BLUDWORTH, LLC</p>
               <p className="text-[#667085]">IOLTA Client Trust Account Three-Way Reconciliation Worksheet</p>
               <p className="text-[#667085]">Reference: Utah Supreme Court Rules of Professional Conduct 1.15</p>
-              <p className="text-[#667085]">Audit Date: November 12, 2026 | Period: {selectedMonth === '2026-11' ? 'November 2026' : selectedMonth === '2026-10' ? 'October 2026' : selectedMonth}</p>
+              <p className="text-[#667085]">Audit Date: {new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })} | Period: {selectedMonth === '2026-11' ? 'November 2026' : selectedMonth === '2026-10' ? 'October 2026' : selectedMonth}</p>
             </div>
 
             <div className="pt-2 space-y-1">
@@ -986,9 +991,15 @@ export function ThreeWayReconciliation() {
               </p>
             </div>
 
-            <div className="pt-2 border-t border-slate-200 font-bold text-emerald-800 flex justify-between">
+            <div className={`pt-2 border-t border-slate-200 font-bold flex justify-between ${isReconciled ? 'text-emerald-800' : 'text-[#B42318]'}`}>
               <span>DISCREPANCY / VARIANCE:</span>
-              <span>$0.00 (RECONCILED - ZERO VARIANCE)</span>
+              <span>
+                {!glDataAvailable || totalVariance === null
+                  ? 'N/A (INCOMPLETE GL DATA)'
+                  : isReconciled
+                  ? `$${Number(totalVariance).toFixed(2)} (RECONCILED - ZERO VARIANCE)`
+                  : `$${Number(totalVariance).toFixed(2)} (VARIANCE DETECTED)`}
+              </span>
             </div>
           </div>
 

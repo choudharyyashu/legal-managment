@@ -24,7 +24,8 @@ import {
   Send,
   Printer,
   ArrowDownLeft,
-  ArrowUpRight
+  ArrowUpRight,
+  KeyRound,
 } from 'lucide-react';
 import { useClients } from '../../../context/ClientContext';
 import { useMatters } from '../../../context/MatterContext';
@@ -63,6 +64,10 @@ export function ClientDetails() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isNewMatterModalOpen, setIsNewMatterModalOpen] = useState(false);
   const [isEngagementLetterOpen, setIsEngagementLetterOpen] = useState(false);
+  const [isPortalCredModalOpen, setIsPortalCredModalOpen] = useState(false);
+  const [portalAccessCode, setPortalAccessCode] = useState('');
+  const [portalAccessCodeConfirm, setPortalAccessCodeConfirm] = useState('');
+  const [savingPortalCred, setSavingPortalCred] = useState(false);
   const [fetchedClient, setFetchedClient] = useState(null);
   const [loadingClient, setLoadingClient] = useState(true);
   const [client360, setClient360] = useState(null);
@@ -249,6 +254,21 @@ export function ClientDetails() {
               Engagement Letter
             </Button>
 
+            {permissions.canEditClient && client.portalAccessEnabled && (
+              <Button
+                variant="outline"
+                size="sm"
+                icon={KeyRound}
+                onClick={() => {
+                  setPortalAccessCode('');
+                  setPortalAccessCodeConfirm('');
+                  setIsPortalCredModalOpen(true);
+                }}
+              >
+                Portal Access
+              </Button>
+            )}
+
             {permissions.canCreateMatter && (
               <Button
                 variant="primary"
@@ -295,6 +315,21 @@ export function ClientDetails() {
             <h2 className="font-serif text-lg font-bold text-[#06244B]">
               Active Matters ({clientMatters.length})
             </h2>
+            {permissions.canEditClient && client.portalAccessEnabled && (
+              <Button
+                variant="outline"
+                size="sm"
+                icon={KeyRound}
+                onClick={() => {
+                  setPortalAccessCode('');
+                  setPortalAccessCodeConfirm('');
+                  setIsPortalCredModalOpen(true);
+                }}
+              >
+                Portal Access
+              </Button>
+            )}
+
             {permissions.canCreateMatter && (
               <Button
                 size="sm"
@@ -384,7 +419,7 @@ export function ClientDetails() {
                 <p className="text-xs text-[#667085]">All fee and expense statements issued to {client.name}</p>
               </div>
               <div className="flex items-center gap-2">
-                <Button size="sm" variant="outline" icon={Printer} onClick={() => addToast('Generating full account billing statement PDF...', 'info')}>
+                <Button size="sm" variant="outline" icon={Printer} onClick={() => window.print()}>
                   Print Statement
                 </Button>
                 <Button size="sm" variant="primary" icon={Plus} onClick={() => navigate('/billing/invoices')}>
@@ -831,6 +866,78 @@ export function ClientDetails() {
           }
         />
       )}
+
+      <Modal
+        isOpen={isPortalCredModalOpen}
+        onClose={() => setIsPortalCredModalOpen(false)}
+        title={`Set Client Portal Access — ${client.name}`}
+        maxWidth="max-w-md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (savingPortalCred) return;
+            if (!portalAccessCode || portalAccessCode.trim().length < 6) {
+              addToast('Portal access code / password must be at least 6 characters.', 'error');
+              return;
+            }
+            if (portalAccessCode !== portalAccessCodeConfirm) {
+              addToast('Access codes do not match.', 'error');
+              return;
+            }
+            setSavingPortalCred(true);
+            try {
+              await clientService.setPortalCredential(client.id, portalAccessCode.trim());
+              addToast(`Portal access credential updated for ${client.name}.`, 'success');
+              setPortalAccessCode('');
+              setPortalAccessCodeConfirm('');
+              setIsPortalCredModalOpen(false);
+            } catch (err) {
+              addToast(err?.message || 'Failed to update client portal credential.', 'error');
+            } finally {
+              setSavingPortalCred(false);
+            }
+          }}
+          className="space-y-4 text-xs"
+        >
+          <p className="text-[#667085]">
+            Provision or rotate the client portal access code/password for <strong>{client.clientNumber}</strong>.
+            Stored encrypted with bcrypt + AES-256-GCM.
+          </p>
+          <div>
+            <label className="block font-semibold text-[#202A35] mb-1">New Portal Access Code / Password *</label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={portalAccessCode}
+              onChange={(e) => setPortalAccessCode(e.target.value)}
+              placeholder="Minimum 6 characters"
+              className="w-full px-3 py-2 rounded border border-[#D9D6CF] text-xs"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-[#202A35] mb-1">Confirm Access Code / Password *</label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={portalAccessCodeConfirm}
+              onChange={(e) => setPortalAccessCodeConfirm(e.target.value)}
+              placeholder="Re-enter access code"
+              className="w-full px-3 py-2 rounded border border-[#D9D6CF] text-xs"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
+            <Button type="button" size="sm" variant="outline" onClick={() => setIsPortalCredModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" variant="primary" disabled={savingPortalCred}>
+              {savingPortalCred ? 'Saving...' : 'Save Credential'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

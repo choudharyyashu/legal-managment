@@ -994,7 +994,6 @@ export class PersonalInjuryService {
       status: input.status,
     };
 
-    let followUpTask = null;
     if (input.status === 'Sent') {
       const sentDate = input.sentDate ? new Date(input.sentDate) : new Date();
       const dueDate = new Date(sentDate);
@@ -1002,15 +1001,6 @@ export class PersonalInjuryService {
 
       updateData.requestSentDate = sentDate;
       updateData.requestDueDate = dueDate;
-
-      // Schedule automated 30-day statutory turnaround follow-up task
-      followUpTask = await PIWorkflowAutomationService.onRecordsRequestTransmitted(
-        matter,
-        recordRequest,
-        recordRequest.provider.providerName,
-        currentUser,
-        context
-      );
     }
 
     const updated = await prisma.medicalRecordRequest.update({
@@ -1021,6 +1011,18 @@ export class PersonalInjuryService {
         matter: true,
       },
     });
+
+    let followUpTask = null;
+    if (input.status === 'Sent') {
+      // Schedule automated 30-day statutory turnaround follow-up task after DB status persists
+      followUpTask = await PIWorkflowAutomationService.onRecordsRequestTransmitted(
+        matter,
+        updated,
+        recordRequest.provider.providerName,
+        currentUser,
+        context
+      );
+    }
 
     await createAuditLog({
       userId: currentUser.id,
@@ -1240,62 +1242,63 @@ export class PersonalInjuryService {
       input.netClientRecovery ?? computedNet
     ).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 
-    // Server-Side Duplicate Prevention & Version Control
-    const existingDraft = await prisma.pISettlementDisbursement.findFirst({
-      where: {
-        matterId: matter.id,
-        status: 'DRAFT',
-      },
-      include: {
-        versions: {
-          orderBy: { versionNumber: 'desc' },
-          take: 1,
+    // Server-Side Duplicate Prevention & Atomic Version Control
+    const { settlement, isIdempotent } = await prisma.$transaction(async (tx) => {
+      const existingDraft = await tx.pISettlementDisbursement.findFirst({
+        where: {
+          matterId: matter.id,
+          status: 'DRAFT',
         },
-      },
-    });
+        include: {
+          versions: {
+            orderBy: { versionNumber: 'desc' },
+            take: 1,
+          },
+        },
+      });
 
-    let settlement;
-    if (existingDraft) {
-      const latestVersion = existingDraft.versions[0];
-      // Check if identical figures were already saved (idempotent duplicate request prevention)
-      const isIdentical =
-        latestVersion &&
-        latestVersion.grossSettlementAmount.equals(gross) &&
-        latestVersion.calculatedAttorneyFee.equals(feeAmount) &&
-        latestVersion.totalLitigationCosts.equals(costs) &&
-        latestVersion.totalMedicalLiens.equals(liens) &&
-        latestVersion.netClientRecovery.equals(net);
+      if (existingDraft) {
+        const latestVersion = existingDraft.versions[0];
+        const isIdentical =
+          latestVersion &&
+          latestVersion.grossSettlementAmount.equals(gross) &&
+          latestVersion.calculatedAttorneyFee.equals(feeAmount) &&
+          latestVersion.totalLitigationCosts.equals(costs) &&
+          latestVersion.totalMedicalLiens.equals(liens) &&
+          latestVersion.netClientRecovery.equals(net);
 
-      if (isIdentical) {
-        return existingDraft;
+        if (isIdentical) {
+          return { settlement: existingDraft, isIdempotent: true };
+        }
+
+        const nextVersionNum = (latestVersion?.versionNumber || 0) + 1;
+        await tx.pISettlementDisbursementVersion.create({
+          data: {
+            settlementDisbursementId: existingDraft.id,
+            versionNumber: nextVersionNum,
+            grossSettlementAmount: gross,
+            contingencyFeePercentage: feePct,
+            calculatedAttorneyFee: feeAmount,
+            totalLitigationCosts: costs,
+            totalClientAdvances: advances,
+            totalMedicalLiens: liens,
+            otherDeductions: deductions,
+            netClientRecovery: net,
+            versionStatus: 'DRAFT',
+            createdByUserId: currentUser.id,
+            notes: input.notes || null,
+          },
+        });
+
+        const updatedParent = await tx.pISettlementDisbursement.update({
+          where: { id: existingDraft.id },
+          data: { currentVersionNumber: nextVersionNum },
+          include: { versions: { orderBy: { versionNumber: 'desc' } } },
+        });
+        return { settlement: updatedParent, isIdempotent: false };
       }
 
-      // Add incremented version to existing settlement disbursement record rather than creating duplicate parent
-      const nextVersionNum = (latestVersion?.versionNumber || 0) + 1;
-      await prisma.pISettlementDisbursementVersion.create({
-        data: {
-          settlementDisbursementId: existingDraft.id,
-          versionNumber: nextVersionNum,
-          grossSettlementAmount: gross,
-          contingencyFeePercentage: feePct,
-          calculatedAttorneyFee: feeAmount,
-          totalLitigationCosts: costs,
-          totalClientAdvances: advances,
-          totalMedicalLiens: liens,
-          otherDeductions: deductions,
-          netClientRecovery: net,
-          versionStatus: 'DRAFT',
-          createdByUserId: currentUser.id,
-          notes: input.notes || null,
-        },
-      });
-
-      settlement = await prisma.pISettlementDisbursement.findUnique({
-        where: { id: existingDraft.id },
-        include: { versions: { orderBy: { versionNumber: 'desc' } } },
-      });
-    } else {
-      settlement = await prisma.pISettlementDisbursement.create({
+      const createdParent = await tx.pISettlementDisbursement.create({
         data: {
           matterId: matter.id,
           settlementTitle: input.settlementTitle || `Settlement Disbursement - ${matter.title}`,
@@ -1321,9 +1324,14 @@ export class PersonalInjuryService {
           versions: true,
         },
       });
+      return { settlement: createdParent, isIdempotent: false };
+    });
+
+    if (isIdempotent) {
+      return settlement;
     }
 
-    const targetSettlement = settlement || existingDraft;
+    const targetSettlement = settlement;
 
     await createAuditLog({
       userId: currentUser.id,

@@ -30,6 +30,9 @@ export interface StorageStats {
  */
 export class StorageService {
   static getStorageRoot(): string {
+    if (process.env.STORAGE_ROOT && process.env.STORAGE_ROOT.trim()) {
+      return path.resolve(process.env.STORAGE_ROOT.trim());
+    }
     const direct = path.resolve(process.cwd(), 'storage');
     if (fsSync.existsSync(direct)) return direct;
     const inBackend = path.resolve(process.cwd(), 'backend', 'storage');
@@ -95,7 +98,7 @@ export class StorageService {
     const storageRoot = this.getStorageRoot();
     const absolutePath = path.resolve(storageRoot, cleanKey);
 
-    if (!absolutePath.startsWith(storageRoot)) {
+    if (absolutePath !== storageRoot && !absolutePath.startsWith(storageRoot + path.sep)) {
       throw AppError.badRequest('Invalid storage path traversal detected.', 'INVALID_STORAGE_PATH');
     }
 

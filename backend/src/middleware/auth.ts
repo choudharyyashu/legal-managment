@@ -1,11 +1,12 @@
 import { Response, NextFunction } from 'express';
 import { prisma } from '../config/database.js';
+import { config } from '../config/env.js';
 import { TokenService } from '../modules/auth/token.service.js';
 import { AuthenticatedRequest } from '../modules/auth/auth.types.js';
 import { AppError } from '../errors/AppError.js';
 
 /**
- * Authentication Middleware: Validates Bearer Access Token with Immediate Status Revocation
+ * Authentication Middleware: Validates Bearer Access Token with Immediate Status & Permission Refresh
  */
 export async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -22,27 +23,41 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
       throw AppError.unauthorized('Authentication token missing. Please sign in.', 'TOKEN_MISSING');
     }
 
-    const payload = TokenService.verifyAccessToken(token);
+    const payload = await TokenService.verifyAccessToken(token);
 
-    // Immediate Revocation & Account Status Check
-    // Prevents deactivated employees from using unexpired (up to 15m) access tokens
+    if (payload.role === 'client') {
+      throw AppError.forbidden('Client portal tokens cannot access firm staff routes.', 'STAFF_ROLE_REQUIRED');
+    }
+
+    // Immediate Revocation, Account Status, and Live Role Permission Check
     // Includes auto-recovery on cloud proxy socket timeout
     let liveUser;
+    const userQuery = {
+      where: { id: payload.userId },
+      select: {
+        id: true,
+        email: true,
+        status: true,
+        role: true,
+        tokenVersion: true,
+        roleRel: {
+          select: {
+            permissions: {
+              select: { permissionKey: true },
+            },
+          },
+        },
+      },
+    };
     try {
-      liveUser = await prisma.user.findUnique({
-        where: { id: payload.userId },
-        select: { id: true, status: true, role: true },
-      });
+      liveUser = await prisma.user.findUnique(userQuery);
     } catch (dbErr: any) {
       if (dbErr?.message?.includes('closed the connection') || dbErr?.code === 'P2024') {
         try {
           await prisma.$disconnect();
           await prisma.$connect();
         } catch {}
-        liveUser = await prisma.user.findUnique({
-          where: { id: payload.userId },
-          select: { id: true, status: true, role: true },
-        });
+        liveUser = await prisma.user.findUnique(userQuery);
       } else {
         throw dbErr;
       }
@@ -59,18 +74,80 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
       );
     }
 
+    if ((payload.tokenVersion ?? 1) !== (liveUser.tokenVersion ?? 1)) {
+      throw AppError.unauthorized(
+        'Your session has expired because your password or security settings changed. Please log in again.',
+        'SESSION_INVALIDATED'
+      );
+    }
+
+    // Always prefer authoritative DB role permissions when roleRel exists, eliminating stale JWT permission claims
+    const freshPermissions =
+      liveUser.roleRel?.permissions?.map((p) => p.permissionKey) ?? payload.permissions ?? [];
+
     req.user = {
       id: payload.userId,
       userCode: payload.userCode,
-      email: payload.email,
+      email: liveUser.email || payload.email,
       role: liveUser.role,
-      permissions: payload.permissions || [],
+      permissions: freshPermissions,
+      isDemoAccount: Boolean(
+        payload.isDemoAccount ||
+          (liveUser.email || '').toLowerCase().endsWith('.test') ||
+          (liveUser.email || '').toLowerCase().startsWith('demo.')
+      ),
     };
 
     next();
   } catch (err) {
     next(err);
   }
+}
+
+/**
+ * Blocks demo accounts or DEMO_MODE sessions from mutating production settings, integrations, or external syncs.
+ */
+export function blockDemoSensitiveMutation(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  if (!req.user) {
+    return next(AppError.unauthorized('Authentication required'));
+  }
+
+  const email = (req.user.email || '').toLowerCase();
+  const isDemoUser = Boolean(req.user.isDemoAccount || email.endsWith('.test') || email.startsWith('demo.'));
+
+  if (config.demoMode || isDemoUser) {
+    return next(
+      AppError.forbidden(
+        'Demo accounts cannot read, modify, disconnect, or trigger production integration configurations.',
+        'DEMO_INTEGRATION_ACCESS_DENIED'
+      )
+    );
+  }
+
+  next();
+}
+
+/**
+ * Blocks demo accounts from accessing live firm client, matter, or user records outside DEMO_MODE.
+ */
+export function blockDemoFirmDataAccess(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  if (!req.user) {
+    return next(AppError.unauthorized('Authentication required'));
+  }
+
+  const email = (req.user.email || '').toLowerCase();
+  const isDemoUser = Boolean(req.user.isDemoAccount || email.endsWith('.test') || email.startsWith('demo.'));
+
+  if (isDemoUser && !config.demoMode) {
+    return next(
+      AppError.forbidden(
+        'Demo accounts cannot access live firm client, matter, or user records.',
+        'DEMO_PRODUCTION_ACCESS_DENIED'
+      )
+    );
+  }
+
+  next();
 }
 
 /**

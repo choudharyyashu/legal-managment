@@ -1,40 +1,42 @@
 import jwt, { SignOptions } from 'jsonwebtoken';
 import crypto from 'crypto';
+import { prisma } from '../../config/database.js';
 import { config } from '../../config/env.js';
 import { JWTAccessPayload, JWTRefreshPayload } from './auth.types.js';
 import { AppError } from '../../errors/AppError.js';
 
-// In-memory revocation cache for revoked refresh tokens and blacklisted access tokens
-// Automatically cleans up expired entries to prevent memory leaks
-interface RevocationEntry {
-  expiresAt: number;
+export interface RevokeMetadata {
+  tokenType?: 'access' | 'refresh' | 'password_reset' | 'portal_reset' | 'token';
+  userId?: string | null;
 }
-const revokedTokens = new Map<string, RevocationEntry>();
 
-// Periodic cleanup every 15 minutes
+function hashTokenIdentifier(tokenOrId: string): string {
+  return crypto.createHash('sha256').update(tokenOrId).digest('hex');
+}
+
+// Periodic cleanup of expired revocation records every 15 minutes
 setInterval(() => {
-  const now = Date.now();
-  for (const [key, val] of revokedTokens.entries()) {
-    if (val.expiresAt < now) {
-      revokedTokens.delete(key);
-    }
-  }
+  TokenService.cleanupExpiredRevocations().catch(() => {});
 }, 15 * 60 * 1000).unref();
 
 export class TokenService {
   /**
-   * Generates a short-lived JWT Access Token (15m)
+   * Generates a short-lived JWT Access Token (default 15m or configurable override)
    */
-  static generateAccessToken(payload: JWTAccessPayload): string {
+  static generateAccessToken(payload: JWTAccessPayload, expiresInOverride?: string): string {
+    const signedPayload: JWTAccessPayload = {
+      ...payload,
+      tokenVersion: payload.tokenVersion ?? 1,
+    };
     const options: SignOptions = {
-      expiresIn: (config.jwtAccessExpiresIn as any) || '15m',
+      expiresIn: (expiresInOverride || config.jwtAccessExpiresIn || '15m') as any,
       algorithm: 'HS256',
     };
-    return jwt.sign(payload, config.jwtAccessSecret, options);
+    return jwt.sign(signedPayload, config.jwtAccessSecret, options);
   }
 
   /**
-   * Generates a long-lived JWT Refresh Token (7d) with unique tokenId for rotation tracking
+   * Generates a long-lived JWT Refresh Token (7d) with unique tokenId and DB tokenVersion
    */
   static generateRefreshToken(userId: string, tokenVersion: number = 1): { token: string; tokenId: string } {
     const tokenId = crypto.randomUUID();
@@ -52,14 +54,19 @@ export class TokenService {
   }
 
   /**
-   * Verifies an access token
+   * Verifies an access token (checks persistent revocation + signature + purpose)
    */
-  static verifyAccessToken(token: string): JWTAccessPayload {
+  static async verifyAccessToken(token: string): Promise<JWTAccessPayload> {
     try {
-      if (this.isRevoked(token)) {
+      if (await this.isRevoked(token)) {
         throw AppError.unauthorized('Token has been revoked', 'TOKEN_REVOKED');
       }
-      return jwt.verify(token, config.jwtAccessSecret) as JWTAccessPayload;
+      const payload = jwt.verify(token, config.jwtAccessSecret) as JWTAccessPayload & { purpose?: string };
+      // Prevent purpose confusion: password-reset tokens signed with the same secret must never act as session tokens
+      if (payload.purpose) {
+        throw AppError.unauthorized('Token purpose invalid for session authentication', 'TOKEN_INVALID_PURPOSE');
+      }
+      return payload;
     } catch (err: any) {
       if (err instanceof AppError) throw err;
       if (err.name === 'TokenExpiredError') {
@@ -70,15 +77,15 @@ export class TokenService {
   }
 
   /**
-   * Verifies a refresh token
+   * Verifies a refresh token (checks persistent revocation of token & tokenId + signature)
    */
-  static verifyRefreshToken(token: string): JWTRefreshPayload {
+  static async verifyRefreshToken(token: string): Promise<JWTRefreshPayload> {
     try {
-      if (this.isRevoked(token)) {
+      if (await this.isRevoked(token)) {
         throw AppError.unauthorized('Refresh token has been revoked', 'REFRESH_TOKEN_REVOKED');
       }
       const payload = jwt.verify(token, config.jwtRefreshSecret) as JWTRefreshPayload;
-      if (this.isRevoked(payload.tokenId)) {
+      if (await this.isRevoked(payload.tokenId)) {
         throw AppError.unauthorized('Refresh token has been revoked', 'REFRESH_TOKEN_REVOKED');
       }
       return payload;
@@ -105,9 +112,9 @@ export class TokenService {
   /**
    * Verifies a password reset token
    */
-  static verifyPasswordResetToken(token: string): { userId: string; email: string } {
+  static async verifyPasswordResetToken(token: string): Promise<{ userId: string; email: string }> {
     try {
-      if (this.isRevoked(token)) {
+      if (await this.isRevoked(token)) {
         throw AppError.badRequest('Password reset token has already been used', 'TOKEN_ALREADY_USED');
       }
       const decoded = jwt.verify(token, config.jwtAccessSecret) as any;
@@ -125,27 +132,83 @@ export class TokenService {
   }
 
   /**
-   * Revokes a token or tokenId with a specific TTL
+   * Generates a signed client portal password/PIN reset token (1 hour expiry)
    */
-  static revoke(tokenOrId: string, ttlMs: number = 7 * 24 * 60 * 60 * 1000): void {
+  static generatePortalResetToken(clientId: string, email: string): string {
+    return jwt.sign(
+      { clientId, email, purpose: 'PORTAL_PASSWORD_RESET' },
+      config.jwtAccessSecret,
+      { expiresIn: '1h', algorithm: 'HS256' }
+    );
+  }
+
+  /**
+   * Verifies a client portal password/PIN reset token
+   */
+  static async verifyPortalResetToken(token: string): Promise<{ clientId: string; email: string }> {
+    try {
+      if (await this.isRevoked(token)) {
+        throw AppError.badRequest('Portal reset token has already been used', 'PORTAL_RESET_TOKEN_USED');
+      }
+      const decoded = jwt.verify(token, config.jwtAccessSecret) as any;
+      if (decoded.purpose !== 'PORTAL_PASSWORD_RESET') {
+        throw AppError.badRequest('Invalid portal reset token purpose', 'PORTAL_RESET_TOKEN_INVALID');
+      }
+      return { clientId: decoded.clientId, email: decoded.email };
+    } catch (err: any) {
+      if (err instanceof AppError) throw err;
+      if (err.name === 'TokenExpiredError') {
+        throw AppError.badRequest('Portal reset token has expired. Please request a new reset link.', 'PORTAL_RESET_TOKEN_EXPIRED');
+      }
+      throw AppError.badRequest('Invalid portal reset token', 'PORTAL_RESET_TOKEN_INVALID');
+    }
+  }
+
+  /**
+   * Persistently revokes a token or tokenId (stored as SHA-256 hash in MySQL)
+   */
+  static async revoke(
+    tokenOrId: string,
+    ttlMs: number = 7 * 24 * 60 * 60 * 1000,
+    metadata: RevokeMetadata = {}
+  ): Promise<void> {
     if (!tokenOrId) return;
-    revokedTokens.set(tokenOrId, {
-      expiresAt: Date.now() + ttlMs,
+    const tokenHash = hashTokenIdentifier(tokenOrId);
+    const expiresAt = new Date(Date.now() + ttlMs);
+    await prisma.revokedToken.upsert({
+      where: { tokenHash },
+      update: { expiresAt },
+      create: {
+        tokenHash,
+        tokenType: metadata.tokenType || 'token',
+        userId: metadata.userId || null,
+        expiresAt,
+      },
     });
   }
 
   /**
-   * Checks whether a token or tokenId has been revoked
+   * Checks whether a token or tokenId is persistently revoked.
+   * Fails closed on database errors.
    */
-  static isRevoked(tokenOrId: string): boolean {
+  static async isRevoked(tokenOrId: string): Promise<boolean> {
     if (!tokenOrId) return true;
-    const entry = revokedTokens.get(tokenOrId);
+    const tokenHash = hashTokenIdentifier(tokenOrId);
+    const entry = await prisma.revokedToken.findUnique({
+      where: { tokenHash },
+      select: { expiresAt: true },
+    });
     if (!entry) return false;
-    if (entry.expiresAt < Date.now()) {
-      revokedTokens.delete(tokenOrId);
-      return false;
-    }
-    return true;
+    return entry.expiresAt.getTime() >= Date.now();
+  }
+
+  /**
+   * Removes only expired revocation entries without deleting active revocations.
+   */
+  static async cleanupExpiredRevocations(): Promise<number> {
+    const result = await prisma.revokedToken.deleteMany({
+      where: { expiresAt: { lt: new Date() } },
+    });
+    return result.count;
   }
 }
-

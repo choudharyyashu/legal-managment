@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import { ReconciliationController } from './reconciliation.controller.js';
-import { requireAuth, requireAnyPermission } from '../../middleware/auth.js';
+import { requireAuth, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   liveReconciliationQuerySchema,
   submitReconciliationSchema,
+  clearanceQuerySchema,
+  setClearanceSchema,
   operatingReconciliationQuerySchema,
   saveOperatingDraftSchema,
   finalizeOperatingSchema,
@@ -12,7 +14,7 @@ import {
 
 export const reconciliationRouter = Router();
 
-reconciliationRouter.use(requireAuth);
+reconciliationRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 // =========================================================================
 // TRUST THREE-WAY RECONCILIATION ROUTES (ACCOUNT 2100 / 1020 / SUB-LEDGERS)
@@ -36,6 +38,20 @@ reconciliationRouter.get(
   '/history',
   requireAnyPermission(['trust:view', 'reports:financial_view']),
   ReconciliationController.getHistory
+);
+
+reconciliationRouter.get(
+  '/clearance',
+  requireAnyPermission(['trust:view', 'reports:financial_view']),
+  validateRequest({ query: clearanceQuerySchema }),
+  ReconciliationController.getClearance
+);
+
+reconciliationRouter.put(
+  '/clearance',
+  requireAnyPermission(['trust:view', 'reports:financial_view']),
+  validateRequest({ body: setClearanceSchema }),
+  ReconciliationController.setClearance
 );
 
 // =========================================================================

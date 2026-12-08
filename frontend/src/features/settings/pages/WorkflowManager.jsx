@@ -26,8 +26,15 @@ import {
   PRACTICE_AREA_NAME_TO_ID,
   PRACTICE_AREA_ID_TO_NAME,
 } from '../../../data/practiceAreaWorkflows';
-import { buildInitialWorkflowEnhancements } from '../../../data/mockWorkflowEnhancements';
 import { workflowService } from '../../../services/workflowService';
+
+function createEmptyWorkflowEnhancements(areaNames = []) {
+  const acc = {};
+  areaNames.forEach((name) => {
+    acc[name] = { branches: [], parallelTasks: [], escalations: [], versions: [] };
+  });
+  return acc;
+}
 import {
   ConditionalBranchesPanel,
   ParallelTasksPanel,
@@ -54,7 +61,7 @@ export function WorkflowManager() {
   const [isSaving, setIsSaving] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [enhancementsByArea, setEnhancementsByArea] = useState(() =>
-    buildInitialWorkflowEnhancements(practiceAreaNames)
+    createEmptyWorkflowEnhancements(practiceAreaNames)
   );
 
   const currentStages = workflows[selectedPracticeArea] || [];

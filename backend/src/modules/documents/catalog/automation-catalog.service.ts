@@ -158,6 +158,78 @@ export class AutomationCatalogService {
   static buildCatalogTemplateDocx(item: CatalogAutomationItem): Buffer {
     const mappings = this.inferFieldMappings(item);
 
+    if (item.catalogId === 'CAT-143') {
+      const cat143Lines = [
+        'HEUGLY & BLUDWORTH, ATTORNEYS AT LAW — PERSONAL INJURY',
+        'SETTLEMENT DISBURSEMENT STATEMENT (CAT-143)',
+        'Pursuant to Rule 1.5(c) of the Utah Rules of Professional Conduct',
+        '',
+        'MATTER & CLIENT CAPTION:',
+        'Client: {{Client.Name}} | Matter: {{Matter.Title}} ({{Matter.MatterNumber}})',
+        'Responsible Counsel: {{Attorney.Name}} | Statement Version: v{{Settlement.VersionNumber}} ({{Settlement.Status}})',
+        'Settlement Title: {{Settlement.Title}}',
+        '',
+        'I. GROSS SETTLEMENT RECOVERY:',
+        'Gross Recovery: {{Settlement.GrossRecoveryFormatted}}',
+        '',
+        'II. ATTORNEY FEE:',
+        'Contingency Fee Rate: {{Settlement.FeePercentageDisplay}}',
+        'Attorney Fee Amount: {{Settlement.AttorneyFeeFormatted}}',
+        '',
+        'III. POSTED LITIGATION EXPENSES:',
+        'Total Posted Expenses: {{Settlement.TotalExpensesFormatted}}',
+        '{{#hasSettlementExpenses}}{{#settlementExpenses}}- {{description}}: {{amountFormatted}}',
+        '{{/settlementExpenses}}{{/hasSettlementExpenses}}',
+        '',
+        'IV. APPROVED MEDICAL LIENS & SUBROGATION PAYOFFS:',
+        'Total Approved Liens: {{Settlement.TotalLiensFormatted}}',
+        '{{#hasSettlementLiens}}{{#settlementLiens}}- {{lienholderName}} ({{status}}): Asserted {{assertedFormatted}} | Payoff {{payoffFormatted}}',
+        '{{/settlementLiens}}{{/hasSettlementLiens}}',
+        '',
+        'V. CLIENT ADVANCES & OTHER DEDUCTIONS:',
+        'Client Advances: {{Settlement.TotalAdvancesFormatted}} | Other Deductions: {{Settlement.OtherDeductionsFormatted}}',
+        '',
+        'VI. NET CLIENT PROCEEDS:',
+        'Net Client Recovery: {{Settlement.NetClientRecoveryFormatted}}',
+        '',
+        'Notes: {{Settlement.Notes}}',
+        '',
+        'Client Signature: ___________________________    Date: _______________',
+        'Prepared by: {{Attorney.Name}} | {{Firm.Name}} | Date: {{CurrentDate.Long}}',
+      ];
+      return DraftEngine.buildDocxFromText(item.title, cat143Lines.join('\n'));
+    }
+
+    if (item.catalogId === 'CAT-150') {
+      const cat150Lines = [
+        'HEUGLY & BLUDWORTH, ATTORNEYS AT LAW — PERSONAL INJURY',
+        'PI CLOSING LETTER AND FINAL RECOVERY SUMMARY (CAT-150)',
+        '',
+        'Date: {{CurrentDate.Long}}',
+        'Client: {{Client.Name}}',
+        'Matter: {{Matter.Title}} ({{Matter.MatterNumber}})',
+        'Responsible Counsel: {{Attorney.Name}}',
+        '',
+        'Dear {{Client.Name}},',
+        '',
+        'We are pleased to provide this final closing letter and recovery summary for your personal injury matter ({{Matter.MatterNumber}}).',
+        '',
+        'FINAL RECOVERY & DISBURSEMENT SUMMARY (Version {{Settlement.VersionNumber}}):',
+        '- Gross Settlement Recovery: {{Settlement.GrossRecoveryFormatted}}',
+        '- Attorney Fee ({{Settlement.FeePercentageDisplay}}): {{Settlement.AttorneyFeeFormatted}}',
+        '- Total Posted Case Expenses: {{Settlement.TotalExpensesFormatted}}',
+        '- Approved Medical Liens & Payoffs: {{Settlement.TotalLiensFormatted}}',
+        '- Net Recovery to Client: {{Settlement.NetClientRecoveryFormatted}}',
+        '',
+        'RECORDS & FILE RETENTION:',
+        'All final medical records, lien releases, and closing disbursement records have been archived to your matter file. Please retain a copy of this letter and your signed Settlement Disbursement Statement for your records.',
+        '',
+        'Sincerely,',
+        '{{Attorney.Name}} | {{Firm.Name}}',
+      ];
+      return DraftEngine.buildDocxFromText(item.title, cat150Lines.join('\n'));
+    }
+
     const practiceConditionalBlock: string[] = [];
     if (item.practiceAreaId === 'pa-pi') {
       practiceConditionalBlock.push(

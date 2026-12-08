@@ -51,7 +51,8 @@ export function InvoicesList() {
   const [isSettlementOpen, setIsSettlementOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [paymentAmount, setPaymentAmount] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('FedWire / ACH');
+  const [paymentMethod, setPaymentMethod] = useState('ACH / Wire');
+  const [isRecordingPayment, setIsRecordingPayment] = useState(false);
 
   // Create Invoice Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -263,18 +264,26 @@ export function InvoicesList() {
     setPaymentModalOpen(true);
   };
 
-  const handleRecordPaymentSubmit = (e) => {
+  const handleRecordPaymentSubmit = async (e) => {
     e.preventDefault();
+    if (isRecordingPayment) return;
     const pAmt = parseFloat(paymentAmount);
     if (!pAmt || pAmt <= 0) {
       addToast('Please enter a valid payment amount.', 'error');
       return;
     }
 
-    recordPayment(selectedInvoice.id, pAmt, paymentMethod, `PAY-REF-${Date.now().toString().slice(-4)}`);
-    addToast(`Payment of ${formatCurrency(pAmt)} recorded for invoice ${selectedInvoice.invoiceNumber}.`, 'success');
-    setPaymentModalOpen(false);
-    setSelectedInvoice(null);
+    setIsRecordingPayment(true);
+    try {
+      await recordPayment(selectedInvoice.id, pAmt, paymentMethod, `PAY-REF-${Date.now().toString().slice(-4)}`);
+      addToast(`Payment of ${formatCurrency(pAmt)} recorded for invoice ${selectedInvoice.invoiceNumber}.`, 'success');
+      setPaymentModalOpen(false);
+      setSelectedInvoice(null);
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.response?.data?.message || err?.message || 'Failed to record payment.', 'error');
+    } finally {
+      setIsRecordingPayment(false);
+    }
   };
 
   const columns = [
@@ -756,7 +765,15 @@ export function InvoicesList() {
                 Close Preview
               </Button>
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" icon={Download} onClick={() => addToast('PDF invoice downloaded.', 'success')}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  icon={Download}
+                  onClick={() => {
+                    addToast('Select "Save as PDF" in the print dialog to download the invoice PDF.', 'info');
+                    window.print();
+                  }}
+                >
                   Download PDF
                 </Button>
                 <Button size="sm" variant="primary" icon={Printer} onClick={() => window.print()}>
@@ -804,19 +821,20 @@ export function InvoicesList() {
               onChange={(e) => setPaymentMethod(e.target.value)}
               className="w-full text-sm p-2 rounded border border-[#D9D6CF] focus:outline-none focus:border-[#06244B]"
             >
-              <option value="FedWire / ACH">FedWire / ACH Direct Deposit</option>
-              <option value="Trust Retainer Drawdown">Trust Retainer Drawdown</option>
+              <option value="ACH / Wire">FedWire / ACH Direct Deposit</option>
+              <option value="Trust Transfer">Trust Retainer Drawdown</option>
               <option value="Check">Check / Commercial Draft</option>
               <option value="Credit Card">Credit Card via Client Portal</option>
+              <option value="Cash">Cash</option>
             </select>
           </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-[#D9D6CF]">
-            <Button size="sm" variant="outline" type="button" onClick={() => setPaymentModalOpen(false)}>
+            <Button size="sm" variant="outline" type="button" disabled={isRecordingPayment} onClick={() => setPaymentModalOpen(false)}>
               Cancel
             </Button>
-            <Button size="sm" variant="primary" type="submit">
-              Apply Payment Record
+            <Button size="sm" variant="primary" type="submit" disabled={isRecordingPayment}>
+              {isRecordingPayment ? 'Applying...' : 'Apply Payment Record'}
             </Button>
           </div>
         </form>

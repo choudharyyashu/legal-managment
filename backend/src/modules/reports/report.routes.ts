@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { ReportController } from './report.controller.js';
-import { requireAuth, requirePermission } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 
 export const reportRouter = Router();
 
-reportRouter.use(requireAuth);
+reportRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 reportRouter.get(
   '/dashboard',
@@ -20,6 +20,7 @@ reportRouter.get(
 
 reportRouter.get(
   '/audit-logs',
+  requirePermission('audit_logs:view'),
   ReportController.getAuditLogs
 );
 

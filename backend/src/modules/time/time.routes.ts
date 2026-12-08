@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { TimeController } from './time.controller.js';
-import { requireAuth, requirePermission, requireAnyPermission } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createTimeEntrySchema,
@@ -15,7 +15,7 @@ import {
 
 export const timeRouter = Router();
 
-timeRouter.use(requireAuth);
+timeRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 timeRouter.get(
   '/entries',
@@ -61,6 +61,24 @@ timeRouter.post(
   '/suggested-billing/:id/convert',
   requirePermission('time:log'),
   TimeController.convertSuggestedBilling
+);
+
+timeRouter.patch(
+  '/suggested-billing/:id/assign-matter',
+  requirePermission('time:log'),
+  TimeController.assignMatterToSuggestedBilling
+);
+
+timeRouter.post(
+  '/suggested-billing/:id/dismiss',
+  requirePermission('time:log'),
+  TimeController.dismissSuggestedBilling
+);
+
+timeRouter.patch(
+  '/suggested-billing/:id/review',
+  requireAnyPermission(['time:log', 'time:review_own', 'time:review_team', 'time:approve']),
+  TimeController.markSuggestedBillingReviewed
 );
 
 timeRouter.delete(

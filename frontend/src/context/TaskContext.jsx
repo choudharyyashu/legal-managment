@@ -5,29 +5,41 @@ import { useAuth } from '../hooks/useAuth';
 const TaskContext = createContext();
 
 export function TaskProvider({ children }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, currentUser } = useAuth();
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  const normalizeTask = (t) => ({
-    ...t,
-    id: t.id,
-    title: t.title,
-    matterId: t.matterId,
-    matterName: t.matter?.title || t.matterName || 'Matter',
-    assignedToId: t.assignedToUserId || t.assignedToId,
-    assignedToUserId: t.assignedToUserId || t.assignedToId,
-    assignedToName: t.assignedToUser?.name || t.assignedToName || 'Staff Member',
-    dueDate: t.dueDate ? new Date(t.dueDate).toISOString().split('T')[0] : '',
-    priority: t.priority || 'Medium',
-    status: t.status || 'Not Started',
-    completedAt: t.completedAt ? new Date(t.completedAt).toISOString().split('T')[0] : null,
-    urcpRuleReference: t.urcpRuleReference || null,
-  });
+  const canLoadTasks =
+    currentUser?.role === 'super_admin' ||
+    !Array.isArray(currentUser?.permissions) ||
+    currentUser.permissions.includes('tasks:view_own') ||
+    currentUser.permissions.includes('tasks:view_team');
+
+  const normalizeTask = (t) => {
+    const resolvedMatterTitle = t.matter?.title || t.matterTitle || t.matterName || 'Matter';
+    return {
+      ...t,
+      id: t.id,
+      title: t.title,
+      matterId: t.matterId,
+      matterName: resolvedMatterTitle,
+      matterTitle: resolvedMatterTitle,
+      assignedToId: t.assignedToUserId || t.assignedToId,
+      assignedToUserId: t.assignedToUserId || t.assignedToId,
+      assignedToName: t.assignee?.name || t.assignedToUser?.name || t.assignedToName || 'Staff Member',
+      createdByUserId: t.createdByUserId || t.creator?.id || null,
+      createdByName: t.creator?.name || t.createdByName || null,
+      dueDate: t.dueDate ? new Date(t.dueDate).toISOString().split('T')[0] : '',
+      priority: t.priority || 'Medium',
+      status: t.status || 'Not Started',
+      completedAt: t.completedAt ? new Date(t.completedAt).toISOString().split('T')[0] : null,
+      urcpRuleReference: t.urcpRuleReference || null,
+    };
+  };
 
   const refreshTasks = useCallback(async (params = {}) => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !canLoadTasks) return;
     setLoading(true);
     setError(null);
     try {
@@ -40,13 +52,15 @@ export function TaskProvider({ children }) {
     } finally {
       setLoading(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, canLoadTasks]);
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (isAuthenticated && canLoadTasks) {
+      refreshTasks();
+    } else {
       setTasks([]);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, currentUser?.id, canLoadTasks, refreshTasks]);
 
   const addTask = async (taskData) => {
     try {
@@ -78,18 +92,7 @@ export function TaskProvider({ children }) {
       return normalized;
     } catch (err) {
       console.warn('Failed to update task status on API:', err?.message);
-      // Optimistic fallback
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === id
-            ? {
-                ...t,
-                status: newStatus,
-                completedAt: newStatus === 'Completed' ? new Date().toISOString().split('T')[0] : null,
-              }
-            : t
-        )
-      );
+      throw err;
     }
   };
 
@@ -105,13 +108,8 @@ export function TaskProvider({ children }) {
   };
 
   const deleteTask = async (id) => {
-    try {
-      await taskService.deleteTask(id);
-      setTasks((prev) => prev.filter((t) => t.id !== id));
-    } catch (err) {
-      console.warn('Failed to delete task on API:', err?.message);
-      setTasks((prev) => prev.filter((t) => t.id !== id));
-    }
+    await taskService.deleteTask(id);
+    setTasks((prev) => prev.filter((t) => t.id !== id));
   };
 
   return (

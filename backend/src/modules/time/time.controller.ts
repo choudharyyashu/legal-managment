@@ -116,6 +116,59 @@ export class TimeController {
     }
   }
 
+  static async assignMatterToSuggestedBilling(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const updated = await TimeService.assignMatterToSuggestedBilling(req.params.id, req.body.matterId, {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.status(200).json({
+        success: true,
+        message: 'Suggested activity assigned to matter.',
+        data: updated,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async dismissSuggestedBilling(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      await TimeService.dismissSuggestedBilling(req.params.id, {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.status(200).json({
+        success: true,
+        message: 'Suggested activity dismissed.',
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async markSuggestedBillingReviewed(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const updated = await TimeService.markSuggestedBillingReviewed(req.params.id, req.body || {}, {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.status(200).json({
+        success: true,
+        message: 'Suggested billing review status saved.',
+        data: updated,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async deleteTimeEntry(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       await TimeService.deleteTimeEntry(req.params.id, {

@@ -11,8 +11,11 @@ export function usePermissions() {
   const role = currentUser?.role || 'attorney';
   const isSuperAdmin = role === 'super_admin';
 
-  // Current active permissions for the logged-in user's role
-  const activePermissions = rolePermissions?.[role] || [];
+  // Current active permissions for the logged-in user's role (prefer authoritative backend session permissions)
+  const activePermissions =
+    currentUser?.role === role && Array.isArray(currentUser?.permissions)
+      ? currentUser.permissions
+      : (rolePermissions?.[role] || []);
 
   /**
    * Check if current user has a specific granular permission

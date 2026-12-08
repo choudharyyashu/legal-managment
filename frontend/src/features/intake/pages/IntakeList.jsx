@@ -11,9 +11,12 @@ import {
   CheckCircle2,
   ExternalLink,
   Briefcase,
+  Link2,
 } from 'lucide-react';
 import { useClients } from '../../../context/ClientContext';
 import { useAuth } from '../../../hooks/useAuth';
+import { usePermissions } from '../../../hooks/usePermissions';
+import { PERMISSIONS } from '../../../config/permissions';
 import { useToast } from '../../../components/ui/Toast';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { DataTable } from '../../../components/ui/DataTable';
@@ -28,6 +31,7 @@ import { ConflictSearchModal } from '../components/ConflictSearchModal';
 import { EngagementLetterModal } from '../../clients/components/EngagementLetterModal';
 import { SignatureTrackingModal } from '../../documents/components/SignatureTrackingModal';
 import { EndToEndDemoWizard } from '../components/EndToEndDemoWizard';
+import { LinkExistingConversionModal } from '../components/LinkExistingConversionModal';
 import { PIIntakeQuestionnaire } from '../components/PIIntakeQuestionnaire';
 import {
   serializePIIntakeData,
@@ -98,11 +102,21 @@ export function IntakeList() {
     refreshIntakes,
   } = useClients();
   const { currentUser } = useAuth();
+  const { hasPermission } = usePermissions();
   const { addToast } = useToast();
+
+  const canLinkConversion = Boolean(
+    currentUser?.role === 'super_admin' ||
+      (Array.isArray(currentUser?.permissions)
+        ? currentUser.permissions.includes(PERMISSIONS.CLIENTS_CREATE)
+        : hasPermission(PERMISSIONS.CLIENTS_CREATE))
+  );
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [selectedIntake, setSelectedIntake] = useState(null);
   const [convertingIntakeId, setConvertingIntakeId] = useState(null);
+  const [isCreatingIntake, setIsCreatingIntake] = useState(false);
+  const [isLinkConversionModalOpen, setIsLinkConversionModalOpen] = useState(false);
 
   useEffect(() => {
     if (location.search.includes('openIntake=true') || location.search.includes('new=true')) {
@@ -137,11 +151,13 @@ export function IntakeList() {
 
   const handleCreateIntake = async (e) => {
     e.preventDefault();
+    if (isCreatingIntake) return;
     if (!formData.prospectiveClient.trim() || !formData.email.trim()) {
       addToast('Please complete all required intake fields.', 'error');
       return;
     }
 
+    setIsCreatingIntake(true);
     try {
       const pa = PRACTICE_AREAS.find((p) => p.id === canonicalPAId);
 
@@ -193,6 +209,8 @@ export function IntakeList() {
       setPiData({ ...EMPTY_PI_DATA });
     } catch (err) {
       addToast(err?.message || 'Failed to create intake record. Please verify all fields.', 'error');
+    } finally {
+      setIsCreatingIntake(false);
     }
   };
 
@@ -516,11 +534,18 @@ export function IntakeList() {
             {(selectedIntake.convertedClientId || selectedIntake.convertedMatterId) && (
               <div className="p-3 rounded border border-emerald-200 bg-emerald-50 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <span className="font-bold text-emerald-900 block">Conversion Status</span>
-                  <span className="text-[11px] text-emerald-800">
+                  <span className="font-bold text-emerald-900 inline-flex items-center gap-1.5">
+                    Conversion Status
+                    {selectedIntake.convertedClientId && selectedIntake.convertedMatterId && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-900">
+                        Already Linked
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-[11px] text-emerald-800 block mt-0.5">
                     {selectedIntake.convertedMatterId
-                      ? `Converted to Client ${selectedIntake.convertedClientNumber || ''} and Matter ${selectedIntake.convertedMatterNumber || ''}.`
-                      : `Converted to Client ${selectedIntake.convertedClientNumber || ''}. Matter not yet opened.`}
+                      ? `Linked to Client ${selectedIntake.convertedClientNumber || ''} and Matter ${selectedIntake.convertedMatterNumber || ''}.`
+                      : `Linked to Client ${selectedIntake.convertedClientNumber || ''}. Matter not yet opened.`}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -583,19 +608,32 @@ export function IntakeList() {
               </div>
 
               {isClearedForConversion(selectedIntake.conflictStatus) && !selectedIntake.convertedMatterId && (
-                <Button
-                  size="sm"
-                  variant="primary"
-                  icon={UserPlus}
-                  disabled={convertingIntakeId === selectedIntake.id}
-                  onClick={() => handleConvertClient(selectedIntake)}
-                >
-                  {selectedIntake.convertedClientId
-                    ? 'Open Matter from Intake'
-                    : convertingIntakeId === selectedIntake.id
-                    ? 'Converting...'
-                    : 'Convert to Client & Open Matter'}
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {canLinkConversion && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      icon={Link2}
+                      disabled={convertingIntakeId === selectedIntake.id}
+                      onClick={() => setIsLinkConversionModalOpen(true)}
+                    >
+                      Link Existing Client &amp; Matter
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={UserPlus}
+                    disabled={convertingIntakeId === selectedIntake.id}
+                    onClick={() => handleConvertClient(selectedIntake)}
+                  >
+                    {selectedIntake.convertedClientId
+                      ? 'Open Matter from Intake'
+                      : convertingIntakeId === selectedIntake.id
+                      ? 'Converting...'
+                      : 'Convert to Client & Open Matter'}
+                  </Button>
+                </div>
               )}
             </div>
           </div>
@@ -731,11 +769,11 @@ export function IntakeList() {
           </div>
 
           <div className="flex justify-end gap-2.5 pt-4 border-t border-[#D9D6CF]">
-            <Button size="sm" variant="outline" type="button" onClick={() => setIsAddModalOpen(false)}>
+            <Button size="sm" variant="outline" type="button" disabled={isCreatingIntake} onClick={() => setIsAddModalOpen(false)}>
               Cancel
             </Button>
-            <Button size="sm" variant="primary" type="submit">
-              Submit Intake &amp; Run Initial Scan
+            <Button size="sm" variant="primary" type="submit" disabled={isCreatingIntake}>
+              {isCreatingIntake ? 'Submitting...' : 'Submit Intake & Run Initial Scan'}
             </Button>
           </div>
         </form>
@@ -791,6 +829,19 @@ export function IntakeList() {
         <EndToEndDemoWizard
           isOpen={isDemoWizardOpen}
           onClose={() => setIsDemoWizardOpen(false)}
+        />
+      )}
+
+      {isLinkConversionModalOpen && selectedIntake && (
+        <LinkExistingConversionModal
+          isOpen={isLinkConversionModalOpen}
+          onClose={() => setIsLinkConversionModalOpen(false)}
+          intake={selectedIntake}
+          onLinked={(updatedIntake) => {
+            if (updatedIntake?.id) {
+              setSelectedIntake(updatedIntake);
+            }
+          }}
         />
       )}
     </div>

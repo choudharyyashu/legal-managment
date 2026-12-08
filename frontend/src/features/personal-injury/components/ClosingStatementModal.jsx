@@ -1,8 +1,12 @@
-import React from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
-import { Printer, Download, CheckCircle2 } from 'lucide-react';
+import { Printer, Download, CheckCircle2, FileText, FileCheck2 } from 'lucide-react';
 import { formatCurrency } from '../../../utils/formatCurrency';
+import { documentService } from '../../../services/documentService';
+import { useToast } from '../../../components/ui/Toast';
+import { useAuth } from '../../../hooks/useAuth';
+import { usePermissions } from '../../../hooks/usePermissions';
 
 export function ClosingStatementModal({
   isOpen,
@@ -10,9 +14,124 @@ export function ClosingStatementModal({
   settlementModel = null,
   settlement = null,
   settlementData = null,
+  matterId = null,
+  matterNumber = '',
+  settlementVersionNumber = null,
 }) {
+  const { addToast } = useToast();
+  const { currentUser } = useAuth();
+  const { hasPermission } = usePermissions();
+  const [draftsByCode, setDraftsByCode] = useState({ 'CAT-143': null, 'CAT-150': null });
+  const [busyAction, setBusyAction] = useState(null);
+
+  const canApproveDocuments = Boolean(
+    currentUser?.role === 'super_admin' ||
+      (Array.isArray(currentUser?.permissions)
+        ? currentUser.permissions.includes('documents:approve')
+        : hasPermission('documents:approve'))
+  );
+
+  const resolvedSelectedVersion =
+    settlementVersionNumber ??
+    settlementModel?.settlementVersionNumber ??
+    settlement?.settlementVersionNumber ??
+    settlementData?.settlementVersionNumber ??
+    null;
+
+  const loadClosingDrafts = useCallback(async () => {
+    if (!isOpen || !matterId) return;
+    try {
+      const res = await documentService.getDrafts({ matterId, limit: 50 });
+      const list = res?.drafts || res?.data?.drafts || (Array.isArray(res) ? res : []);
+      const pickDraft = (code) => {
+        const forCode = list.filter((d) => (d.templateCode || d.template?.templateCode) === code);
+        if (resolvedSelectedVersion !== null && resolvedSelectedVersion !== undefined) {
+          const exact = forCode.find((d) => Number(d.settlementVersionNumber) === Number(resolvedSelectedVersion));
+          if (exact) return exact;
+          return forCode.find((d) => d.settlementVersionNumber == null) || null;
+        }
+        return forCode[0] || null;
+      };
+      setDraftsByCode({ 'CAT-143': pickDraft('CAT-143'), 'CAT-150': pickDraft('CAT-150') });
+    } catch {
+      // Non-fatal if user lacks draft view or offline
+    }
+  }, [isOpen, matterId, resolvedSelectedVersion]);
+
+  useEffect(() => {
+    loadClosingDrafts();
+  }, [loadClosingDrafts]);
+
   const model = settlementModel || settlement || settlementData;
   if (!model) return null;
+
+  const handleGenerate = async (templateCode) => {
+    if (!matterId) {
+      addToast('Select a specific PI matter before generating a document.', 'warning');
+      return;
+    }
+    setBusyAction(`gen-${templateCode}`);
+    try {
+      const label = templateCode === 'CAT-143' ? 'Settlement Disbursement Statement' : 'PI Closing Letter & Final Recovery Summary';
+      const resolvedVersionNum = settlementVersionNumber ?? model?.settlementVersionNumber ?? null;
+      const createdRes = await documentService.generateDraft({
+        templateId: templateCode,
+        matterId,
+        allowIncomplete: true,
+        title: `${label} (${templateCode}) - ${matterNumber || model.matterTitle || 'PI Matter'}`,
+        ...(resolvedVersionNum !== null && resolvedVersionNum !== undefined
+          ? { customOverrides: { settlementVersionNumber: resolvedVersionNum } }
+          : {}),
+      });
+      const createdDraft = createdRes?.draft || createdRes?.data?.draft || null;
+      if (createdDraft) {
+        setDraftsByCode((prev) => ({ ...prev, [templateCode]: createdDraft }));
+      }
+      await loadClosingDrafts();
+      addToast(`${templateCode} DOCX and PDF generated successfully.`, 'success');
+    } catch (err) {
+      addToast(err?.message || `Failed to generate ${templateCode}.`, 'error');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleApprove = async (templateCode) => {
+    const draft = draftsByCode[templateCode];
+    if (!draft?.id) return;
+    setBusyAction(`approve-${templateCode}`);
+    try {
+      await documentService.approveDraft(draft.id, { reviewNotes: `Approved ${templateCode} closing document from PI Settlement Calculator.` });
+      await loadClosingDrafts();
+      addToast(`${draft.draftCode} (${templateCode}) approved.`, 'success');
+    } catch (err) {
+      const msg =
+        err?.status === 403
+          ? 'You do not have permission to approve closing documents.'
+          : err?.message || `Failed to approve ${templateCode}.`;
+      addToast(msg, 'error');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDownload = async (templateCode, format) => {
+    const draft = draftsByCode[templateCode];
+    if (!draft?.id) return;
+    setBusyAction(`dl-${templateCode}-${format}`);
+    try {
+      if (format === 'pdf' && !draft.pdfStorageKey) {
+        await documentService.convertDraftToPdf(draft.id);
+        await loadClosingDrafts();
+      }
+      await documentService.downloadDraft(draft.id, format, draft);
+      addToast(`Downloaded ${draft.draftCode}.${format}`, 'success');
+    } catch (err) {
+      addToast(err?.message || `Failed to download ${templateCode} ${format.toUpperCase()}.`, 'error');
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
   const {
     matterTitle,
@@ -184,6 +303,92 @@ export function ClosingStatementModal({
             </div>
           </div>
         </div>
+
+        {/* CAT-143 & CAT-150 Document Automation Actions */}
+        {matterId && (
+          <div className="bg-slate-50 border border-[#D9D6CF] rounded-lg p-3 space-y-2.5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#06244B]">
+              Official Word (DOCX) &amp; PDF Deliverables (CAT-143 / CAT-150)
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {['CAT-143', 'CAT-150'].map((code) => {
+                const draft = draftsByCode[code];
+                const title = code === 'CAT-143' ? 'Settlement Disbursement Statement' : 'PI Closing Letter & Summary';
+                const isApproved = draft?.status === 'Approved';
+                return (
+                  <div key={code} className="bg-white border border-slate-200 rounded p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#06244B]">
+                        {code}: {title}
+                      </span>
+                      {draft && (
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            isApproved ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {draft.draftCode} • {draft.status}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={Boolean(busyAction)}
+                        onClick={() => handleGenerate(code)}
+                        className="text-[11px] flex items-center gap-1"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>{draft ? 'Regenerate' : 'Generate'}</span>
+                      </Button>
+                      {draft && !isApproved && canApproveDocuments && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={Boolean(busyAction)}
+                          onClick={() => handleApprove(code)}
+                          className="text-[11px] flex items-center gap-1 text-emerald-700 border-emerald-300"
+                        >
+                          <FileCheck2 className="w-3.5 h-3.5" />
+                          <span>Approve</span>
+                        </Button>
+                      )}
+                      {draft && (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={Boolean(busyAction)}
+                            onClick={() => handleDownload(code, 'docx')}
+                            className="text-[11px] flex items-center gap-1"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>DOCX</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={Boolean(busyAction)}
+                            onClick={() => handleDownload(code, 'pdf')}
+                            className="text-[11px] flex items-center gap-1"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>PDF</span>
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Modal Action Buttons */}
         <div className="flex justify-between items-center pt-2">

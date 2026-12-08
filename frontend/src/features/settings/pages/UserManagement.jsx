@@ -72,6 +72,8 @@ export function UserManagement() {
   const [ownPwForm, setOwnPwForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [ownPwShowCurrent, setOwnPwShowCurrent] = useState(false);
   const [ownPwShowNew, setOwnPwShowNew] = useState(false);
+  const [ownPwShowConfirm, setOwnPwShowConfirm] = useState(false);
+  const [ownPwError, setOwnPwError] = useState('');
   const [ownPwLoading, setOwnPwLoading] = useState(false);
 
   // 2. Admin set-password modal (super_admin force-sets any user's password)
@@ -79,6 +81,70 @@ export function UserManagement() {
   const [adminPwForm, setAdminPwForm] = useState({ newPassword: '', confirmPassword: '' });
   const [adminPwShowNew, setAdminPwShowNew] = useState(false);
   const [adminPwLoading, setAdminPwLoading] = useState(false);
+
+  // 3. Single-use staff invitation modal (super_admin only)
+  const [inviteTarget, setInviteTarget] = useState(null);
+  const [inviteLoading, setInviteLoading] = useState(false);
+  const [inviteResult, setInviteResult] = useState(null);
+  const [inviteHistory, setInviteHistory] = useState([]);
+  const [inviteHistoryLoading, setInviteHistoryLoading] = useState(false);
+
+  const loadInviteHistory = async (userId) => {
+    setInviteHistoryLoading(true);
+    try {
+      const list = await userService.getUserInvitations(userId);
+      setInviteHistory(Array.isArray(list) ? list : []);
+    } catch {
+      setInviteHistory([]);
+    } finally {
+      setInviteHistoryLoading(false);
+    }
+  };
+
+  const openInviteModal = (row) => {
+    setInviteTarget(row);
+    setInviteResult(null);
+    loadInviteHistory(row.id);
+  };
+
+  const handleGenerateInvitation = async () => {
+    if (!inviteTarget) return;
+    setInviteLoading(true);
+    try {
+      const res = await userService.createInvitation(inviteTarget.id);
+      setInviteResult(res);
+      await loadInviteHistory(inviteTarget.id);
+      addToast(
+        res?.emailDeliveryStatus === 'DELIVERED'
+          ? `Single-use invitation sent to ${inviteTarget.email}.`
+          : 'Single-use invitation created in database (configure SMTP or Microsoft 365 to dispatch email automatically).',
+        res?.emailDeliveryStatus === 'DELIVERED' ? 'success' : 'info'
+      );
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'Failed to create invitation.', 'error');
+    } finally {
+      setInviteLoading(false);
+    }
+  };
+
+  const handleRevokeInvitation = async (invitationIdToRevoke = inviteResult?.invitationId) => {
+    if (!invitationIdToRevoke) return;
+    setInviteLoading(true);
+    try {
+      await userService.revokeInvitation(invitationIdToRevoke);
+      if (inviteResult?.invitationId === invitationIdToRevoke) {
+        setInviteResult((prev) => (prev ? { ...prev, status: 'Revoked' } : prev));
+      }
+      if (inviteTarget?.id) {
+        await loadInviteHistory(inviteTarget.id);
+      }
+      addToast('Invitation revoked.', 'info');
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'Failed to revoke invitation.', 'error');
+    } finally {
+      setInviteLoading(false);
+    }
+  };
 
   // Add User Form State
   const [formData, setFormData] = useState({
@@ -241,9 +307,9 @@ export function UserManagement() {
       confirmLabel: 'Send Reset Email',
       variant: 'primary',
       message: `Send an official password reset authorization email and token to ${user.name} (${user.email})?`,
-      onConfirm: () => {
-        const res = resetPassword(user.id);
-        addToast(res.message, 'success');
+      onConfirm: async () => {
+        const res = await resetPassword(user.id);
+        addToast(res.message, res.success ? 'success' : 'warning');
         setConfirmDialog(prev => ({ ...prev, isOpen: false }));
       },
     });
@@ -286,22 +352,51 @@ export function UserManagement() {
 
   const handleChangeOwnPassword = async (e) => {
     e.preventDefault();
-    if (ownPwForm.newPassword !== ownPwForm.confirmPassword) {
-      addToast('New passwords do not match.', 'error');
+    setOwnPwError('');
+    if (!ownPwForm.currentPassword) {
+      const msg = 'Current password is required.';
+      setOwnPwError(msg);
+      addToast(msg, 'error');
       return;
     }
-    if (ownPwForm.newPassword.length < 8) {
-      addToast('Password must be at least 8 characters.', 'error');
+    if (ownPwForm.newPassword !== ownPwForm.confirmPassword) {
+      const msg = 'New passwords do not match.';
+      setOwnPwError(msg);
+      addToast(msg, 'error');
+      return;
+    }
+    if (
+      ownPwForm.newPassword.length < 8 ||
+      !/[A-Z]/.test(ownPwForm.newPassword) ||
+      !/[a-z]/.test(ownPwForm.newPassword) ||
+      !/[0-9]/.test(ownPwForm.newPassword) ||
+      !/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(ownPwForm.newPassword)
+    ) {
+      const msg =
+        'Password must be at least 8 characters and include uppercase, lowercase, number, and special character.';
+      setOwnPwError(msg);
+      addToast(msg, 'error');
       return;
     }
     setOwnPwLoading(true);
     try {
       await userService.changeOwnPassword(ownPwForm.currentPassword, ownPwForm.newPassword);
-      addToast('Your password has been updated successfully.', 'success');
+      addToast('Your password has been updated and prior sessions were invalidated.', 'success');
       setIsChangeOwnPwOpen(false);
       setOwnPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      setOwnPwShowCurrent(false);
+      setOwnPwShowNew(false);
+      setOwnPwShowConfirm(false);
+      setOwnPwError('');
     } catch (err) {
-      addToast(err?.message || 'Failed to change password. Check your current password.', 'error');
+      const errCode = err?.code || err?.response?.data?.error?.code;
+      const rawMsg = err?.response?.data?.error?.message || err?.message;
+      const msg =
+        errCode === 'INVALID_CURRENT_PASSWORD' || /current password/i.test(String(rawMsg || ''))
+          ? 'Wrong current password. Please enter the correct current password.'
+          : rawMsg || 'Failed to change password. Check your current password.';
+      setOwnPwError(msg);
+      addToast(msg, 'error');
     } finally {
       setOwnPwLoading(false);
     }
@@ -448,16 +543,36 @@ export function UserManagement() {
             </button>
           )}
 
-          {/* Reset Password — now opens admin set-password modal */}
-          {permissions.canManageUsers && (
+          {/* Single-Use Invitation (super_admin only, Active accounts) */}
+          {currentUser?.role === 'super_admin' && row.status === 'Active' && (
+            <button
+              onClick={() => openInviteModal(row)}
+              className="p-1.5 rounded text-[#667085] hover:text-[#06244B] hover:bg-[#F5F0E5] transition-colors"
+              title="Send Single-Use Password Invitation"
+            >
+              <Mail className="w-4 h-4" />
+            </button>
+          )}
+
+          {/* Change Own Password (current user) / Super Admin Reset Password (other users) */}
+          {(row.id === currentUser?.id || currentUser?.role === 'super_admin') && (
             <button
               onClick={() => {
-                setAdminPwForm({ newPassword: '', confirmPassword: '' });
-                setAdminPwShowNew(false);
-                setAdminPwTarget(row);
+                if (row.id === currentUser?.id) {
+                  setOwnPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+                  setOwnPwShowCurrent(false);
+                  setOwnPwShowNew(false);
+                  setOwnPwShowConfirm(false);
+                  setOwnPwError('');
+                  setIsChangeOwnPwOpen(true);
+                } else {
+                  setAdminPwForm({ newPassword: '', confirmPassword: '' });
+                  setAdminPwShowNew(false);
+                  setAdminPwTarget(row);
+                }
               }}
               className="p-1.5 rounded text-[#667085] hover:text-[#06244B] hover:bg-[#F5F0E5] transition-colors"
-              title="Set / Reset Password"
+              title={row.id === currentUser?.id ? 'Change My Password' : 'Reset User Password (Super Admin Override)'}
             >
               <Key className="w-4 h-4" />
             </button>
@@ -564,7 +679,11 @@ export function UserManagement() {
               variant="outline"
               size="sm"
               icon={Lock}
-              onClick={() => setIsChangeOwnPwOpen(true)}
+              onClick={() => {
+                setOwnPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+                setOwnPwError('');
+                setIsChangeOwnPwOpen(true);
+              }}
             >
               Change My Password
             </Button>
@@ -1014,12 +1133,23 @@ export function UserManagement() {
       {/* ── CHANGE OWN PASSWORD MODAL ─────────────────────────────────── */}
       <Modal
         isOpen={isChangeOwnPwOpen}
-        onClose={() => { setIsChangeOwnPwOpen(false); setOwnPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' }); }}
+        onClose={() => {
+          setIsChangeOwnPwOpen(false);
+          setOwnPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+          setOwnPwError('');
+        }}
         title="Change My Password"
         subtitle="Enter your current password, then set a new secure password."
         maxWidth="max-w-md"
       >
         <form onSubmit={handleChangeOwnPassword} className="space-y-4">
+          {ownPwError && (
+            <div className="p-3 bg-red-50 border border-red-200 rounded text-xs text-red-700 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" />
+              <span>{ownPwError}</span>
+            </div>
+          )}
+
           {/* Current Password */}
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-[#202A35] mb-1">
@@ -1030,9 +1160,16 @@ export function UserManagement() {
                 type={ownPwShowCurrent ? 'text' : 'password'}
                 required
                 value={ownPwForm.currentPassword}
-                onChange={(e) => setOwnPwForm({ ...ownPwForm, currentPassword: e.target.value })}
+                onChange={(e) => {
+                  setOwnPwForm({ ...ownPwForm, currentPassword: e.target.value });
+                  if (ownPwError) setOwnPwError('');
+                }}
                 placeholder="Enter your current password"
-                className="w-full py-2 px-3 pr-10 text-xs border border-[#D9D6CF] rounded focus:outline-none focus:border-[#06244B] text-[#202A35]"
+                className={`w-full py-2 px-3 pr-10 text-xs border rounded focus:outline-none focus:border-[#06244B] text-[#202A35] ${
+                  ownPwError && /current password/i.test(ownPwError)
+                    ? 'border-red-400 bg-red-50'
+                    : 'border-[#D9D6CF]'
+                }`}
               />
               <button
                 type="button"
@@ -1073,18 +1210,27 @@ export function UserManagement() {
             <label className="block text-xs font-semibold uppercase tracking-wider text-[#202A35] mb-1">
               Confirm New Password <span className="text-red-500">*</span>
             </label>
-            <input
-              type="password"
-              required
-              value={ownPwForm.confirmPassword}
-              onChange={(e) => setOwnPwForm({ ...ownPwForm, confirmPassword: e.target.value })}
-              placeholder="Re-enter new password"
-              className={`w-full py-2 px-3 text-xs border rounded focus:outline-none focus:border-[#06244B] text-[#202A35] ${
-                ownPwForm.confirmPassword && ownPwForm.confirmPassword !== ownPwForm.newPassword
-                  ? 'border-red-400 bg-red-50'
-                  : 'border-[#D9D6CF]'
-              }`}
-            />
+            <div className="relative">
+              <input
+                type={ownPwShowConfirm ? 'text' : 'password'}
+                required
+                value={ownPwForm.confirmPassword}
+                onChange={(e) => setOwnPwForm({ ...ownPwForm, confirmPassword: e.target.value })}
+                placeholder="Re-enter new password"
+                className={`w-full py-2 px-3 pr-10 text-xs border rounded focus:outline-none focus:border-[#06244B] text-[#202A35] ${
+                  ownPwForm.confirmPassword && ownPwForm.confirmPassword !== ownPwForm.newPassword
+                    ? 'border-red-400 bg-red-50'
+                    : 'border-[#D9D6CF]'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => setOwnPwShowConfirm(!ownPwShowConfirm)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#667085] hover:text-[#202A35]"
+              >
+                {ownPwShowConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
             {ownPwForm.confirmPassword && ownPwForm.confirmPassword !== ownPwForm.newPassword && (
               <p className="text-[11px] text-red-600 mt-1">Passwords do not match.</p>
             )}
@@ -1182,6 +1328,86 @@ export function UserManagement() {
               </Button>
             </div>
           </form>
+        )}
+      </Modal>
+
+      {/* ── SINGLE-USE INVITATION MODAL (super_admin only) ── */}
+      <Modal
+        isOpen={Boolean(inviteTarget)}
+        onClose={() => { setInviteTarget(null); setInviteResult(null); setInviteHistory([]); }}
+        title={`Send Single-Use Invitation: ${inviteTarget?.name}`}
+        subtitle={`Generate a time-limited, single-use password setup invitation for ${inviteTarget?.email}.`}
+        maxWidth="max-w-md"
+      >
+        {inviteTarget && (
+          <div className="space-y-4 text-xs text-[#202A35]">
+            <div className="p-3 bg-[#F5F0E5] border border-[#D9D6CF] rounded space-y-1">
+              <p><strong>Recipient:</strong> {inviteTarget.name} ({inviteTarget.email})</p>
+              <p><strong>Security Policy:</strong> Single-use token (SHA-256 hashed on server), supersedes any prior pending invite, and invalidates old sessions upon acceptance.</p>
+            </div>
+
+            {inviteResult && (
+              <div className={`p-3 rounded border space-y-1.5 ${
+                inviteResult.emailDeliveryStatus === 'DELIVERED'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}>
+                <p><strong>Invitation ID:</strong> {inviteResult.invitationId}</p>
+                <p><strong>Status:</strong> {inviteResult.status}</p>
+                <p><strong>Expires:</strong> {inviteResult.expiresAt ? new Date(inviteResult.expiresAt).toLocaleString() : 'N/A'}</p>
+                <p><strong>Email Delivery:</strong> {inviteResult.emailDeliveryStatus} — {inviteResult.emailDeliveryMessage}</p>
+              </div>
+            )}
+
+            <div className="border border-[#D9D6CF] rounded p-3 bg-white space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="font-semibold text-[#06244B]">Recent Invitations</p>
+                {inviteHistoryLoading && <span className="text-[11px] text-[#667085]">Loading...</span>}
+              </div>
+              {inviteHistory.length === 0 ? (
+                <p className="text-[11px] text-[#667085]">No prior invitations found for this user.</p>
+              ) : (
+                <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                  {inviteHistory.map((inv) => (
+                    <div key={inv.id} className="flex items-center justify-between gap-2 p-2 rounded bg-[#FAF9F6] border border-[#E6E3DC]">
+                      <div className="min-w-0">
+                        <p className="font-medium truncate">
+                          {inv.status} • Expires {new Date(inv.expiresAt).toLocaleString()}
+                        </p>
+                        <p className="text-[11px] text-[#667085] truncate">
+                          Created {new Date(inv.createdAt).toLocaleString()}
+                        </p>
+                      </div>
+                      {inv.status === 'Pending' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={inviteLoading}
+                          onClick={() => handleRevokeInvitation(inv.id)}
+                        >
+                          Revoke
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
+              <Button size="sm" variant="outline" onClick={() => { setInviteTarget(null); setInviteResult(null); setInviteHistory([]); }}>
+                Close
+              </Button>
+              {inviteResult?.invitationId && inviteResult.status === 'Pending' && (
+                <Button size="sm" variant="outline" disabled={inviteLoading} onClick={() => handleRevokeInvitation(inviteResult.invitationId)}>
+                  Revoke Invite
+                </Button>
+              )}
+              <Button size="sm" variant="primary" disabled={inviteLoading} onClick={handleGenerateInvitation} icon={Mail}>
+                {inviteLoading ? 'Generating...' : inviteResult ? 'Re-issue New Invitation' : 'Send Single-Use Invitation'}
+              </Button>
+            </div>
+          </div>
         )}
       </Modal>
 

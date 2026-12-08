@@ -14,8 +14,9 @@ import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { OutlookMailBridgeModal } from '../components/OutlookMailBridgeModal';
 import { TextMessageThreadModal } from '../components/TextMessageThreadModal';
-import { UnmatchedCommunicationsQueue } from '../components/UnmatchedCommunicationsQueue';
+import { UnmatchedCommunicationsQueue, AppleSyncLimitationsPanel } from '../components/UnmatchedCommunicationsQueue';
 import { communicationService } from '../../../services/communicationService';
+import { integrationService } from '../../../services/integrationService';
 
 export function CommunicationsList() {
   const { clients } = useClients();
@@ -24,6 +25,7 @@ export function CommunicationsList() {
   const { addToast } = useToast();
 
   const [communications, setCommunications] = useState([]);
+  const [providerStatuses, setProviderStatuses] = useState([]);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('filed');
   const [unmatchedEmails, setUnmatchedEmails] = useState([]);
@@ -32,7 +34,48 @@ export function CommunicationsList() {
   const [isComposeOpen, setIsComposeOpen] = useState(false);
   const [isOutlookOpen, setIsOutlookOpen] = useState(false);
   const [isSmsOpen, setIsSmsOpen] = useState(false);
+  const [isCallOpen, setIsCallOpen] = useState(false);
+  const [callPhone, setCallPhone] = useState('');
+  const [callClientId, setCallClientId] = useState('');
+  const [callMatterId, setCallMatterId] = useState('');
+  const [callNotes, setCallNotes] = useState('');
+  const [callSubmitting, setCallSubmitting] = useState(false);
   const [selectedComm, setSelectedComm] = useState(null);
+
+  const openCallModal = () => {
+    const c = clients[0];
+    setCallClientId(c?.id || '');
+    setCallPhone(c?.phone || '');
+    const m = matters.find((mt) => mt.clientId === c?.id) || matters[0];
+    setCallMatterId(m?.id || '');
+    setCallNotes('');
+    setIsCallOpen(true);
+  };
+
+  const handleOutboundCall = async (e) => {
+    e.preventDefault();
+    if (!callPhone.trim()) {
+      addToast('Please enter a recipient phone number.', 'error');
+      return;
+    }
+    setCallSubmitting(true);
+    try {
+      const callRes = await communicationService.initiateTwilioCall(callPhone.trim(), {
+        clientId: callClientId || undefined,
+        matterId: callMatterId || undefined,
+        notes: callNotes.trim() || undefined,
+        senderName: currentUser?.name || 'Firm Counsel',
+        logCommunication: true,
+      });
+      refreshAllCommunications();
+      addToast(`Outbound call initiated (${callRes?.callSid || 'queued'}) and logged to matter.`, 'success');
+      setIsCallOpen(false);
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'Failed to initiate outbound call.', 'error');
+    } finally {
+      setCallSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -69,124 +112,144 @@ export function CommunicationsList() {
         console.warn('Could not fetch unmatched queue:', err?.message);
       });
 
+    integrationService.getStatuses()
+      .then((list) => {
+        if (isMounted && Array.isArray(list)) setProviderStatuses(list);
+      })
+      .catch(() => {});
+
     return () => { isMounted = false; };
   }, []);
 
-  const handleMatchEmailToClient = (id, client) => {
-    setUnmatchedEmails((prev) =>
-      prev.map((e) =>
-        e.id === id
-          ? {
-              ...e,
-              matchedClientName: client.name,
-              matchingStatus: e.matchedMatterLabel ? 'Matched' : 'Reviewed',
-            }
-          : e
-      )
-    );
-    addToast(`Email matched to client "${client.name}".`, 'success');
+  const refreshAllCommunications = () => {
+    communicationService.getCommunications().then((res) => {
+      const list = Array.isArray(res) ? res : (res?.data || []);
+      setCommunications(list.map((c) => ({
+        ...c,
+        clientName: c.client?.name || c.clientName || 'Client',
+        matterTitle: c.matter?.title || c.matterTitle || 'Matter',
+        date: c.date ? new Date(c.date).toISOString().replace('T', ' ').substring(0, 16) : '',
+      })));
+    }).catch(() => {});
+    communicationService.getUnmatchedQueue().then((res) => {
+      const items = Array.isArray(res) ? res : (res?.data || []);
+      setUnmatchedEmails(items.filter((i) => i.type === 'email'));
+      setUnmatchedMessages(items.filter((i) => i.type !== 'email'));
+    }).catch(() => {});
   };
 
-  const handleMatchEmailToMatter = (id, matter, alsoFile) => {
-    const matchedItem = unmatchedEmails.find((e) => e.id === id);
-    const matterLabel = `${matter.matterNumber} — ${matter.title}`;
-    setUnmatchedEmails((prev) =>
-      prev.map((e) =>
-        e.id === id
-          ? {
-              ...e,
-              matchedClientName: matter.clientName,
-              matchedMatterLabel: matterLabel,
-              matchingStatus: 'Matched',
-            }
-          : e
-      )
-    );
-    if (alsoFile && matchedItem) {
-      setCommunications((prev) => [
-        {
-          id: `COMM-${prev.length + 101}`,
-          type: 'Email',
-          subject: matchedItem.subject,
-          sender: `${matchedItem.senderName} <${matchedItem.senderEmail}>`,
-          recipient: currentUser?.name || 'Attorney of Record',
-          clientName: matter.clientName,
-          matterTitle: matter.title,
-          date: matchedItem.receivedDate,
-          summary: matchedItem.fullBody || matchedItem.preview,
-        },
-        ...prev,
-      ]);
+  const handleMatchEmailToClient = async (id, client) => {
+    try {
+      await communicationService.matchCommunication(id, { clientId: client.id, matchingStatus: 'Reviewed' });
+      setUnmatchedEmails((prev) =>
+        prev.map((e) => (e.id === id ? { ...e, matchedClientName: client.name, matchingStatus: e.matchedMatterLabel ? 'Matched' : 'Reviewed' } : e))
+      );
+      addToast(`Email matched to client "${client.name}".`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to persist client match.', 'error');
     }
-    addToast(`Email matched to matter "${matter.matterNumber}"${alsoFile ? ' and filed to log' : ''}.`, 'success');
   };
 
-  const handleMarkEmailReviewed = (id) => {
-    setUnmatchedEmails((prev) =>
-      prev.map((e) => (e.id === id ? { ...e, matchingStatus: 'Reviewed' } : e))
-    );
-    addToast('Unmatched email marked as Reviewed.', 'info');
-  };
-
-  const handleMatchMessageToClient = (id, client) => {
-    setUnmatchedMessages((prev) =>
-      prev.map((m) =>
-        m.id === id
-          ? {
-              ...m,
-              matchedClientName: client.name,
-              matchingStatus: m.matchedMatterLabel ? 'Matched' : 'Reviewed',
-            }
-          : m
-      )
-    );
-    addToast(`Message matched to client "${client.name}".`, 'success');
-  };
-
-  const handleMatchMessageToMatter = (id, matter, alsoFile) => {
-    const matchedItem = unmatchedMessages.find((m) => m.id === id);
-    const matterLabel = `${matter.matterNumber} — ${matter.title}`;
-    setUnmatchedMessages((prev) =>
-      prev.map((m) =>
-        m.id === id
-          ? {
-              ...m,
-              matchedClientName: matter.clientName,
-              matchedMatterLabel: matterLabel,
-              matchingStatus: 'Matched',
-            }
-          : m
-      )
-    );
-    if (alsoFile && matchedItem) {
-      setCommunications((prev) => [
-        {
-          id: `COMM-${prev.length + 101}`,
-          type: 'Mobile Message',
-          subject: `Message from ${matchedItem.senderName} (${matchedItem.contactNumber})`,
-          sender: `${matchedItem.senderName} (${matchedItem.contactNumber})`,
-          recipient: currentUser?.name || 'Firm Staff',
-          clientName: matter.clientName,
-          matterTitle: matter.title,
-          date: matchedItem.receivedDate,
-          summary: matchedItem.fullMessage || matchedItem.preview,
-        },
-        ...prev,
-      ]);
+  const handleMatchEmailToMatter = async (id, matter, alsoFile) => {
+    try {
+      await communicationService.matchCommunication(id, {
+        clientId: matter.clientId,
+        matterId: matter.id,
+        matchingStatus: 'Matched',
+        createFiledEntry: Boolean(alsoFile),
+      });
+      refreshAllCommunications();
+      addToast(`Email matched to matter "${matter.matterNumber}"${alsoFile ? ' and filed to log' : ''}.`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to persist matter match.', 'error');
     }
-    addToast(`Message matched to matter "${matter.matterNumber}"${alsoFile ? ' and filed to log' : ''}.`, 'success');
   };
 
-  const handleMarkMessageReviewed = (id) => {
-    setUnmatchedMessages((prev) =>
-      prev.map((m) => (m.id === id ? { ...m, matchingStatus: 'Reviewed' } : m))
-    );
-    addToast('Unmatched message marked as Reviewed.', 'info');
+  const handleMarkEmailReviewed = async (id) => {
+    try {
+      await communicationService.matchCommunication(id, { matchingStatus: 'Reviewed' });
+      setUnmatchedEmails((prev) => prev.map((e) => (e.id === id ? { ...e, matchingStatus: 'Reviewed' } : e)));
+      addToast('Unmatched email marked as Reviewed.', 'info');
+    } catch (err) {
+      addToast(err?.message || 'Failed to update email review status.', 'error');
+    }
+  };
+
+  const handleMatchMessageToClient = async (id, client) => {
+    try {
+      await communicationService.matchCommunication(id, { clientId: client.id, matchingStatus: 'Reviewed' });
+      setUnmatchedMessages((prev) =>
+        prev.map((m) => (m.id === id ? { ...m, matchedClientName: client.name, matchingStatus: m.matchedMatterLabel ? 'Matched' : 'Reviewed' } : m))
+      );
+      addToast(`Message matched to client "${client.name}".`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to persist message match.', 'error');
+    }
+  };
+
+  const handleMatchMessageToMatter = async (id, matter, alsoFile) => {
+    try {
+      await communicationService.matchCommunication(id, {
+        clientId: matter.clientId,
+        matterId: matter.id,
+        matchingStatus: 'Matched',
+        createFiledEntry: Boolean(alsoFile),
+      });
+      refreshAllCommunications();
+      addToast(`Message matched to matter "${matter.matterNumber}"${alsoFile ? ' and filed to log' : ''}.`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to persist matter match.', 'error');
+    }
+  };
+
+  const handleMarkMessageReviewed = async (id) => {
+    try {
+      await communicationService.matchCommunication(id, { matchingStatus: 'Reviewed' });
+      setUnmatchedMessages((prev) => prev.map((m) => (m.id === id ? { ...m, matchingStatus: 'Reviewed' } : m)));
+      addToast('Unmatched message marked as Reviewed.', 'info');
+    } catch (err) {
+      addToast(err?.message || 'Failed to update message review status.', 'error');
+    }
+  };
+
+  const isRowBillableEligible = (row) => {
+    if (!row?.matterId) return false;
+    const blockedStatuses = ['Delivery Failed', 'Failed', 'Cancelled', 'Canceled', 'Rejected', 'Archived', 'Pending', 'Queued'];
+    if (blockedStatuses.includes(row.status)) return false;
+    const isCall = row.type === 'Phone Call' || row.type === 'Voice Call' || row.type === 'Telephone Call';
+    if (isCall && (!Number(row.durationMinutes) || Number(row.durationMinutes) <= 0)) {
+      return false;
+    }
+    return true;
+  };
+
+  const handleRecordBilling = async (comm) => {
+    if (!isRowBillableEligible(comm)) {
+      addToast('This communication is not eligible for billing (failed/cancelled or zero-duration call).', 'error');
+      return;
+    }
+    try {
+      const isCall = comm.type === 'Phone Call' || comm.type === 'Voice Call' || comm.type === 'Telephone Call';
+      const res = await communicationService.reviewAndRecordBilling(comm.id, {
+        status: 'APPROVED',
+        isBillable: true,
+        billableDurationMinutes: isCall ? Number(comm.durationMinutes) : (comm.durationMinutes || 6),
+      });
+      if (res?.billingStatus === 'ALREADY_BILLED' || res?.isDuplicate) {
+        addToast('Billing entry already recorded for this communication (duplicate prevented).', 'info');
+      } else {
+        const billedHours = res?.timeEntry?.hours ?? res?.billedUnits ?? 0.1;
+        addToast(`Recorded ${billedHours} hr billable entry to Time Tracking!`, 'success');
+      }
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'Failed to convert communication to billing entry.', 'error');
+    }
   };
 
   // Compose State
   const [newSubject, setNewSubject] = useState('');
   const [newType, setNewType] = useState('Email');
+  const [newDirection, setNewDirection] = useState('OUTBOUND');
   const [newClientId, setNewClientId] = useState('');
   const [newMatterId, setNewMatterId] = useState('');
   const [newRecipient, setNewRecipient] = useState('');
@@ -245,7 +308,7 @@ export function CommunicationsList() {
         clientId: effectiveClientId,
         matterId: effectiveMatterId,
         summary: newMessage.trim(),
-        direction: 'OUTBOUND',
+        direction: newDirection || 'OUTBOUND',
         status: 'Filed',
         date: new Date().toISOString(),
       });
@@ -271,6 +334,7 @@ export function CommunicationsList() {
       setNewSubject('');
       setNewRecipient('');
       setNewMessage('');
+      setNewDirection('OUTBOUND');
     } catch (err) {
       console.error('Failed to log communication:', err);
       addToast(err?.message || 'Failed to save communication record.', 'error');
@@ -329,18 +393,30 @@ export function CommunicationsList() {
     },
     {
       key: 'actions',
-      label: 'View',
+      label: 'Actions',
       align: 'right',
       render: (val, row) => (
-        <Button size="sm" variant="outline" onClick={() => setSelectedComm(row)}>
-          Read Log
-        </Button>
+        <div className="flex items-center justify-end gap-1.5">
+          {isRowBillableEligible(row) ? (
+            <Button size="sm" variant="primary" onClick={() => handleRecordBilling(row)}>
+              Bill ({row.durationMinutes ? `${(Math.ceil(row.durationMinutes / 6) * 0.1).toFixed(2)}h` : '0.10h'})
+            </Button>
+          ) : (
+            <span className="text-[11px] font-medium text-[#667085] px-2">
+              {['Delivery Failed', 'Failed', 'Cancelled', 'Canceled'].includes(row.status) ? 'Non-Billable' : ''}
+            </span>
+          )}
+          <Button size="sm" variant="outline" onClick={() => setSelectedComm(row)}>
+            Read Log
+          </Button>
+        </div>
       ),
     },
   ];
 
   return (
     <div className="space-y-6">
+      <AppleSyncLimitationsPanel providerStatuses={providerStatuses} />
       <PageHeader
         title="Client Communications &amp; Notices"
         subtitle="Chronological record of emails, phone conferences, and formal notices linked to active matters."
@@ -362,6 +438,14 @@ export function CommunicationsList() {
               onClick={() => setIsSmsOpen(true)}
             >
               Client SMS Thread
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              icon={Phone}
+              onClick={openCallModal}
+            >
+              Outbound Call
             </Button>
             <Button
               variant="primary"
@@ -447,7 +531,7 @@ export function CommunicationsList() {
         maxWidth="max-w-xl"
       >
         <form onSubmit={handleCompose} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <div>
               <Select
                 label="Communication Channel"
@@ -458,6 +542,17 @@ export function CommunicationsList() {
                   { value: 'Telephone Call', label: 'Telephone Call' },
                   { value: 'Written Notice', label: 'Written Notice' },
                   { value: 'In-Person Conference', label: 'In-Person Conference' },
+                ]}
+              />
+            </div>
+            <div>
+              <Select
+                label="Direction"
+                value={newDirection}
+                onChange={(e) => setNewDirection(e.target.value)}
+                options={[
+                  { value: 'OUTBOUND', label: 'Outgoing (Outbound)' },
+                  { value: 'INBOUND', label: 'Incoming (Inbound)' },
                 ]}
               />
             </div>
@@ -579,7 +674,64 @@ export function CommunicationsList() {
       <TextMessageThreadModal
         isOpen={isSmsOpen}
         onClose={() => setIsSmsOpen(false)}
+        matterId={selectedComm?.matterId || newMatterId || undefined}
       />
+
+      {/* Outbound Twilio Voice Call Modal */}
+      <Modal
+        isOpen={isCallOpen}
+        onClose={() => setIsCallOpen(false)}
+        title="Initiate Outbound Firm Call"
+        subtitle="Dial via firm Twilio voice line and log the call to the assigned matter."
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleOutboundCall} className="space-y-4">
+          <Select
+            label="Client"
+            value={callClientId}
+            onChange={(e) => {
+              const cid = e.target.value;
+              setCallClientId(cid);
+              const cl = clients.find((c) => c.id === cid);
+              if (cl?.phone) setCallPhone(cl.phone);
+              const mt = matters.find((m) => m.clientId === cid);
+              if (mt) setCallMatterId(mt.id);
+            }}
+            options={clients.map((c) => ({ value: c.id, label: `${c.clientNumber || ''} - ${c.name}` }))}
+          />
+          <Select
+            label="Matter Assignment"
+            value={callMatterId}
+            onChange={(e) => setCallMatterId(e.target.value)}
+            options={matters.map((m) => ({ value: m.id, label: `${m.matterNumber || ''} - ${m.title}` }))}
+          />
+          <Input
+            label="Recipient Phone Number (E.164)"
+            required
+            placeholder="+18015550144"
+            value={callPhone}
+            onChange={(e) => setCallPhone(e.target.value)}
+          />
+          <div>
+            <label className="block text-xs font-semibold text-[#202A35] mb-1">Call Purpose / Notes</label>
+            <textarea
+              rows={3}
+              value={callNotes}
+              onChange={(e) => setCallNotes(e.target.value)}
+              placeholder="Client conference regarding case status..."
+              className="w-full border border-[#D9D6CF] rounded p-2 text-xs text-[#202A35] focus:outline-none focus:border-[#06244B]"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
+            <Button type="button" size="sm" variant="outline" onClick={() => setIsCallOpen(false)} disabled={callSubmitting}>
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" variant="primary" icon={Phone} disabled={callSubmitting}>
+              {callSubmitting ? 'Dialing...' : 'Place Call & Log'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

@@ -4,7 +4,7 @@
  */
 
 export interface IngestCommunicationPayload {
-  channel: 'PHONE_CALL' | 'SMS' | 'OUTLOOK_EMAIL' | 'VOIP' | 'IPHONE_SYNC';
+  channel: 'PHONE_CALL' | 'SMS' | 'OUTLOOK_EMAIL' | 'VOIP';
   direction: 'INBOUND' | 'OUTBOUND';
   senderIdentifier: string; // Phone number or email
   senderName?: string;
@@ -15,6 +15,7 @@ export interface IngestCommunicationPayload {
   timestamp?: Date | string;
   durationSeconds?: number;
   providerMessageId?: string;
+  initialStatus?: string;
   rawMetadata?: Record<string, any>;
   suggestedMatterId?: string;
   suggestedClientId?: string;

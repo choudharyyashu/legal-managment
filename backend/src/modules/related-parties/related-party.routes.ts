@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { RelatedPartyController } from './related-party.controller.js';
-import { requireAuth, requireAnyPermission } from '../../middleware/auth.js';
+import { requireAuth, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createRelatedPartySchema,
@@ -11,7 +11,7 @@ import {
 
 export const relatedPartyRouter = Router({ mergeParams: true });
 
-relatedPartyRouter.use(requireAuth);
+relatedPartyRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 relatedPartyRouter.get(
   '/conflict-search',

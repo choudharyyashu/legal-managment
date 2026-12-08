@@ -2,7 +2,7 @@ export interface MissingFieldFlag {
   placeholderTag: string;
   sourceEntity: string;
   sourceField: string;
-  reason: 'MISSING_DATA' | 'INVALID_FORMAT' | 'NULL_VALUE';
+  reason: 'MISSING_DATA' | 'INVALID_FORMAT' | 'NULL_VALUE' | 'SOURCE_DATA_MISMATCH';
   description: string;
   isRequired?: boolean;
   sourceRecordType?: string;
@@ -43,6 +43,8 @@ export interface DocumentDraftResponse {
   templateName?: string | null;
   templateVersionId: string;
   versionNumber?: string | null;
+  settlementVersionId?: string | null;
+  settlementVersionNumber?: number | null;
   title: string;
   status: string;
   docxStorageKey: string | null;

@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AUTH_NOTICE_STORAGE_KEY } from '../../../services/apiClient';
 import {
   Lock,
   Mail,
@@ -16,16 +17,15 @@ import {
   ArrowLeft
 } from 'lucide-react';
 import { useAuth } from '../../../hooks/useAuth';
+import { authService } from '../../../services/authService';
 import { useToast } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
 
-// 5 Client-Specified User Roles for 1-Click Fast Access
-const CLIENT_ROLES_QUICK_LOGIN = [
-  { id: 'usr-1', role: 'super_admin', label: 'Super Admin', name: 'Eleanor H., Esq.', title: 'Managing Partner', email: 'e.heugly@utahslawyers.com', color: 'border-amber-300 bg-amber-50/70 text-amber-900 hover:bg-amber-100/70' },
-  { id: 'usr-2', role: 'attorney', label: 'Attorney', name: 'Thomas B., Esq.', title: 'Litigation Partner', email: 't.bludworth@utahslawyers.com', color: 'border-blue-300 bg-blue-50/70 text-blue-900 hover:bg-blue-100/70' },
-  { id: 'usr-6', role: 'supervisor', label: 'Supervisor', name: 'David S., Esq.', title: 'Review Counsel', email: 'd.sterling@utahslawyers.com', color: 'border-purple-300 bg-purple-50/70 text-purple-900 hover:bg-purple-100/70' },
-  { id: 'usr-4', role: 'paralegal', label: 'Paralegal', name: 'Marcus Vance', title: 'Litigation Paralegal', email: 'm.vance@utahslawyers.com', color: 'border-emerald-300 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100/70' },
-  { id: 'usr-5', role: 'billing', label: 'Billing Staff', name: 'Rachel Adams', title: 'Trust Accountant', email: 'r.adams@utahslawyers.com', color: 'border-rose-300 bg-rose-50/70 text-rose-900 hover:bg-rose-100/70' },
+// Optional isolated demo roles (never rendered in production, never exposes Super Admin or hardcoded passwords)
+const IS_DEMO_LOGIN_ENABLED = import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true';
+const DEMO_ROLES_NON_ADMIN = [
+  { id: 'demo-attorney', role: 'attorney', label: 'Attorney Demo', name: 'Demo Counsel', title: 'Litigation Demo', email: 'demo.attorney@hb-legal.test', color: 'border-blue-300 bg-blue-50/70 text-blue-900 hover:bg-blue-100/70' },
+  { id: 'demo-paralegal', role: 'paralegal', label: 'Paralegal Demo', name: 'Demo Paralegal', title: 'Staff Demo', email: 'demo.paralegal@hb-legal.test', color: 'border-emerald-300 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100/70' },
 ];
 
 export function Login() {
@@ -33,17 +33,73 @@ export function Login() {
   const { login } = useAuth();
   const { addToast } = useToast();
 
-  const [email, setEmail] = useState('e.heugly@utahslawyers.com');
-  const [password, setPassword] = useState('UtahLaw@2026!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [isForgotOpen, setIsForgotOpen] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotSubmitting, setForgotSubmitting] = useState(false);
+  const [forgotSentMessage, setForgotSentMessage] = useState('');
+  const [forgotError, setForgotError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState('');
+
+  const openForgotModal = () => {
+    setForgotEmail(email || '');
+    setForgotSentMessage('');
+    setForgotError('');
+    setIsForgotOpen(true);
+  };
+
+  const handleForgotSubmit = async (e) => {
+    e.preventDefault();
+    setForgotError('');
+    setForgotSentMessage('');
+    if (!forgotEmail.trim()) {
+      setForgotError('Please enter your work email address.');
+      return;
+    }
+    setForgotSubmitting(true);
+    try {
+      const res = await authService.forgotPassword(forgotEmail.trim());
+      if (res?.emailConfigured === false || res?.emailSent === false) {
+        const errMsg =
+          res?.message ||
+          'Email delivery is not configured on this server. Password reset email was not sent.';
+        setForgotError(errMsg);
+        addToast(errMsg, 'warning');
+      } else {
+        const msg =
+          res?.message ||
+          'If an active account exists with that email, a password reset link has been dispatched.';
+        setForgotSentMessage(msg);
+        addToast(msg, 'success');
+      }
+    } catch (err) {
+      const msg = err?.response?.data?.error?.message || err?.message || 'Unable to process password reset request.';
+      setForgotError(msg);
+      addToast(msg, 'error');
+    } finally {
+      setForgotSubmitting(false);
+    }
+  };
+
+  useEffect(() => {
+    try {
+      const notice = sessionStorage.getItem(AUTH_NOTICE_STORAGE_KEY);
+      if (notice) {
+        setSessionNotice(notice);
+        sessionStorage.removeItem(AUTH_NOTICE_STORAGE_KEY);
+        addToast(notice, 'warning');
+      }
+    } catch {}
+  }, [addToast]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!email) {
-      addToast('Please enter your work email.', 'error');
+    if (!email || !password) {
+      addToast('Please enter your work email and password.', 'error');
       return;
     }
 
@@ -62,20 +118,10 @@ export function Login() {
     }
   };
 
-  const handleQuickLogin = async (userEmail) => {
-    setSubmitting(true);
-    try {
-      const res = await login(userEmail, 'UtahLaw@2026!');
-      if (!res.success) {
-        addToast(res.message, 'error');
-        return;
-      }
-
-      addToast(`Welcome back, ${res.user.name}.`, 'success');
-      navigate('/dashboard');
-    } finally {
-      setSubmitting(false);
-    }
+  const handleSelectDemoEmail = (userEmail) => {
+    setEmail(userEmail);
+    setPassword('');
+    addToast(`Selected isolated demo email (${userEmail}). Enter your demo password to sign in.`, 'info');
   };
 
   return (
@@ -178,9 +224,19 @@ export function Login() {
                 Sign In
               </h2>
               <p className="text-xs text-[#667085]">
-                Enter your credentials or use 1-click access below.
+                Enter your work email and password to sign in.
               </p>
             </div>
+
+            {sessionNotice && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900"
+              >
+                <ShieldAlert className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+                <span>{sessionNotice}</span>
+              </div>
+            )}
 
             {/* Login Form */}
             <form onSubmit={handleSubmit} className="space-y-3">
@@ -210,7 +266,7 @@ export function Login() {
                   </label>
                   <button
                     type="button"
-                    onClick={() => setIsForgotOpen(true)}
+                    onClick={openForgotModal}
                     className="text-[11px] text-[#A4432B] hover:underline font-semibold cursor-pointer"
                   >
                     Forgot password?
@@ -260,36 +316,38 @@ export function Login() {
               </button>
             </form>
 
-            {/* Quick 1-Click Fast Access Section */}
-            <div className="pt-3 border-t border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold text-[#475467] uppercase tracking-wider">
-                  Quick Sign-In (5 Client Roles):
-                </span>
-                <span className="text-[10px] font-semibold text-[#A4432B] bg-orange-50 px-1.5 py-0.5 rounded border border-orange-200">
-                  1-Click Fast Access
-                </span>
-              </div>
+            {/* Isolated Non-Admin Demo Quick Select (Disabled in Production Builds) */}
+            {IS_DEMO_LOGIN_ENABLED && (
+              <div className="pt-3 border-t border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold text-[#475467] uppercase tracking-wider">
+                    Isolated Demo Environment:
+                  </span>
+                  <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
+                    Read-Safe Non-Admin Roles
+                  </span>
+                </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5">
-                {CLIENT_ROLES_QUICK_LOGIN.map((u) => (
-                  <button
-                    key={u.id}
-                    type="button"
-                    onClick={() => handleQuickLogin(u.email)}
-                    title={`Sign in as ${u.name} (${u.title})`}
-                    className={`p-2 rounded-lg border text-left transition-all cursor-pointer shadow-2xs ${u.color}`}
-                  >
-                    <span className="text-[9px] font-mono font-bold uppercase tracking-wider block truncate opacity-80">
-                      {u.label}
-                    </span>
-                    <p className="font-bold text-[11px] text-[#101828] truncate mt-0.5">
-                      {u.name}
-                    </p>
-                  </button>
-                ))}
+                <div className="grid grid-cols-2 gap-1.5">
+                  {DEMO_ROLES_NON_ADMIN.map((u) => (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() => handleSelectDemoEmail(u.email)}
+                      title={`Prefill demo email for ${u.name} (${u.title})`}
+                      className={`p-2 rounded-lg border text-left transition-all cursor-pointer shadow-2xs ${u.color}`}
+                    >
+                      <span className="text-[9px] font-mono font-bold uppercase tracking-wider block truncate opacity-80">
+                        {u.label}
+                      </span>
+                      <p className="font-bold text-[11px] text-[#101828] truncate mt-0.5">
+                        {u.name}
+                      </p>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
 
@@ -303,15 +361,63 @@ export function Login() {
       {isForgotOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
           <div className="bg-white rounded-xl p-5 max-w-md w-full border border-slate-200 shadow-2xl space-y-3 text-xs">
-            <h3 className="font-serif font-bold text-base text-[#06244B]">Password Reset Instructions</h3>
-            <p className="text-[#475467] leading-relaxed">
-              For law firm compliance, password reset tokens are dispatched via internal IT administrator authorization. Please contact the Managing Partner or IT Support at <strong>support@utahslawyers.com</strong>.
-            </p>
-            <div className="flex justify-end pt-2">
-              <Button size="sm" variant="primary" onClick={() => setIsForgotOpen(false)}>
-                Back to Sign In
-              </Button>
-            </div>
+            <h3 className="font-serif font-bold text-base text-[#06244B]">Reset Your Password</h3>
+            {forgotSentMessage ? (
+              <div className="space-y-3">
+                <div className="p-3 rounded-lg bg-[#287A55]/10 border border-[#287A55]/30 text-[#287A55] flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">{forgotSentMessage}</span>
+                </div>
+                <div className="flex justify-end pt-1">
+                  <Button size="sm" variant="primary" onClick={() => setIsForgotOpen(false)}>
+                    Back to Sign In
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleForgotSubmit} className="space-y-3">
+                <p className="text-[#475467] leading-relaxed">
+                  Enter your work email address. If your account is active, we will send a single-use password reset link valid for 1 hour.
+                </p>
+                {forgotError && (
+                  <div className="p-2.5 rounded-lg bg-[#B42318]/10 border border-[#B42318]/30 text-[#B42318]">
+                    {forgotError}
+                  </div>
+                )}
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-[#344054] mb-1">
+                    Work Email Address
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                      <Mail className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="email"
+                      required
+                      value={forgotEmail}
+                      onChange={(e) => setForgotEmail(e.target.value)}
+                      placeholder="attorney@utahslawyers.com"
+                      className="block w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-[#101828] focus:outline-none focus:border-[#06244B] focus:ring-1 focus:ring-[#06244B]"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setIsForgotOpen(false)}
+                    disabled={forgotSubmitting}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" size="sm" variant="primary" disabled={forgotSubmitting}>
+                    {forgotSubmitting ? 'Sending Link...' : 'Send Reset Link'}
+                  </Button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

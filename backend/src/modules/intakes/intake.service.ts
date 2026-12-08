@@ -19,16 +19,24 @@ import { DOCUMENT_EVENT } from '../documents/events/event.types.js';
 export class IntakeService {
   private static async generateIntakeNumber(): Promise<string> {
     const year = new Date().getFullYear().toString().slice(-2);
-    let attempts = 0;
-    while (attempts < 10) {
-      attempts++;
-      const count = await prisma.intake.count();
-      const sequence = String(count + attempts).padStart(4, '0');
-      const candidate = `INT-${year}-${sequence}`;
-      const existing = await prisma.intake.findUnique({ where: { intakeNumber: candidate } });
-      if (!existing) return candidate;
+    const prefix = `INT-${year}-`;
+
+    if (typeof (prisma.intake as any)?.findFirst === 'function') {
+      const latest = await prisma.intake.findFirst({
+        where: { intakeNumber: { startsWith: prefix } },
+        orderBy: { intakeNumber: 'desc' },
+        select: { intakeNumber: true },
+      });
+      if (latest?.intakeNumber?.startsWith(prefix)) {
+        const parsed = Number.parseInt(latest.intakeNumber.slice(prefix.length), 10);
+        if (Number.isFinite(parsed) && parsed > 0) {
+          return `${prefix}${String(parsed + 1).padStart(4, '0')}`;
+        }
+      }
     }
-    return `INT-${year}-${Date.now().toString().slice(-4)}`;
+
+    const count = await prisma.intake.count();
+    return `${prefix}${String(count + 1).padStart(4, '0')}`;
   }
 
   private static formatResponse(intake: any): IntakeResponse {
@@ -131,30 +139,44 @@ export class IntakeService {
     input: CreateIntakeInput,
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<IntakeResponse> {
-    const intakeNumber = await this.generateIntakeNumber();
+    let intakeNumber = await this.generateIntakeNumber();
     const canonicalPracticeAreaId = normalizePracticeAreaId(input.practiceAreaId);
 
-    const created = await prisma.intake.create({
-      data: {
-        intakeNumber,
-        prospectiveClient: input.prospectiveClient,
-        contactPerson: input.contactPerson,
-        email: input.email,
-        phone: input.phone,
-        practiceAreaId: canonicalPracticeAreaId,
-        adverseParties: input.adverseParties,
-        matterSummary: input.matterSummary,
-        disputeAmount: input.disputeAmount,
-        jurisdictionVenue: input.jurisdictionVenue,
-        conflictStatus: 'In Review',
-      },
-      include: { practiceArea: true },
-    });
+    let created: any;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        created = await prisma.intake.create({
+          data: {
+            intakeNumber,
+            prospectiveClient: input.prospectiveClient,
+            contactPerson: input.contactPerson,
+            email: input.email,
+            phone: input.phone,
+            practiceAreaId: canonicalPracticeAreaId,
+            adverseParties: input.adverseParties,
+            matterSummary: input.matterSummary,
+            disputeAmount: input.disputeAmount,
+            jurisdictionVenue: input.jurisdictionVenue,
+            conflictStatus: 'In Review',
+          },
+          include: { practiceArea: true },
+        });
+        break;
+      } catch (err: any) {
+        if (err?.code === 'P2002' && attempt < 2) {
+          const year = new Date().getFullYear().toString().slice(-2);
+          const prefix = `INT-${year}-`;
+          const seqMatch = intakeNumber.startsWith(prefix) ? Number.parseInt(intakeNumber.slice(prefix.length), 10) : NaN;
+          intakeNumber = Number.isFinite(seqMatch)
+            ? `${prefix}${String(seqMatch + 1).padStart(4, '0')}`
+            : `${prefix}${Date.now().toString().slice(-4)}`;
+          continue;
+        }
+        throw err;
+      }
+    }
 
-    // Run automated initial conflict search (flags matches vs Review Pending without auto-clearing)
-    await this.runConflictCheck(created.id, context);
-
-    // Emit INTAKE_PROSPECT_SAVED event for CAT-002 auto-drafting
+    // Emit INTAKE_PROSPECT_SAVED event immediately for CAT-002 auto-drafting
     DocumentEventBus.emitAsync(
       DOCUMENT_EVENT.INTAKE_PROSPECT_SAVED,
       {
@@ -173,22 +195,31 @@ export class IntakeService {
       }
     );
 
-    await createAuditLog({
-      userId: context.userId,
-      userRole: context.userRole,
-      action: 'INTAKE_CREATED',
-      resourceType: 'INTAKE',
-      resourceId: created.id,
-      details: {
-        intakeNumber,
-        prospectiveClient: input.prospectiveClient,
-        practiceAreaId: canonicalPracticeAreaId,
-      },
-      ipAddress: context.ipAddress,
-      userAgent: context.userAgent,
-    });
+    // Run automated conflict scan concurrently with INTAKE_CREATED audit write; skip redundant re-fetches
+    const [conflictResult] = await Promise.all([
+      this.executeConflictScan(created, context),
+      createAuditLog({
+        userId: context.userId,
+        userRole: context.userRole,
+        action: 'INTAKE_CREATED',
+        resourceType: 'INTAKE',
+        resourceId: created.id,
+        details: {
+          intakeNumber,
+          prospectiveClient: input.prospectiveClient,
+          practiceAreaId: canonicalPracticeAreaId,
+        },
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+      }),
+    ]);
 
-    return this.getIntakeByIdOrNumber(created.id);
+    return this.formatResponse({
+      ...created,
+      conflictStatus: conflictResult.conflictStatus,
+      reviewedByUserId: null,
+      reviewedAt: null,
+    });
   }
 
   static async updateIntake(
@@ -249,7 +280,19 @@ export class IntakeService {
   }> {
     const intake = await prisma.intake.findUnique({ where: { id: intakeId } });
     if (!intake) throw AppError.notFound('Intake record not found.');
+    return this.executeConflictScan(intake, context);
+  }
 
+  private static async executeConflictScan(
+    intake: any,
+    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ): Promise<{
+    hasConflicts: boolean;
+    matches: any[];
+    queriedTerms: string[];
+    searchedCategories: any[];
+    conflictStatus: string;
+  }> {
     const scan = await RelatedPartyService.scanConflicts({
       names: [intake.prospectiveClient, intake.contactPerson, intake.adverseParties],
       emails: [intake.email],
@@ -264,53 +307,72 @@ export class IntakeService {
       queried: m.queriedTerm,
     }));
 
-    const searchLogDelegate = (prisma as any).conflictSearchLog;
-    if (searchLogDelegate?.create) {
-      for (const m of scan.matches) {
-        try {
-          await searchLogDelegate.create({
-            data: {
-              intakeId: intake.id,
-              queriedName: m.queriedTerm,
-              matchedEntityType: m.entityType,
-              matchedRecordId: m.recordId,
-              searchedByUserId: context.userId,
-            },
-          });
-        } catch {
-          // Non-fatal if test mock only captures partial fields
-        }
-      }
-    }
-
     // Automated search NEVER claims human clearance/completion without explicit attorney review
     const newStatus = scan.hasConflicts ? 'Conflict Identified' : 'In Review';
 
-    await prisma.intake.update({
-      where: { id: intake.id },
-      data: {
-        conflictStatus: newStatus,
-        reviewedByUserId: null,
-        reviewedAt: null,
-      },
-    });
+    const searchLogDelegate = (prisma as any).conflictSearchLog;
+    const persistSearchLogs = async () => {
+      if (scan.matches.length === 0) return;
+      const logRows = scan.matches.map((m) => ({
+        intakeId: intake.id,
+        queriedName: m.queriedTerm,
+        matchedEntityType: m.entityType,
+        matchedRecordId: m.recordId,
+        searchedByUserId: context.userId,
+      }));
+      if (typeof searchLogDelegate?.createMany === 'function') {
+        try {
+          await searchLogDelegate.createMany({ data: logRows });
+          return;
+        } catch {
+          // Fall back to individual inserts for partial mocks/schemas
+        }
+      }
+      if (typeof searchLogDelegate?.create === 'function') {
+        await Promise.all(
+          logRows.map((data) =>
+            searchLogDelegate.create({ data }).catch(() => {
+              // Non-fatal if test mock only captures partial fields
+            })
+          )
+        );
+      }
+    };
 
-    await createAuditLog({
-      userId: context.userId,
-      userRole: context.userRole,
-      action: 'INTAKE_CONFLICT_SCAN',
-      resourceType: 'INTAKE',
-      resourceId: intake.id,
-      details: {
-        intakeNumber: intake.intakeNumber,
-        queriedTerms: scan.queriedTerms,
-        matchCount: matches.length,
-        searchedCategories: scan.searchedCategories,
-        resultingStatus: newStatus,
-      },
-      ipAddress: context.ipAddress,
-      userAgent: context.userAgent,
-    });
+    const needsIntakeStatusUpdate =
+      intake.conflictStatus !== newStatus ||
+      intake.reviewedByUserId != null ||
+      intake.reviewedAt != null;
+
+    await Promise.all([
+      persistSearchLogs(),
+      needsIntakeStatusUpdate
+        ? prisma.intake.update({
+            where: { id: intake.id },
+            data: {
+              conflictStatus: newStatus,
+              reviewedByUserId: null,
+              reviewedAt: null,
+            },
+          })
+        : Promise.resolve(),
+      createAuditLog({
+        userId: context.userId,
+        userRole: context.userRole,
+        action: 'INTAKE_CONFLICT_SCAN',
+        resourceType: 'INTAKE',
+        resourceId: intake.id,
+        details: {
+          intakeNumber: intake.intakeNumber,
+          queriedTerms: scan.queriedTerms,
+          matchCount: matches.length,
+          searchedCategories: scan.searchedCategories,
+          resultingStatus: newStatus,
+        },
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+      }),
+    ]);
 
     // Emit INTAKE_CONFLICT_SEARCH_COMPLETED event for CAT-003 auto-drafting
     DocumentEventBus.emitAsync(
@@ -340,8 +402,10 @@ export class IntakeService {
     };
   }
 
-  static async getConflictLogs(idOrNumber: string) {
+  static async getConflictLogs(idOrNumber: string, options?: { skipScan?: boolean }) {
     const intake = await this.getIntakeByIdOrNumber(idOrNumber);
+    const skipScan = Boolean(options?.skipScan);
+
     const [searchLogs, auditTrail, currentScan] = await Promise.all([
       prisma.conflictSearchLog
         .findMany({
@@ -362,12 +426,14 @@ export class IntakeService {
           take: 25,
         })
         .catch(() => []),
-      RelatedPartyService.scanConflicts({
-        names: [intake.prospectiveClient, intake.contactPerson, intake.adverseParties],
-        emails: [intake.email],
-        phones: [intake.phone],
-        excludeIntakeId: intake.id,
-      }),
+      skipScan
+        ? Promise.resolve(null)
+        : RelatedPartyService.scanConflicts({
+            names: [intake.prospectiveClient, intake.contactPerson, intake.adverseParties],
+            emails: [intake.email],
+            phones: [intake.phone],
+            excludeIntakeId: intake.id,
+          }),
     ]);
 
     return {
@@ -387,14 +453,18 @@ export class IntakeService {
         details: a.details,
         timestamp: a.timestamp instanceof Date ? a.timestamp.toISOString() : a.timestamp,
       })),
-      liveMatches: currentScan.matches.map((m) => ({
-        ...m,
-        id: m.recordId,
-        label: m.recordCode ? `${m.displayName} (${m.recordCode})` : m.displayName,
-        queried: m.queriedTerm,
-      })),
-      queriedTerms: currentScan.queriedTerms,
-      searchedCategories: currentScan.searchedCategories,
+      ...(currentScan
+        ? {
+            liveMatches: currentScan.matches.map((m) => ({
+              ...m,
+              id: m.recordId,
+              label: m.recordCode ? `${m.displayName} (${m.recordCode})` : m.displayName,
+              queried: m.queriedTerm,
+            })),
+            queriedTerms: currentScan.queriedTerms,
+            searchedCategories: currentScan.searchedCategories,
+          }
+        : {}),
     };
   }
 
@@ -403,7 +473,15 @@ export class IntakeService {
     input: ClearConflictInput,
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<IntakeResponse> {
-    const existing = await this.getIntakeByIdOrNumber(id);
+    const existing = await prisma.intake.findFirst({
+      where: {
+        OR: [{ id }, { intakeNumber: id }],
+      },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw AppError.notFound(`Intake record '${id}' not found.`, 'INTAKE_NOT_FOUND');
+    }
 
     const statusMap: Record<string, string> = {
       REVIEW_COMPLETED: 'Review Completed',
@@ -412,32 +490,33 @@ export class IntakeService {
     };
     const resolvedStatus = statusMap[input.status] || input.status;
 
-    const updated = await prisma.intake.update({
-      where: { id: existing.id },
-      data: {
-        conflictStatus: resolvedStatus,
-        conflictNotes: input.notes,
-        reviewedByUserId: context.userId,
-        reviewedAt: new Date(),
-      },
-      include: {
-        practiceArea: true,
-        reviewedByUser: true,
-        convertedClient: { select: { id: true, clientNumber: true, name: true } },
-        convertedMatter: { select: { id: true, matterNumber: true, title: true } },
-      },
-    });
-
-    await createAuditLog({
-      userId: context.userId,
-      userRole: context.userRole,
-      action: 'INTAKE_CONFLICT_REVIEWED',
-      resourceType: 'INTAKE',
-      resourceId: updated.id,
-      details: { conflictStatus: resolvedStatus, notes: input.notes },
-      ipAddress: context.ipAddress,
-      userAgent: context.userAgent,
-    });
+    const [updated] = await Promise.all([
+      prisma.intake.update({
+        where: { id: existing.id },
+        data: {
+          conflictStatus: resolvedStatus,
+          conflictNotes: input.notes,
+          reviewedByUserId: context.userId,
+          reviewedAt: new Date(),
+        },
+        include: {
+          practiceArea: true,
+          reviewedByUser: true,
+          convertedClient: { select: { id: true, clientNumber: true, name: true } },
+          convertedMatter: { select: { id: true, matterNumber: true, title: true } },
+        },
+      }),
+      createAuditLog({
+        userId: context.userId,
+        userRole: context.userRole,
+        action: 'INTAKE_CONFLICT_REVIEWED',
+        resourceType: 'INTAKE',
+        resourceId: existing.id,
+        details: { conflictStatus: resolvedStatus, notes: input.notes },
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+      }),
+    ]);
 
     return this.formatResponse(updated);
   }
@@ -710,7 +789,7 @@ export class IntakeService {
             {
               id: context.userId,
               name: context.userName || 'Responsible Attorney',
-              email: 'attorney@firm.com',
+              email: (context as any).userEmail || '',
               role: context.userRole,
             } as any,
             {

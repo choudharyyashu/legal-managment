@@ -181,6 +181,14 @@ export class RegenerationService {
 
     await MatterService.getMatterByIdOrNumber(previousDraft.matterId, currentUser);
 
+    const mergedOverrides: Record<string, any> = {
+      ...(previousDraft.settlementVersionId ? { settlementVersionId: previousDraft.settlementVersionId } : {}),
+      ...(previousDraft.settlementVersionNumber !== null && previousDraft.settlementVersionNumber !== undefined
+        ? { settlementVersionNumber: previousDraft.settlementVersionNumber }
+        : {}),
+      ...customOverrides,
+    };
+
     // Generate candidate draft version
     const candidateResponse = await DraftService.generateDraft(
       {
@@ -189,7 +197,8 @@ export class RegenerationService {
         templateVersionId: previousDraft.templateVersionId,
         title: `[Candidate] ${previousDraft.title.replace(/^\[Candidate\]\s*/, '')}`,
         allowIncomplete: true,
-        customOverrides,
+        initialStatus: 'Candidate',
+        customOverrides: mergedOverrides,
       },
       currentUser,
       context
@@ -240,7 +249,19 @@ export class RegenerationService {
       prisma.documentDraft.findUnique({
         where: { id: previousDraftId },
         include: {
-          matter: { include: { client: true, responsibleAttorney: true, practiceArea: true } },
+          matter: {
+            include: {
+              client: true,
+              responsibleAttorney: true,
+              practiceArea: true,
+              liens: { orderBy: { createdAt: 'desc' } },
+              expenses: { orderBy: { createdAt: 'desc' } },
+              settlementDisbursements: {
+                include: { versions: { orderBy: { versionNumber: 'desc' } } },
+                orderBy: { updatedAt: 'desc' },
+              },
+            },
+          },
           template: {
             include: {
               versions: {
@@ -254,7 +275,19 @@ export class RegenerationService {
       prisma.documentDraft.findUnique({
         where: { id: candidateDraftId },
         include: {
-          matter: { include: { client: true, responsibleAttorney: true, practiceArea: true } },
+          matter: {
+            include: {
+              client: true,
+              responsibleAttorney: true,
+              practiceArea: true,
+              liens: { orderBy: { createdAt: 'desc' } },
+              expenses: { orderBy: { createdAt: 'desc' } },
+              settlementDisbursements: {
+                include: { versions: { orderBy: { versionNumber: 'desc' } } },
+                orderBy: { updatedAt: 'desc' },
+              },
+            },
+          },
           template: {
             include: {
               versions: {
@@ -275,8 +308,19 @@ export class RegenerationService {
     const version = candidateDraft.template?.versions?.[0] || previousDraft.template?.versions?.[0];
     const mappings = version?.fieldMappings || [];
 
-    const prevResolved = DraftDataResolver.resolve(previousDraft.matter, version);
-    const candResolved = DraftDataResolver.resolve(candidateDraft.matter, version);
+    const prevOverrides: Record<string, any> = {};
+    if (previousDraft.settlementVersionId) prevOverrides.settlementVersionId = previousDraft.settlementVersionId;
+    if (previousDraft.settlementVersionNumber !== null && previousDraft.settlementVersionNumber !== undefined) {
+      prevOverrides.settlementVersionNumber = previousDraft.settlementVersionNumber;
+    }
+    const candOverrides: Record<string, any> = {};
+    if (candidateDraft.settlementVersionId) candOverrides.settlementVersionId = candidateDraft.settlementVersionId;
+    if (candidateDraft.settlementVersionNumber !== null && candidateDraft.settlementVersionNumber !== undefined) {
+      candOverrides.settlementVersionNumber = candidateDraft.settlementVersionNumber;
+    }
+
+    const prevResolved = DraftDataResolver.resolve(previousDraft.matter, version, prevOverrides);
+    const candResolved = DraftDataResolver.resolve(candidateDraft.matter, version, candOverrides);
 
     const diffItems: FieldDiffItem[] = [];
 

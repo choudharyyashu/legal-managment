@@ -13,6 +13,53 @@ export class ClientPortalController {
     }
   }
 
+  static async logout(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const authHeader = req.headers.authorization;
+      const token =
+        authHeader && authHeader.startsWith('Bearer ')
+          ? authHeader.split(' ')[1]
+          : req.cookies?.portalAccessToken || '';
+
+      await ClientPortalService.logoutClient(token, req.user?.id);
+      res.clearCookie('portalAccessToken', { path: '/' });
+      res.json({ success: true, message: 'Signed out of Client Portal.' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async forgotPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await ClientPortalService.forgotPortalPassword(req.body.email);
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async resetPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await ClientPortalService.resetPortalPassword(req.body.token, req.body.newAccessCode);
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async setClientCredential(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await ClientPortalService.setClientCredential(
+        req.params.clientId,
+        req.body.accessCode,
+        req.user
+      );
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async getMe(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       res.json({ success: true, data: req.user });
@@ -54,8 +101,30 @@ export class ClientPortalController {
   static async uploadDocument(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const clientId = req.user?.id || (req.user as any)?.clientId;
-      const doc = await ClientPortalService.uploadDocument(clientId, req.params.matterId, req.body);
+      const file = (req as any).file;
+      const doc = await ClientPortalService.uploadDocument(clientId, req.params.matterId, {
+        title: req.body?.title,
+        category: req.body?.category,
+        fileSizeBytes: req.body?.fileSizeBytes ? Number(req.body.fileSizeBytes) : undefined,
+        file,
+      });
       res.status(201).json({ success: true, data: doc });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async downloadDocument(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const clientId = req.user?.id || (req.user as any)?.clientId;
+      const { buffer, fileName, mimeType } = await ClientPortalService.downloadDocument(
+        clientId,
+        req.params.matterId,
+        req.params.documentId
+      );
+      res.setHeader('Content-Type', mimeType);
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName.replace(/"/g, '')}"`);
+      res.send(buffer);
     } catch (err) {
       next(err);
     }

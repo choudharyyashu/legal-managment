@@ -13,7 +13,19 @@ export const reconciliationService = {
 
   async getHistory(params = {}) {
     const res = await apiClient.get('/reconciliation/history', params);
+    // Backend returns data as an array of records (older shape: data.history)
+    if (Array.isArray(res?.data)) return res.data;
     return res?.data?.history || [];
+  },
+
+  async getClearance(reconciliationMonth) {
+    const res = await apiClient.get('/reconciliation/clearance', { reconciliationMonth });
+    return res?.data?.clearance || {};
+  },
+
+  async setClearance(reconciliationMonth, transactionId, cleared) {
+    const res = await apiClient.put('/reconciliation/clearance', { reconciliationMonth, transactionId, cleared });
+    return res?.data;
   },
 
   // =========================================================================

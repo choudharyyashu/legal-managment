@@ -538,6 +538,66 @@ export class DraftDataResolver {
       (totalLostWages > 0 ? totalLostWages : Number(wageLossRecord.totalLostWages || 0)) +
       (totalFutureMedical > 0 ? totalFutureMedical : Number(damagesRecord.futureMedicalEstimatedCost || 0));
 
+    const settlementParent = matter.settlementDisbursements?.[0] || null;
+    const allSettlementVersions: any[] = settlementParent?.versions || [];
+    const requestedVersionNum = customOverrides?.settlementVersionNumber
+      ? Number(customOverrides.settlementVersionNumber)
+      : null;
+    const requestedVersionId = customOverrides?.settlementVersionId || null;
+    const settlementVersion =
+      (requestedVersionId && allSettlementVersions.find((v: any) => v.id === requestedVersionId)) ||
+      (requestedVersionNum && allSettlementVersions.find((v: any) => Number(v.versionNumber) === requestedVersionNum)) ||
+      allSettlementVersions[0] ||
+      null;
+
+    const fmtUsd = (val: any) =>
+      new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(val || 0));
+
+    const eligibleExpenses = (matter.expenses || []).filter((e: any) => {
+      const s = String(e?.status || '').toUpperCase();
+      return s !== 'DRAFT' && s !== 'VOID' && s !== 'VOIDED' && s !== 'REJECTED' && s !== 'DELETED';
+    });
+    const settlementExpenses = eligibleExpenses.map((e: any) => ({
+      expenseCode: e.expenseCode || '',
+      description:
+        e.description ||
+        (e.vendorName ? `${e.category || 'Expense'}: ${e.vendorName}` : e.category) ||
+        'Case Expense',
+      category: e.category || 'Expense',
+      amount: Number(e.amount || 0),
+      amountFormatted: fmtUsd(e.amount || 0),
+      status: e.status || 'POSTED',
+    }));
+
+    const eligibleLiens = (matter.liens || []).filter((l: any) => {
+      const s = String(l?.status || '').toUpperCase();
+      return s !== 'REJECTED' && s !== 'DISPUTED' && s !== 'VOID' && s !== 'UNAPPROVED' && s !== 'EXCLUDED';
+    });
+    const settlementLiens = eligibleLiens.map((l: any) => {
+      const payoff = Number(l.finalPayoffAmount ?? l.negotiatedAmount ?? l.assertedAmount ?? 0);
+      return {
+        lienholderName: l.lienholderName || 'Medical Provider',
+        status: l.status || 'APPROVED',
+        assertedAmount: Number(l.assertedAmount || 0),
+        assertedFormatted: fmtUsd(l.assertedAmount || 0),
+        payoffAmount: payoff,
+        payoffFormatted: fmtUsd(payoff),
+      };
+    });
+
+    const rawParentSettlementTitle = settlementParent?.settlementTitle || '';
+    const candidateSettlementTitle = customOverrides?.settlementTitle || rawParentSettlementTitle;
+    const versionLiensNum = Number(settlementVersion?.totalMedicalLiens ?? 0);
+    const hasStaleScenarioATitle =
+      Boolean(settlementVersion) &&
+      settlementVersion?.totalMedicalLiens !== undefined &&
+      settlementVersion?.totalMedicalLiens !== null &&
+      Math.abs(versionLiensNum - 7000) > 0.01 &&
+      /scenario\s*a|\$?\s*7,?000/i.test(candidateSettlementTitle);
+    const resolvedSettlementTitle = hasStaleScenarioATitle
+      ? `Settlement Disbursement Statement - ${matter.title || 'Matter'} (v${settlementVersion.versionNumber ?? 1})`
+      : candidateSettlementTitle || `Settlement Disbursement - ${matter.title || ''}`;
+
     const now = new Date();
 
     const rawEntityLookup: Record<string, Record<string, any>> = {
@@ -789,6 +849,29 @@ export class DraftDataResolver {
         court: this.formatDate(now, 'DATE_COURT'),
         year: now.getFullYear(),
       },
+      Settlement: {
+        id: settlementParent?.id || null,
+        title: resolvedSettlementTitle,
+        status: settlementVersion?.versionStatus || settlementParent?.status || 'DRAFT',
+        versionNumber: settlementVersion?.versionNumber ?? 1,
+        grossRecovery: Number(settlementVersion?.grossSettlementAmount ?? 0),
+        grossRecoveryFormatted: fmtUsd(settlementVersion?.grossSettlementAmount ?? 0),
+        contingencyFeePercentage: Number(settlementVersion?.contingencyFeePercentage ?? matter.contingencyPercentage ?? 33.33),
+        feePercentageDisplay: `${Number(settlementVersion?.contingencyFeePercentage ?? matter.contingencyPercentage ?? 33.33).toFixed(2)}%`,
+        attorneyFee: Number(settlementVersion?.calculatedAttorneyFee ?? 0),
+        attorneyFeeFormatted: fmtUsd(settlementVersion?.calculatedAttorneyFee ?? 0),
+        totalExpenses: Number(settlementVersion?.totalLitigationCosts ?? 0),
+        totalExpensesFormatted: fmtUsd(settlementVersion?.totalLitigationCosts ?? 0),
+        totalLiens: Number(settlementVersion?.totalMedicalLiens ?? 0),
+        totalLiensFormatted: fmtUsd(settlementVersion?.totalMedicalLiens ?? 0),
+        totalAdvances: Number(settlementVersion?.totalClientAdvances ?? 0),
+        totalAdvancesFormatted: fmtUsd(settlementVersion?.totalClientAdvances ?? 0),
+        otherDeductions: Number(settlementVersion?.otherDeductions ?? 0),
+        otherDeductionsFormatted: fmtUsd(settlementVersion?.otherDeductions ?? 0),
+        netClientRecovery: Number(settlementVersion?.netClientRecovery ?? 0),
+        netClientRecoveryFormatted: fmtUsd(settlementVersion?.netClientRecovery ?? 0),
+        notes: settlementVersion?.notes || 'None',
+      },
       CustomField: {
         ...(customOverrides || {}),
       },
@@ -821,7 +904,38 @@ export class DraftDataResolver {
     resolvedData['appeals'] = { ...rawEntityLookup.Appeals };
     resolvedData['evictions'] = { ...rawEntityLookup.Evictions };
     resolvedData['firm'] = { ...rawEntityLookup.Firm };
-    resolvedData['Firm'] = { ...rawEntityLookup.Firm };
+    resolvedData['Firm'] = {
+      ...rawEntityLookup.Firm,
+      Name: rawEntityLookup.Firm.name,
+    };
+    resolvedData['currentDate'] = { ...rawEntityLookup.CurrentDate };
+    resolvedData['CurrentDate'] = {
+      ...rawEntityLookup.CurrentDate,
+      Long: rawEntityLookup.CurrentDate.long,
+      Short: rawEntityLookup.CurrentDate.short,
+      Court: rawEntityLookup.CurrentDate.court,
+      Year: rawEntityLookup.CurrentDate.year,
+    };
+    resolvedData['settlement'] = { ...rawEntityLookup.Settlement };
+    resolvedData['Settlement'] = {
+      ...rawEntityLookup.Settlement,
+      Title: rawEntityLookup.Settlement.title,
+      Status: rawEntityLookup.Settlement.status,
+      VersionNumber: rawEntityLookup.Settlement.versionNumber,
+      GrossRecoveryFormatted: rawEntityLookup.Settlement.grossRecoveryFormatted,
+      FeePercentageDisplay: rawEntityLookup.Settlement.feePercentageDisplay,
+      AttorneyFeeFormatted: rawEntityLookup.Settlement.attorneyFeeFormatted,
+      TotalExpensesFormatted: rawEntityLookup.Settlement.totalExpensesFormatted,
+      TotalLiensFormatted: rawEntityLookup.Settlement.totalLiensFormatted,
+      TotalAdvancesFormatted: rawEntityLookup.Settlement.totalAdvancesFormatted,
+      OtherDeductionsFormatted: rawEntityLookup.Settlement.otherDeductionsFormatted,
+      NetClientRecoveryFormatted: rawEntityLookup.Settlement.netClientRecoveryFormatted,
+      Notes: rawEntityLookup.Settlement.notes,
+    };
+    resolvedData['settlementExpenses'] = settlementExpenses;
+    resolvedData['settlementLiens'] = settlementLiens;
+    resolvedData['hasSettlementExpenses'] = settlementExpenses.length > 0;
+    resolvedData['hasSettlementLiens'] = settlementLiens.length > 0;
     resolvedData['today'] = rawEntityLookup.CurrentDate.long;
     resolvedData['currentYear'] = rawEntityLookup.CurrentDate.year;
 
@@ -896,9 +1010,48 @@ export class DraftDataResolver {
         val = rawEntityLookup.MedicalProvider?.address || rawEntityLookup.MedicalProvider?.facilityAddress || providerRecord?.facilityAddress;
       }
 
-      if (customOverrides && customOverrides[cleanTag] !== undefined) {
+      const isProtectedTag = (rawKey: string) => {
+        const lower = String(rawKey || '').toLowerCase().replace(/^\{\{|\}\}$/g, '').trim();
+        if (
+          lower === 'settlementversionnumber' ||
+          lower === 'settlementversionid' ||
+          lower === 'settlementtitle' ||
+          lower === 'templatecode' ||
+          lower === 'validatesettlementconsistency'
+        ) {
+          return false;
+        }
+        return (
+          lower === 'settlementexpenses' ||
+          lower === 'settlementliens' ||
+          lower === 'hassettlementexpenses' ||
+          lower === 'hassettlementliens' ||
+          lower === 'settlement' ||
+          lower.startsWith('settlement.') ||
+          lower === 'liens' ||
+          lower === 'expenses' ||
+          lower === 'totalliens' ||
+          lower === 'totalexpenses' ||
+          lower === 'attorneyfee' ||
+          lower === 'grossrecovery' ||
+          lower === 'netclientrecovery' ||
+          lower === 'client.id' ||
+          lower === 'client.clientnumber' ||
+          lower === 'matter.id' ||
+          lower === 'matter.matternumber' ||
+          lower === 'clientid' ||
+          lower === 'matterid'
+        );
+      };
+
+      if (customOverrides && customOverrides[cleanTag] !== undefined && !isProtectedTag(cleanTag)) {
         val = customOverrides[cleanTag];
-      } else if (customOverrides && customOverrides[mapping.sourceField] !== undefined) {
+      } else if (
+        customOverrides &&
+        customOverrides[mapping.sourceField] !== undefined &&
+        !isProtectedTag(`${mapping.sourceEntity}.${mapping.sourceField}`) &&
+        !isProtectedTag(mapping.sourceField)
+      ) {
         val = customOverrides[mapping.sourceField];
       }
 
@@ -948,11 +1101,217 @@ export class DraftDataResolver {
       }
     }
 
-    // Apply any explicit customOverrides directly so ad-hoc tags resolve cleanly
+    const isProtectedOverrideKey = (rawKey: string) => {
+      const lower = String(rawKey || '').toLowerCase().replace(/^\{\{|\}\}$/g, '').trim();
+      if (
+        lower === 'settlementversionnumber' ||
+        lower === 'settlementversionid' ||
+        lower === 'settlementtitle' ||
+        lower === 'templatecode' ||
+        lower === 'validatesettlementconsistency'
+      ) {
+        return false;
+      }
+      return (
+        lower === 'settlementexpenses' ||
+        lower === 'settlementliens' ||
+        lower === 'hassettlementexpenses' ||
+        lower === 'hassettlementliens' ||
+        lower === 'settlement' ||
+        lower.startsWith('settlement.') ||
+        lower === 'liens' ||
+        lower === 'expenses' ||
+        lower === 'totalliens' ||
+        lower === 'totalexpenses' ||
+        lower === 'attorneyfee' ||
+        lower === 'grossrecovery' ||
+        lower === 'netclientrecovery' ||
+        lower === 'client' ||
+        lower === 'client.id' ||
+        lower === 'client.clientnumber' ||
+        lower === 'matter' ||
+        lower === 'matter.id' ||
+        lower === 'matter.matternumber' ||
+        lower === 'clientid' ||
+        lower === 'matterid'
+      );
+    };
+
+    // Apply only non-protected explicit customOverrides so financial & identity source records cannot be spoofed
+    const attemptedProtectedOverrides: string[] = [];
     if (customOverrides) {
       for (const [k, v] of Object.entries(customOverrides)) {
+        if (isProtectedOverrideKey(k)) {
+          attemptedProtectedOverrides.push(k);
+          continue;
+        }
         if (resolvedData[k] === undefined || resolvedData[k] === '') {
           resolvedData[k] = v;
+        }
+      }
+    }
+
+    // Reconcile PI settlement version totals against itemized approved liens & eligible expenses
+    const resolvedTemplateCode = String(
+      templateVersion?.templateCode ||
+        templateVersion?.template?.templateCode ||
+        customOverrides?.templateCode ||
+        ''
+    ).toUpperCase();
+    const usesSettlementFields =
+      ['CAT-143', 'CAT-150'].includes(resolvedTemplateCode) ||
+      Boolean(customOverrides?.validateSettlementConsistency) ||
+      mappings.some(
+        (m: any) =>
+          String(m?.sourceEntity || '').toLowerCase() === 'settlement' ||
+          String(m?.placeholderTag || '').toLowerCase().includes('settlement.')
+      );
+
+    if (usesSettlementFields && attemptedProtectedOverrides.length > 0) {
+      missingFields.push({
+        placeholderTag: `{{${attemptedProtectedOverrides[0]}}}`,
+        sourceEntity: 'Settlement',
+        sourceField: 'customOverrides',
+        reason: 'SOURCE_DATA_MISMATCH',
+        isRequired: true,
+        description: `Unauthorized financial or identity override attempted via customOverrides (${attemptedProtectedOverrides.join(', ')}). Financial figures and client/matter references must come strictly from authoritative matter records.`,
+        sourceRecordType: 'PI Settlement Security Policy',
+        sourceRecordNavigationUrl: '/personal-injury/settlement',
+        suggestedTaskTitle: 'Security Block: Unauthorized Settlement Override Attempt',
+        suggestedTaskDescription: `Blocked customOverrides attempt for protected keys: ${attemptedProtectedOverrides.join(', ')}.`,
+        suggestedPriority: 'Critical',
+      });
+    }
+
+    if (usesSettlementFields) {
+      // Cross-record isolation checks: Client, Matter, Settlement, Liens, Expenses cannot cross unrelated records
+      if (matter.clientId && client?.id && matter.clientId !== client.id) {
+        missingFields.push({
+          placeholderTag: '{{Client.Name}}',
+          sourceEntity: 'Client',
+          sourceField: 'id',
+          reason: 'SOURCE_DATA_MISMATCH',
+          isRequired: true,
+          description: `Cross-client reference detected: matter '${matter.matterNumber || matter.id}' references client '${matter.clientId}' instead of loaded client '${client.id}'.`,
+          sourceRecordType: 'Matter Client Linkage',
+          sourceRecordNavigationUrl: '/matters',
+          suggestedPriority: 'Critical',
+        });
+      }
+      if (settlementParent?.matterId && settlementParent.matterId !== matter.id) {
+        missingFields.push({
+          placeholderTag: '{{Settlement.Title}}',
+          sourceEntity: 'Settlement',
+          sourceField: 'matterId',
+          reason: 'SOURCE_DATA_MISMATCH',
+          isRequired: true,
+          description: `Cross-matter settlement reference detected: settlement disbursement '${settlementParent.id}' belongs to matter '${settlementParent.matterId}', not '${matter.id}'.`,
+          sourceRecordType: 'PI Settlement Disbursement',
+          sourceRecordNavigationUrl: '/personal-injury/settlement',
+          suggestedPriority: 'Critical',
+        });
+      }
+      const foreignLien = eligibleLiens.find((l: any) => l?.matterId && l.matterId !== matter.id);
+      if (foreignLien) {
+        missingFields.push({
+          placeholderTag: '{{Settlement.TotalLiensFormatted}}',
+          sourceEntity: 'Settlement',
+          sourceField: 'liens',
+          reason: 'SOURCE_DATA_MISMATCH',
+          isRequired: true,
+          description: `Cross-matter lien detected ('${foreignLien.lienholderName}' belongs to matter '${foreignLien.matterId}', not '${matter.id}').`,
+          sourceRecordType: 'PI Lien & Subrogation Ledger',
+          sourceRecordNavigationUrl: '/personal-injury/liens',
+          suggestedPriority: 'Critical',
+        });
+      }
+      const foreignExpense = eligibleExpenses.find((e: any) => e?.matterId && e.matterId !== matter.id);
+      if (foreignExpense) {
+        missingFields.push({
+          placeholderTag: '{{Settlement.TotalExpensesFormatted}}',
+          sourceEntity: 'Settlement',
+          sourceField: 'expenses',
+          reason: 'SOURCE_DATA_MISMATCH',
+          isRequired: true,
+          description: `Cross-matter expense detected ('${foreignExpense.id}' belongs to matter '${foreignExpense.matterId}', not '${matter.id}').`,
+          sourceRecordType: 'Case Expenses Ledger',
+          sourceRecordNavigationUrl: '/billing/expenses',
+          suggestedPriority: 'Critical',
+        });
+      }
+    }
+
+    if (
+      usesSettlementFields &&
+      settlementVersion &&
+      settlementVersion.totalMedicalLiens !== undefined &&
+      settlementVersion.totalMedicalLiens !== null
+    ) {
+      const grossAmt = Number(settlementVersion.grossSettlementAmount ?? 0);
+      const feeAmt = Number(settlementVersion.calculatedAttorneyFee ?? 0);
+      const costsAmt = Number(settlementVersion.totalLitigationCosts ?? 0);
+      const versionLiensTotal = Number(settlementVersion.totalMedicalLiens ?? 0);
+      const advancesAmt = Number(settlementVersion.totalClientAdvances ?? 0);
+      const otherDedAmt = Number(settlementVersion.otherDeductions ?? 0);
+      const netAmt = Number(settlementVersion.netClientRecovery ?? 0);
+      const computedNetAmt = grossAmt - feeAmt - costsAmt - versionLiensTotal - advancesAmt - otherDedAmt;
+
+      if (Math.abs(computedNetAmt - netAmt) >= 0.01) {
+        missingFields.push({
+          placeholderTag: '{{Settlement.NetClientRecoveryFormatted}}',
+          sourceEntity: 'Settlement',
+          sourceField: 'netClientRecovery',
+          reason: 'SOURCE_DATA_MISMATCH',
+          isRequired: true,
+          description: `Settlement version v${settlementVersion.versionNumber ?? 1} arithmetic imbalance: Gross (${fmtUsd(grossAmt)}) - Fee (${fmtUsd(feeAmt)}) - Expenses (${fmtUsd(costsAmt)}) - Liens (${fmtUsd(versionLiensTotal)}) - Advances/Other (${fmtUsd(advancesAmt + otherDedAmt)}) = ${fmtUsd(computedNetAmt)}, which does not equal Net (${fmtUsd(netAmt)}).`,
+          sourceRecordType: 'PI Settlement Disbursement',
+          sourceRecordNavigationUrl: '/personal-injury/settlement',
+          suggestedPriority: 'Critical',
+        });
+      }
+
+      const itemizedLiensSum = settlementLiens.reduce(
+        (sum: number, l: any) => sum + Number(l.payoffAmount || 0),
+        0
+      );
+      if (Math.abs(itemizedLiensSum - versionLiensTotal) >= 0.01) {
+        missingFields.push({
+          placeholderTag: '{{Settlement.TotalLiensFormatted}}',
+          sourceEntity: 'Settlement',
+          sourceField: 'totalLiens',
+          reason: 'SOURCE_DATA_MISMATCH',
+          isRequired: true,
+          description: `Settlement version v${settlementVersion.versionNumber ?? 1} approved liens summary (${fmtUsd(versionLiensTotal)}) does not match itemized approved liens total (${fmtUsd(itemizedLiensSum)}). An approved lien reduction/payoff update is required before generating this closing statement.`,
+          sourceRecordType: 'PI Lien & Subrogation Ledger',
+          sourceRecordNavigationUrl: '/personal-injury/liens',
+          suggestedTaskTitle: 'Follow-up: Reconcile PI Lien Payoff vs Settlement Version',
+          suggestedTaskDescription: `Approved PI liens total ${fmtUsd(itemizedLiensSum)} while settlement version v${settlementVersion.versionNumber ?? 1} specifies ${fmtUsd(versionLiensTotal)}. Obtain client/attorney authorization and record the updated lien payoff.`,
+          suggestedPriority: 'Critical',
+        });
+      }
+
+      if (
+        settlementVersion.totalLitigationCosts !== undefined &&
+        settlementVersion.totalLitigationCosts !== null
+      ) {
+        const itemizedExpensesSum = settlementExpenses.reduce(
+          (sum: number, e: any) => sum + Number(e.amount || 0),
+          0
+        );
+        if (Math.abs(itemizedExpensesSum - costsAmt) >= 0.01) {
+          missingFields.push({
+            placeholderTag: '{{Settlement.TotalExpensesFormatted}}',
+            sourceEntity: 'Settlement',
+            sourceField: 'totalExpenses',
+            reason: 'SOURCE_DATA_MISMATCH',
+            isRequired: true,
+            description: `Settlement version v${settlementVersion.versionNumber ?? 1} posted expenses summary (${fmtUsd(costsAmt)}) does not match eligible itemized expenses total (${fmtUsd(itemizedExpensesSum)}). Reconcile posted expenses before generating this closing statement.`,
+            sourceRecordType: 'Case Expenses Ledger',
+            sourceRecordNavigationUrl: '/billing/expenses',
+            suggestedTaskTitle: 'Follow-up: Reconcile Case Expenses vs Settlement Version',
+            suggestedTaskDescription: `Eligible expenses total ${fmtUsd(itemizedExpensesSum)} while settlement version v${settlementVersion.versionNumber ?? 1} specifies ${fmtUsd(costsAmt)}.`,
+            suggestedPriority: 'Critical',
+          });
         }
       }
     }

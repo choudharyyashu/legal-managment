@@ -18,6 +18,16 @@ export const submitReconciliationSchema = z.object({
 export type SubmitReconciliationInput = z.infer<typeof submitReconciliationSchema>;
 export type LiveReconciliationQuery = z.infer<typeof liveReconciliationQuerySchema>;
 
+export const clearanceQuerySchema = z.object({
+  reconciliationMonth: z.string().regex(/^\d{4}-\d{2}$/, 'reconciliationMonth must be YYYY-MM format'),
+});
+
+export const setClearanceSchema = z.object({
+  reconciliationMonth: z.string().regex(/^\d{4}-\d{2}$/, 'reconciliationMonth must be YYYY-MM format'),
+  transactionId: z.string().min(1).max(60),
+  cleared: z.boolean(),
+});
+
 export const operatingReconciliationQuerySchema = z.object({
   reconciliationPeriod: z.string().regex(/^\d{4}-\d{2}$/, 'reconciliationPeriod must be YYYY-MM format'),
   statementEndingBalance: z.coerce.number().optional().nullable(),

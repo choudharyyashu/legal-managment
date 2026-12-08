@@ -286,7 +286,7 @@ export class DraftEngine {
         .strokeColor('#06244B')
         .lineWidth(1)
         .stroke();
-      pdf.moveDown(0.75);
+      pdf.moveDown(0.45);
 
       // Metadata block when provided
       if (metadata && (metadata.draftCode || metadata.matterNumber || metadata.clientName)) {
@@ -298,7 +298,7 @@ export class DraftEngine {
           `Generated: ${new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}`,
         ].filter(Boolean);
         pdf.text(metaItems.join('   |   '), { align: 'left' });
-        pdf.moveDown(0.75);
+        pdf.moveDown(0.45);
       }
 
       // Document Title
@@ -308,33 +308,40 @@ export class DraftEngine {
         .fontSize(12.5)
         .fillColor('#111827')
         .text(heading, { align: 'left' });
-      pdf.moveDown(0.75);
+      pdf.moveDown(0.45);
 
       // Body Paragraphs
       const bodyLines = paragraphs.length > 1 ? paragraphs.slice(1) : paragraphs;
-      pdf.font('Helvetica').fontSize(10.5).fillColor('#1F2937');
+      pdf.font('Helvetica').fontSize(9.5).fillColor('#1F2937');
 
       for (const line of bodyLines) {
         if (!line) {
-          pdf.moveDown(0.5);
+          pdf.moveDown(0.22);
           continue;
+        }
+        // Keep signature block together only if fewer than ~45pt remain above bottom margin
+        if (line.startsWith('Client Signature:') && pdf.y > 690) {
+          pdf.addPage();
         }
         const isSectionHeader =
           line === line.toUpperCase() && line.length > 4 && line.length < 90 && /[A-Z]/.test(line);
         if (isSectionHeader) {
-          pdf.moveDown(0.35);
-          pdf.font('Helvetica-Bold').fontSize(10.5).fillColor('#06244B').text(line, { lineGap: 3 });
-          pdf.font('Helvetica').fontSize(10.5).fillColor('#1F2937');
+          pdf.moveDown(0.18);
+          pdf.font('Helvetica-Bold').fontSize(9.5).fillColor('#06244B').text(line, { lineGap: 1.5 });
+          pdf.font('Helvetica').fontSize(9.5).fillColor('#1F2937');
         } else {
-          pdf.text(line, { lineGap: 3, align: 'left' });
+          pdf.text(line, { lineGap: 1.5, align: 'left' });
         }
-        pdf.moveDown(0.45);
+        pdf.moveDown(0.18);
       }
 
-      // Page Footer numbering
+      // Page Footer numbering (temporarily zero bottom margin so PDFKit never auto-creates a footer-only page)
       const range = pdf.bufferedPageRange();
       for (let i = range.start; i < range.start + range.count; i++) {
         pdf.switchToPage(i);
+        const prevBottomMargin = pdf.page.margins.bottom;
+        pdf.page.margins.bottom = 0;
+        const footerY = pdf.page.height - 36;
         pdf
           .font('Helvetica')
           .fontSize(8)
@@ -342,9 +349,10 @@ export class DraftEngine {
           .text(
             `CONFIDENTIAL LEGAL INSTRUMENT — Page ${i + 1} of ${range.count}`,
             60,
-            746,
-            { align: 'center', width: 492 }
+            footerY,
+            { align: 'center', width: 492, lineBreak: false }
           );
+        pdf.page.margins.bottom = prevBottomMargin;
       }
 
       pdf.end();

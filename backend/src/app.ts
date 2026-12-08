@@ -53,6 +53,9 @@ import { errorHandler } from './middleware/errorHandler.js';
 
 export const app = express();
 
+// Trust single reverse-proxy hop (Railway / Nginx) so req.ip and req.protocol (https) resolve accurately
+app.set('trust proxy', 1);
+
 // Security and standard middlewares
 app.use(helmet());
 app.use(
@@ -79,8 +82,23 @@ app.use(
   })
 );
 app.use(cookieParser());
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(
+  express.json({
+    limit: '10mb',
+    verify: (req: any, _res, buf) => {
+      req.rawBody = buf;
+    },
+  })
+);
+app.use(
+  express.urlencoded({
+    extended: true,
+    limit: '10mb',
+    verify: (req: any, _res, buf) => {
+      if (!req.rawBody) req.rawBody = buf;
+    },
+  })
+);
 
 // Global Rate Limiter: max 300 requests per 15 minutes per IP
 // Skips root / and /api/v1/health to ensure system monitoring is never throttled

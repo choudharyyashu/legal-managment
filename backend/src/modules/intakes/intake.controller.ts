@@ -89,7 +89,8 @@ export class IntakeController {
 
   static async getConflictLogs(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = await IntakeService.getConflictLogs(req.params.id);
+      const skipScan = req.query?.skipScan === 'true';
+      const result = await IntakeService.getConflictLogs(req.params.id, { skipScan });
       res.status(200).json({
         success: true,
         data: result,

@@ -3,6 +3,7 @@
  * Communications Service - Enhanced for Priority 3
  */
 
+import crypto from 'crypto';
 import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
@@ -123,7 +124,13 @@ export class CommunicationService {
 
   static async matchCommunication(
     id: string,
-    target: { clientId?: string; matterId?: string; reviewNotes?: string },
+    target: {
+      clientId?: string;
+      matterId?: string;
+      reviewNotes?: string;
+      matchingStatus?: 'Matched' | 'Reviewed' | 'Unmatched';
+      createFiledEntry?: boolean;
+    },
     currentUser: AuthenticatedUser
   ) {
     const item = await prisma.unmatchedCommunication.findUnique({ where: { id } });
@@ -131,41 +138,111 @@ export class CommunicationService {
       throw AppError.notFound('Unmatched communication queue item not found.');
     }
 
-    const comm = await prisma.communication.create({
-      data: {
-        clientId: target.clientId || null,
-        matterId: target.matterId || null,
-        type: item.type === 'email' ? 'Email' : (item.type === 'call' ? 'Phone Call' : 'Mobile Message'),
-        subject: item.subject,
-        sender: item.senderName + (item.senderEmail ? ` <${item.senderEmail}>` : ''),
-        recipient: 'Firm Staff',
-        summary: item.preview,
-        date: item.receivedAt,
-        status: 'Filed',
-        createdById: currentUser.id,
-      },
-    });
+    if (target.clientId) {
+      const client = await prisma.client.findUnique({ where: { id: target.clientId }, select: { id: true } });
+      if (!client) {
+        await createAuditLog({
+          userId: currentUser.id,
+          userRole: currentUser.role,
+          action: 'UNMATCHED_COMMUNICATION_MATCH_FAILED',
+          resourceType: 'UNMATCHED_COMMUNICATION',
+          resourceId: item.id,
+          details: { reason: 'CLIENT_NOT_FOUND', clientId: target.clientId },
+        });
+        throw AppError.notFound('Target client not found.', 'CLIENT_NOT_FOUND');
+      }
+    }
 
-    await prisma.unmatchedCommunication.update({
+    let targetMatter: { id: string; clientId: string } | null = null;
+    if (target.matterId) {
+      targetMatter = await prisma.matter.findUnique({
+        where: { id: target.matterId },
+        select: { id: true, clientId: true },
+      });
+      if (!targetMatter) {
+        await createAuditLog({
+          userId: currentUser.id,
+          userRole: currentUser.role,
+          action: 'UNMATCHED_COMMUNICATION_MATCH_FAILED',
+          resourceType: 'UNMATCHED_COMMUNICATION',
+          resourceId: item.id,
+          details: { reason: 'MATTER_NOT_FOUND', matterId: target.matterId },
+        });
+        throw AppError.notFound('Target matter not found.', 'MATTER_NOT_FOUND');
+      }
+      if (target.clientId && targetMatter.clientId !== target.clientId) {
+        await createAuditLog({
+          userId: currentUser.id,
+          userRole: currentUser.role,
+          action: 'UNMATCHED_COMMUNICATION_MATCH_FAILED',
+          resourceType: 'UNMATCHED_COMMUNICATION',
+          resourceId: item.id,
+          details: { reason: 'CLIENT_MATTER_MISMATCH', clientId: target.clientId, matterId: target.matterId },
+        });
+        throw AppError.badRequest('Matter does not belong to the specified client.', 'CLIENT_MATTER_MISMATCH');
+      }
+    }
+
+    const effectiveClientId = target.clientId || targetMatter?.clientId || item.suggestedClientId || null;
+    const effectiveMatterId = target.matterId || item.suggestedMatterId || null;
+    const nextMatchingStatus = target.matchingStatus || (target.matterId ? 'Matched' : 'Reviewed');
+    const shouldCreateFiled = Boolean(
+      target.matterId &&
+        nextMatchingStatus === 'Matched' &&
+        target.createFiledEntry !== false
+    );
+
+    let comm: any = null;
+    if (shouldCreateFiled) {
+      const existingFiled = await prisma.communication.findFirst({
+        where: { sourceIdentifier: `UNMATCHED:${item.id}` },
+      });
+      if (existingFiled) {
+        comm = existingFiled;
+      } else {
+        comm = await prisma.communication.create({
+          data: {
+            clientId: effectiveClientId,
+            matterId: target.matterId!,
+            type: item.type === 'email' ? 'Email' : (item.type === 'call' ? 'Phone Call' : 'Mobile Message'),
+            subject: item.subject,
+            sender: item.senderName + (item.senderEmail ? ` <${item.senderEmail}>` : ''),
+            recipient: 'Firm Staff',
+            summary: item.preview,
+            date: item.receivedAt,
+            status: 'Filed',
+            sourceIdentifier: `UNMATCHED:${item.id}`,
+            createdById: currentUser.id,
+          },
+        });
+      }
+    }
+
+    const updatedItem = await prisma.unmatchedCommunication.update({
       where: { id },
       data: {
-        matchingStatus: 'Matched',
-        suggestedClientId: target.clientId || item.suggestedClientId,
-        suggestedMatterId: target.matterId || item.suggestedMatterId,
-        reviewNotes: target.reviewNotes || null,
+        matchingStatus: nextMatchingStatus,
+        suggestedClientId: effectiveClientId,
+        suggestedMatterId: effectiveMatterId,
+        reviewNotes: target.reviewNotes !== undefined ? target.reviewNotes : item.reviewNotes,
       },
     });
 
     await createAuditLog({
       userId: currentUser.id,
       userRole: currentUser.role,
-      action: 'UNMATCHED_COMMUNICATION_MATCHED',
+      action: shouldCreateFiled ? 'UNMATCHED_COMMUNICATION_MATCHED' : 'UNMATCHED_COMMUNICATION_REVIEWED',
       resourceType: 'UNMATCHED_COMMUNICATION',
       resourceId: item.id,
-      details: { matchedCommunicationId: comm.id, clientId: target.clientId, matterId: target.matterId },
+      details: {
+        matchingStatus: nextMatchingStatus,
+        matchedCommunicationId: comm?.id || null,
+        clientId: effectiveClientId,
+        matterId: target.matterId || null,
+      },
     });
 
-    return comm;
+    return comm || updatedItem;
   }
 
   /**
@@ -176,6 +253,14 @@ export class CommunicationService {
     payload: IngestCommunicationPayload,
     currentUser: AuthenticatedUser
   ) {
+    const channelUpper = String(payload.channel || '').toUpperCase();
+    if (channelUpper === 'IPHONE_SYNC' || channelUpper === 'IMESSAGE' || channelUpper === 'APPLE_MESSAGES') {
+      throw AppError.badRequest(
+        'Native Apple Messages / personal iPhone sync is excluded and unsupported.',
+        'APPLE_SYNC_EXCLUDED'
+      );
+    }
+
     if (!payload.content && !payload.subject) {
       throw AppError.badRequest('Communication content or subject is required.');
     }
@@ -189,7 +274,7 @@ export class CommunicationService {
         return { isDuplicate: true, communication: existing };
       }
       const existingQueue = await prisma.unmatchedCommunication.findFirst({
-        where: { contactNumber: payload.providerMessageId },
+        where: { reviewNotes: { contains: `[EXT_MSG_ID:${payload.providerMessageId}]` } },
       });
       if (existingQueue) {
         return { isDuplicate: true, queuedItem: existingQueue };
@@ -222,6 +307,23 @@ export class CommunicationService {
     let resolvedMatterId = payload.suggestedMatterId || null;
     let resolvedClientId = payload.suggestedClientId || null;
 
+    if (resolvedMatterId && !resolvedClientId) {
+      const matchedSuggested = activeMatters.find((m) => m.id === resolvedMatterId);
+      if (matchedSuggested?.client?.id) {
+        resolvedClientId = matchedSuggested.client.id;
+      } else {
+        const dbMatter = await prisma.matter.findUnique({
+          where: { id: resolvedMatterId },
+          select: { id: true, clientId: true },
+        });
+        if (dbMatter) {
+          resolvedClientId = dbMatter.clientId;
+        } else {
+          resolvedMatterId = null;
+        }
+      }
+    }
+
     if (!resolvedMatterId && matchEvaluation.status === 'EXACT_MATCH') {
       resolvedMatterId = matchEvaluation.matchedMatterId || null;
       const matchedM = activeMatters.find((m) => m.id === resolvedMatterId);
@@ -237,7 +339,20 @@ export class CommunicationService {
         ? 'Mobile Message'
         : 'Email';
 
-    const durationMin = payload.durationSeconds ? Math.ceil(payload.durationSeconds / 60) : undefined;
+    const durationMin =
+      payload.durationSeconds && Number(payload.durationSeconds) > 0
+        ? Math.ceil(Number(payload.durationSeconds) / 60)
+        : undefined;
+
+    if (resolvedMatterId && resolvedClientId) {
+      const boundMatter = await prisma.matter.findUnique({
+        where: { id: resolvedMatterId },
+        select: { id: true, clientId: true },
+      });
+      if (!boundMatter || boundMatter.clientId !== resolvedClientId) {
+        resolvedMatterId = null;
+      }
+    }
 
     // If an exact matter match exists, file directly to Communications
     if (resolvedMatterId) {
@@ -253,7 +368,7 @@ export class CommunicationService {
           direction: payload.direction || 'INBOUND',
           date: payload.timestamp ? new Date(payload.timestamp) : new Date(),
           durationMinutes: durationMin || null,
-          status: 'Filed',
+          status: payload.initialStatus || 'Filed',
           sourceIdentifier: payload.providerMessageId || null,
           createdById: currentUser?.id || null,
         },
@@ -263,30 +378,146 @@ export class CommunicationService {
         },
       });
 
+      if (currentUser?.id) {
+        await createAuditLog({
+          userId: currentUser.id,
+          userRole: currentUser.role,
+          action: 'COMMUNICATION_INGESTED',
+          resourceType: 'COMMUNICATION',
+          resourceId: comm.id,
+          details: {
+            channel: payload.channel,
+            direction: payload.direction || 'INBOUND',
+            status: 'FILED',
+            matterId: resolvedMatterId,
+            clientId: resolvedClientId,
+          },
+        });
+      }
+
       return { isDuplicate: false, status: 'FILED', communication: comm };
     }
+
+    const extTag = payload.providerMessageId ? ` [EXT_MSG_ID:${payload.providerMessageId}]` : '';
+    const fallbackMatter = matchEvaluation.matchedMatterId
+      ? activeMatters.find((m) => m.id === matchEvaluation.matchedMatterId)
+      : resolvedClientId
+      ? activeMatters.find((m) => m.client?.id === resolvedClientId)
+      : null;
 
     // Otherwise, place in Unmatched Queue for attorney/staff review
     const unmatched = await prisma.unmatchedCommunication.create({
       data: {
-        type: payload.channel === 'OUTLOOK_EMAIL' ? 'email' : (payload.channel === 'PHONE_CALL' ? 'call' : 'message'),
+        type: payload.channel === 'OUTLOOK_EMAIL' ? 'email' : (payload.channel === 'PHONE_CALL' || payload.channel === 'VOIP' ? 'call' : 'message'),
         senderName: payload.senderName || payload.senderIdentifier,
         senderEmail: payload.senderIdentifier.includes('@') ? payload.senderIdentifier : null,
         contactNumber: payload.senderIdentifier.includes('@') ? null : payload.senderIdentifier,
         subject: payload.subject || `${typeLabel} from ${payload.senderName || payload.senderIdentifier}`,
         preview: CommunicationIngestionEngine.sanitizePreview(payload.content),
         receivedAt: payload.timestamp ? new Date(payload.timestamp) : new Date(),
+        suggestedClientId: fallbackMatter?.client?.id || resolvedClientId || null,
+        suggestedMatterId: fallbackMatter?.id || null,
+        suggestedClientName: fallbackMatter?.client?.name || null,
+        suggestedMatterLabel: fallbackMatter?.matterNumber || null,
         matchingStatus: 'Unmatched',
-        reviewNotes: matchEvaluation.reason,
+        reviewNotes: `${matchEvaluation.reason}${extTag}`,
       },
     });
+
+    if (currentUser?.id) {
+      await createAuditLog({
+        userId: currentUser.id,
+        userRole: currentUser.role,
+        action: 'COMMUNICATION_INGESTED',
+        resourceType: 'UNMATCHED_COMMUNICATION',
+        resourceId: unmatched.id,
+        details: {
+          channel: payload.channel,
+          direction: payload.direction || 'INBOUND',
+          status: 'QUEUED_UNMATCHED',
+        },
+      });
+    }
 
     return { isDuplicate: false, status: 'QUEUED_UNMATCHED', queuedItem: unmatched };
   }
 
   /**
+   * Verifies Twilio HMAC-SHA1 X-Twilio-Signature against TWILIO_AUTH_TOKEN.
+   */
+  static verifyTwilioSignature(fullUrl: string, params: Record<string, any>, signatureHeader?: string): boolean {
+    const authToken = process.env.TWILIO_AUTH_TOKEN;
+    if (!authToken || !signatureHeader) return false;
+
+    const sortedKeys = Object.keys(params || {}).sort();
+    let payloadStr = fullUrl;
+    for (const key of sortedKeys) {
+      payloadStr += `${key}${params[key] ?? ''}`;
+    }
+
+    const expected = crypto.createHmac('sha1', authToken).update(payloadStr, 'utf8').digest('base64');
+    const a = Buffer.from(expected);
+    const b = Buffer.from(signatureHeader);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+
+  /**
+   * Processes verified Twilio Inbound/Outbound SMS & Call webhook events into matter ingestion pipeline.
+   */
+  static async handleTwilioWebhookEvent(
+    eventType: 'SMS' | 'VOICE',
+    body: Record<string, any>
+  ) {
+    const isOutbound = String(body.Direction || '').toLowerCase().includes('outbound');
+    const externalId = body.MessageSid || body.CallSid;
+    const fromNumber = body.From || '';
+    const toNumber = body.To || '';
+    const counterpart = isOutbound ? toNumber : fromNumber;
+
+    const rawProviderStatus = String(body.CallStatus || body.MessageStatus || body.SmsStatus || '').toLowerCase();
+    const initialStatus =
+      rawProviderStatus === 'failed' ||
+      rawProviderStatus === 'undelivered' ||
+      rawProviderStatus === 'busy' ||
+      rawProviderStatus === 'no-answer'
+        ? 'Delivery Failed'
+        : rawProviderStatus === 'canceled'
+        ? 'Cancelled'
+        : rawProviderStatus === 'queued' || rawProviderStatus === 'ringing' || rawProviderStatus === 'in-progress'
+        ? 'Pending'
+        : 'Filed';
+
+    const parsedDurationSec = body.CallDuration !== undefined ? Number(body.CallDuration) : NaN;
+    const validDurationSec =
+      Number.isFinite(parsedDurationSec) && parsedDurationSec > 0 ? parsedDurationSec : undefined;
+
+    return this.ingestCommunication(
+      {
+        channel: eventType === 'VOICE' ? 'PHONE_CALL' : 'SMS',
+        providerMessageId: externalId,
+        senderIdentifier: counterpart || fromNumber,
+        senderName: body.CallerName || counterpart || 'Twilio Contact',
+        recipientIdentifier: isOutbound ? fromNumber : toNumber,
+        subject:
+          eventType === 'VOICE'
+            ? `${isOutbound ? 'Outbound' : 'Inbound'} Firm VoIP Call (${counterpart})`
+            : `${isOutbound ? 'Outbound' : 'Inbound'} SMS (${counterpart})`,
+        content:
+          eventType === 'VOICE'
+            ? `Twilio Call SID ${externalId || 'N/A'} Status: ${body.CallStatus || 'completed'} (${validDurationSec || 0}s)`
+            : String(body.Body || '(Empty SMS)'),
+        durationSeconds: validDurationSec,
+        initialStatus,
+        direction: isOutbound ? 'OUTBOUND' : 'INBOUND',
+        timestamp: new Date().toISOString(),
+      },
+      { id: '', userCode: 'SYSTEM', email: 'webhook@system', role: 'system', permissions: [] }
+    );
+  }
+
+  /**
    * Reviews a communication and optionally records a billable time entry.
-   * Strictly prevents duplicate billing entries for the same communication.
+   * Blocks billing for failed, cancelled, rejected, or zero-duration calls and enforces atomic exactly-once creation.
    */
   static async reviewAndRecordBilling(
     communicationId: string,
@@ -302,63 +533,152 @@ export class CommunicationService {
       throw AppError.notFound(`Communication '${communicationId}' not found.`);
     }
 
-    const matterId = review.assignedMatterId || comm.matterId;
-    if (review.isBillable && !matterId) {
-      throw AppError.badRequest('Cannot record billable time entry without an assigned matter.');
+    const nonBillableStatuses = new Set([
+      'Delivery Failed',
+      'Failed',
+      'Cancelled',
+      'Canceled',
+      'Rejected',
+      'Archived',
+    ]);
+    if (review.isBillable && review.status === 'APPROVED' && nonBillableStatuses.has(comm.status)) {
+      throw AppError.badRequest(
+        `Cannot create a billable entry for communication with status '${comm.status}'.`,
+        'NON_BILLABLE_COMMUNICATION_STATUS'
+      );
     }
 
-    // Update communication status
-    const updatedComm = await prisma.communication.update({
-      where: { id: communicationId },
-      data: {
-        matterId: matterId || undefined,
-        clientId: review.assignedClientId || comm.clientId || undefined,
-        status: review.status === 'APPROVED' ? 'Filed' : (review.status === 'REJECTED' ? 'Archived' : 'Pending Review'),
-        durationMinutes: review.billableDurationMinutes || comm.durationMinutes,
-      },
-    });
+    const matterId = review.assignedMatterId || comm.matterId;
+    const effectiveClientId = review.assignedClientId || comm.clientId;
+    if (review.isBillable && !matterId) {
+      throw AppError.badRequest('Cannot record billable time entry without an assigned matter.', 'MATTER_REQUIRED');
+    }
 
-    let createdTimeEntry = null;
+    if (matterId) {
+      const targetMatter = await prisma.matter.findUnique({
+        where: { id: matterId },
+        select: { id: true, clientId: true },
+      });
+      if (!targetMatter) {
+        throw AppError.notFound('Assigned matter not found.', 'MATTER_NOT_FOUND');
+      }
+      if (effectiveClientId && targetMatter.clientId !== effectiveClientId) {
+        throw AppError.badRequest(
+          'Assigned matter does not belong to the communication client.',
+          'CLIENT_MATTER_MISMATCH'
+        );
+      }
+    }
 
-    if (review.isBillable && review.status === 'APPROVED' && matterId) {
-      // Check for duplicate billing entry for this communication
-      const existingTimeEntry = await prisma.timeEntry.findFirst({
+    const isVoiceCall =
+      comm.type === 'Phone Call' || comm.type === 'Voice Call' || comm.type === 'Telephone Call';
+    const effectiveMinutes =
+      review.billableDurationMinutes !== undefined
+        ? Number(review.billableDurationMinutes)
+        : Number(comm.durationMinutes || 0);
+
+    if (review.isBillable && review.status === 'APPROVED' && isVoiceCall && (!Number.isFinite(effectiveMinutes) || effectiveMinutes <= 0)) {
+      throw AppError.badRequest(
+        'Cannot bill a zero-duration or unanswered voice call without verified positive duration.',
+        'ZERO_DURATION_CALL_NOT_BILLABLE'
+      );
+    }
+
+    const nextStatus =
+      nonBillableStatuses.has(comm.status) && review.status !== 'REJECTED'
+        ? comm.status
+        : review.status === 'APPROVED'
+        ? 'Filed'
+        : review.status === 'REJECTED'
+        ? 'Archived'
+        : 'Pending Review';
+
+    const deterministicCode = `TE-CM-${crypto
+      .createHash('sha1')
+      .update(communicationId)
+      .digest('hex')
+      .slice(0, 12)
+      .toUpperCase()}`;
+
+    const txResult = await prisma.$transaction(async (tx) => {
+      const updatedComm = await tx.communication.update({
+        where: { id: communicationId },
+        data: {
+          matterId: matterId || undefined,
+          clientId: effectiveClientId || undefined,
+          status: nextStatus,
+          durationMinutes:
+            review.billableDurationMinutes !== undefined && Number(review.billableDurationMinutes) > 0
+              ? Number(review.billableDurationMinutes)
+              : comm.durationMinutes,
+        },
+      });
+
+      if (!review.isBillable || review.status !== 'APPROVED' || !matterId) {
+        return { updatedComm, createdTimeEntry: null, duplicateEntry: null };
+      }
+
+      const existingTimeEntry = await tx.timeEntry.findFirst({
         where: {
-          matterId,
-          description: { contains: `[COMM_REF:${communicationId}]` },
+          OR: [
+            { entryCode: deterministicCode },
+            { description: { contains: `[COMM_REF:${communicationId}]` } },
+          ],
         },
       });
 
       if (existingTimeEntry) {
-        return {
-          communication: updatedComm,
-          billingStatus: 'ALREADY_BILLED',
-          timeEntry: existingTimeEntry,
-        };
+        return { updatedComm, createdTimeEntry: null, duplicateEntry: existingTimeEntry };
       }
 
-      const duration = review.billableDurationMinutes || comm.durationMinutes || 6;
-      const { units } = CommunicationIngestionEngine.calculateBillingUnits(duration);
+      const billingMinutes =
+        Number.isFinite(effectiveMinutes) && effectiveMinutes > 0 ? effectiveMinutes : 6;
+      const { units } = CommunicationIngestionEngine.calculateBillingUnits(billingMinutes);
       const hours = units;
 
-      const userRecord = await prisma.user.findUnique({ where: { id: currentUser.id } });
+      const userRecord = await tx.user.findUnique({ where: { id: currentUser.id } });
       const rate = review.billingRate || Number(userRecord?.billingRate || 350.0);
 
-      createdTimeEntry = await prisma.timeEntry.create({
-        data: {
-          entryCode: `TE-${Date.now().toString().slice(-6)}`,
-          matterId,
-          userId: currentUser.id,
-          date: new Date(),
-          hours,
-          rate,
-          amount: hours * rate,
-          activityType: 'CLIENT_COMMUNICATION',
-          description: `[COMM_REF:${communicationId}] Client conference via ${comm.type}: ${comm.subject}. ${review.activityNotes || ''}`.trim(),
-          isBillable: true,
-          status: 'Submitted',
-        },
+      try {
+        const createdTimeEntry = await tx.timeEntry.create({
+          data: {
+            entryCode: deterministicCode,
+            matterId,
+            userId: currentUser.id,
+            date: new Date(),
+            hours,
+            rate,
+            amount: Number((hours * rate).toFixed(2)),
+            activityType: 'CLIENT_COMMUNICATION',
+            description: `[COMM_REF:${communicationId}] Client conference via ${comm.type}: ${comm.subject}. ${review.activityNotes || ''}`.trim(),
+            isBillable: true,
+            status: 'Submitted',
+          },
+        });
+        return { updatedComm, createdTimeEntry, duplicateEntry: null };
+      } catch (err: any) {
+        if (err?.code === 'P2002') {
+          const raced = await tx.timeEntry.findFirst({ where: { entryCode: deterministicCode } });
+          return { updatedComm, createdTimeEntry: null, duplicateEntry: raced };
+        }
+        throw err;
+      }
+    });
+
+    if (txResult.duplicateEntry) {
+      await createAuditLog({
+        userId: currentUser.id,
+        userRole: currentUser.role,
+        action: 'COMMUNICATION_BILLING_DUPLICATE_PREVENTED',
+        resourceType: 'COMMUNICATION',
+        resourceId: communicationId,
+        details: { existingTimeEntryId: txResult.duplicateEntry.id, matterId },
       });
+      return {
+        communication: txResult.updatedComm,
+        billingStatus: 'ALREADY_BILLED',
+        timeEntry: txResult.duplicateEntry,
+      };
     }
 
     await createAuditLog({
@@ -370,14 +690,108 @@ export class CommunicationService {
       details: {
         status: review.status,
         isBillable: review.isBillable,
-        timeEntryId: createdTimeEntry?.id || null,
+        timeEntryId: txResult.createdTimeEntry?.id || null,
       },
     });
 
     return {
-      communication: updatedComm,
-      billingStatus: createdTimeEntry ? 'BILLED' : 'NOT_BILLED',
-      timeEntry: createdTimeEntry,
+      communication: txResult.updatedComm,
+      billingStatus: txResult.createdTimeEntry ? 'BILLED' : 'NOT_BILLED',
+      timeEntry: txResult.createdTimeEntry,
+    };
+  }
+
+  /**
+   * Processes Twilio SMS delivery or Voice call completion status callbacks idempotently.
+   */
+  static async handleTwilioStatusWebhook(payload: {
+    MessageSid?: string;
+    CallSid?: string;
+    MessageStatus?: string;
+    SmsStatus?: string;
+    CallStatus?: string;
+    CallDuration?: string;
+    ErrorCode?: string;
+  }) {
+    const sid = payload.CallSid || payload.MessageSid;
+    if (!sid) {
+      return { updated: false, reason: 'MISSING_SID' };
+    }
+
+    const rawStatus = (payload.CallStatus || payload.MessageStatus || payload.SmsStatus || '').toLowerCase();
+    const mappedStatus =
+      rawStatus === 'delivered' || rawStatus === 'completed' || rawStatus === 'sent'
+        ? 'Filed'
+        : rawStatus === 'failed' || rawStatus === 'undelivered' || rawStatus === 'busy' || rawStatus === 'no-answer'
+        ? 'Delivery Failed'
+        : rawStatus === 'canceled'
+        ? 'Cancelled'
+        : undefined;
+
+    const durationSec = payload.CallDuration !== undefined ? Number(payload.CallDuration) : NaN;
+    const durationMinutes =
+      Number.isFinite(durationSec) && durationSec > 0
+        ? Math.max(1, Math.ceil(durationSec / 60))
+        : undefined;
+
+    const existing = await prisma.communication.findFirst({
+      where: { sourceIdentifier: sid },
+    });
+
+    if (!existing) {
+      const unmatched = await prisma.unmatchedCommunication.findFirst({
+        where: { reviewNotes: { contains: `[EXT_MSG_ID:${sid}]` } },
+      });
+      if (!unmatched) {
+        return { updated: false, reason: 'COMMUNICATION_NOT_FOUND', sid };
+      }
+
+      const statusNote = `[TWILIO_STATUS:${mappedStatus || rawStatus || 'unknown'}, DURATION:${durationMinutes ?? 0}m]`;
+      const prevNotes = unmatched.reviewNotes || '';
+      if (!prevNotes.includes(statusNote)) {
+        await prisma.unmatchedCommunication.update({
+          where: { id: unmatched.id },
+          data: {
+            reviewNotes: `${prevNotes} ${statusNote}`.trim(),
+          },
+        });
+      }
+      return {
+        updated: true,
+        unmatchedId: unmatched.id,
+        status: mappedStatus || rawStatus,
+        durationMinutes: durationMinutes ?? null,
+      };
+    }
+
+    const updated = await prisma.communication.update({
+      where: { id: existing.id },
+      data: {
+        status: mappedStatus || existing.status,
+        durationMinutes: durationMinutes !== undefined ? durationMinutes : existing.durationMinutes,
+      },
+    });
+
+    await createAuditLog({
+      userName: 'Twilio Status Webhook',
+      userRole: 'system',
+      action: 'TWILIO_STATUS_WEBHOOK_PROCESSED',
+      resourceType: 'COMMUNICATION',
+      resourceId: existing.id,
+      details: {
+        sid,
+        rawStatus,
+        mappedStatus: updated.status,
+        durationMinutes: updated.durationMinutes,
+        errorCode: payload.ErrorCode || null,
+      },
+    }).catch(() => {});
+
+    return {
+      updated: true,
+      communicationId: updated.id,
+      status: updated.status,
+      durationMinutes: updated.durationMinutes,
     };
   }
 }

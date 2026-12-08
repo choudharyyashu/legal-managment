@@ -54,9 +54,9 @@ export function AuditLogs() {
 
   const [searchQuery, setSearchQuery] = useState('');
 
-  const handleRetryWorkflow = (logId) => {
-    setWorkflowLogs(prev => prev.map(l => l.id === logId ? { ...l, status: 'Success', details: 'Manual retry executed successfully.' } : l));
-    addToast('Workflow rule retry simulation executed successfully.', 'success');
+  const handleRetryWorkflow = async () => {
+    await fetchLogs();
+    addToast('Audit logs refreshed from backend.', 'info');
   };
 
   const filteredLogs = logs.filter(l =>

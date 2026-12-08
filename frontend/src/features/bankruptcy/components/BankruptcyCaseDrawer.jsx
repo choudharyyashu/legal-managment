@@ -28,7 +28,7 @@ import { PostFilingAdminTab } from './PostFilingAdminTab';
 import {
   getDefaultDistrictAndFormDetails,
   getDefaultPostFilingAdmin,
-} from '../../../data/mockBankruptcyCases';
+} from '../../../utils/bankruptcyCourtDefaults';
 import { Link } from 'react-router-dom';
 import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';

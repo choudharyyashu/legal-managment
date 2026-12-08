@@ -3,7 +3,6 @@ import { timeService } from '../services/timeService';
 import { expenseService } from '../services/expenseService';
 import { billingService } from '../services/billingService';
 import { useAuth } from '../hooks/useAuth';
-import { INITIAL_REVIEW_SLOTS } from '../data/mockTimeReviewSchedules';
 
 const TimeContext = createContext();
 
@@ -14,7 +13,7 @@ export function TimeProvider({ children }) {
   const [invoices, setInvoices] = useState([]);
   const [payments, setPayments] = useState([]);
   const [cosmoLexExports, setCosmoLexExports] = useState([]);
-  const [reviewSlots, setReviewSlots] = useState(INITIAL_REVIEW_SLOTS);
+  const [reviewSlots, setReviewSlots] = useState([]);
   const [loading, setLoading] = useState(false);
 
   const canViewInvoices =
@@ -161,7 +160,7 @@ export function TimeProvider({ children }) {
       setExpenses([]);
       setInvoices([]);
       setPayments([]);
-      setReviewSlots(INITIAL_REVIEW_SLOTS);
+      setReviewSlots([]);
     }
   }, [isAuthenticated, canViewInvoices, refreshTimeEntries, refreshReviewSlots, refreshInvoices, refreshPayments]);
 
@@ -214,30 +213,18 @@ export function TimeProvider({ children }) {
     }
   };
 
-  const approveTimeEntry = async (id, comment = 'Approved by review supervisor') => {
-    try {
-      const updated = await timeService.approveTimeEntry(id, { status: 'Approved' });
-      const normalized = normalizeTimeEntry(updated);
-      setTimeEntries((prev) => prev.map((t) => (t.id === id ? normalized : t)));
-    } catch (err) {
-      console.warn('Failed to approve time entry on API:', err?.message);
-      setTimeEntries((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, status: 'Approved', reviewComment: comment } : t))
-      );
-    }
+  const approveTimeEntry = async (id) => {
+    const updated = await timeService.approveTimeEntry(id, { status: 'Approved' });
+    const normalized = normalizeTimeEntry(updated);
+    setTimeEntries((prev) => prev.map((t) => (t.id === id ? normalized : t)));
+    return normalized;
   };
 
   const rejectTimeEntry = async (id, comment = 'Rejection noted during partner review.') => {
-    try {
-      const updated = await timeService.approveTimeEntry(id, { status: 'Rejected', rejectionComment: comment });
-      const normalized = normalizeTimeEntry(updated);
-      setTimeEntries((prev) => prev.map((t) => (t.id === id ? normalized : t)));
-    } catch (err) {
-      console.warn('Failed to reject time entry on API:', err?.message);
-      setTimeEntries((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, status: 'Rejected', reviewComment: comment } : t))
-      );
-    }
+    const updated = await timeService.approveTimeEntry(id, { status: 'Rejected', rejectionComment: comment });
+    const normalized = normalizeTimeEntry(updated);
+    setTimeEntries((prev) => prev.map((t) => (t.id === id ? normalized : t)));
+    return normalized;
   };
 
   const addExpense = async (expenseData) => {
@@ -321,7 +308,7 @@ export function TimeProvider({ children }) {
         invoiceId,
         amount: Number(paymentAmount) || 0,
         paymentMethod: method || 'Check',
-        destinationAccount: 'Operating Account (1000)',
+        destinationAccount: method === 'Trust Transfer' ? 'Trust Account (1020)' : 'Operating Account (1010)',
         transactionReference: reference || undefined,
         receivedDate: new Date().toISOString().split('T')[0],
       };
@@ -330,24 +317,7 @@ export function TimeProvider({ children }) {
       await Promise.all([refreshInvoices(), refreshPayments()]);
     } catch (err) {
       console.warn('Failed to record payment on API:', err?.message);
-      // Optimistic fallback
-      setInvoices((prev) =>
-        prev.map((inv) => {
-          if (inv.id === invoiceId) {
-            const newPaid = Number((inv.paidAmount + paymentAmount).toFixed(2));
-            const newBalance = Number(Math.max(0, inv.totalAmount - newPaid).toFixed(2));
-            const status = newBalance === 0 ? 'Paid' : 'Partially Paid';
-            return {
-              ...inv,
-              paidAmount: newPaid,
-              balanceDue: newBalance,
-              status,
-              paymentMethod: method || 'FedWire / ACH',
-            };
-          }
-          return inv;
-        })
-      );
+      throw err;
     }
   };
 

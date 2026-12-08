@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import { LedgerController } from './ledger.controller.js';
-import { requireAuth, requireAnyPermission } from '../../middleware/auth.js';
+import { requireAuth, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import { createJournalSchema, createAccountSchema } from './ledger.validation.js';
 
 export const ledgerRouter = Router();
 
-ledgerRouter.use(requireAuth);
+ledgerRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 ledgerRouter.get(
   '/accounts',

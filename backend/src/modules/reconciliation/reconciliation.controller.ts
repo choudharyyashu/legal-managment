@@ -46,6 +46,29 @@ export class ReconciliationController {
     }
   }
 
+  static async getClearance(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const state = await ReconciliationService.getClearanceState(String(req.query.reconciliationMonth));
+      res.status(200).json({ success: true, data: { clearance: state } });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async setClearance(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await ReconciliationService.setClearanceState(req.body, {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.status(200).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   // =========================================================================
   // OPERATING RECONCILIATION CONTROLLER ENDPOINTS
   // =========================================================================

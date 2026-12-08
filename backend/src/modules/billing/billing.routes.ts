@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { BillingController } from './billing.controller.js';
-import { requireAuth, requirePermission } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createInvoiceSchema,
@@ -11,7 +11,7 @@ import {
 
 export const billingRouter = Router();
 
-billingRouter.use(requireAuth);
+billingRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 billingRouter.get(
   '/invoices',

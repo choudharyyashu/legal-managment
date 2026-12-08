@@ -43,10 +43,10 @@ export function ConflictSearchModal({
   const [recordedDecision, setRecordedDecision] = useState(null);
   const [history, setHistory] = useState([]);
 
-  const loadPersistedLogs = useCallback(async () => {
+  const loadPersistedLogs = useCallback(async ({ skipScan = false } = {}) => {
     if (!intakeId) return;
     try {
-      const logData = await intakeService.getConflictLogs(intakeId);
+      const logData = await intakeService.getConflictLogs(intakeId, skipScan ? { skipScan: 'true' } : {});
       if (Array.isArray(logData?.searchLogs) || Array.isArray(logData?.auditTrail)) {
         const mergedHistory = [];
         for (const a of logData.auditTrail || []) {
@@ -117,7 +117,7 @@ export function ConflictSearchModal({
         }
 
         if (intakeId) {
-          await loadPersistedLogs();
+          loadPersistedLogs({ skipScan: true });
         }
       } catch (err) {
         setSearchError(err?.message || 'Conflict search failed on backend server.');
@@ -164,8 +164,20 @@ export function ConflictSearchModal({
         hitsCount: results.length,
       };
       setRecordedDecision(recordSummary);
-      await loadPersistedLogs();
+      setHistory((prev) => [
+        {
+          id: recordSummary.recordId,
+          query: recordSummary.queryEntity,
+          searchedBy: recordSummary.reviewer,
+          date: recordSummary.recordedAt,
+          hitsCount: recordSummary.hitsCount,
+          disposition: recordSummary.disposition,
+          notes: recordSummary.analysisNotes,
+        },
+        ...prev,
+      ]);
       setActiveTab('record');
+      loadPersistedLogs({ skipScan: true });
     } catch {
       // Error toast already surfaced by onConflictResolved
     } finally {

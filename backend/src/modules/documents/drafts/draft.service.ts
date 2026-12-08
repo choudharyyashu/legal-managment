@@ -78,6 +78,8 @@ export class DraftService {
       templateName: draft.template?.templateName || null,
       templateVersionId: draft.templateVersionId,
       versionNumber: draft.templateVersion?.versionNumber || null,
+      settlementVersionId: draft.settlementVersionId ?? null,
+      settlementVersionNumber: draft.settlementVersionNumber ?? null,
       title: draft.title,
       status: draft.status,
       docxStorageKey: draft.docxStorageKey,
@@ -98,18 +100,18 @@ export class DraftService {
   }
 
   /**
-   * Validates document generation prerequisites without writing files to disk.
+   * Shared matter loader for draft validation, generation, and missing-file regeneration.
+   * Enforces matter-level access and Ethical Wall screening first.
    */
-  static async validateDraft(
-    input: ValidateDraftInput,
+  static async loadMatterForDraftResolution(
+    matterIdOrNumber: string,
     currentUser: AuthenticatedUser
-  ): Promise<DraftValidationResult> {
-    // 1. Authorize Matter Access with Ethical Wall screening
-    await MatterService.getMatterByIdOrNumber(input.matterId, currentUser);
+  ): Promise<any> {
+    await MatterService.getMatterByIdOrNumber(matterIdOrNumber, currentUser);
 
     const matter: any = await (prisma.matter.findFirst as any)({
       where: {
-        OR: [{ id: input.matterId }, { matterNumber: input.matterId }],
+        OR: [{ id: matterIdOrNumber }, { matterNumber: matterIdOrNumber }],
       },
       include: {
         client: true,
@@ -124,6 +126,11 @@ export class DraftService {
         wageLossRecords: { orderBy: { createdAt: 'desc' } },
         medicalBillingSummaries: { orderBy: { createdAt: 'desc' } },
         liens: { orderBy: { createdAt: 'desc' } },
+        expenses: { orderBy: { createdAt: 'desc' } },
+        settlementDisbursements: {
+          include: { versions: { orderBy: { versionNumber: 'desc' } } },
+          orderBy: { updatedAt: 'desc' },
+        },
         litigationCase: { include: { hearings: true, discoveryRequests: true } },
         bankruptcyCase: { include: { creditors: true, schedules: true } },
         immigrationCase: { include: { parties: true, receipts: true } },
@@ -136,8 +143,20 @@ export class DraftService {
     });
 
     if (!matter) {
-      throw AppError.notFound(`Matter '${input.matterId}' not found.`, 'MATTER_NOT_FOUND');
+      throw AppError.notFound(`Matter '${matterIdOrNumber}' not found.`, 'MATTER_NOT_FOUND');
     }
+
+    return matter;
+  }
+
+  /**
+   * Validates document generation prerequisites without writing files to disk.
+   */
+  static async validateDraft(
+    input: ValidateDraftInput,
+    currentUser: AuthenticatedUser
+  ): Promise<DraftValidationResult> {
+    const matter = await this.loadMatterForDraftResolution(input.matterId, currentUser);
 
     if (!matter.responsibleAttorney && matter.responsibleAttorneyId) {
       matter.responsibleAttorney = await prisma.user.findUnique({
@@ -219,7 +238,11 @@ export class DraftService {
     }
 
     // 3. Resolve Field Mappings
-    const resolved = DraftDataResolver.resolve(matter, version, input.customOverrides);
+    const resolved = DraftDataResolver.resolve(
+      matter,
+      { ...(version as any), templateCode: template.templateCode },
+      input.customOverrides
+    );
 
     // Build preview dictionary
     const preview: Record<string, any> = {};
@@ -256,40 +279,7 @@ export class DraftService {
     currentUser: AuthenticatedUser,
     context: { ipAddress?: string; userAgent?: string }
   ): Promise<DocumentDraftResponse> {
-    // 1. Authorize Matter Access
-    await MatterService.getMatterByIdOrNumber(input.matterId, currentUser);
-
-    const matter: any = await (prisma.matter.findFirst as any)({
-      where: {
-        OR: [{ id: input.matterId }, { matterNumber: input.matterId }],
-      },
-      include: {
-        client: true,
-        responsibleAttorney: true,
-        practiceArea: true,
-        originatingIntakes: { take: 1 },
-        incidents: { take: 1, orderBy: { createdAt: 'desc' } },
-        insurancePolicies: { take: 1, orderBy: { createdAt: 'desc' } },
-        medicalProviders: { take: 1, orderBy: { createdAt: 'desc' } },
-        demandPackages: { take: 1, orderBy: { createdAt: 'desc' } },
-        damagesRecords: { orderBy: { createdAt: 'desc' } },
-        wageLossRecords: { orderBy: { createdAt: 'desc' } },
-        medicalBillingSummaries: { orderBy: { createdAt: 'desc' } },
-        liens: { orderBy: { createdAt: 'desc' } },
-        litigationCase: { include: { hearings: true, discoveryRequests: true } },
-        bankruptcyCase: { include: { creditors: true, schedules: true } },
-        immigrationCase: { include: { parties: true, receipts: true } },
-        probateCase: { include: { beneficiaries: true, assets: true } },
-        familyLawCase: { include: { orders: true } },
-        criminalCase: { include: { charges: true } },
-        appealsCase: true,
-        evictionsCase: true,
-      },
-    });
-
-    if (!matter) {
-      throw AppError.notFound(`Matter '${input.matterId}' not found.`, 'MATTER_NOT_FOUND');
-    }
+    const matter = await this.loadMatterForDraftResolution(input.matterId, currentUser);
 
     if (!matter.responsibleAttorney && matter.responsibleAttorneyId) {
       matter.responsibleAttorney = await prisma.user.findUnique({
@@ -371,7 +361,11 @@ export class DraftService {
     }
 
     // 3. Resolve Data & Validate Required Information
-    const resolved = DraftDataResolver.resolve(matter, version, input.customOverrides);
+    const resolved = DraftDataResolver.resolve(
+      matter,
+      { ...(version as any), templateCode: template.templateCode },
+      input.customOverrides
+    );
 
     if (!resolved.isValid && !input.allowIncomplete) {
       throw AppError.unprocessable(
@@ -394,38 +388,138 @@ export class DraftService {
 
     // 5. Generate Populated Output DOCX
     const generatedBuffer = DraftEngine.generateDocx(templateBuffer, resolved.resolvedData);
-
-    // 6. Write Generated DOCX to Safe Storage
-    const draftCode = await this.generateDraftCode();
-    const storedDraft = await StorageService.writeFile(`drafts/${matter.id}/${draftCode}.docx`, generatedBuffer);
-    const draftStorageKey = storedDraft.storageKey;
-
-    // 6b. Automatically Generate and Store Companion PDF via PDFKit
-    let pdfStorageKey: string | null = null;
-    try {
-      const pdfBuffer = await DraftEngine.convertDocxToPdf(generatedBuffer, draftCode, {
-        title: input.title || `${template.templateName} - ${matter.title}`,
-        draftCode,
-        matterNumber: matter.matterNumber,
-        clientName: matter.client?.name,
-      });
-      const storedPdf = await StorageService.writeFile(`drafts/${matter.id}/${draftCode}.pdf`, pdfBuffer);
-      pdfStorageKey = storedPdf.storageKey;
-    } catch (pdfErr) {
-      console.warn(`[DraftService] Companion PDF auto-generation warning for ${draftCode}:`, pdfErr);
-    }
-
-    // 7. Save Draft Metadata in Database
     const title = input.title || `${template.templateName} - ${matter.title}`;
     const status = input.initialStatus || (resolved.isValid ? 'Draft' : 'Under Review');
     const initialFlags = input.missingFieldsFlags !== undefined
       ? input.missingFieldsFlags
       : (resolved.missingFields as any);
 
+    const resolvedVersionNumRaw =
+      input.customOverrides?.settlementVersionNumber ??
+      resolved.resolvedData?.['Settlement.VersionNumber'];
+    const resolvedSettlementVersionNumber =
+      resolvedVersionNumRaw !== undefined &&
+      resolvedVersionNumRaw !== null &&
+      resolvedVersionNumRaw !== '' &&
+      Number.isFinite(Number(resolvedVersionNumRaw))
+        ? Number(resolvedVersionNumRaw)
+        : null;
+
+    const allSettlementVersions: any[] = (matter as any).settlementDisbursements?.[0]?.versions || [];
+    const matchedSettlementVersion =
+      (input.customOverrides?.settlementVersionId &&
+        allSettlementVersions.find((v: any) => v.id === input.customOverrides?.settlementVersionId)) ||
+      (resolvedSettlementVersionNumber !== null &&
+        allSettlementVersions.find((v: any) => Number(v.versionNumber) === resolvedSettlementVersionNumber)) ||
+      null;
+    const resolvedSettlementVersionId =
+      matchedSettlementVersion?.id ||
+      (typeof input.customOverrides?.settlementVersionId === 'string'
+        ? input.customOverrides.settlementVersionId
+        : null);
+
+    // 6. Prevent duplicate active drafts for the same matter, template, and settlement version
+    if (input.initialStatus !== 'Candidate' && resolvedSettlementVersionNumber !== null) {
+      const existingActive = await prisma.documentDraft.findFirst({
+        where: {
+          matterId: matter.id,
+          templateId: template.id,
+          settlementVersionNumber: resolvedSettlementVersionNumber,
+          isStale: false,
+          status: { in: ['Draft', 'Under Review'] },
+        },
+        orderBy: { updatedAt: 'desc' },
+      });
+
+      if (existingActive) {
+        const existingDocxKey =
+          existingActive.docxStorageKey || `drafts/${matter.id}/${existingActive.draftCode}.docx`;
+        let existingPdfBuffer: Buffer | null = null;
+        try {
+          existingPdfBuffer = await DraftEngine.convertDocxToPdf(generatedBuffer, existingActive.draftCode, {
+            title,
+            draftCode: existingActive.draftCode,
+            matterNumber: matter.matterNumber,
+            clientName: matter.client?.name,
+          });
+        } catch (pdfErr) {
+          console.warn(
+            `[DraftService] Companion PDF auto-generation warning for ${existingActive.draftCode}:`,
+            pdfErr
+          );
+        }
+        const existingPdfKey = existingPdfBuffer
+          ? existingActive.pdfStorageKey || `drafts/${matter.id}/${existingActive.draftCode}.pdf`
+          : existingActive.pdfStorageKey;
+
+        await StorageService.writeFile(existingDocxKey, generatedBuffer);
+        if (existingPdfBuffer && existingPdfKey) {
+          await StorageService.writeFile(existingPdfKey, existingPdfBuffer);
+        }
+
+        const updatedExisting = await prisma.documentDraft.update({
+          where: { id: existingActive.id },
+          data: {
+            title,
+            status,
+            templateVersionId: version.id,
+            settlementVersionId: resolvedSettlementVersionId,
+            settlementVersionNumber: resolvedSettlementVersionNumber,
+            docxStorageKey: existingDocxKey,
+            pdfStorageKey: existingPdfKey,
+            missingFieldsFlags: initialFlags,
+          },
+          include: {
+            matter: { select: { id: true, matterNumber: true, title: true } },
+            client: { select: { id: true, clientNumber: true, name: true } },
+            template: { select: { id: true, templateCode: true, templateName: true } },
+            templateVersion: { select: { id: true, versionNumber: true } },
+            generatedByUser: { select: { id: true, name: true } },
+          },
+        });
+
+        await createAuditLog({
+          userId: currentUser.id,
+          userRole: currentUser.role,
+          action: 'DOCUMENT_DRAFT_REGENERATED',
+          resourceType: 'DOCUMENT_DRAFT',
+          resourceId: updatedExisting.id,
+          details: {
+            draftCode: updatedExisting.draftCode,
+            templateCode: template.templateCode,
+            matterNumber: matter.matterNumber,
+            settlementVersionNumber: resolvedSettlementVersionNumber,
+            settlementVersionId: resolvedSettlementVersionId,
+          },
+          ipAddress: context.ipAddress,
+          userAgent: context.userAgent,
+        });
+
+        return this.formatDraft(updatedExisting);
+      }
+    }
+
+    // 7. Write Generated DOCX & PDF using finalized unique draftCode (prevents filename collision on P2002 retry)
+    const initialDraftCode = await this.generateDraftCode();
+
+    let pdfBuffer: Buffer | null = null;
+    try {
+      pdfBuffer = await DraftEngine.convertDocxToPdf(generatedBuffer, initialDraftCode, {
+        title,
+        draftCode: initialDraftCode,
+        matterNumber: matter.matterNumber,
+        clientName: matter.client?.name,
+      });
+    } catch (pdfErr) {
+      console.warn(`[DraftService] Companion PDF auto-generation warning for ${initialDraftCode}:`, pdfErr);
+    }
+
     let draft: any;
     let createAttempts = 0;
-    let currentDraftCode = draftCode;
+    let currentDraftCode = initialDraftCode;
     while (createAttempts < 5) {
+      const targetDocxKey = `drafts/${matter.id}/${currentDraftCode}.docx`;
+      const targetPdfKey = pdfBuffer ? `drafts/${matter.id}/${currentDraftCode}.pdf` : null;
       try {
         draft = await prisma.documentDraft.create({
           data: {
@@ -434,10 +528,12 @@ export class DraftService {
             clientId: matter.clientId,
             templateId: template.id,
             templateVersionId: version.id,
+            settlementVersionId: resolvedSettlementVersionId,
+            settlementVersionNumber: resolvedSettlementVersionNumber,
             title,
             status,
-            docxStorageKey: draftStorageKey,
-            pdfStorageKey,
+            docxStorageKey: targetDocxKey,
+            pdfStorageKey: targetPdfKey,
             missingFieldsFlags: initialFlags,
             generatedByUserId: currentUser.id,
             hasManualEdits: false,
@@ -451,6 +547,10 @@ export class DraftService {
             generatedByUser: { select: { id: true, name: true } },
           },
         });
+        await StorageService.writeFile(targetDocxKey, generatedBuffer);
+        if (pdfBuffer && targetPdfKey) {
+          await StorageService.writeFile(targetPdfKey, pdfBuffer);
+        }
         break;
       } catch (err: any) {
         if (err.code === 'P2002' && createAttempts < 4) {
@@ -469,7 +569,7 @@ export class DraftService {
       resourceType: 'DOCUMENT_DRAFT',
       resourceId: draft.id,
       details: {
-        draftCode,
+        draftCode: draft.draftCode,
         templateCode: template.templateCode,
         matterNumber: matter.matterNumber,
         isComplete: resolved.isValid,
@@ -702,8 +802,19 @@ export class DraftService {
       throw AppError.notFound('Draft physical document file could not be read from disk.', 'FILE_NOT_FOUND');
     }
 
-    const matter = await MatterService.getMatterByIdOrNumber(dbDraft.matterId, currentUser);
-    const resolved = DraftDataResolver.resolve(matter, dbDraft.templateVersion as any);
+    const matter = await this.loadMatterForDraftResolution(dbDraft.matterId, currentUser);
+    const versionOverrides: Record<string, any> = {};
+    if (dbDraft.settlementVersionId) {
+      versionOverrides.settlementVersionId = dbDraft.settlementVersionId;
+    }
+    if (dbDraft.settlementVersionNumber !== null && dbDraft.settlementVersionNumber !== undefined) {
+      versionOverrides.settlementVersionNumber = dbDraft.settlementVersionNumber;
+    }
+    const resolved = DraftDataResolver.resolve(
+      matter,
+      { ...(dbDraft.templateVersion as any), templateCode: draft.templateCode },
+      versionOverrides
+    );
     const regeneratedBuffer = DraftEngine.generateDocx(templateBuffer, resolved.resolvedData);
 
     const targetKey = dbDraft.docxStorageKey || `drafts/${dbDraft.matterId}/${dbDraft.draftCode}.docx`;

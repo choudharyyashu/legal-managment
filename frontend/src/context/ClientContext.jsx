@@ -150,7 +150,14 @@ export function ClientProvider({ children }) {
       notes: notes || `Utah RPC 1.7 Conflict review completed by ${reviewerName || 'Counsel'}.`,
     };
     const result = await intakeService.clearConflict(id, payload);
-    await refreshIntakes();
+    if (result?.intake) {
+      const normalized = normalizeIntake(result.intake);
+      setIntakes((prev) =>
+        prev.map((i) => (i.id === id || i.intakeNumber === id || i.id === normalized.id ? normalized : i))
+      );
+    } else {
+      await refreshIntakes();
+    }
     return result;
   };
 
@@ -166,6 +173,12 @@ export function ClientProvider({ children }) {
 
   const convertIntakeToMatter = async (intakeId, data = {}) => {
     const result = await intakeService.convertToMatter(intakeId, data);
+    await Promise.all([refreshClients(), refreshIntakes()]);
+    return result;
+  };
+
+  const linkIntakeConversion = async (intakeId, data = {}) => {
+    const result = await intakeService.linkConversion(intakeId, data);
     await Promise.all([refreshClients(), refreshIntakes()]);
     return result;
   };
@@ -186,6 +199,7 @@ export function ClientProvider({ children }) {
         updateConflictCheck,
         convertIntakeToClient,
         convertIntakeToMatter,
+        linkIntakeConversion,
       }}
     >
       {children}

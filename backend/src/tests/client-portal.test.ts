@@ -18,6 +18,13 @@ import crypto from 'crypto';
 import assert from 'assert';
 import { TokenService } from '../modules/auth/token.service.js';
 import { ClientPortalService } from '../modules/portal/portal.service.js';
+import { prisma } from '../config/database.js';
+
+(prisma as any).revokedToken = {
+  findUnique: async () => null,
+  upsert: async () => ({}),
+  deleteMany: async () => ({ count: 0 }),
+};
 
 console.log('================================================================');
 console.log('LEGALPRO PUBLIC CLIENT PORTAL VERIFICATION SUITE');
@@ -86,7 +93,7 @@ async function runClientPortalTests() {
 
     assert(token && token.length > 20, 'JWT access token must be generated');
 
-    const decoded = TokenService.verifyAccessToken(token);
+    const decoded = await TokenService.verifyAccessToken(token);
     assert.strictEqual(decoded.userId, clientA.id, 'Token userId must match client ID');
     assert.strictEqual(decoded.role, 'client', 'Token role must strictly be "client"');
     assert(decoded.permissions.includes('portal:read'), 'Token must contain portal permissions');
@@ -135,7 +142,7 @@ async function runClientPortalTests() {
       permissions: ['matters:all'],
     });
 
-    const staffPayload = TokenService.verifyAccessToken(staffToken);
+    const staffPayload = await TokenService.verifyAccessToken(staffToken);
     let portalRouteDenied = false;
     if (staffPayload.role !== 'client') {
       portalRouteDenied = true;

@@ -178,7 +178,11 @@ export function ImmigrationCaseDrawer({ isOpen, onClose, immigrationCase, onUpda
 
           {/* Tab 3: Evidence Checklist */}
           {activeTab === 'evidence' && (
-            <ImmigrationEvidenceChecklist evidenceItems={currentCase.evidenceChecklist || []} />
+            <ImmigrationEvidenceChecklist
+              matterId={currentCase.matterId || currentCase.id}
+              clientId={currentCase.clientId}
+              evidenceItems={currentCase.evidenceChecklist || []}
+            />
           )}
 
           {/* Tab 4: Filing Assembly & Sign-Off */}

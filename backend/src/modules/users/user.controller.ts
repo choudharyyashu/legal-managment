@@ -1,6 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { UserService } from './user.service.js';
 import { AuthenticatedRequest } from '../auth/auth.types.js';
+import { InvitationService } from '../auth/invitation.service.js';
 
 export class UserController {
   static async getDirectory(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
@@ -151,6 +152,94 @@ export class UserController {
         { ipAddress: req.ip, userAgent: req.get('user-agent'), userRole: req.user!.role }
       );
       res.status(200).json({ success: true, message: 'User password has been reset by administrator.' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Generate a single-use invitation for an existing user (super_admin only)
+   * POST /users/:id/invitations
+   */
+  static async createInvitation(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await InvitationService.createInvitation(
+        req.params.id,
+        { id: req.user!.id, role: req.user!.role },
+        { ipAddress: req.ip, userAgent: req.get('user-agent') }
+      );
+      res.status(201).json({
+        success: true,
+        message: 'Single-use staff invitation generated.',
+        data: result,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Revoke an unused staff invitation (super_admin only)
+   * POST /users/invitations/:invitationId/revoke
+   */
+  static async listInvitations(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await InvitationService.listUserInvitations(
+        req.params.id,
+        { id: req.user!.id, role: req.user!.role }
+      );
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async revokeInvitation(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await InvitationService.revokeInvitation(
+        req.params.invitationId,
+        { id: req.user!.id, role: req.user!.role },
+        { ipAddress: req.ip, userAgent: req.get('user-agent') }
+      );
+      res.status(200).json({
+        success: true,
+        message: 'Invitation revoked successfully.',
+        data: result,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getRoles(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const roles = await UserService.getRolesWithPermissions();
+      res.status(200).json({ success: true, data: { roles } });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async updateRolePermissions(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const permissions = await UserService.updateRolePermissions(
+        req.params.roleKey,
+        Array.isArray(req.body?.permissions) ? req.body.permissions : [],
+        {
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          ipAddress: req.ip,
+          userAgent: req.get('user-agent'),
+        }
+      );
+      res.status(200).json({
+        success: true,
+        message: `Permissions updated for role '${req.params.roleKey}'.`,
+        data: { roleKey: req.params.roleKey, permissions },
+      });
     } catch (err) {
       next(err);
     }

@@ -24,12 +24,24 @@ export type IntegrationStatusCode =
   | 'ERROR'
   | 'TOKEN_EXPIRED';
 
+export type UnifiedIntegrationUiStatus =
+  | 'Not Configured'
+  | 'Configured'
+  | 'Authorization Required'
+  | 'Connected'
+  | 'Syncing'
+  | 'Blocked'
+  | 'Error'
+  | 'Expired';
+
 export interface IntegrationSummary {
   id: IntegrationProviderId;
   name: string;
   category: string;
   purpose: string;
   status: IntegrationStatusCode;
+  uiStatus?: UnifiedIntegrationUiStatus;
+  oauthConnected?: boolean;
   statusLabel: string;
   tenant: string;
   lastSync: string;
@@ -37,6 +49,8 @@ export interface IntegrationSummary {
   maskedAccountId: string | null;
   environment: 'production' | 'sandbox' | 'not_set';
   requiresOAuth: boolean;
+  savedConfig?: Record<string, string>;
+  configuredSecrets?: string[];
 }
 
 export interface TestConnectionResult {
@@ -48,5 +62,6 @@ export interface TestConnectionResult {
     testedAt: string;
     verified: boolean;
     errorCode?: string;
+    mode?: string;
   };
 }

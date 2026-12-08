@@ -34,16 +34,20 @@ export function TimeApprovals() {
     { id: 'rejected', label: 'Rejected Entries', count: rejectedEntries.length, icon: XCircle },
   ];
 
-  const handleApprove = (id) => {
+  const handleApprove = async (id) => {
     if (!permissions.canApproveTime) {
       addToast('Unauthorized: Approving time entries requires Supervisor or Partner authority.', 'error');
       return;
     }
-    approveTimeEntry(id, `Approved by ${currentUser.name} on ${new Date().toLocaleDateString()}`);
-    addToast('Time entry approved. Now eligible for client billing & CosmoLex export.', 'success');
+    try {
+      await approveTimeEntry(id, `Approved by ${currentUser.name} on ${new Date().toLocaleDateString()}`);
+      addToast('Time entry approved. Now eligible for client billing & CosmoLex export.', 'success');
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'Failed to approve time entry.', 'error');
+    }
   };
 
-  const handleRejectSubmit = (e) => {
+  const handleRejectSubmit = async (e) => {
     e.preventDefault();
     if (!permissions.canApproveTime) {
       addToast('Unauthorized: Reviewing time entries requires Supervisor or Partner authority.', 'error');
@@ -54,11 +58,15 @@ export function TimeApprovals() {
       return;
     }
 
-    rejectTimeEntry(selectedEntry.id, rejectReason);
-    addToast('Time entry rejected. Log retained in audit ledger with reason.', 'warning');
-    setRejectModalOpen(false);
-    setSelectedEntry(null);
-    setRejectReason('');
+    try {
+      await rejectTimeEntry(selectedEntry.id, rejectReason);
+      addToast('Time entry rejected. Log retained in audit ledger with reason.', 'warning');
+      setRejectModalOpen(false);
+      setSelectedEntry(null);
+      setRejectReason('');
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'Failed to reject time entry.', 'error');
+    }
   };
 
   const currentList = activeTab === 'pending' ? pendingEntries : activeTab === 'approved' ? approvedEntries : rejectedEntries;

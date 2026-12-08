@@ -17,6 +17,7 @@ import {
   Scale
 } from 'lucide-react';
 import { trustService } from '../../../services/trustService';
+import { reconciliationService } from '../../../services/reconciliationService';
 import { useMatters } from '../../../context/MatterContext';
 import { useClients } from '../../../context/ClientContext';
 import { PageHeader } from '../../../components/shared/PageHeader';
@@ -34,6 +35,27 @@ export function TrustAccount() {
 
   const [ledgers, setLedgers] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [latestRecon, setLatestRecon] = useState(null);
+  const [reconLoading, setReconLoading] = useState(false);
+  const [reconError, setReconError] = useState(null);
+
+  const loadLatestReconciliation = async () => {
+    try {
+      setReconLoading(true);
+      setReconError(null);
+      const history = await reconciliationService.getHistory();
+      setLatestRecon(Array.isArray(history) && history.length > 0 ? history[0] : null);
+    } catch (err) {
+      setReconError(err?.message || 'Failed to load reconciliation records from the database.');
+      setLatestRecon(null);
+    } finally {
+      setReconLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadLatestReconciliation();
+  }, []);
 
   const loadLedgers = async () => {
     try {
@@ -50,7 +72,7 @@ export function TrustAccount() {
             matterTitle: l.matter?.title || 'Matter Sub-Ledger',
             balance: Number(l.balance) || 0,
             escrowPurpose: 'General Retainer & Expert Deposition Reserve (IOLTA)',
-            lastTransactionDate: l.lastAuditDate ? new Date(l.lastAuditDate).toISOString().split('T')[0] : '2026-11-13',
+            lastTransactionDate: l.lastAuditDate ? new Date(l.lastAuditDate).toISOString().split('T')[0] : 'N/A',
             status: 'In Compliance',
           }))
         );
@@ -178,16 +200,16 @@ export function TrustAccount() {
 
   return (
     <div className="space-y-6">
-      {/* Standalone Accounting Banner */}
+      {/* System of Record Banner */}
       <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-lg flex items-center justify-between text-xs text-emerald-950">
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
           <span>
-            <strong>Independent Client Trust Accounting (Utah RPC 1.15):</strong> Operating autonomously with full segregated sub-ledgers and monthly three-way reconciliation. Completely independent of CosmoLex.
+            <strong>Client Trust Accounting (Utah RPC 1.15):</strong> Segregated client sub-ledgers and monthly three-way reconciliation are tracked here for front-office operations. CosmoLex remains the financial System of Record until the firm approves any transition.
           </span>
         </div>
         <span className="bg-emerald-200 text-emerald-900 font-bold px-2 py-0.5 rounded text-[10px]">
-          AUTONOMOUS IOLTA
+          COSMOLEX = SYSTEM OF RECORD
         </span>
       </div>
 
@@ -232,7 +254,7 @@ export function TrustAccount() {
           <span className="text-2xl font-bold text-[#06244B] mt-1 block">
             {formatCurrency(totalTrustBalance)}
           </span>
-          <span className="text-[11px] text-emerald-700 font-medium">First Republic / Chase IOLTA Pooled Acct</span>
+          <span className="text-[11px] text-emerald-700 font-medium">Sum of client trust sub-ledger balances (database)</span>
         </div>
         <div className="bg-white p-4 rounded-lg border border-[#D9D6CF] shadow-sm">
           <span className="text-xs text-[#667085] uppercase font-bold block">Segregated Client Ledgers</span>
@@ -249,17 +271,41 @@ export function TrustAccount() {
             <span className="text-xs text-[#667085] uppercase font-bold block">Three-Way Reconciliation</span>
             <span className="text-[10px] text-[#A4432B] font-semibold group-hover:underline">Open Tool &rarr;</span>
           </div>
-          <span className="text-2xl font-bold text-emerald-700 mt-1 block flex items-center gap-1.5">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600" /> Reconciled
-          </span>
-          <span className="text-[11px] text-[#667085]">Bank ($74.2k) = Book = Sub-Ledgers</span>
+          {reconLoading ? (
+            <span className="text-sm text-[#667085] mt-1 block">Loading reconciliation…</span>
+          ) : reconError ? (
+            <>
+              <span className="text-sm font-bold text-red-700 mt-1 block flex items-center gap-1.5">
+                <AlertCircle className="w-4 h-4" /> Unavailable
+              </span>
+              <span className="text-[11px] text-red-700">{reconError}</span>
+            </>
+          ) : !latestRecon ? (
+            <>
+              <span className="text-lg font-bold text-[#667085] mt-1 block">No reconciliation recorded</span>
+              <span className="text-[11px] text-[#667085]">Open the tool to run and record a monthly reconciliation.</span>
+            </>
+          ) : (
+            <>
+              <span className={`text-2xl font-bold mt-1 block flex items-center gap-1.5 ${latestRecon.isBalanced ? 'text-emerald-700' : 'text-red-700'}`}>
+                {latestRecon.isBalanced ? <CheckCircle2 className="w-5 h-5 text-emerald-600" /> : <AlertCircle className="w-5 h-5" />}
+                {latestRecon.isBalanced ? 'Balanced' : 'Variance'}
+              </span>
+              <span className="text-[11px] text-[#667085] block">
+                {latestRecon.reconciliationMonth}: Bank {formatCurrency(latestRecon.adjustedBankBalance)} · GL {formatCurrency(latestRecon.glTrustLiabilityBalance)} · Sub-Ledgers {formatCurrency(latestRecon.clientSubledgersTotalBalance)}
+              </span>
+              <span className="text-[11px] text-[#667085] block">Variance: {formatCurrency(latestRecon.reconciliationVariance)}</span>
+            </>
+          )}
         </div>
         <div className="bg-white p-4 rounded-lg border border-[#D9D6CF] shadow-sm">
-          <span className="text-xs text-[#667085] uppercase font-bold block">Utah Bar Foundation</span>
-          <span className="text-2xl font-bold text-amber-800 mt-1 block">
-            $142.80
+          <span className="text-xs text-[#667085] uppercase font-bold block">Last Recorded Audit</span>
+          <span className="text-lg font-bold text-[#06244B] mt-1 block">
+            {latestRecon?.reconciledAt ? new Date(latestRecon.reconciledAt).toLocaleDateString() : '—'}
           </span>
-          <span className="text-[11px] text-[#667085]">Auto-remitted interest YTD (Rule 1.15)</span>
+          <span className="text-[11px] text-[#667085]">
+            {latestRecon?.auditedByName ? `Audited by ${latestRecon.auditedByName}` : 'No audit recorded yet'}
+          </span>
         </div>
       </div>
 

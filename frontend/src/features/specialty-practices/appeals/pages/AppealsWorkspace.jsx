@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Scale,
   FileText,
@@ -15,30 +15,49 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../../../components/ui/Toast';
 import { useMatters } from '../../../../context/MatterContext';
-import { appealsService } from '../../../../services/appealsService';
+import { specialtyService } from '../../../../services/specialtyService';
 
 export function AppealsWorkspace() {
   const { addToast } = useToast();
   const { matters } = useMatters();
+  const [dbCase, setDbCase] = useState(null);
+  const appealsMatters = React.useMemo(
+    () => (matters || []).filter((m) => m.practiceAreaName?.toLowerCase().includes('appeal')),
+    [matters]
+  );
+  const [selectedCaseId, setSelectedCaseId] = useState(() => appealsMatters[0]?.id || '');
+  const [activeTab, setActiveTab] = useState('briefing');
+
+  useEffect(() => {
+    const targetId = selectedCaseId || appealsMatters[0]?.id;
+    if (!targetId) {
+      setDbCase(null);
+      return;
+    }
+    specialtyService
+      .getAppealsCase(targetId)
+      .then((data) => setDbCase(data || null))
+      .catch(() => setDbCase(null));
+  }, [selectedCaseId, appealsMatters]);
+
   const cases = React.useMemo(() => {
-    return (matters || [])
-      .filter((m) => m.practiceAreaName?.toLowerCase().includes('appeal'))
-      .map((m) => ({
+    return appealsMatters.map((m) => {
+      const record = dbCase && dbCase.matterId === m.id ? dbCase : null;
+      return {
         id: m.id,
-        appellateCaseNumber: m.matterNumber,
+        appellateCaseNumber: record?.appellateCaseNumber || m.matterNumber,
         caseTitle: m.title,
-        court: m.courtName || 'Utah Court of Appeals',
-        lowerCourt: 'Third Judicial District Court',
-        lowerCourtNumber: '2026-CV-001',
+        court: record?.appellateCourt || m.courtName || 'Utah Court of Appeals',
+        lowerCourt: record?.trialCourt || m.courtName || 'Not recorded',
+        lowerCourtNumber: record?.trialCaseNumber || 'Not recorded',
         appellant: m.clientName || 'Appellant',
         appellee: 'Appellee',
-        briefingSchedule: [],
-        recordOnAppealStatus: 'Index Under Preparation by Trial Court Clerk',
-        issuesPresented: [],
-      }));
-  }, [matters]);
-  const [selectedCaseId, setSelectedCaseId] = useState(() => cases[0]?.id || '');
-  const [activeTab, setActiveTab] = useState('briefing'); // briefing, record, issues, mandate
+        briefingSchedule: Array.isArray(record?.briefingSchedule) ? record.briefingSchedule : [],
+        recordOnAppealStatus: record?.recordStatus || 'Not yet recorded in database',
+        issuesPresented: Array.isArray(record?.issuesPresented) ? record.issuesPresented : [],
+      };
+    });
+  }, [appealsMatters, dbCase]);
 
   const activeCase = cases.find(c => c.id === selectedCaseId) || cases[0] || null;
 

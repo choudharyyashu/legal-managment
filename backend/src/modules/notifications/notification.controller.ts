@@ -52,4 +52,28 @@ export class NotificationController {
       next(err);
     }
   }
+
+  static async getFeedReadState(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const readIds = await NotificationService.getReadNotificationIds(req.user!.id);
+      res.status(200).json({ success: true, data: { readIds } });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async markFeedRead(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const ids = Array.isArray(req.body?.ids) ? req.body.ids : req.body?.id ? [req.body.id] : [];
+      const readIds = await NotificationService.markNotificationsRead(req.user!.id, ids, {
+        userName: (req.user as any)?.name || req.user!.email,
+        userRole: req.user!.role,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.status(200).json({ success: true, data: { readIds } });
+    } catch (err) {
+      next(err);
+    }
+  }
 }

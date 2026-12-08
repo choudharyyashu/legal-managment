@@ -172,6 +172,52 @@ export class ReconciliationService {
     return records.map(this.formatRecord);
   }
 
+  /**
+   * Durable server-side per-transaction clearance state for a reconciliation month.
+   * Stored as append-only audit events (latest event per transaction wins) so no schema change is needed.
+   */
+  static async getClearanceState(reconciliationMonth: string): Promise<Record<string, boolean>> {
+    const logs = await prisma.auditLog.findMany({
+      where: {
+        action: 'TRUST_RECON_ITEM_CLEARANCE',
+        resourceType: 'TRUST_RECONCILIATION',
+        resourceId: { startsWith: `${reconciliationMonth}:` },
+      },
+      orderBy: { timestamp: 'desc' },
+      select: { resourceId: true, details: true },
+    });
+    const state: Record<string, boolean> = {};
+    for (const log of logs) {
+      if (!log.resourceId) continue;
+      const txId = log.resourceId.slice(reconciliationMonth.length + 1);
+      if (txId in state) continue;
+      const details = (log.details && typeof log.details === 'object' ? log.details : {}) as Record<string, any>;
+      state[txId] = details.cleared === true;
+    }
+    return state;
+  }
+
+  static async setClearanceState(
+    input: { reconciliationMonth: string; transactionId: string; cleared: boolean },
+    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ): Promise<{ transactionId: string; cleared: boolean }> {
+    const tx = await prisma.trustTransaction.findUnique({ where: { id: input.transactionId }, select: { id: true } });
+    if (!tx) {
+      throw AppError.notFound('Trust transaction not found.', 'TRUST_TRANSACTION_NOT_FOUND');
+    }
+    await createAuditLog({
+      userId: context.userId,
+      userRole: context.userRole,
+      action: 'TRUST_RECON_ITEM_CLEARANCE',
+      resourceType: 'TRUST_RECONCILIATION',
+      resourceId: `${input.reconciliationMonth}:${input.transactionId}`,
+      details: { cleared: input.cleared, reconciliationMonth: input.reconciliationMonth },
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent,
+    });
+    return { transactionId: input.transactionId, cleared: input.cleared };
+  }
+
   // =========================================================================
   // OPERATING BANK RECONCILIATION METHODS (ACCOUNT 1010)
   // Strictly segregated from Trust Three-Way Reconciliation

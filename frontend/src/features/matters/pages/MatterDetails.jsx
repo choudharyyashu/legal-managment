@@ -1752,6 +1752,8 @@ export function MatterDetails() {
         <DocumentRequestModal
           isOpen={isDocumentRequestOpen}
           onClose={() => setIsDocumentRequestOpen(false)}
+          matterId={matter.id}
+          clientId={matter.clientId}
           matterTitle={matter.title}
           clientName={matter.clientName}
         />

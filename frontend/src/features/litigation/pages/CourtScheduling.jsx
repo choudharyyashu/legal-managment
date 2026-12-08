@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Calendar,
   Clock,
@@ -44,56 +44,29 @@ export function CourtScheduling() {
   const [recalcReason, setRecalcReason] = useState('Stipulated Amended Scheduling Order Granted');
   const { addToast } = useToast();
 
-  const [deadlines, setDeadlines] = useState([
-    {
-      id: 'dd-1',
-      event: 'Fact Discovery Cutoff (URCP 26)',
-      currentDate: '2026-05-15',
-      rule: '150 days before trial setting',
-      type: 'Statutory Discovery Cutoff',
-      status: 'Active Track'
-    },
-    {
-      id: 'dd-2',
-      event: "Plaintiff's Expert Witness Disclosures (URCP 26(a)(4))",
-      currentDate: '2026-06-15',
-      rule: '120 days before trial setting',
-      type: 'Expert Reports Due',
-      status: 'Active Track'
-    },
-    {
-      id: 'dd-3',
-      event: "Defendant's Expert Witness Disclosures (URCP 26(a)(4))",
-      currentDate: '2026-07-15',
-      rule: '30 days after plaintiff disclosure',
-      type: 'Defense Rebuttal Due',
-      status: 'Active Track'
-    },
-    {
-      id: 'dd-4',
-      event: 'Dispositive Motions Deadline (Summary Judgment URCP 56)',
-      currentDate: '2026-08-14',
-      rule: '60 days before trial setting',
-      type: 'Dispositive Motion Cutoff',
-      status: 'Active Track'
-    },
-    {
-      id: 'dd-5',
-      event: 'Pretrial Conference & Motions in Limine Filing',
-      currentDate: '2026-09-22',
-      rule: '21 days before trial setting',
-      type: 'Court Hearing Setting',
-      status: 'Active Track'
-    },
-    {
-      id: 'dd-6',
-      event: 'Jury Trial Setting (4 Days Estimated)',
-      currentDate: '2026-10-14',
-      rule: 'Primary Court Trial Order',
-      type: 'Court Trial Setting',
-      status: 'Firm Trial Date'
+  const [deadlines, setDeadlines] = useState([]);
+
+  useEffect(() => {
+    const targetMatterId = activeCase?.id || cases[0]?.id;
+    if (!targetMatterId) {
+      setDeadlines([]);
+      return;
     }
-  ]);
+    litigationService
+      .getHearings(targetMatterId)
+      .then((hearings) => {
+        const mapped = (Array.isArray(hearings) ? hearings : []).map((h) => ({
+          id: h.id,
+          event: h.hearingTitle || h.title || 'Court Hearing / Deadline',
+          currentDate: h.hearingDate ? String(h.hearingDate).split('T')[0] : '',
+          rule: h.courtroom || h.ruleReference || 'Court Order',
+          type: h.hearingType || 'Court Hearing Setting',
+          status: h.status || 'Scheduled',
+        }));
+        setDeadlines(mapped);
+      })
+      .catch(() => setDeadlines([]));
+  }, [activeCase?.id, cases]);
 
   const handleApplyRecalculation = async () => {
     // Dynamically shift all dates by +34 days (difference between Oct 14 and Nov 17)

@@ -23,8 +23,11 @@ const backendDir = path.resolve(__dirname, '../../');
 process.chdir(backendDir);
 dotenv.config({ path: path.resolve(backendDir, '.env') });
 
-// Enforce Sandbox Database Isolation URL BEFORE any module imports database
-const ISOLATED_TEST_DB_URL = 'mysql://root:tavrdBoFlfWXWrCwIndZVPKrmUdwnSXj@zephyr.proxy.rlwy.net:18623/legalpro_isolated_test';
+// Enforce Sandbox Database Isolation URL from environment BEFORE any module imports database
+const ISOLATED_TEST_DB_URL = process.env.ISOLATED_TEST_DB_URL || '';
+if (!ISOLATED_TEST_DB_URL || !ISOLATED_TEST_DB_URL.includes('isolated_test')) {
+  throw new Error('ISOLATED_TEST_DB_URL env var pointing to an isolated test database is required to run phase3a-verification.');
+}
 process.env.DATABASE_URL = ISOLATED_TEST_DB_URL;
 
 import { prisma } from '../config/database.js';

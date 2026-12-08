@@ -5,6 +5,8 @@ import { RoleRoute } from '../components/layout/RoleRoute';
 
 // Authentication
 import { Login } from '../features/auth/pages/Login';
+import { AcceptInvitation } from '../features/auth/pages/AcceptInvitation';
+import { ResetPassword } from '../features/auth/pages/ResetPassword';
 
 // Module 1: Dashboard
 import { Dashboard } from '../features/dashboard/pages/Dashboard';
@@ -86,7 +88,6 @@ import { ChartOfAccounts } from '../features/billing/pages/ChartOfAccounts';
 import { GeneralLedgerView } from '../features/billing/pages/GeneralLedgerView';
 import { ThreeWayReconciliation } from '../features/billing/pages/ThreeWayReconciliation';
 import { SettlementCalculator } from '../features/billing/pages/SettlementCalculator';
-import { CosmoLexSettings } from '../features/integrations/pages/CosmoLexSettings';
 
 // Module 5: Reports & Settings
 import { StaffReports } from '../features/reports/pages/StaffReports';
@@ -118,6 +119,14 @@ export const router = createBrowserRouter([
   {
     path: '/login',
     element: <Login />,
+  },
+  {
+    path: '/accept-invitation',
+    element: <AcceptInvitation />,
+  },
+  {
+    path: '/reset-password',
+    element: <ResetPassword />,
   },
   // Separate Public Client Portal Standalone Routes
   {

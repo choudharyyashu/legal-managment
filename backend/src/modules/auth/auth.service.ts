@@ -3,6 +3,7 @@ import { AppError } from '../../errors/AppError.js';
 import { PasswordService } from './password.service.js';
 import { TokenService } from './token.service.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { MailerService } from '../../utils/mailer.js';
 import { LoginInput, ResetPasswordInput } from './auth.validation.js';
 import { LoginResult, SafeUser } from './auth.types.js';
 import { config } from '../../config/env.js';
@@ -73,6 +74,8 @@ export class AuthService {
     });
 
     if (!user) {
+      // Constant-time mitigation against user enumeration timing side-channels
+      await PasswordService.verify(input.password, '$2b$12$invalidhashplaceholder000000000000000000000000000000').catch(() => false);
       await createAuditLog({
         action: 'USER_LOGIN_FAILED',
         resourceType: 'AUTH',
@@ -83,26 +86,7 @@ export class AuthService {
       throw AppError.unauthorized('Invalid email or password', 'INVALID_CREDENTIALS');
     }
 
-    // 2. Check account status
-    if (user.status !== 'Active') {
-      await createAuditLog({
-        userId: user.id,
-        userName: user.name,
-        userRole: user.role,
-        action: 'USER_LOGIN_BLOCKED',
-        resourceType: 'AUTH',
-        resourceId: user.id,
-        details: { email: normalizedEmail, status: user.status },
-        ipAddress: context.ipAddress,
-        userAgent: context.userAgent,
-      });
-      throw AppError.forbidden(
-        `Account for ${user.name} has been deactivated by the firm Super Admin. Workstation login is blocked.`,
-        'ACCOUNT_DEACTIVATED'
-      );
-    }
-
-    // 3. Verify password hash
+    // 2. Verify password hash BEFORE exposing account deactivation state
     const isPasswordValid = await PasswordService.verify(input.password, user.passwordHash);
     if (!isPasswordValid) {
       await createAuditLog({
@@ -119,6 +103,25 @@ export class AuthService {
       throw AppError.unauthorized('Invalid email or password', 'INVALID_CREDENTIALS');
     }
 
+    // 3. Check account status (only after password verified)
+    if (user.status !== 'Active') {
+      await createAuditLog({
+        userId: user.id,
+        userName: user.name,
+        userRole: user.role,
+        action: 'USER_LOGIN_BLOCKED',
+        resourceType: 'AUTH',
+        resourceId: user.id,
+        details: { email: normalizedEmail, status: user.status },
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+      });
+      throw AppError.forbidden(
+        'Account has been deactivated by the firm administrator. Workstation login is blocked.',
+        'ACCOUNT_DEACTIVATED'
+      );
+    }
+
     // 4. Extract permissions
     const permissions = user.roleRel?.permissions.map((p) => p.permissionKey) || [];
 
@@ -132,15 +135,23 @@ export class AuthService {
     });
 
     // 6. Generate tokens
+    const isDemoAccount = Boolean(
+      config.demoMode ||
+        user.email.toLowerCase().endsWith('.test') ||
+        user.email.toLowerCase().startsWith('demo.')
+    );
+
     const accessToken = TokenService.generateAccessToken({
       userId: user.id,
       userCode: user.userCode,
       email: user.email,
       role: user.role,
       permissions,
+      tokenVersion: user.tokenVersion ?? 1,
+      isDemoAccount,
     });
 
-    const { token: refreshToken } = TokenService.generateRefreshToken(user.id);
+    const { token: refreshToken } = TokenService.generateRefreshToken(user.id, user.tokenVersion ?? 1);
 
     // 7. Audit Log dispatched asynchronously in background
     createAuditLog({
@@ -181,10 +192,7 @@ export class AuthService {
       throw AppError.unauthorized('Refresh token is required', 'REFRESH_TOKEN_MISSING');
     }
 
-    const payload = TokenService.verifyRefreshToken(refreshTokenString);
-
-    // Invalidate old refresh token (Token Rotation Safeguard)
-    TokenService.revoke(payload.tokenId);
+    const payload = await TokenService.verifyRefreshToken(refreshTokenString);
 
     const user = await prisma.user.findUnique({
       where: { id: payload.userId },
@@ -201,7 +209,26 @@ export class AuthService {
       throw AppError.unauthorized('User session is no longer active or user was disabled', 'USER_INACTIVE');
     }
 
+    if ((payload.tokenVersion ?? 1) !== (user.tokenVersion ?? 1)) {
+      throw AppError.unauthorized(
+        'Your session has expired because your password or security settings changed. Please log in again.',
+        'SESSION_INVALIDATED'
+      );
+    }
+
+    // Invalidate old refresh token (Token Rotation Safeguard)
+    await TokenService.revoke(payload.tokenId, 7 * 24 * 60 * 60 * 1000, {
+      tokenType: 'refresh',
+      userId: user.id,
+    });
+
     const permissions = user.roleRel?.permissions.map((p) => p.permissionKey) || [];
+
+    const isDemoAccount = Boolean(
+      config.demoMode ||
+        user.email.toLowerCase().endsWith('.test') ||
+        user.email.toLowerCase().startsWith('demo.')
+    );
 
     const newAccessToken = TokenService.generateAccessToken({
       userId: user.id,
@@ -209,9 +236,11 @@ export class AuthService {
       email: user.email,
       role: user.role,
       permissions,
+      tokenVersion: user.tokenVersion ?? 1,
+      isDemoAccount,
     });
 
-    const { token: newRefreshToken } = TokenService.generateRefreshToken(user.id, payload.tokenVersion + 1);
+    const { token: newRefreshToken } = TokenService.generateRefreshToken(user.id, user.tokenVersion ?? 1);
 
     await createAuditLog({
       userId: user.id,
@@ -240,12 +269,21 @@ export class AuthService {
   ): Promise<void> {
     if (refreshTokenString) {
       try {
-        const payload = TokenService.verifyRefreshToken(refreshTokenString);
-        TokenService.revoke(payload.tokenId);
-        TokenService.revoke(refreshTokenString);
+        const payload = await TokenService.verifyRefreshToken(refreshTokenString);
+        await TokenService.revoke(payload.tokenId, 7 * 24 * 60 * 60 * 1000, {
+          tokenType: 'refresh',
+          userId: payload.userId,
+        });
+        await TokenService.revoke(refreshTokenString, 7 * 24 * 60 * 60 * 1000, {
+          tokenType: 'refresh',
+          userId: payload.userId,
+        });
       } catch {
         // If expired or invalid, still register revocation
-        TokenService.revoke(refreshTokenString);
+        await TokenService.revoke(refreshTokenString, 7 * 24 * 60 * 60 * 1000, {
+          tokenType: 'refresh',
+          userId: context?.userId || null,
+        }).catch(() => {});
       }
     }
 
@@ -290,16 +328,39 @@ export class AuthService {
   static async forgotPassword(
     email: string,
     context: { ipAddress?: string; userAgent?: string }
-  ): Promise<{ message: string; resetToken?: string }> {
+  ): Promise<{ message: string; emailConfigured: boolean; emailSent: boolean; resetToken?: string }> {
+    const emailConfigured = MailerService.isConfigured();
     const normalizedEmail = email.trim().toLowerCase();
     const user = await prisma.user.findUnique({
       where: { email: normalizedEmail },
     });
 
     let resetToken: string | undefined = undefined;
+    let emailSent = false;
+    let emailProvider = 'none';
 
     if (user && user.status === 'Active') {
       resetToken = TokenService.generatePasswordResetToken(user.id, user.email);
+
+      if (emailConfigured) {
+        const frontendOrigin = (process.env.CLIENT_ORIGIN || 'http://localhost:3000')
+          .split(',')[0]
+          .trim()
+          .replace(/\/+$/, '');
+        const resetUrl = `${frontendOrigin}/reset-password?token=${encodeURIComponent(resetToken)}`;
+
+        try {
+          const delivery = await MailerService.sendPasswordResetEmail({
+            to: user.email,
+            userName: user.name,
+            resetUrl,
+          });
+          emailSent = delivery.sent;
+          emailProvider = delivery.provider;
+        } catch {
+          emailSent = false;
+        }
+      }
 
       await createAuditLog({
         userId: user.id,
@@ -308,19 +369,40 @@ export class AuthService {
         action: 'PASSWORD_RESET_REQUESTED',
         resourceType: 'AUTH',
         resourceId: user.id,
-        details: { email: normalizedEmail },
+        details: { email: normalizedEmail, emailConfigured, emailSent, emailProvider },
         ipAddress: context.ipAddress,
         userAgent: context.userAgent,
       });
     }
 
-    // Always return benign message to prevent email enumeration attacks
-    const response: { message: string; resetToken?: string } = {
-      message: 'If an active account exists with that email, a password reset link has been dispatched.',
-    };
+    // Never claim an email was dispatched when no mail provider is configured or delivery fails
+    const response: { message: string; emailConfigured: boolean; emailSent: boolean; resetToken?: string } = !emailConfigured
+      ? {
+          message:
+            'Email delivery is not configured on this server (configure SMTP or Microsoft 365 Outlook first). Password reset email was not sent.',
+          emailConfigured: false,
+          emailSent: false,
+        }
+      : user && user.status === 'Active' && !emailSent
+      ? {
+          message:
+            'Unable to send password reset email via the configured mail provider. Please check SMTP or Microsoft 365 settings or contact your administrator.',
+          emailConfigured: true,
+          emailSent: false,
+        }
+      : {
+          message: 'If an active account exists with that email, a password reset link has been dispatched.',
+          emailConfigured: true,
+          emailSent: true,
+        };
 
-    // Expose reset token in development environment only for automated integration testing
-    if (config.nodeEnv !== 'production' && resetToken) {
+    // Never expose password reset tokens in production or over default HTTP responses unless explicitly opted in for local automated tests
+    if (
+      !config.isProduction &&
+      config.nodeEnv === 'development' &&
+      process.env.EXPOSE_RESET_TOKEN_FOR_TEST === 'true' &&
+      resetToken
+    ) {
       response.resetToken = resetToken;
     }
 
@@ -334,7 +416,7 @@ export class AuthService {
     input: ResetPasswordInput,
     context: { ipAddress?: string; userAgent?: string }
   ): Promise<{ message: string }> {
-    const payload = TokenService.verifyPasswordResetToken(input.token);
+    const payload = await TokenService.verifyPasswordResetToken(input.token);
 
     const strengthCheck = PasswordService.validateStrength(input.newPassword);
     if (!strengthCheck.valid) {
@@ -351,13 +433,21 @@ export class AuthService {
 
     const passwordHash = await PasswordService.hash(input.newPassword);
 
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { passwordHash },
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          passwordHash,
+          tokenVersion: { increment: 1 },
+        },
+      });
     });
 
-    // Invalidate reset token
-    TokenService.revoke(input.token);
+    // Invalidate reset token persistently
+    await TokenService.revoke(input.token, 60 * 60 * 1000, {
+      tokenType: 'password_reset',
+      userId: user.id,
+    });
 
     await createAuditLog({
       userId: user.id,

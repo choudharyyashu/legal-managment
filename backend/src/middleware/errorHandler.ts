@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { ZodError } from 'zod';
 import { AppError } from '../errors/AppError.js';
 import { logger } from '../utils/logger.js';
 
@@ -9,6 +10,42 @@ export function errorHandler(
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   next: NextFunction
 ): void {
+  if (err instanceof ZodError) {
+    const formattedErrors = err.errors.map((e) => ({
+      path: e.path.join('.'),
+      message: e.message,
+      code: e.code,
+    }));
+    res.status(422).json({
+      success: false,
+      error: {
+        code: 'VALIDATION_FAILED',
+        message: 'Request validation failed',
+        details: formattedErrors,
+      },
+    });
+    return;
+  }
+
+  // Friendly handling for Prisma interactive transaction timeout / closed transaction errors (never leak local paths)
+  const rawMessage = String(err?.message || '');
+  if (
+    !(err instanceof AppError) &&
+    ((err as any)?.code === 'P2028' ||
+      rawMessage.includes('Transaction already closed') ||
+      rawMessage.includes('expired transaction'))
+  ) {
+    logger.error('Prisma Transaction Timeout', { method: req.method, path: req.originalUrl || req.url, error: rawMessage });
+    res.status(503).json({
+      success: false,
+      error: {
+        code: 'DATABASE_TRANSACTION_TIMEOUT',
+        message: 'Database transaction timed out due to network latency. Please retry your request.',
+      },
+    });
+    return;
+  }
+
   const isOperational = err instanceof AppError && err.isOperational;
   const statusCode = err instanceof AppError ? err.statusCode : 500;
   const errorCode = err instanceof AppError ? err.code : 'INTERNAL_SERVER_ERROR';

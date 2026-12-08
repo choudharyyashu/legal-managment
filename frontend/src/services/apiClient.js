@@ -3,10 +3,25 @@
  * Standard fetch-based HTTP client with interceptors, JWT authorization, and error handling.
  */
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+// API base URL resolution:
+//  - Development: VITE_API_BASE_URL (e.g. http://localhost:5000/api/v1) or the Vite dev proxy ('/api/v1').
+//  - Production build: VITE_API_BASE_URL from the hosting build environment (or .env.production).
+//    A localhost/loopback value is NEVER accepted in a production build; it falls back to the verified
+//    Railway backend so a public deployment can never point at a developer's machine.
+const PRODUCTION_API_FALLBACK = 'https://legal-case-yashvant-backend-production.up.railway.app/api/v1';
+const RAW_ENV_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim();
+const IS_LOOPBACK_URL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(RAW_ENV_BASE_URL);
+const BASE_URL = import.meta.env.PROD
+  ? (RAW_ENV_BASE_URL && !IS_LOOPBACK_URL ? RAW_ENV_BASE_URL : PRODUCTION_API_FALLBACK)
+  : (RAW_ENV_BASE_URL || '/api/v1');
 
 export const TOKEN_STORAGE_KEY = 'hb_access_token';
 export const USER_STORAGE_KEY = 'hb_user_profile';
+export const AUTH_NOTICE_STORAGE_KEY = 'hb_auth_notice';
+export const SESSION_INVALIDATED_MESSAGE =
+  'Your session has expired because your password or security settings changed. Please log in again.';
+
+let unauthorizedDispatchInFlight = false;
 
 export const tokenStorage = {
   get: () => {
@@ -142,11 +157,40 @@ async function request(endpoint, options = {}) {
 
   const errorCode = errorObj.code || data?.code || `HTTP_${status}`;
 
-  // Handle Token Expiration or Authentication Required
-  if (status === 401) {
+  // Handle Token Expiration, Session Invalidation, or Authentication Required
+  // Do NOT log out the active session for credential-verification failures (e.g. wrong current password)
+  const isCredentialCheckOnly =
+    errorCode === 'INVALID_CURRENT_PASSWORD' ||
+    errorCode === 'INVALID_CREDENTIALS' ||
+    endpoint.includes('/users/me/change-password');
+
+  if (status === 401 && !isCredentialCheckOnly) {
+    const hadToken = Boolean(tokenStorage.get());
     tokenStorage.remove();
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('hb:auth:unauthorized', { detail: { status, message: errorMessage } }));
+
+    if (errorCode === 'SESSION_INVALIDATED' && typeof sessionStorage !== 'undefined') {
+      try {
+        sessionStorage.setItem(AUTH_NOTICE_STORAGE_KEY, SESSION_INVALIDATED_MESSAGE);
+      } catch {}
+    }
+
+    if (typeof window !== 'undefined' && !unauthorizedDispatchInFlight && (hadToken || errorCode === 'SESSION_INVALIDATED')) {
+      unauthorizedDispatchInFlight = true;
+      window.dispatchEvent(
+        new CustomEvent('hb:auth:unauthorized', {
+          detail: {
+            status,
+            code: errorCode,
+            message:
+              errorCode === 'SESSION_INVALIDATED'
+                ? SESSION_INVALIDATED_MESSAGE
+                : errorMessage,
+          },
+        })
+      );
+      setTimeout(() => {
+        unauthorizedDispatchInFlight = false;
+      }, 500);
     }
   }
 

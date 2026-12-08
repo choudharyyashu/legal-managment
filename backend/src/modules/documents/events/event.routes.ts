@@ -5,11 +5,11 @@
 
 import { Router } from 'express';
 import { DocumentEventController } from './event.controller.js';
-import { requireAuth, requirePermission } from '../../../middleware/auth.js';
+import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../../middleware/auth.js';
 
 export const documentEventRouter = Router();
 
-documentEventRouter.use(requireAuth);
+documentEventRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 documentEventRouter.get(
   '/catalog',

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { CalendarController } from './calendar.controller.js';
-import { requireAuth, requirePermission, requireAnyPermission } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createCalendarEventSchema,
@@ -10,7 +10,7 @@ import {
 
 export const calendarRouter = Router();
 
-calendarRouter.use(requireAuth);
+calendarRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 calendarRouter.get(
   '/events',

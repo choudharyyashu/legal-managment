@@ -4,6 +4,7 @@ import { Clock, CheckCircle2, ArrowRight, Database, FileText, CheckSquare, Squar
 import { useTime } from '../../../context/TimeContext';
 import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../components/ui/Toast';
+import { apiClient } from '../../../services/apiClient';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { DataTable } from '../../../components/ui/DataTable';
 import { StatusBadge } from '../../../components/shared/StatusBadge';
@@ -46,16 +47,56 @@ export function BillableHours() {
     }
   };
 
-  const handleExportSelected = () => {
+  const [transmittingBatch, setTransmittingBatch] = useState(false);
+
+  const handleExportSelected = async () => {
     if (selectedIds.length === 0) {
       addToast('Please select at least one approved entry to export.', 'warning');
       return;
     }
-    const batch = exportApprovedToCosmoLex(selectedIds, currentUser.name);
-    if (batch) {
-      addToast(`Batch ${batch.batchId} (${batch.entriesCount} entries / ${batch.totalHours} hrs) successfully exported to CosmoLex.`, 'success');
+    try {
+      const res = await apiClient.post('/integrations/cosmolex/export-batch', { entryIds: selectedIds });
+      const batch = res?.data;
+      addToast(
+        `Batch ${batch?.batchId || ''} (${batch?.entriesCount || selectedIds.length} entries) staged for CosmoLex sync.`,
+        'success'
+      );
       setSelectedIds([]);
-      navigate('/billing/cosmolex');
+    } catch (err) {
+      addToast(err?.message || 'Unable to stage CosmoLex export batch.', 'error');
+    }
+  };
+
+  const handleTransmitSelected = async () => {
+    if (selectedIds.length === 0) {
+      addToast('Please select at least one approved entry to transmit.', 'warning');
+      return;
+    }
+    setTransmittingBatch(true);
+    try {
+      const res = await apiClient.post('/integrations/cosmolex/transmit-batch', { entryIds: selectedIds });
+      const data = res?.data || {};
+      const transmitted = data.transmitted ?? 0;
+      const failed = data.failed ?? 0;
+      if (failed > 0 && transmitted === 0) {
+        addToast(
+          `CosmoLex transmission failed for ${failed} entries. ${data.results?.[0]?.error || 'Verify CosmoLex API credentials and partner approval.'}`,
+          'error'
+        );
+      } else {
+        addToast(
+          `CosmoLex transmit complete: ${transmitted} transmitted${failed > 0 ? `, ${failed} failed` : ''}.`,
+          failed > 0 ? 'warning' : 'success'
+        );
+        if (transmitted > 0) setSelectedIds([]);
+      }
+    } catch (err) {
+      addToast(
+        err?.response?.data?.error?.message || err?.message || 'Unable to transmit batch to CosmoLex.',
+        'error'
+      );
+    } finally {
+      setTransmittingBatch(false);
     }
   };
 
@@ -140,13 +181,22 @@ export function BillableHours() {
               Draft Invoice
             </Button>
             <Button
+              variant="outline"
+              size="sm"
+              icon={Database}
+              disabled={selectedIds.length === 0 || transmittingBatch}
+              onClick={handleExportSelected}
+            >
+              Stage Export ({selectedIds.length})
+            </Button>
+            <Button
               variant="primary"
               size="sm"
               icon={Database}
-              disabled={selectedIds.length === 0}
-              onClick={handleExportSelected}
+              disabled={selectedIds.length === 0 || transmittingBatch}
+              onClick={handleTransmitSelected}
             >
-              Export Selected ({selectedIds.length}) to CosmoLex
+              {transmittingBatch ? 'Transmitting...' : `Transmit to CosmoLex (${selectedIds.length})`}
             </Button>
           </div>
         }

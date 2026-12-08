@@ -5,12 +5,12 @@
 
 import { Router } from 'express';
 import { EvictionsController } from './evictions.controller.js';
-import { requireAuth } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 
 export const evictionsRouter = Router();
 
 // Enforce authentication
-evictionsRouter.use(requireAuth);
+evictionsRouter.use(requireAuth, blockDemoFirmDataAccess);
 
-evictionsRouter.get('/matter/:matterId', EvictionsController.getEvictionsCase);
-evictionsRouter.post('/matter/:matterId', EvictionsController.saveEvictionsCase);
+evictionsRouter.get('/matter/:matterId', requirePermission('matters:view'), EvictionsController.getEvictionsCase);
+evictionsRouter.post('/matter/:matterId', requirePermission('matters:edit'), EvictionsController.saveEvictionsCase);
