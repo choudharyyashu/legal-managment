@@ -422,7 +422,36 @@ export function SettlementCalculator() {
               <label className="block text-xs font-semibold text-[#06244B] uppercase tracking-wider mb-1">
                 Contingency Fee Rate ({feeRateDisplay})
               </label>
+              <div className="mb-2 flex items-center gap-2">
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  aria-label="Custom Attorney Fee Percentage"
+                  value={feeRate}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setFeeRate(v === '' ? '' : Math.min(100, Math.max(0, Number(v))));
+                    setFeeRateOption('standard');
+                  }}
+                  className="w-28 px-2.5 py-1.5 text-xs font-mono font-bold border border-[#D9D6CF] rounded bg-white text-[#06244B] focus:outline-none focus:ring-2 focus:ring-[#A4432B]"
+                  placeholder="30.00"
+                />
+                <span className="text-xs text-[#667085]">% (Signed Fee Agreement Rate)</span>
+              </div>
               <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setFeeRate(30.0); setFeeRateOption('standard'); }}
+                  className={`py-1.5 px-2 text-xs font-bold rounded border ${
+                    feeRateOption === 'standard' && Math.abs(Number(feeRate) - 30.0) < 0.005
+                      ? 'bg-[#06244B] text-white border-[#06244B]'
+                      : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  30.00% (Agreement)
+                </button>
                 <button
                   type="button"
                   onClick={() => { setFeeRate(33.33); setFeeRateOption('standard'); }}
@@ -459,7 +488,7 @@ export function SettlementCalculator() {
                 <button
                   type="button"
                   onClick={() => { setFeeRate(25.0); setFeeRateOption('standard'); }}
-                  className={`py-1.5 px-2 text-xs font-bold rounded border ${
+                  className={`py-1.5 px-2 text-xs font-bold rounded border col-span-2 ${
                     feeRateOption === 'standard' && Number(feeRate) === 25.0
                       ? 'bg-[#06244B] text-white border-[#06244B]'
                       : 'bg-slate-50 text-slate-700 hover:bg-slate-100'

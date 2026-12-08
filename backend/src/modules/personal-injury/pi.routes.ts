@@ -37,6 +37,7 @@ piRouter.post('/matters/:matterId/damages', requirePermission('matters:edit'), P
 // Settlement Calculations & Disbursements
 piRouter.get('/matters/:matterId/settlements', requireAnyPermission(['matters:view', 'billing:overview_view', 'trust:view']), PersonalInjuryController.getSettlements);
 piRouter.post('/matters/:matterId/settlements', requirePermission('matters:edit'), PersonalInjuryController.createSettlement);
+piRouter.post('/matters/:matterId/settlements/:versionId/execute', requireAnyPermission(['payments:record', 'invoices:manage']), PersonalInjuryController.executeSettlement);
 
 // Vendors & Case Vendor Assignments
 piRouter.get('/vendors', requirePermission('matters:view'), PersonalInjuryController.getVendors);

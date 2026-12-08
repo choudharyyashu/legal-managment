@@ -152,7 +152,9 @@ export function FamilyLawWorkspace() {
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
             <p className="text-[11px] font-semibold text-[#667085] uppercase">Custody Arrangement</p>
             <p className="text-xs font-bold text-[#101828] mt-0.5">{activeCase.custodyArrangement}</p>
-            <p className="text-[11px] text-[#A4432B] font-medium mt-1">Children: {activeCase.children.map(c => `${c.name} (${c.age})`).join(', ') || 'None'}</p>
+            <p className="text-[11px] text-[#A4432B] font-medium mt-1">
+              Children: {Array.isArray(activeCase.children) ? (activeCase.children.map(c => `${c.name} (${c.age})`).join(', ') || 'None') : `${activeCase.childrenCount ?? 0} Minor(s)`}
+            </p>
           </div>
 
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
@@ -169,8 +171,8 @@ export function FamilyLawWorkspace() {
 
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
             <p className="text-[11px] font-semibold text-[#667085] uppercase">Safety & Injunctions</p>
-            <p className="text-xs font-bold text-[#101828] mt-0.5">{activeCase.safetyOrders.hasProtectiveOrder ? '⚠️ Protective Order Active' : 'Civil Injunction Active'}</p>
-            <p className="text-[11px] text-[#667085] font-medium mt-1 truncate">{activeCase.safetyOrders.stipulationDetails}</p>
+            <p className="text-xs font-bold text-[#101828] mt-0.5">{activeCase.safetyOrders?.hasProtectiveOrder ? '⚠️ Protective Order Active' : 'Civil Injunction Active'}</p>
+            <p className="text-[11px] text-[#667085] font-medium mt-1 truncate">{activeCase.safetyOrders?.stipulationDetails || 'None recorded'}</p>
           </div>
         </div>
       </div>

@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { MatterService } from '../matters/matter.service.js';
+import { TrustService } from '../trust/trust.service.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { AutoDraftService } from '../documents/events/auto-draft.service.js';
 import { DocumentEventBus } from '../documents/events/event-bus.js';
@@ -1100,15 +1101,29 @@ export class PersonalInjuryService {
 
   static async updateLien(matterId: string, lienId: string, input: any, currentUser: AuthenticatedUser) {
     const matter = await MatterService.getMatterByIdOrNumber(matterId, currentUser);
+    const existingLien = await prisma.pILien.findFirst({
+      where: { id: lienId, matterId: matter.id },
+    });
+    if (!existingLien) {
+      throw AppError.notFound('Lien record not found for this matter.', 'LIEN_NOT_FOUND');
+    }
+
+    const rawAsserted = input.assertedAmount ?? input.originalLienAmount;
+    const rawVerified = input.verifiedAmount ?? input.verifiedLienAmount;
+    const rawNegotiated = input.negotiatedAmount;
+    const rawFinalPayoff = input.finalPayoffAmount;
+    const resolvedFinalPayoff = rawFinalPayoff !== undefined ? rawFinalPayoff : rawNegotiated;
+    const resolvedNegotiated = rawNegotiated !== undefined ? rawNegotiated : rawFinalPayoff;
+
     const updated = await prisma.pILien.update({
-      where: { id: lienId },
+      where: { id: existingLien.id },
       data: {
         lienholderName: input.lienholderName || input.lienHolder,
         category: input.category || input.lienType,
-        assertedAmount: input.assertedAmount !== undefined ? new Prisma.Decimal(input.assertedAmount) : undefined,
-        verifiedAmount: input.verifiedAmount !== undefined ? new Prisma.Decimal(input.verifiedAmount) : undefined,
-        negotiatedAmount: input.negotiatedAmount !== undefined ? new Prisma.Decimal(input.negotiatedAmount) : undefined,
-        finalPayoffAmount: input.finalPayoffAmount !== undefined ? new Prisma.Decimal(input.finalPayoffAmount) : undefined,
+        assertedAmount: rawAsserted !== undefined ? new Prisma.Decimal(rawAsserted) : undefined,
+        verifiedAmount: rawVerified !== undefined ? new Prisma.Decimal(rawVerified) : undefined,
+        negotiatedAmount: resolvedNegotiated !== undefined ? new Prisma.Decimal(resolvedNegotiated) : undefined,
+        finalPayoffAmount: resolvedFinalPayoff !== undefined ? new Prisma.Decimal(resolvedFinalPayoff) : undefined,
         status: input.status || input.confirmationStatus,
         notes: input.notes !== undefined ? input.notes : undefined,
       },
@@ -1127,7 +1142,7 @@ export class PersonalInjuryService {
     });
 
     // Trigger Genuine CAT-140 Auto-Draft when payoff agreement is recorded
-    const agreedPayoff = Number(updated.negotiatedAmount || updated.finalPayoffAmount || 0);
+    const agreedPayoff = Number(updated.finalPayoffAmount ?? updated.negotiatedAmount ?? 0);
     if (agreedPayoff > 0 && (updated.status === 'AGREED' || updated.status === 'RESOLVED' || input.finalPayoffAmount || input.negotiatedAmount)) {
       DocumentEventBus.emitAsync(
         DOCUMENT_EVENT.PI_LIEN_PAYOFF_RECORDED,
@@ -1204,17 +1219,59 @@ export class PersonalInjuryService {
   // SETTLEMENT CALCULATOR & DISBURSEMENTS
   // ---------------------------------------------------------------------------
 
+  static computeTotalDisbursed(execution: any): number {
+    if (!execution || !Array.isArray(execution.lines)) return 0;
+    const total = execution.lines
+      .filter((l: any) => l.disbursementRole !== 'GROSS_DEPOSIT')
+      .reduce((sum: number, l: any) => sum + Number(l.amount || 0), 0);
+    return Number(total.toFixed(2));
+  }
+
+  private static resolveLienApprovedPayoff(lien: any): number {
+    const raw =
+      Number(lien.negotiatedAmount || 0) > 0
+        ? lien.negotiatedAmount
+        : Number(lien.finalPayoffAmount || 0) > 0
+          ? lien.finalPayoffAmount
+          : Number(lien.verifiedAmount || 0) > 0
+            ? lien.verifiedAmount
+            : lien.assertedAmount || 0;
+    return Number(new Prisma.Decimal(raw).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toNumber());
+  }
+
   static async getSettlements(matterId: string, currentUser: AuthenticatedUser) {
     const matter = await MatterService.getMatterByIdOrNumber(matterId, currentUser);
-    return prisma.pISettlementDisbursement.findMany({
+    const settlements = await prisma.pISettlementDisbursement.findMany({
       where: { matterId: matter.id },
       include: {
         versions: {
           orderBy: { versionNumber: 'desc' },
+          include: {
+            executionRecord: {
+              include: {
+                lines: {
+                  include: { lien: true },
+                },
+              },
+            },
+          },
         },
       },
       orderBy: { createdAt: 'desc' },
     });
+
+    return settlements.map((s: any) => ({
+      ...s,
+      versions: (s.versions || []).map((v: any) => ({
+        ...v,
+        executionRecord: v.executionRecord
+          ? {
+              ...v.executionRecord,
+              totalDisbursed: this.computeTotalDisbursed(v.executionRecord),
+            }
+          : null,
+      })),
+    }));
   }
 
   static async createSettlement(matterId: string, input: any, currentUser: AuthenticatedUser) {
@@ -1241,6 +1298,14 @@ export class PersonalInjuryService {
     const net = new Prisma.Decimal(
       input.netClientRecovery ?? computedNet
     ).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+    const sumCheck = feeAmount.plus(costs).plus(liens).plus(advances).plus(deductions).plus(net);
+    if (gross.minus(sumCheck).abs().greaterThan(new Prisma.Decimal('0.01'))) {
+      throw AppError.badRequest(
+        `Settlement arithmetic imbalance: gross ($${gross.toFixed(2)}) does not equal sum of fee, costs, liens, advances, deductions, and net ($${sumCheck.toFixed(2)}).`,
+        'SETTLEMENT_ARITHMETIC_IMBALANCE'
+      );
+    }
 
     // Server-Side Duplicate Prevention & Atomic Version Control
     const { settlement, isIdempotent } = await prisma.$transaction(async (tx) => {
@@ -1292,7 +1357,10 @@ export class PersonalInjuryService {
 
         const updatedParent = await tx.pISettlementDisbursement.update({
           where: { id: existingDraft.id },
-          data: { currentVersionNumber: nextVersionNum },
+          data: {
+            currentVersionNumber: nextVersionNum,
+            ...(input.settlementTitle ? { settlementTitle: String(input.settlementTitle).trim() } : {}),
+          },
           include: { versions: { orderBy: { versionNumber: 'desc' } } },
         });
         return { settlement: updatedParent, isIdempotent: false };
@@ -1378,6 +1446,348 @@ export class PersonalInjuryService {
     });
 
     return vendor;
+  }
+
+  static async executeSettlement(
+    matterId: string,
+    versionId: string,
+    currentUser: AuthenticatedUser,
+    context?: {
+      ipAddress?: string;
+      userAgent?: string;
+      lienAllocations?: Array<{ lienId: string; payoffAmount?: number }>;
+    }
+  ) {
+    const matter = await MatterService.getMatterByIdOrNumber(matterId, currentUser);
+    const version = await prisma.pISettlementDisbursementVersion.findFirst({
+      where: {
+        id: versionId,
+        settlementDisbursement: { matterId: matter.id },
+      },
+      include: { settlementDisbursement: true },
+    });
+    if (!version) {
+      throw AppError.notFound('Settlement version not found for this matter.', 'SETTLEMENT_VERSION_NOT_FOUND');
+    }
+
+    const gross = Number(version.grossSettlementAmount || 0);
+    const fee = Number(version.calculatedAttorneyFee || 0);
+    const costs = Number(version.totalLitigationCosts || 0);
+    const liens = Number(version.totalMedicalLiens || 0);
+    const advances = Number(version.totalClientAdvances || 0);
+    const other = Number(version.otherDeductions || 0);
+    const net = Number(version.netClientRecovery || 0);
+
+    if (Math.abs(gross - (fee + costs + liens + advances + other + net)) > 0.01) {
+      throw AppError.badRequest('Settlement arithmetic imbalance prevents trust execution.', 'SETTLEMENT_ARITHMETIC_IMBALANCE');
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const existingExec = await tx.pISettlementExecution.findUnique({
+        where: { settlementVersionId: version.id },
+        include: { lines: { include: { lien: true } } },
+      });
+      if (existingExec) {
+        return {
+          execution: existingExec,
+          idempotent: true,
+          totalDisbursed: this.computeTotalDisbursed(existingExec),
+        };
+      }
+
+      const txContext = {
+        userId: currentUser.id,
+        userRole: currentUser.role,
+        ipAddress: context?.ipAddress,
+        userAgent: context?.userAgent,
+      };
+
+      const linesData: Array<{
+        lineIdentifier: string;
+        disbursementRole: 'GROSS_DEPOSIT' | 'ATTORNEY_FEE' | 'LITIGATION_COSTS' | 'LIEN_PAYOFF' | 'CLIENT_NET';
+        lienId?: string | null;
+        payeeName: string;
+        amount: number;
+        trustTransactionId: string;
+      }> = [];
+
+      const ensuredLedger = await TrustService.getOrCreateSubLedger(matter.id, tx);
+      let trustSubLedgerId = ensuredLedger.id;
+
+      // 1. Gross Settlement Deposit -> Trust (Dr 1020 / Cr 2100)
+      if (gross > 0) {
+        const dep = await TrustService.executeDepositOperation(
+          {
+            matterId: matter.id,
+            amount: gross,
+            sourceReference: `STL-V${version.versionNumber}-GROSS`,
+            purpose: `Settlement Gross Deposit (v${version.versionNumber})`,
+          },
+          txContext,
+          tx
+        );
+        trustSubLedgerId = dep.updatedLedger.id;
+        linesData.push({
+          lineIdentifier: 'GROSS_DEPOSIT',
+          disbursementRole: 'GROSS_DEPOSIT',
+          payeeName: matter.title,
+          amount: gross,
+          trustTransactionId: dep.transaction.id,
+        });
+      }
+
+      // 2. Earned Attorney Fee Transfer -> Operating (Dr 2100/Cr 1020 + Dr 1010/Cr 4000)
+      if (fee > 0) {
+        const feeDisb = await TrustService.executeDisbursementOperation(
+          {
+            matterId: matter.id,
+            amount: fee,
+            sourceReference: `STL-V${version.versionNumber}-FEE`,
+            purpose: `Earned Attorney Fee Transfer (${Number(version.contingencyFeePercentage)}%)`,
+            destinationAccount: 'Operating Account (1010)',
+          },
+          txContext,
+          tx
+        );
+        linesData.push({
+          lineIdentifier: 'ATTORNEY_FEE',
+          disbursementRole: 'ATTORNEY_FEE',
+          payeeName: 'Heugly & Bludworth, PLLC (Earned Fee)',
+          amount: fee,
+          trustTransactionId: feeDisb.transaction.id,
+        });
+      }
+
+      // 3. Litigation Cost Reimbursement -> Operating (Dr 2100/Cr 1020 + Dr 1010/Cr 4000)
+      if (costs > 0) {
+        const costDisb = await TrustService.executeDisbursementOperation(
+          {
+            matterId: matter.id,
+            amount: costs,
+            sourceReference: `STL-V${version.versionNumber}-COSTS`,
+            purpose: `Case Expense Reimbursement (v${version.versionNumber})`,
+            destinationAccount: 'Operating Account (1010)',
+          },
+          txContext,
+          tx
+        );
+        linesData.push({
+          lineIdentifier: 'LITIGATION_COSTS',
+          disbursementRole: 'LITIGATION_COSTS',
+          payeeName: 'Firm Case Cost Reimbursement',
+          amount: costs,
+          trustTransactionId: costDisb.transaction.id,
+        });
+      }
+
+      // 4. Medical Lien Payoff Disbursements linked to authoritative PILien records (Dr 2100 / Cr 1020)
+      const explicitAllocations = Array.isArray(context?.lienAllocations) ? context.lienAllocations : null;
+      if (liens > 0 || (explicitAllocations && explicitAllocations.length > 0)) {
+        const targetLiens: Array<{ lien: any; payoff: number }> = [];
+
+        if (explicitAllocations && explicitAllocations.length > 0) {
+          const seenIds = new Set<string>();
+          for (const alloc of explicitAllocations) {
+            if (seenIds.has(alloc.lienId)) {
+              throw AppError.conflict(
+                `Duplicate lien allocation '${alloc.lienId}' in settlement execution.`,
+                'DUPLICATE_LIEN_DISBURSEMENT'
+              );
+            }
+            seenIds.add(alloc.lienId);
+          }
+
+          const fetchedLiens = await tx.pILien.findMany({
+            where: { id: { in: Array.from(seenIds) } },
+          });
+          const byId = new Map(fetchedLiens.map((l: any) => [l.id, l]));
+
+          for (const alloc of explicitAllocations) {
+            const lien = byId.get(alloc.lienId);
+            if (!lien) {
+              throw AppError.notFound(`Lien record '${alloc.lienId}' not found.`, 'LIEN_NOT_FOUND');
+            }
+            if (lien.matterId !== matter.id) {
+              throw AppError.forbidden(
+                `Lien '${lien.id}' belongs to another matter. Cross-matter lien disbursement is prohibited.`,
+                'CROSS_MATTER_LIEN_FORBIDDEN'
+              );
+            }
+            const statusUpper = String(lien.status || '').toUpperCase();
+            if (['REJECTED', 'DISPUTED', 'VOID', 'UNAPPROVED', 'EXCLUDED'].includes(statusUpper)) {
+              throw AppError.badRequest(
+                `Lien '${lien.lienholderName}' has non-payable status '${lien.status}'.`,
+                'LIEN_NOT_PAYABLE'
+              );
+            }
+            const payoff =
+              alloc.payoffAmount !== undefined
+                ? Number(new Prisma.Decimal(alloc.payoffAmount).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toNumber())
+                : this.resolveLienApprovedPayoff(lien);
+            if (payoff > 0) {
+              targetLiens.push({ lien, payoff });
+            }
+          }
+        } else {
+          const matterLiens = await tx.pILien.findMany({
+            where: { matterId: matter.id },
+            orderBy: { createdAt: 'asc' },
+          });
+          for (const lien of matterLiens) {
+            const statusUpper = String(lien.status || '').toUpperCase();
+            if (
+              [
+                'REJECTED',
+                'DISPUTED',
+                'VOID',
+                'UNAPPROVED',
+                'EXCLUDED',
+                'PAID',
+                'PAID & SATISFACTION RELEASED',
+              ].includes(statusUpper)
+            ) {
+              continue;
+            }
+            const payoff = this.resolveLienApprovedPayoff(lien);
+            if (payoff > 0) {
+              targetLiens.push({ lien, payoff });
+            }
+          }
+        }
+
+        const totalLinkedPayoffs = Number(
+          targetLiens.reduce((sum, item) => sum + item.payoff, 0).toFixed(2)
+        );
+        if (targetLiens.length === 0 || Math.abs(totalLinkedPayoffs - liens) > 0.01) {
+          throw AppError.badRequest(
+            `Settlement medical liens ($${liens.toFixed(2)}) do not match payable lien-register records ($${totalLinkedPayoffs.toFixed(2)}).`,
+            'LIEN_REGISTER_MISMATCH'
+          );
+        }
+
+        const targetIds = targetLiens.map((item) => item.lien.id);
+        const alreadyPaidLine = await tx.pISettlementExecutionLine.findFirst({
+          where: { lienId: { in: targetIds } },
+        });
+        if (alreadyPaidLine) {
+          throw AppError.conflict(
+            `Lien '${alreadyPaidLine.lienId}' has already been disbursed in a prior settlement execution.`,
+            'DUPLICATE_LIEN_DISBURSEMENT'
+          );
+        }
+
+        for (const { lien, payoff } of targetLiens) {
+          const statusUpper = String(lien.status || '').toUpperCase();
+          if (statusUpper === 'PAID' || statusUpper === 'PAID & SATISFACTION RELEASED') {
+            throw AppError.conflict(
+              `Lien '${lien.lienholderName}' is already marked paid.`,
+              'DUPLICATE_LIEN_DISBURSEMENT'
+            );
+          }
+
+          const lienDisb = await TrustService.executeDisbursementOperation(
+            {
+              matterId: matter.id,
+              amount: payoff,
+              sourceReference: `STL-V${version.versionNumber}-LIEN-${lien.id.slice(0, 8)}`,
+              purpose: `Approved Medical Lien Payoff - ${lien.lienholderName} (v${version.versionNumber})`,
+              destinationAccount: lien.lienholderName || 'External Lienholder',
+            },
+            txContext,
+            tx
+          );
+          linesData.push({
+            lineIdentifier: `LIEN:${lien.id}`,
+            disbursementRole: 'LIEN_PAYOFF',
+            lienId: lien.id,
+            payeeName: lien.lienholderName || 'Approved Lienholder Payoff',
+            amount: payoff,
+            trustTransactionId: lienDisb.transaction.id,
+          });
+
+          // Record payment status and finalized payoff while preserving original assertedAmount & negotiation history
+          await tx.pILien.update({
+            where: { id: lien.id },
+            data: {
+              status: 'Paid & Satisfaction Released',
+              finalPayoffAmount: new Prisma.Decimal(payoff),
+            },
+          });
+        }
+      }
+
+      // 5. Net Client Disbursement (Dr 2100/Cr 1020)
+      if (net > 0) {
+        const clientDisb = await TrustService.executeDisbursementOperation(
+          {
+            matterId: matter.id,
+            amount: net,
+            sourceReference: `STL-V${version.versionNumber}-NET`,
+            purpose: `Net Client Settlement Recovery (v${version.versionNumber})`,
+            destinationAccount: 'Client Trust Disbursement',
+          },
+          txContext,
+          tx
+        );
+        linesData.push({
+          lineIdentifier: 'CLIENT_NET',
+          disbursementRole: 'CLIENT_NET',
+          payeeName: matter.clientName || 'Client Net Proceeds',
+          amount: net,
+          trustTransactionId: clientDisb.transaction.id,
+        });
+      }
+
+      const execution = await tx.pISettlementExecution.create({
+        data: {
+          settlementVersionId: version.id,
+          trustSubLedgerId,
+          idempotencyKey: `pi-exec-${version.id}`,
+          executedByUserId: currentUser.id,
+          lines: {
+            create: linesData.map((line) => ({
+              lineIdentifier: line.lineIdentifier,
+              disbursementRole: line.disbursementRole,
+              lienId: line.lienId ?? null,
+              payeeName: line.payeeName,
+              amount: line.amount,
+              trustTransactionId: line.trustTransactionId,
+            })),
+          },
+        },
+        include: { lines: { include: { lien: true } } },
+      });
+
+      await tx.pISettlementDisbursementVersion.update({
+        where: { id: version.id },
+        data: { isImmutable: true, versionStatus: 'APPROVED', approvedByAttorneyId: currentUser.id, approvedAt: new Date() },
+      });
+
+      return {
+        execution,
+        idempotent: false,
+        totalDisbursed: this.computeTotalDisbursed(execution),
+      };
+    });
+
+    if (!result.idempotent) {
+      await createAuditLog({
+        userId: currentUser.id,
+        userRole: currentUser.role,
+        action: 'PI_SETTLEMENT_EXECUTED',
+        resourceType: 'PI_SETTLEMENT',
+        resourceId: version.id,
+        details: {
+          matterId: matter.id,
+          executionId: result.execution.id,
+          totalDisbursed: result.totalDisbursed,
+        },
+        ipAddress: context?.ipAddress,
+        userAgent: context?.userAgent,
+      });
+    }
+
+    return result;
   }
 
   static async getVendorAssignments(matterId: string, currentUser: AuthenticatedUser) {

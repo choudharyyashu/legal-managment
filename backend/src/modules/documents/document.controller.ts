@@ -6,7 +6,7 @@ import { AppError } from '../../errors/AppError.js';
 export class DocumentController {
   static async getDocuments(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = await DocumentService.getDocuments(req.query as any);
+      const result = await DocumentService.getDocuments(req.query as any, req.user!);
       res.status(200).json({
         success: true,
         data: result.documents,

@@ -124,10 +124,10 @@ export function ThreeWayReconciliation() {
             raw.map((t) => ({
               id: t.id,
               date: t.createdAt ? t.createdAt.split('T')[0] : '',
-              type: t.transactionType === 'DEPOSIT' ? 'Deposit in Transit' : 'Outstanding Draft',
+              type: String(t.transactionType || '').toLowerCase() === 'deposit' ? 'Deposit in Transit' : 'Outstanding Draft',
               description: t.purpose || t.sourceReference || 'Trust Transaction',
               matterNumber: t.matterNumber || t.matter?.matterNumber || 'Matter Trust',
-              amount: t.transactionType === 'DEPOSIT' ? Number(t.amount) : -Number(t.amount),
+              amount: String(t.transactionType || '').toLowerCase() === 'deposit' ? Number(t.amount) : -Number(t.amount),
               cleared: clearance[t.id] === true,
             }))
           );
@@ -152,13 +152,13 @@ export function ThreeWayReconciliation() {
       .getLiveStatus({ reconciliationMonth: month })
       .then((data) => {
         if (data) {
-          if (data.bankStatementBalance !== undefined && data.bankStatementBalance !== null) {
+          if (typeof data.bankStatementBalance === 'number' && data.bankStatementBalance > 0) {
             setBankStatementBalance(data.bankStatementBalance);
           }
-          if (data.depositsInTransit !== undefined && data.depositsInTransit !== null) {
+          if (typeof data.depositsInTransit === 'number' && data.depositsInTransit > 0) {
             setDepositsInTransit(data.depositsInTransit);
           }
-          if (data.outstandingChecks !== undefined && data.outstandingChecks !== null) {
+          if (typeof data.outstandingChecks === 'number' && data.outstandingChecks > 0) {
             setOutstandingChecks(data.outstandingChecks);
           }
           if (data.glDataAvailable) {
@@ -500,6 +500,8 @@ export function ThreeWayReconciliation() {
               onChange={(e) => setSelectedMonth(e.target.value)}
               className="text-xs border border-[#D9D6CF] rounded p-2 bg-white text-[#06244B] font-semibold"
             >
+              <option value={selectedMonth}>Reconciliation Period: {selectedMonth}</option>
+              <option value="2026-12">Reconciliation Period: December 2026</option>
               <option value="2026-11">Reconciliation Period: November 2026</option>
               <option value="2026-10">Reconciliation Period: October 2026</option>
               <option value="2026-09">Reconciliation Period: September 2026</option>
@@ -545,7 +547,7 @@ export function ThreeWayReconciliation() {
               <Landmark className="w-4 h-4 text-[#06244B]" /> Pillar 1: Bank Statement
             </span>
             <span className="text-[10px] bg-slate-100 text-[#06244B] font-bold px-2 py-0.5 rounded">
-              Chase IOLTA #4402
+              IOLTA Trust Bank (#1020)
             </span>
           </div>
           <div className="mt-3">
@@ -555,18 +557,42 @@ export function ThreeWayReconciliation() {
             <span className="text-xs text-emerald-700 font-semibold block mt-1">
               Adjusted Bank Balance
             </span>
-            <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-[#667085] space-y-1">
-              <div className="flex justify-between">
-                <span>Bank Statement Ending:</span>
-                <span className="font-semibold text-[#06244B]">{formatCurrency(bankStatementBalance)}</span>
+            <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-[#667085] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="bank-statement-balance">Bank Statement Ending:</label>
+                <input
+                  id="bank-statement-balance"
+                  type="number"
+                  step="0.01"
+                  value={bankStatementBalance ?? ''}
+                  onChange={(e) => setBankStatementBalance(e.target.value === '' ? null : Number(e.target.value))}
+                  placeholder="0.00"
+                  className="w-28 px-2 py-1 text-right font-mono font-semibold text-[#06244B] border border-[#D9D6CF] rounded bg-white"
+                />
               </div>
-              <div className="flex justify-between">
-                <span>(+) Deposits in Transit:</span>
-                <span className="font-semibold text-emerald-700">+{formatCurrency(effectiveDepositsInTransit)}</span>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="deposits-in-transit">(+) Deposits in Transit:</label>
+                <input
+                  id="deposits-in-transit"
+                  type="number"
+                  step="0.01"
+                  value={depositsInTransit ?? ''}
+                  onChange={(e) => setDepositsInTransit(e.target.value === '' ? null : Number(e.target.value))}
+                  placeholder={String(computedUnclearedDeposits || 0)}
+                  className="w-28 px-2 py-1 text-right font-mono font-semibold text-emerald-700 border border-[#D9D6CF] rounded bg-white"
+                />
               </div>
-              <div className="flex justify-between">
-                <span>(-) Outstanding Checks:</span>
-                <span className="font-semibold text-rose-700">-{formatCurrency(effectiveOutstandingChecks)}</span>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="outstanding-checks">(-) Outstanding Checks:</label>
+                <input
+                  id="outstanding-checks"
+                  type="number"
+                  step="0.01"
+                  value={outstandingChecks ?? ''}
+                  onChange={(e) => setOutstandingChecks(e.target.value === '' ? null : Number(e.target.value))}
+                  placeholder={String(computedUnclearedChecks || 0)}
+                  className="w-28 px-2 py-1 text-right font-mono font-semibold text-rose-700 border border-[#D9D6CF] rounded bg-white"
+                />
               </div>
             </div>
           </div>

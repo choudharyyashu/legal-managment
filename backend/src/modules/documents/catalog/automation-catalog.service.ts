@@ -129,20 +129,24 @@ export class AutomationCatalogService {
       if (lower.includes('judge')) {
         addMapping('{{Court.Judge}}', 'Court', 'judge', false);
       }
+      const isLor096 = item.catalogId === 'CAT-096';
+      if (lower.includes('insured') || lower.includes('policyholder')) {
+        addMapping('{{Insurance.InsuredName}}', 'Insurance', 'insuredName', isLor096);
+      }
       if (lower.includes('adjuster')) {
-        addMapping('{{Insurance.AdjusterName}}', 'Insurance', 'adjusterName', false);
+        addMapping('{{Insurance.AdjusterName}}', 'Insurance', 'adjusterName', isLor096);
       }
       if (lower.includes('carrier') || lower.includes('insurer') || lower.includes('policy')) {
-        addMapping('{{Insurance.CarrierName}}', 'Insurance', 'insuranceCompany', false);
+        addMapping('{{Insurance.CarrierName}}', 'Insurance', 'insuranceCompany', isLor096);
       }
       if (lower.includes('claim')) {
-        addMapping('{{Insurance.ClaimNumber}}', 'Insurance', 'claimNumber', false);
+        addMapping('{{Insurance.ClaimNumber}}', 'Insurance', 'claimNumber', isLor096);
       }
       if (lower.includes('provider') || lower.includes('medical')) {
         addMapping('{{MedicalProvider.Name}}', 'MedicalProvider', 'name', false);
       }
       if (lower.includes('incident') || lower.includes('accident')) {
-        addMapping('{{Incident.AccidentDate}}', 'Incident', 'accidentDate', false, 'DATE_LONG');
+        addMapping('{{Incident.AccidentDate}}', 'Incident', 'accidentDate', isLor096, 'DATE_LONG');
       }
       if (lower.includes('demand') || lower.includes('settlement')) {
         addMapping('{{Demand.DemandedAmount}}', 'Demand', 'demandedAmount', false, 'CURRENCY_USD');
@@ -150,6 +154,14 @@ export class AutomationCatalogService {
       if (lower.includes('date') || lower.includes('deadline')) {
         addMapping('{{CurrentDate.Long}}', 'CurrentDate', 'long', false);
       }
+    }
+
+    if (item.catalogId === 'CAT-143' || item.catalogId === 'CAT-150') {
+      addMapping('{{Settlement.GrossAmountFormatted}}', 'Settlement', 'grossAmount', true, 'CURRENCY_USD');
+      addMapping('{{Settlement.FeeAmountFormatted}}', 'Settlement', 'feeAmount', true, 'CURRENCY_USD');
+      addMapping('{{Settlement.ExpensesTotalFormatted}}', 'Settlement', 'expensesTotal', true, 'CURRENCY_USD');
+      addMapping('{{Settlement.LiensTotalFormatted}}', 'Settlement', 'liensTotal', true, 'CURRENCY_USD');
+      addMapping('{{Settlement.NetClientRecoveryFormatted}}', 'Settlement', 'netClientRecovery', true, 'CURRENCY_USD');
     }
 
     return mappings;
@@ -235,7 +247,7 @@ export class AutomationCatalogService {
       practiceConditionalBlock.push(
         'INCIDENT & INSURANCE DETAILS:',
         'Incident Date: {{Incident.AccidentDate}} | Location: {{Incident.IncidentLocation}}',
-        'Carrier: {{Insurance.CarrierName}} | Claim No.: {{Insurance.ClaimNumber}} | Adjuster: {{Insurance.AdjusterName}}',
+        'Carrier: {{Insurance.CarrierName}} | Insured: {{Insurance.InsuredName}} | Claim No.: {{Insurance.ClaimNumber}} | Adjuster: {{Insurance.AdjusterName}}',
         '{{#hasProviders}}TREATING PROVIDERS:',
         '{{#providers}}- {{providerName}} ({{facilityAddress}}){{/providers}}{{/hasProviders}}'
       );
@@ -588,12 +600,19 @@ export class AutomationCatalogService {
 
     const mat = await this.ensureTemplateMaterialized(item, currentUser.id);
 
-    // Idempotency check: reuse existing active draft for same matter + template if already generated
+    // Idempotency check: reuse existing active non-stale draft for same matter + template (+ settlementVersionNumber when provided)
+    const targetVersionNum = customOverrides?.settlementVersionNumber != null
+      ? Number(customOverrides.settlementVersionNumber)
+      : undefined;
     const existingDraft = await prisma.documentDraft.findFirst({
       where: {
         matterId: canonicalMatterId,
         templateId: mat.templateId,
+        isStale: false,
         status: { in: ['Draft', 'Under Review'] },
+        ...(targetVersionNum !== undefined && Number.isFinite(targetVersionNum)
+          ? { settlementVersionNumber: targetVersionNum }
+          : {}),
       },
     });
 

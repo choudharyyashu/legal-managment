@@ -140,13 +140,13 @@ export function CriminalWorkspace() {
 
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
             <p className="text-[11px] font-semibold text-[#667085] uppercase">Active Charges / Counts</p>
-            <p className="text-xs font-bold text-[#101828] mt-0.5">{activeCase.counts.length} Charged Counts</p>
-            <p className="text-[11px] text-rose-700 font-medium mt-1">Lead: {activeCase.counts[0]?.degree || 'None'}</p>
+            <p className="text-xs font-bold text-[#101828] mt-0.5">{(activeCase.counts || activeCase.charges || []).length} Charged Counts</p>
+            <p className="text-[11px] text-rose-700 font-medium mt-1">Lead: {(activeCase.counts || activeCase.charges || [])[0]?.degree || 'None'}</p>
           </div>
 
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
             <p className="text-[11px] font-semibold text-[#667085] uppercase">Pending State Plea Offer</p>
-            <p className="text-xs font-bold text-amber-700 mt-0.5">Expires: {activeCase.pleaOffer.expirationDate}</p>
+            <p className="text-xs font-bold text-amber-700 mt-0.5">Expires: {activeCase.pleaOffer?.expirationDate || 'Not set'}</p>
             <p className="text-[11px] text-[#667085] font-medium mt-1">Action: Client Review Pending</p>
           </div>
         </div>
@@ -158,13 +158,13 @@ export function CriminalWorkspace() {
           onClick={() => setActiveTab('charges')}
           className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'charges' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
         >
-          Charges & Penalties Matrix ({activeCase.counts.length})
+          Charges &amp; Penalties Matrix ({(activeCase.counts || activeCase.charges || []).length})
         </button>
         <button
           onClick={() => setActiveTab('discovery')}
           className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'discovery' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
         >
-          Utah Rule 16 Discovery & Evidence ({activeCase.rule16Discovery.length})
+          Utah Rule 16 Discovery &amp; Evidence ({(activeCase.rule16Discovery || activeCase.discovery || []).length})
         </button>
         <button
           onClick={() => setActiveTab('plea')}
