@@ -1667,14 +1667,14 @@ export function MatterDetails() {
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => documentService.downloadDraft(d, 'docx').catch((e) => addToast(e?.message || 'DOCX download failed', 'error'))}
+                          onClick={() => documentService.downloadDraft(d.id, 'docx', d).catch((e) => addToast(e?.message || 'DOCX download failed', 'error'))}
                         >
                           DOCX
                         </Button>
                         <Button
                           size="sm"
                           variant="primary"
-                          onClick={() => documentService.downloadDraft(d, 'pdf').catch((e) => addToast(e?.message || 'PDF download failed', 'error'))}
+                          onClick={() => documentService.downloadDraft(d.id, 'pdf', d).catch((e) => addToast(e?.message || 'PDF download failed', 'error'))}
                         >
                           PDF
                         </Button>
