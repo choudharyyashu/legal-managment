@@ -41,7 +41,7 @@ export function resolveApprovedLienCents(lien: any): number {
   if (!lien) return 0;
   if (lien.status) {
     const s = String(lien.status).toUpperCase();
-    if (s === 'REJECTED' || s === 'DISPUTED' || s === 'VOID' || s === 'UNAPPROVED' || s === 'EXCLUDED') {
+    if (s === 'WAIVED' || s === 'REJECTED' || s === 'DISPUTED' || s === 'VOID' || s === 'UNAPPROVED' || s === 'EXCLUDED') {
       return 0;
     }
   }

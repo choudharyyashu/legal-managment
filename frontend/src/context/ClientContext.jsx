@@ -107,6 +107,7 @@ export function ClientProvider({ children }) {
         primaryContact: newClientData.primaryContact || null,
         assignedAttorneyId: newClientData.assignedAttorneyId || null,
         status: newClientData.status || 'Active',
+        portalAccessEnabled: Boolean(newClientData.portalAccessEnabled),
         notes: newClientData.notes || null,
       };
 

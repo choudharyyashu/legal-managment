@@ -14,11 +14,13 @@ import {
   CheckCircle,
   Clock
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../components/ui/Toast';
 import { useMatters } from '../../../../context/MatterContext';
 import { specialtyService } from '../../../../services/specialtyService';
 
 export function FamilyLawWorkspace() {
+  const navigate = useNavigate();
   const { addToast } = useToast();
   const { matters } = useMatters();
   const [dbCase, setDbCase] = useState(null);
@@ -59,9 +61,17 @@ export function FamilyLawWorkspace() {
         respondent: record?.respondentName || 'Respondent',
         petitionerGrossIncome: Number(record?.petitionerMonthlyIncome || 0),
         respondentGrossIncome: Number(record?.respondentMonthlyIncome || 0),
-        financialDeclarationStatus: record?.financialDeclarationStatus || 'Not recorded',
-        mediationStatus: record?.mediationStatus || 'Not scheduled',
+        custodyArrangement: record?.custodyArrangement || 'Not recorded',
         childrenCount: Number(record?.minorChildrenCount || 0),
+        monthlyChildSupport: Number(record?.childSupportAmount || 0),
+        monthlyAlimony: Number(record?.alimonyAmount || 0),
+        mandatoryDisclosuresStatus: record?.financialDeclarationStatus || 'Not recorded',
+        safetyOrders: {
+          hasProtectiveOrder: Boolean(record?.hasProtectiveOrder),
+          stipulationDetails: record?.safetyNotes || 'None recorded',
+        },
+        qdroStatus: dbOrders.length > 0 ? `${dbOrders.length} court order(s) recorded` : 'No QDRO / court orders recorded yet',
+        propertySchedule: [],
         maritalProperty: [],
         qdroAccounts: dbOrders,
       };
@@ -138,11 +148,11 @@ export function FamilyLawWorkspace() {
               ))}
             </select>
             <button
-              onClick={() => addToast('Exporting Utah URCP 26.1 Financial Declaration Packet...', 'info')}
+              onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-2 px-3 py-2 border border-[#D0D5DD] rounded-lg text-xs font-semibold text-[#344054] hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-4 h-4 text-[#A4432B]" />
-              Export Rule 26.1 Packet
+              Open Matter Documents
             </button>
           </div>
         </div>
@@ -214,11 +224,11 @@ export function FamilyLawWorkspace() {
               <p className="text-xs text-[#667085]">Categorize premarital/inherited separate property vs marital assets and calculate equalization offsets.</p>
             </div>
             <button
-              onClick={() => addToast('Added new asset to division schedule', 'info')}
+              onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors shrink-0"
             >
               <Plus className="w-4 h-4 text-[#A4432B]" />
-              Add Asset / Debt Item
+              Open Matter Record
             </button>
           </div>
 
@@ -272,11 +282,11 @@ export function FamilyLawWorkspace() {
               <p className="text-xs text-[#667085]">Based on statutory tables under Utah Code § 78B-12-205 with overnight allocation credit.</p>
             </div>
             <button
-              onClick={() => addToast('Utah Support Worksheet Form 1404 compiled and verified', 'success')}
+              onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors shrink-0"
             >
               <Download className="w-4 h-4 text-[#A4432B]" />
-              Generate Certified Worksheet
+              Open Matter for Worksheet Docs
             </button>
           </div>
 
@@ -371,10 +381,10 @@ export function FamilyLawWorkspace() {
                 <p className="text-xs text-[#667085]">{activeCase.qdroStatus}</p>
               </div>
               <button
-                onClick={() => addToast('Sent QDRO draft to Plan Administrator for preliminary pre-approval', 'success')}
+                onClick={() => navigate(`/matters/${activeCase.id}`)}
                 className="px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors"
               >
-                Submit for Plan Pre-Approval
+                Open Matter Orders &amp; Docs
               </button>
             </div>
           </div>

@@ -33,6 +33,7 @@ piRouter.patch('/matters/:matterId/liens/:lienId', requirePermission('matters:ed
 // Client Damages, Diagnostics & Wage Loss
 piRouter.get('/matters/:matterId/damages', requireAnyPermission(['matters:view', 'billing:overview_view']), PersonalInjuryController.getDamages);
 piRouter.post('/matters/:matterId/damages', requirePermission('matters:edit'), PersonalInjuryController.createDamage);
+piRouter.delete('/matters/:matterId/damages/:damageId', requirePermission('matters:edit'), PersonalInjuryController.deleteDamage);
 
 // Settlement Calculations & Disbursements
 piRouter.get('/matters/:matterId/settlements', requireAnyPermission(['matters:view', 'billing:overview_view', 'trust:view']), PersonalInjuryController.getSettlements);

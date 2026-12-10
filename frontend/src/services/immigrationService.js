@@ -30,4 +30,9 @@ export const immigrationService = {
     const res = await apiClient.post(`/immigration/matter/${matterId}/parties`, data);
     return res?.data;
   },
+
+  async updateParty(matterId, partyId, data) {
+    const res = await apiClient.patch(`/immigration/matter/${matterId}/parties/${partyId}`, data);
+    return res?.data;
+  },
 };

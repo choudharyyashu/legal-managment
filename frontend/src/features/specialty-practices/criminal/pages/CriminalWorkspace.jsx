@@ -14,11 +14,13 @@ import {
   Radio,
   FileCheck
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../components/ui/Toast';
 import { useMatters } from '../../../../context/MatterContext';
 import { specialtyService } from '../../../../services/specialtyService';
 
 export function CriminalWorkspace() {
+  const navigate = useNavigate();
   const { addToast } = useToast();
   const { matters } = useMatters();
   const [dbCase, setDbCase] = useState(null);
@@ -49,20 +51,39 @@ export function CriminalWorkspace() {
   const cases = React.useMemo(() => {
     return criminalMatters.map((m) => {
       const record = dbCase && dbCase.matterId === m.id ? dbCase : null;
+      const mappedCounts = (Array.isArray(dbCharges) ? dbCharges : []).map((ch, idx) => ({
+        countNo: ch.countNumber ?? idx + 1,
+        charge: ch.chargeTitle || 'Charge',
+        statute: ch.statuteCode || 'Utah Code Ann.',
+        degree: ch.severityClass || 'Pending Classification',
+        penalty: ch.disposition || 'See statutory range',
+        status: ch.plea || ch.disposition || 'Not Guilty',
+      }));
       return {
         id: m.id,
         caseNumber: record?.courtCaseNumber || m.matterNumber,
-        defendant: m.clientName || 'Defendant',
+        defendant: record?.defendantName || m.clientName || 'Defendant',
         court: m.courtName || 'District Court - Criminal Division',
         judge: m.judge || 'Not assigned',
         prosecutor: record?.prosecutorName || 'Not recorded',
         bailStatus: record?.bailStatus || 'Not recorded',
+        custodyStatus: record?.bailStatus || 'Not recorded',
+        releaseConditions: record?.releaseConditions || 'Standard pretrial conditions',
         speedyTrialDeadline: record?.speedyTrialDeadline
           ? String(record.speedyTrialDeadline).split('T')[0]
           : 'Not set',
-        charges: dbCharges,
+        counts: mappedCounts,
+        charges: mappedCounts,
+        rule16Discovery: [],
         discovery: [],
+        pleaOffer: {
+          expirationDate: record?.pleaDeadline ? String(record.pleaDeadline).split('T')[0] : 'Not set',
+          offerSummary: record?.pleaOfferSummary || 'No plea offer currently recorded in database.',
+          mitigationPrepared: record?.mitigationSummary || 'No mitigation summary recorded yet.',
+          clientPosition: record?.clientPosition || 'Pending client consultation',
+        },
         pleaMatrix: [],
+        expungementEligibility: record?.expungementNotes || 'Expungement eligibility depends on final case disposition under Utah Code § 77-40a.',
       };
     });
   }, [criminalMatters, dbCase, dbCharges]);
@@ -115,11 +136,11 @@ export function CriminalWorkspace() {
               ))}
             </select>
             <button
-              onClick={() => addToast('Exporting Utah Rule 16 Criminal Discovery Demand & Brady Motion...', 'info')}
+              onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-2 px-3 py-2 border border-[#D0D5DD] rounded-lg text-xs font-semibold text-[#344054] hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-4 h-4 text-[#A4432B]" />
-              Export Rule 16 Demand
+              Open Matter Documents
             </button>
           </div>
         </div>
@@ -189,11 +210,11 @@ export function CriminalWorkspace() {
               <p className="text-xs text-[#667085]">Statutory classification under Title 76 of the Utah Code Annotated.</p>
             </div>
             <button
-              onClick={() => addToast('Added count to criminal indictment matrix', 'info')}
+              onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors shrink-0"
             >
               <Plus className="w-4 h-4 text-[#A4432B]" />
-              Add Indictment Count
+              Open Matter Record
             </button>
           </div>
 
@@ -209,28 +230,36 @@ export function CriminalWorkspace() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F2F4F7]">
-                {activeCase.counts.map((c) => (
-                  <tr key={c.countNo} className="hover:bg-slate-50">
-                    <td className="py-3.5 px-4 font-mono font-bold text-[#101828]">Count {c.countNo}</td>
-                    <td className="py-3.5 px-4">
-                      <p className="font-bold text-[#101828]">{c.charge}</p>
-                      <p className="font-mono text-[11px] text-[#667085]">{c.statute}</p>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                        c.degree.includes('Felony') ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
-                      }`}>
-                        {c.degree}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono text-xs text-[#475467]">{c.penalty}</td>
-                    <td className="py-3.5 px-4">
-                      <span className="text-[11px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 font-medium">
-                        {c.status}
-                      </span>
+                {activeCase.counts.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-[#98A2B3]">
+                      No criminal charges logged for this matter yet.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  activeCase.counts.map((c) => (
+                    <tr key={c.countNo} className="hover:bg-slate-50">
+                      <td className="py-3.5 px-4 font-mono font-bold text-[#101828]">Count {c.countNo}</td>
+                      <td className="py-3.5 px-4">
+                        <p className="font-bold text-[#101828]">{c.charge}</p>
+                        <p className="font-mono text-[11px] text-[#667085]">{c.statute}</p>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                          String(c.degree || '').includes('Felony') ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
+                        }`}>
+                          {c.degree}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 font-mono text-xs text-[#475467]">{c.penalty}</td>
+                      <td className="py-3.5 px-4">
+                        <span className="text-[11px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 font-medium">
+                          {c.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -246,11 +275,11 @@ export function CriminalWorkspace() {
               <p className="text-xs text-[#667085]">Tracking Axon bodycam videos, police narratives, crime lab tests, and Brady exculpatory material.</p>
             </div>
             <button
-              onClick={() => addToast('Filed formal Motion to Compel Brady/Giglio Material with District Court', 'success')}
+              onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors shrink-0"
             >
               <Download className="w-4 h-4 text-[#A4432B]" />
-              File Motion to Compel
+              Draft Motion in Matter
             </button>
           </div>
 
@@ -266,31 +295,39 @@ export function CriminalWorkspace() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F2F4F7]">
-                {activeCase.rule16Discovery.map((item, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50">
-                    <td className="py-3.5 px-4 font-bold text-[#101828] flex items-center gap-2">
-                      {item.type.includes('Video') ? <Video className="w-4 h-4 text-[#A4432B]" /> : <FileText className="w-4 h-4 text-blue-600" />}
-                      <span>{item.item}</span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono text-[11px] text-[#475467]">{item.type}</td>
-                    <td className="py-3.5 px-4 font-mono text-[11px] text-[#667085]">{item.dateReceived}</td>
-                    <td className="py-3.5 px-4">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                        item.status.includes('Received') ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
-                      }`}>
-                        {item.status}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      <button
-                        onClick={() => addToast(`Opening secure evidence preview: ${item.item}`, 'info')}
-                        className="text-[11px] text-[#06244B] hover:text-[#A4432B] font-semibold underline cursor-pointer"
-                      >
-                        Inspect Vault Item
-                      </button>
+                {activeCase.rule16Discovery.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-[#98A2B3]">
+                      No Rule 16 discovery items logged yet. Manage exhibits and productions in Matter Documents.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  activeCase.rule16Discovery.map((item, idx) => (
+                    <tr key={idx} className="hover:bg-slate-50">
+                      <td className="py-3.5 px-4 font-bold text-[#101828] flex items-center gap-2">
+                        {String(item.type || '').includes('Video') ? <Video className="w-4 h-4 text-[#A4432B]" /> : <FileText className="w-4 h-4 text-blue-600" />}
+                        <span>{item.item}</span>
+                      </td>
+                      <td className="py-3.5 px-4 font-mono text-[11px] text-[#475467]">{item.type}</td>
+                      <td className="py-3.5 px-4 font-mono text-[11px] text-[#667085]">{item.dateReceived}</td>
+                      <td className="py-3.5 px-4">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                          String(item.status || '').includes('Received') ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
+                        }`}>
+                          {item.status}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <button
+                          onClick={() => navigate(`/matters/${activeCase.id}`)}
+                          className="text-[11px] text-[#06244B] hover:text-[#A4432B] font-semibold underline cursor-pointer"
+                        >
+                          Open Matter Vault
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -331,16 +368,16 @@ export function CriminalWorkspace() {
             </div>
             <div className="flex gap-2">
               <button
-                onClick={() => addToast('Formal counter-offer draft prepared', 'info')}
+                onClick={() => navigate(`/matters/${activeCase.id}`)}
                 className="px-3 py-2 border border-[#D0D5DD] rounded-lg text-xs font-semibold text-[#344054] hover:bg-slate-50"
               >
-                Draft Counter-Offer
+                Open Matter Documents
               </button>
               <button
-                onClick={() => addToast('Plea Affidavit Form (Rule 11) generated for signature', 'success')}
+                onClick={() => navigate(`/matters/${activeCase.id}`)}
                 className="px-4 py-2 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366]"
               >
-                Prepare Rule 11 Plea Affidavit
+                Draft Plea Docs in Matter
               </button>
             </div>
           </div>

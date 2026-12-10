@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const MATTER_STATUSES = [
+  'Intake',
   'Active',
   'In Discovery',
   'Trial Prep',

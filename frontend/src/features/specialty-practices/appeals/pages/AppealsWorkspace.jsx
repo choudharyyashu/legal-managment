@@ -13,11 +13,13 @@ import {
   Send,
   Building2
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../components/ui/Toast';
 import { useMatters } from '../../../../context/MatterContext';
 import { specialtyService } from '../../../../services/specialtyService';
 
 export function AppealsWorkspace() {
+  const navigate = useNavigate();
   const { addToast } = useToast();
   const { matters } = useMatters();
   const [dbCase, setDbCase] = useState(null);
@@ -52,8 +54,17 @@ export function AppealsWorkspace() {
         lowerCourtNumber: record?.trialCaseNumber || 'Not recorded',
         appellant: m.clientName || 'Appellant',
         appellee: 'Appellee',
+        partyRole: record?.partyRole || 'Appellant Representation',
+        appealType: record?.appealType || 'Direct Appeal',
+        jurisdictionalNoticeDate: record?.noticeFiledDate ? String(record.noticeFiledDate).split('T')[0] : 'Not recorded',
+        standardOfReview: record?.standardOfReview || 'De Novo / Abuse of Discretion',
+        mandateStatus: record?.mandateStatus || record?.status || 'Briefing / Pending',
         briefingSchedule: Array.isArray(record?.briefingSchedule) ? record.briefingSchedule : [],
         recordOnAppealStatus: record?.recordStatus || 'Not yet recorded in database',
+        recordCompleteness: {
+          transcriptsDelivered: record?.transcriptStatus || 'Not recorded in database.',
+          recordMasterStatus: record?.recordStatus || 'Pending court certification.',
+        },
         issuesPresented: Array.isArray(record?.issuesPresented) ? record.issuesPresented : [],
       };
     });
@@ -107,11 +118,11 @@ export function AppealsWorkspace() {
               ))}
             </select>
             <button
-              onClick={() => addToast('Exporting Utah R. App. P. 24 Compliance Certificate...', 'info')}
+              onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-2 px-3 py-2 border border-[#D0D5DD] rounded-lg text-xs font-semibold text-[#344054] hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-4 h-4 text-[#A4432B]" />
-              Export Brief Certificate
+              Open Matter Documents
             </button>
           </div>
         </div>
@@ -175,11 +186,11 @@ export function AppealsWorkspace() {
               <p className="text-xs text-[#667085]">Mandatory word count limits: 14,000 words for Principal Briefs; 7,000 words for Reply Briefs.</p>
             </div>
             <button
-              onClick={() => addToast('Brief word count certificate verified against Word Document', 'success')}
+              onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors shrink-0"
             >
               <FileCheck className="w-4 h-4 text-[#A4432B]" />
-              Verify Word Count Limits
+              Manage Briefs in Matter
             </button>
           </div>
 
@@ -195,28 +206,36 @@ export function AppealsWorkspace() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F2F4F7]">
-                {activeCase.briefingSchedule.map((b, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50">
-                    <td className="py-3.5 px-4 font-bold text-[#101828]">{b.phase}</td>
-                    <td className="py-3.5 px-4 font-mono text-xs text-[#475467]">{b.wordLimit}</td>
-                    <td className="py-3.5 px-4 font-mono text-xs text-[#667085]">{b.dueDate}</td>
-                    <td className="py-3.5 px-4">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                        b.status.includes('Filed') ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-blue-50 text-blue-700 border border-blue-200'
-                      }`}>
-                        {b.status}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      <button
-                        onClick={() => addToast(`Opening PDF viewer for ${b.phase}`, 'info')}
-                        className="text-[11px] text-[#06244B] hover:text-[#A4432B] font-semibold underline cursor-pointer"
-                      >
-                        Inspect Brief
-                      </button>
+                {activeCase.briefingSchedule.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-[#98A2B3]">
+                      No appellate briefing deadlines recorded for this matter yet.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  activeCase.briefingSchedule.map((b, idx) => (
+                    <tr key={idx} className="hover:bg-slate-50">
+                      <td className="py-3.5 px-4 font-bold text-[#101828]">{b.phase}</td>
+                      <td className="py-3.5 px-4 font-mono text-xs text-[#475467]">{b.wordLimit}</td>
+                      <td className="py-3.5 px-4 font-mono text-xs text-[#667085]">{b.dueDate}</td>
+                      <td className="py-3.5 px-4">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                          String(b.status || '').includes('Filed') ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-blue-50 text-blue-700 border border-blue-200'
+                        }`}>
+                          {b.status || 'Scheduled'}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <button
+                          onClick={() => navigate(`/matters/${activeCase.id}`)}
+                          className="text-[11px] text-[#06244B] hover:text-[#A4432B] font-semibold underline cursor-pointer"
+                        >
+                          Open Matter
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

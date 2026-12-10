@@ -14,11 +14,13 @@ import {
   ShieldCheck,
   Building
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../components/ui/Toast';
 import { useMatters } from '../../../../context/MatterContext';
 import { specialtyService } from '../../../../services/specialtyService';
 
 export function EvictionsWorkspace() {
+  const navigate = useNavigate();
   const { addToast } = useToast();
   const { matters } = useMatters();
   const [dbCase, setDbCase] = useState(null);
@@ -44,18 +46,36 @@ export function EvictionsWorkspace() {
   const cases = React.useMemo(() => {
     return evictionMatters.map((m) => {
       const record = dbCase && dbCase.matterId === m.id ? dbCase : null;
+      const delinquentRent = Number(record?.delinquentRent || 0);
+      const lateFeesOwed = Number(record?.lateFeesOwed || 0);
       return {
         id: m.id,
         caseNumber: m.matterNumber,
         propertyAddress: record?.propertyAddress || m.title,
         court: m.courtName || 'District Court',
         representationRole: 'Landlord Representation',
+        leaseType: record?.leaseType || 'Residential Lease',
+        securityDeposit: Number(record?.securityDeposit || 0),
         tenantNames: record?.tenantName || 'Not recorded',
-        delinquentRent: Number(record?.delinquentRent || 0),
-        lateFeesOwed: Number(record?.lateFeesOwed || 0),
+        delinquentRent,
+        lateFeesOwed,
+        totalClaimAmount: delinquentRent + lateFeesOwed,
         threeDayNoticeDate: record?.noticeServedDate ? String(record.noticeServedDate).split('T')[0] : 'Not served',
         threeDayExpiryDate: record?.noticeExpiryDate ? String(record.noticeExpiryDate).split('T')[0] : 'N/A',
         noticeServiceType: record?.noticeType || 'Pending Service',
+        statutoryNotice: {
+          type: record?.noticeType || 'Pending Service',
+          serviceMethod: record?.serviceMethod || 'Not served',
+          cureDeadline: record?.noticeExpiryDate ? String(record.noticeExpiryDate).split('T')[0] : 'N/A',
+          cureStatus: record?.noticeServedDate ? `Served ${String(record.noticeServedDate).split('T')[0]}` : 'Pending Service',
+        },
+        courtAction: {
+          occupancyHearingDate: m.nextCourtDate ? String(m.nextCourtDate).split('T')[0] : 'Not scheduled',
+          occupancyOutcome: record?.status || 'Pending',
+        },
+        sheriffEnforcement: {
+          propertyStorageStatus: record?.storageNotes || 'No sheriff restitution or personal property storage record logged yet.',
+        },
         trebleDamagesCalculator: {
           unlawfulDetainerDays: Number(record?.unlawfulDetainerDays || 0),
           dailyRentRate: Number(record?.dailyRentRate || 0),
@@ -129,11 +149,11 @@ export function EvictionsWorkspace() {
               ))}
             </select>
             <button
-              onClick={() => addToast('Exporting Utah Statutory 3-Day Notice & Proof of Service...', 'info')}
+              onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-2 px-3 py-2 border border-[#D0D5DD] rounded-lg text-xs font-semibold text-[#344054] hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-4 h-4 text-[#A4432B]" />
-              Export 3-Day Notice
+              Open Matter Documents
             </button>
           </div>
         </div>
@@ -241,11 +261,11 @@ export function EvictionsWorkspace() {
               <p className="text-xs text-[#667085]">Utah law mandates treble (3x) rent damages for every day the tenant remains in unlawful possession after notice expiration.</p>
             </div>
             <button
-              onClick={() => addToast('Treble damages calculation verified and prepared for judgment entry', 'success')}
+              onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors shrink-0"
             >
               <Download className="w-4 h-4 text-[#A4432B]" />
-              Generate Judgment Worksheet
+              Open Matter for Judgment Docs
             </button>
           </div>
 

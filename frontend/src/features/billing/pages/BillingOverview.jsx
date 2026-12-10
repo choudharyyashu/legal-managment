@@ -324,19 +324,21 @@ export function BillingOverview() {
           <ArrowUpRight className="w-4 h-4 text-[#667085]" />
         </div>
 
-        <div
-          onClick={() => navigate('/billing/cosmolex')}
-          className="p-4 bg-white rounded border border-[#D9D6CF] hover:border-[#A4432B] transition-colors cursor-pointer flex items-center justify-between"
-        >
-          <div className="flex items-center gap-3">
-            <Database className="w-5 h-5 text-[#A4432B]" />
-            <div>
-              <p className="font-serif font-bold text-sm text-[#06244B]">CosmoLex Export</p>
-              <p className="text-xs text-[#667085]">Sync approved billing entries</p>
+        {canViewCosmoLex && (
+          <div
+            onClick={() => navigate('/billing/cosmolex')}
+            className="p-4 bg-white rounded border border-[#D9D6CF] hover:border-[#A4432B] transition-colors cursor-pointer flex items-center justify-between"
+          >
+            <div className="flex items-center gap-3">
+              <Database className="w-5 h-5 text-[#A4432B]" />
+              <div>
+                <p className="font-serif font-bold text-sm text-[#06244B]">CosmoLex Export</p>
+                <p className="text-xs text-[#667085]">Sync approved billing entries</p>
+              </div>
             </div>
+            <ArrowUpRight className="w-4 h-4 text-[#667085]" />
           </div>
-          <ArrowUpRight className="w-4 h-4 text-[#667085]" />
-        </div>
+        )}
       </div>
     </div>
   );

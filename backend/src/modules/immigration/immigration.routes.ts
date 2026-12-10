@@ -20,3 +20,4 @@ immigrationRouter.post('/matter/:matterId/receipts', requirePermission('matters:
 
 immigrationRouter.get('/matter/:matterId/parties', requirePermission('matters:view'), ImmigrationController.getParties);
 immigrationRouter.post('/matter/:matterId/parties', requirePermission('matters:edit'), ImmigrationController.createParty);
+immigrationRouter.patch('/matter/:matterId/parties/:partyId', requirePermission('matters:edit'), ImmigrationController.updateParty);

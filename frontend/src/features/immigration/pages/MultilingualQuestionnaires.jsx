@@ -6,6 +6,29 @@ import { Input } from '../../../components/ui/Input';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
 import { BILINGUAL_QUESTIONNAIRE_SECTIONS } from '../../../data/mockQuestionnaires';
+import { immigrationService } from '../../../services/immigrationService';
+
+const BIODATA_MARKER = '[BIODATA_VAULT_JSON]';
+
+function parseBioDataNotes(notesText) {
+  if (!notesText || typeof notesText !== 'string') return {};
+  const idx = notesText.indexOf(BIODATA_MARKER);
+  if (idx === -1) return {};
+  try {
+    return JSON.parse(notesText.slice(idx + BIODATA_MARKER.length).trim()) || {};
+  } catch {
+    return {};
+  }
+}
+
+function serializeBioDataNotes(existingNotes, bioFields) {
+  const base =
+    typeof existingNotes === 'string' && existingNotes.includes(BIODATA_MARKER)
+      ? existingNotes.slice(0, existingNotes.indexOf(BIODATA_MARKER)).trim()
+      : (existingNotes || '').trim();
+  const payload = JSON.stringify(bioFields);
+  return base ? `${base}\n\n${BIODATA_MARKER}${payload}` : `${BIODATA_MARKER}${payload}`;
+}
 
 const emptyFormData = {
   fullName: '',
@@ -31,23 +54,49 @@ export function MultilingualQuestionnaires() {
     m.practiceAreaId === 'pa-imm' ||
     m.area === 'Immigration' ||
     m.practiceArea === 'Immigration' ||
+    m.practiceAreaName?.toLowerCase().includes('immigration') ||
     (m.matterNumber && m.matterNumber.includes('IMM'))
   );
 
   const [selectedMatterId, setSelectedMatterId] = useState('');
   const [language, setLanguage] = useState('en'); // 'en' | 'es'
   const [formData, setFormData] = useState(emptyFormData);
+  const [loadedNotes, setLoadedNotes] = useState('');
+  const [saving, setSaving] = useState(false);
   const [syncHistory, setSyncHistory] = useState(null);
   const { addToast } = useToast();
+
+  const loadMatterCase = async (matter) => {
+    if (!matter?.id) return;
+    try {
+      const immCase = await immigrationService.getImmigrationCase(matter.id);
+      const extra = parseBioDataNotes(immCase?.notes);
+      setLoadedNotes(immCase?.notes || '');
+      setFormData({
+        ...emptyFormData,
+        ...extra,
+        fullName: immCase?.beneficiaryName || extra.fullName || matter.clientName || matter.client?.name || '',
+        dob: immCase?.beneficiaryDob ? String(immCase.beneficiaryDob).split('T')[0] : (extra.dob || ''),
+        countryOfBirth: immCase?.countryOfBirth || extra.countryOfBirth || '',
+        countryOfCitizenship: immCase?.countryOfCitizenship || extra.countryOfCitizenship || '',
+        alienNumber: immCase?.alienRegistrationNum || extra.alienNumber || '',
+        classOfAdmission: immCase?.classOfAdmission || extra.classOfAdmission || '',
+        i94Number: immCase?.i94Number || extra.i94Number || '',
+      });
+    } catch {
+      setLoadedNotes('');
+      setFormData({
+        ...emptyFormData,
+        fullName: matter.clientName || matter.client?.name || '',
+      });
+    }
+  };
 
   useEffect(() => {
     if (immigrationMatters.length > 0 && !selectedMatterId) {
       const first = immigrationMatters[0];
       setSelectedMatterId(first.id);
-      setFormData(prev => ({
-        ...prev,
-        fullName: first.clientName || first.client?.name || '',
-      }));
+      loadMatterCase(first);
     }
   }, [immigrationMatters, selectedMatterId]);
 
@@ -55,11 +104,9 @@ export function MultilingualQuestionnaires() {
     setSelectedMatterId(matterId);
     const selected = immigrationMatters.find(m => m.id === matterId);
     if (selected) {
-      setFormData(prev => ({
-        ...emptyFormData,
-        fullName: selected.clientName || selected.client?.name || '',
-      }));
+      loadMatterCase(selected);
     } else {
+      setLoadedNotes('');
       setFormData(emptyFormData);
     }
     setSyncHistory(null);
@@ -69,23 +116,58 @@ export function MultilingualQuestionnaires() {
     setFormData(prev => ({ ...prev, [fieldId]: val }));
   };
 
-  const handleSaveToBioDataVault = (e) => {
+  const handleSaveToBioDataVault = async (e) => {
     e.preventDefault();
-    setSyncHistory({
-      syncedAt: new Date().toLocaleTimeString(),
-      targetPetitions: [
-        { form: 'Form I-130', status: 'Identity, Address & Marital History Populated ✓' },
-        { form: 'Form I-485', status: 'Part 1 Demographics, 5-Year Residence & I-94 Populated ✓' },
-        { form: 'Form I-765', status: 'Part 2 Eligibility & Mailing Address Populated ✓' },
-        { form: 'Form G-28', status: 'Client Attorney Authorization Records Synced ✓' }
-      ]
-    });
-    addToast(
-      language === 'en'
-        ? 'Bio-Data successfully verified & synchronized to Central Client Vault across 4 forms!'
-        : '¡Datos biográficos verificados y sincronizados con éxito en 4 formularios!',
-      'success'
-    );
+    if (!selectedMatterId) {
+      addToast('Please select an Immigration matter before saving bio-data.', 'error');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const updatedNotes = serializeBioDataNotes(loadedNotes, {
+        otherNames: formData.otherNames,
+        currentAddress: formData.currentAddress,
+        currentDates: formData.currentDates,
+        priorAddress1: formData.priorAddress1,
+        priorDates1: formData.priorDates1,
+        dateOfLastArrival: formData.dateOfLastArrival,
+        placeOfEntry: formData.placeOfEntry,
+        passportNumber: formData.passportNumber,
+      });
+
+      await immigrationService.saveImmigrationCase(selectedMatterId, {
+        beneficiaryName: formData.fullName?.trim() || undefined,
+        beneficiaryDob: formData.dob || undefined,
+        countryOfBirth: formData.countryOfBirth?.trim() || undefined,
+        countryOfCitizenship: formData.countryOfCitizenship?.trim() || undefined,
+        alienRegistrationNum: formData.alienNumber?.trim() || undefined,
+        classOfAdmission: formData.classOfAdmission?.trim() || undefined,
+        i94Number: formData.i94Number?.trim() || undefined,
+        notes: updatedNotes,
+      });
+      setLoadedNotes(updatedNotes);
+
+      setSyncHistory({
+        syncedAt: new Date().toLocaleTimeString(),
+        targetPetitions: [
+          { form: 'Form I-130', status: 'Saved to Immigration Case Record ✓' },
+          { form: 'Form I-485', status: 'Demographics, Residence & I-94 Persisted ✓' },
+          { form: 'Form I-765', status: 'Eligibility & Mailing Address Persisted ✓' },
+          { form: 'Form G-28', status: 'Client Identity Linked to Case ✓' }
+        ]
+      });
+      addToast(
+        language === 'en'
+          ? 'Bio-Data saved to database and linked to Immigration Case record.'
+          : '¡Datos biográficos guardados en la base de datos con éxito!',
+        'success'
+      );
+    } catch (err) {
+      addToast(err?.message || 'Failed to save questionnaire data to database.', 'error');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -222,8 +304,10 @@ export function MultilingualQuestionnaires() {
         )}
 
         <div className="flex justify-end gap-3 pt-2">
-          <Button type="submit" variant="primary" size="md" icon={Save}>
-            {language === 'en'
+          <Button type="submit" variant="primary" size="md" icon={Save} disabled={saving || !selectedMatterId}>
+            {saving
+              ? (language === 'en' ? 'Saving...' : 'Guardando...')
+              : language === 'en'
               ? 'Save & Propagate to Bio-Data Vault'
               : 'Guardar y Propagar a la Bóveda de Datos'}
           </Button>

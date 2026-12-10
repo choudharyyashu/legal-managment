@@ -166,14 +166,19 @@ export function ClientDamages() {
     setIsModalOpen(true);
   };
 
-  const handleDeleteDamage = (id) => {
-    setDamagesList((prev) => {
-      return prev.filter((d) => d.id !== id);
-    });
-    if (expandedRecord?.id === id) {
-      setExpandedRecord(null);
+  const handleDeleteDamage = async (id) => {
+    try {
+      if (activeCaseId) {
+        await piService.deleteDamage(activeCaseId, id);
+      }
+      setDamagesList((prev) => prev.filter((d) => d.id !== id));
+      if (expandedRecord?.id === id) {
+        setExpandedRecord(null);
+      }
+      addToast('Damages & injury record deleted from database.', 'info');
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || 'Failed to delete damages record.', 'error');
     }
-    addToast('Damages & injury record deleted.', 'info');
   };
 
   return (

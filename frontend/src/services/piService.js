@@ -89,6 +89,11 @@ export const piService = {
     return res?.data;
   },
 
+  async deleteDamage(matterId, damageId) {
+    const res = await apiClient.delete(`/pi/matters/${matterId}/damages/${damageId}`);
+    return res?.data;
+  },
+
   async getSettlements(matterId) {
     const res = await apiClient.get(`/pi/matters/${matterId}/settlements`);
     return res?.data;

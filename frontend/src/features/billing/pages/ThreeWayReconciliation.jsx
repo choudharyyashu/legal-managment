@@ -219,11 +219,19 @@ export function ThreeWayReconciliation() {
   const isReconciled = totalVariance === 0 && variance1 !== null && variance2 !== null;
 
   const handleRunReconcile = async () => {
+    if (
+      bankStatementBalance === null ||
+      bankStatementBalance === '' ||
+      Number.isNaN(Number(bankStatementBalance))
+    ) {
+      addToast('Enter the verified Bank Statement Ending Balance before running three-way reconciliation.', 'warning');
+      return;
+    }
     setIsReconciling(true);
     try {
       const result = await reconciliationService.submit({
         reconciliationMonth: selectedMonth,
-        bankStatementBalance: bankStatementBalance ?? 0,
+        bankStatementBalance: Number(bankStatementBalance),
         depositsInTransit: effectiveDepositsInTransit ?? 0,
         outstandingChecks: effectiveOutstandingChecks ?? 0,
       });

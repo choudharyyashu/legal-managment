@@ -17,41 +17,64 @@ import {
   Search,
   Scale
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../components/ui/Toast';
 import { useMatters } from '../../../../context/MatterContext';
 import { probateService } from '../../../../services/probateService';
 
 export function ProbateWorkspace() {
+  const navigate = useNavigate();
   const { addToast } = useToast();
   const { matters } = useMatters();
+  const [backendAssets, setBackendAssets] = useState([]);
+  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const [activeTab, setActiveTab] = useState('inventory'); // inventory, claims, beneficiaries, accounting
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showAddAssetModal, setShowAddAssetModal] = useState(false);
+  const [newAsset, setNewAsset] = useState({ category: 'Real Property', description: '', appraisedValue: '', probateType: 'Probate Asset' });
+
+  const probateMatters = React.useMemo(
+    () => (matters || []).filter((m) => m.practiceAreaName?.toLowerCase().includes('probate') || m.practiceAreaName?.toLowerCase().includes('estate')),
+    [matters]
+  );
+
   const cases = React.useMemo(() => {
-    return (matters || [])
-      .filter((m) => m.practiceAreaName?.toLowerCase().includes('probate') || m.practiceAreaName?.toLowerCase().includes('estate'))
-      .map((m) => ({
+    return probateMatters.map((m) => {
+      const assetsForMatter = (m.id === (selectedCaseId || probateMatters[0]?.id)) ? backendAssets : [];
+      const mappedInventory = assetsForMatter.map((a) => ({
+        id: a.id,
+        category: a.assetType || 'Asset',
+        description: a.description || 'Estate Asset',
+        probateType: a.probateType || 'Probate Asset',
+        appraisedValue: Number(a.estimatedValue || 0),
+        status: a.status || 'Inventoried',
+      }));
+      const inventorySum = mappedInventory.reduce((s, a) => s + a.appraisedValue, 0);
+      const probateAssetsValue = inventorySum > 0 ? inventorySum : (Number(m.budget) || 0);
+      return {
         id: m.id,
         caseNumber: m.matterNumber,
         decedent: m.title,
         estateType: 'Informal Probate',
+        court: m.courtName || 'Third District Court',
         judge: m.judge || 'Third District Probate Division',
         personalRepresentative: m.clientName || 'Personal Representative',
         lettersStatus: 'Letters Testamentary Pending',
         barDate: '90 Days Post-Notice',
         barDateStatus: 'Notice Period Active',
-        probateAssetsValue: Number(m.budget) || 0,
+        probateAssetsValue,
         nonProbateAssetsValue: 0,
-        totalInventoryValue: Number(m.budget) || 0,
-        inventory: [],
+        totalInventoryValue: probateAssetsValue,
+        estateAccountBalance: probateAssetsValue,
+        fiduciaryBond: 'As ordered by Court',
+        inventory: mappedInventory,
+        creditorClaims: [],
         claims: [],
         beneficiaries: [],
         accounting: [],
-      }));
-  }, [matters]);
-  const [selectedCaseId, setSelectedCaseId] = useState(() => cases[0]?.id || '');
-  const [activeTab, setActiveTab] = useState('inventory'); // inventory, claims, beneficiaries, accounting
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showAddAssetModal, setShowAddAssetModal] = useState(false);
-  const [newAsset, setNewAsset] = useState({ category: 'Real Property', description: '', appraisedValue: '', probateType: 'Probate Asset' });
-  const [backendAssets, setBackendAssets] = useState([]);
+      };
+    });
+  }, [probateMatters, backendAssets, selectedCaseId]);
 
   const activeCase = cases.find(c => c.id === selectedCaseId) || cases[0] || null;
 
@@ -142,11 +165,11 @@ export function ProbateWorkspace() {
               ))}
             </select>
             <button
-              onClick={() => addToast('Exporting Utah Supervised Estate Inventory (Form 1402)...', 'info')}
+              onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-2 px-3 py-2 border border-[#D0D5DD] rounded-lg text-xs font-semibold text-[#344054] hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-4 h-4 text-[#A4432B]" />
-              Export Court Inventory
+              Open Matter Documents
             </button>
           </div>
         </div>
@@ -274,11 +297,11 @@ export function ProbateWorkspace() {
               <p className="text-xs text-[#667085]">Claims barred unless presented within 90 days from notice to creditors publication.</p>
             </div>
             <button
-              onClick={() => addToast('New creditor claim logged', 'info')}
+              onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors shrink-0"
             >
               <Plus className="w-4 h-4 text-[#A4432B]" />
-              Log Creditor Claim
+              Manage Claims in Matter
             </button>
           </div>
 
@@ -343,11 +366,11 @@ export function ProbateWorkspace() {
               <p className="text-xs text-[#667085]">Track residuary shares, specific bequests, and receipt/release execution status.</p>
             </div>
             <button
-              onClick={() => addToast('Prepared receipt & release waiver packages', 'info')}
+              onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors"
             >
               <Download className="w-4 h-4 text-[#A4432B]" />
-              Generate Receipts & Releases
+              Open Matter Documents
             </button>
           </div>
 
@@ -391,7 +414,7 @@ export function ProbateWorkspace() {
             </div>
             <div className="p-4 bg-[#F8F9FC] border border-[#EAECF0] rounded-xl">
               <span className="text-xs text-[#667085]">Disbursements & Allowed Claims</span>
-              <p className="text-xl font-bold font-mono text-rose-700 mt-1">-$27,180.72</p>
+              <p className="text-xl font-bold font-mono text-rose-700 mt-1">$0.00</p>
             </div>
             <div className="p-4 bg-[#F8F9FC] border border-[#EAECF0] rounded-xl">
               <span className="text-xs text-[#667085]">Net Balance for Distribution</span>
@@ -405,7 +428,9 @@ export function ProbateWorkspace() {
               <p className="text-xs text-[#667085]">Standard reasonable fee under Utah Code § 75-3-718 (Calculated at 2.5% of gross probate receipts)</p>
             </div>
             <div className="text-right">
-              <p className="text-base font-bold font-mono text-[#06244B]">$31,250.00</p>
+              <p className="text-base font-bold font-mono text-[#06244B]">
+                ${(activeCase.probateAssetsValue * 0.025).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </p>
               <span className="text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">Subject to Court Approval</span>
             </div>
           </div>

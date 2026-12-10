@@ -1287,6 +1287,29 @@ export class PersonalInjuryService {
     return record;
   }
 
+  static async deleteDamage(matterId: string, damageId: string, currentUser: AuthenticatedUser) {
+    const matter = await MatterService.getMatterByIdOrNumber(matterId, currentUser);
+    const existing = await prisma.pIDamagesRecord.findFirst({
+      where: { id: damageId, matterId: matter.id },
+    });
+    if (!existing) {
+      throw AppError.notFound(`Damages record '${damageId}' not found on this matter.`, 'DAMAGES_NOT_FOUND');
+    }
+
+    await prisma.pIDamagesRecord.delete({ where: { id: existing.id } });
+
+    await createAuditLog({
+      userId: currentUser.id,
+      userRole: currentUser.role,
+      action: 'DAMAGES_RECORD_DELETED',
+      resourceType: 'PI_DAMAGES',
+      resourceId: existing.id,
+      details: { matterId: matter.id, location: existing.anatomicalLocation },
+    });
+
+    return { deleted: true, id: existing.id };
+  }
+
   // ---------------------------------------------------------------------------
   // SETTLEMENT CALCULATOR & DISBURSEMENTS
   // ---------------------------------------------------------------------------
@@ -1300,6 +1323,13 @@ export class PersonalInjuryService {
   }
 
   private static resolveLienApprovedPayoff(lien: any): number {
+    if (!lien) return 0;
+    if (lien.status) {
+      const s = String(lien.status).toUpperCase();
+      if (['WAIVED', 'REJECTED', 'DISPUTED', 'VOID', 'UNAPPROVED', 'EXCLUDED'].includes(s)) {
+        return 0;
+      }
+    }
     const raw =
       Number(lien.negotiatedAmount || 0) > 0
         ? lien.negotiatedAmount

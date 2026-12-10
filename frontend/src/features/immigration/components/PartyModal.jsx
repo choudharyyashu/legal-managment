@@ -4,10 +4,14 @@ import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { useToast } from '../../../components/ui/Toast';
+import { immigrationService } from '../../../services/immigrationService';
 
-export function PartyModal({ isOpen, onClose, party = null, onSaveParty }) {
+export function PartyModal({ isOpen, onClose, party = null, matters = [], onSaveParty }) {
   const isEditing = Boolean(party);
   const { addToast } = useToast();
+
+  const [matterId, setMatterId] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const [name, setName] = useState('');
   const [role, setRole] = useState('Beneficiary');
@@ -22,17 +26,19 @@ export function PartyModal({ isOpen, onClose, party = null, onSaveParty }) {
 
   useEffect(() => {
     if (party) {
+      setMatterId(party.matterId || matters[0]?.id || '');
       setName(party.name || '');
-      setRole(party.role || 'Beneficiary');
+      setRole(party.role || party.relationshipRole || 'Beneficiary');
       setSubType(party.subType || '');
       setAlienNumber(party.alienNumber || '');
-      setCitizenshipStatus(party.citizenshipStatus || '');
+      setCitizenshipStatus(party.citizenshipStatus || party.citizenship || '');
       setEmail(party.email || '');
       setPhone(party.phone || '');
       setAddress(party.address || '');
       setAnnualIncome(party.annualIncome || party.currentAnnualIncome || 0);
       setNotes(party.notes || '');
     } else {
+      setMatterId(matters[0]?.id || '');
       setName('');
       setRole('Beneficiary');
       setSubType('Foreign National Applicant');
@@ -44,33 +50,57 @@ export function PartyModal({ isOpen, onClose, party = null, onSaveParty }) {
       setAnnualIncome(0);
       setNotes('');
     }
-  }, [party, isOpen]);
+  }, [party, isOpen, matters]);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!name.trim()) {
       addToast('Please enter party name.', 'error');
       return;
     }
+    const targetMatterId = matterId || party?.matterId || matters[0]?.id;
+    if (!targetMatterId) {
+      addToast('Create or select an Immigration matter before saving a party to the database.', 'error');
+      return;
+    }
 
-    const payload = {
-      id: party?.id || `PRT-${Date.now()}`,
-      name,
-      role,
-      subType,
-      alienNumber: alienNumber || (role === 'Petitioner' ? 'None (U.S. Citizen)' : 'Pending'),
-      citizenshipStatus,
-      email,
-      phone,
-      address,
-      annualIncome: Number(annualIncome),
-      currentAnnualIncome: Number(annualIncome),
-      notes,
-    };
+    setSaving(true);
+    try {
+      const apiPayload = {
+        name: name.trim(),
+        relationshipRole: role,
+        citizenship: citizenshipStatus.trim() || null,
+        email: email.trim() || null,
+        phone: phone.trim() || null,
+        address: address.trim() || null,
+      };
+      const persisted = isEditing && party?.id
+        ? await immigrationService.updateParty(targetMatterId, party.id, apiPayload)
+        : await immigrationService.createParty(targetMatterId, apiPayload);
 
-    if (onSaveParty) onSaveParty(payload);
-    addToast(isEditing ? `Updated profile for ${name}.` : `Party ${name} added to directory.`, 'success');
-    onClose();
+      const uiRecord = {
+        ...persisted,
+        matterId: targetMatterId,
+        role: persisted?.relationshipRole || role,
+        subType: subType || persisted?.relationshipRole || role,
+        alienNumber: alienNumber || (role === 'Petitioner' ? 'None (U.S. Citizen)' : 'Pending'),
+        citizenshipStatus: persisted?.citizenship || citizenshipStatus,
+        annualIncome: Number(annualIncome) || 0,
+        currentAnnualIncome: Number(annualIncome) || 0,
+        notes,
+      };
+
+      if (onSaveParty) onSaveParty(uiRecord);
+      addToast(
+        isEditing ? `Updated profile for ${name} in database.` : `Party ${name} saved to database.`,
+        'success'
+      );
+      onClose();
+    } catch (err) {
+      addToast(err?.message || 'Failed to save immigration party to database.', 'error');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -82,6 +112,25 @@ export function PartyModal({ isOpen, onClose, party = null, onSaveParty }) {
       maxWidth="max-w-xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+        {matters.length > 0 && (
+          <div>
+            <label className="block text-xs font-semibold text-[#202A35] uppercase mb-1">
+              Immigration Matter *
+            </label>
+            <select
+              value={matterId}
+              onChange={(e) => setMatterId(e.target.value)}
+              disabled={isEditing}
+              className="w-full text-xs p-2.5 rounded border border-[#D9D6CF] bg-white font-medium disabled:bg-slate-100"
+            >
+              {matters.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.matterNumber} — {m.title}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-semibold text-[#202A35] uppercase mb-1">
@@ -195,8 +244,8 @@ export function PartyModal({ isOpen, onClose, party = null, onSaveParty }) {
           <Button size="sm" variant="outline" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button size="sm" variant="primary" type="submit">
-            {isEditing ? 'Save Changes' : 'Create Party Profile'}
+          <Button size="sm" variant="primary" type="submit" disabled={saving}>
+            {saving ? 'Saving...' : isEditing ? 'Save Changes' : 'Create Party Profile'}
           </Button>
         </div>
       </form>

@@ -438,25 +438,25 @@ export function BankruptcyCaseDrawer({
                 <div className="p-3 bg-slate-50 rounded border border-[#D9D6CF]">
                   <span className="text-[10px] text-[#667085] uppercase font-bold block">Schedule A/B Assets:</span>
                   <span className="text-base font-bold text-[#06244B] mt-1 block">
-                    ${schedules.scheduleAB.reduce((sum, item) => sum + item.value, 0).toLocaleString()}
+                    ${(schedules?.scheduleAB || []).reduce((sum, item) => sum + (Number(item?.value) || 0), 0).toLocaleString()}
                   </span>
                 </div>
                 <div className="p-3 bg-slate-50 rounded border border-[#D9D6CF]">
                   <span className="text-[10px] text-[#667085] uppercase font-bold block">Schedule D Secured:</span>
                   <span className="text-base font-bold text-red-700 mt-1 block">
-                    ${schedules.scheduleD.reduce((sum, item) => sum + item.claimAmount, 0).toLocaleString()}
+                    ${(schedules?.scheduleD || []).reduce((sum, item) => sum + (Number(item?.claimAmount) || 0), 0).toLocaleString()}
                   </span>
                 </div>
                 <div className="p-3 bg-slate-50 rounded border border-[#D9D6CF]">
                   <span className="text-[10px] text-[#667085] uppercase font-bold block">Schedule E/F Unsecured:</span>
                   <span className="text-base font-bold text-amber-700 mt-1 block">
-                    ${schedules.scheduleEF.reduce((sum, item) => sum + item.claimAmount, 0).toLocaleString()}
+                    ${(schedules?.scheduleEF || []).reduce((sum, item) => sum + (Number(item?.claimAmount) || 0), 0).toLocaleString()}
                   </span>
                 </div>
                 <div className="p-3 bg-[#F5F0E5] rounded border border-[#D9D6CF]">
                   <span className="text-[10px] text-[#667085] uppercase font-bold block">Net Cash Flow (I - J):</span>
                   <span className="text-base font-bold text-emerald-700 mt-1 block">
-                    ${schedules.scheduleJ.netMonthlyDisposableIncome?.toLocaleString() || 0}/mo
+                    ${(Number(schedules?.scheduleJ?.netMonthlyDisposableIncome) || 0).toLocaleString()}/mo
                   </span>
                 </div>
               </div>
@@ -483,10 +483,10 @@ export function BankruptcyCaseDrawer({
                         <td className="p-2.5 text-red-700 font-bold">Schedule D (Secured)</td>
                         <td className="p-2.5 font-mono">{item.accountNum}</td>
                         <td className="p-2.5">{item.collateral}</td>
-                        <td className="p-2.5 text-right font-bold text-red-700">${item.claimAmount.toLocaleString()}</td>
+                        <td className="p-2.5 text-right font-bold text-red-700">${(Number(item?.claimAmount) || 0).toLocaleString()}</td>
                       </tr>
                     ))}
-                    {schedules.scheduleEF.map(item => (
+                    {(schedules?.scheduleEF || []).map(item => (
                       <tr key={item.id} className="hover:bg-slate-50">
                         <td className="p-2.5 font-bold text-[#06244B]">
                           {item.creditor}
@@ -495,7 +495,7 @@ export function BankruptcyCaseDrawer({
                         <td className="p-2.5 text-amber-700 font-bold">Schedule E/F</td>
                         <td className="p-2.5 font-mono">{item.accountNum}</td>
                         <td className="p-2.5">{item.natureOfDebt}</td>
-                        <td className="p-2.5 text-right font-bold text-[#06244B]">${item.claimAmount.toLocaleString()}</td>
+                        <td className="p-2.5 text-right font-bold text-[#06244B]">${(Number(item?.claimAmount) || 0).toLocaleString()}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -521,7 +521,7 @@ export function BankruptcyCaseDrawer({
                 <div className="p-3 bg-emerald-50 border border-emerald-300 rounded text-emerald-950 text-xs flex justify-between items-center">
                   <div>
                     <span className="font-bold block">Status: {currentCase.meansTestStatus}</span>
-                    <span>Annual Income: ${currentCase.annualGrossIncome.toLocaleString()} | Utah Family of {currentCase.householdSize} Median: $91,220</span>
+                    <span>Annual Income: ${(Number(currentCase?.annualGrossIncome) || 0).toLocaleString()} | Utah Family of {currentCase?.householdSize || 1} Median: $91,220</span>
                   </div>
                   <span className="bg-emerald-200 text-emerald-900 font-bold px-2 py-0.5 rounded text-[10px]">
                     PASSED TEST ✓

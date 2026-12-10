@@ -14,21 +14,37 @@ export function ImmigrationPartiesDirectory() {
   const { matters } = useMatters();
   const [parties, setParties] = useState([]);
 
+  const immMatters = React.useMemo(
+    () => (matters || []).filter((m) => m.practiceAreaName?.toLowerCase().includes('immigration') || m.practiceAreaId === 'pa-imm'),
+    [matters]
+  );
+
   useEffect(() => {
-    const immMatters = (matters || []).filter((m) =>
-      m.practiceAreaName?.toLowerCase().includes('immigration')
-    );
     if (immMatters.length === 0) {
       setParties([]);
       return;
     }
     Promise.all(
-      immMatters.map((m) => immigrationService.getParties(m.id).catch(() => []))
+      immMatters.map((m) =>
+        immigrationService
+          .getParties(m.id)
+          .then((list) =>
+            (Array.isArray(list) ? list : []).map((p) => ({
+              ...p,
+              matterId: m.id,
+              matterNumber: m.matterNumber,
+              role: p.role || p.relationshipRole || 'Beneficiary',
+              subType: p.subType || p.relationshipRole || 'Party',
+              citizenshipStatus: p.citizenshipStatus || p.citizenship || 'Not recorded',
+            }))
+          )
+          .catch(() => [])
+      )
     ).then((results) => {
       const merged = results.flat().filter(Boolean);
       setParties(merged);
     });
-  }, [matters]);
+  }, [immMatters]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedParty, setSelectedParty] = useState(null);
   const [activeTab, setActiveTab] = useState('All'); // 'All', 'Petitioners', 'Beneficiaries', 'Joint Sponsors'
@@ -325,10 +341,10 @@ export function ImmigrationPartiesDirectory() {
                   Form I-864 Poverty Guideline Assessment (125% HHS Line)
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-emerald-950">
-                  <div><strong>Household Size:</strong> {selectedParty.householdSize} persons</div>
-                  <div><strong>Sponsor Current Income:</strong> ${selectedParty.currentAnnualIncome?.toLocaleString()}</div>
-                  <div><strong>125% Poverty Threshold:</strong> ${selectedParty.minimumRequiredIncome125Pct?.toLocaleString()}</div>
-                  <div><strong>Assessment Result:</strong> <span className="font-bold text-emerald-700">Eligible (Exceeds HHS Line) ✓</span></div>
+                  <div><strong>Household Size:</strong> {selectedParty.householdSize ?? 'N/A'} persons</div>
+                  <div><strong>Sponsor Current Income:</strong> ${(Number(selectedParty.currentAnnualIncome ?? selectedParty.annualIncome) || 0).toLocaleString()}</div>
+                  <div><strong>125% Poverty Threshold:</strong> ${(Number(selectedParty.minimumRequiredIncome125Pct) || 0).toLocaleString()}</div>
+                  <div><strong>Assessment Result:</strong> <span className="font-bold text-emerald-700">Recorded</span></div>
                 </div>
               </div>
             )}
@@ -353,6 +369,7 @@ export function ImmigrationPartiesDirectory() {
         isOpen={isPartyModalOpen}
         onClose={() => setIsPartyModalOpen(false)}
         party={editingParty}
+        matters={immMatters}
         onSaveParty={handleSaveParty}
       />
     </div>

@@ -68,31 +68,58 @@ export function CourtScheduling() {
       .catch(() => setDeadlines([]));
   }, [activeCase?.id, cases]);
 
-  const handleApplyRecalculation = async () => {
-    // Dynamically shift all dates by +34 days (difference between Oct 14 and Nov 17)
-    const shifted = [
-      { id: 'dd-1', event: 'Fact Discovery Cutoff (URCP 26)', currentDate: '2026-06-18', rule: '150 days before trial setting', type: 'Statutory Discovery Cutoff', status: 'Recalculated ✓' },
-      { id: 'dd-2', event: "Plaintiff's Expert Witness Disclosures", currentDate: '2026-07-20', rule: '120 days before trial setting', type: 'Expert Reports Due', status: 'Recalculated ✓' },
-      { id: 'dd-3', event: "Defendant's Expert Witness Disclosures", currentDate: '2026-08-19', rule: '30 days after plaintiff disclosure', type: 'Defense Rebuttal Due', status: 'Recalculated ✓' },
-      { id: 'dd-4', event: 'Dispositive Motions Deadline (URCP 56)', currentDate: '2026-09-18', rule: '60 days before trial setting', type: 'Dispositive Motion Cutoff', status: 'Recalculated ✓' },
-      { id: 'dd-5', event: 'Pretrial Conference & Motions in Limine', currentDate: '2026-10-27', rule: '21 days before trial setting', type: 'Court Hearing Setting', status: 'Recalculated ✓' },
-      { id: 'dd-6', event: 'Jury Trial Setting (4 Days Estimated)', currentDate: newTrialDate, rule: 'Amended Trial Order', type: 'Court Trial Setting', status: 'Recalculated ✓' }
-    ];
+  const computeShiftedDeadlines = (trialDateStr) => {
+    if (!trialDateStr) return [];
+    const base = new Date(`${trialDateStr}T12:00:00Z`);
+    if (isNaN(base.getTime())) return [];
 
-    if (activeCase?.id) {
-      try {
-        await litigationService.saveLitigationCase(activeCase.id, {
-          trialDate: newTrialDate,
-          notes: recalcReason,
-        });
-      } catch (err) {
-        console.warn('Could not persist updated trial date to API:', err?.message);
-      }
+    const shiftDays = (daysBefore) => {
+      const d = new Date(base);
+      d.setUTCDate(d.getUTCDate() - daysBefore);
+      // URCP Rule 6: roll forward off Saturday/Sunday to next Monday
+      const dow = d.getUTCDay();
+      if (dow === 6) d.setUTCDate(d.getUTCDate() + 2);
+      if (dow === 0) d.setUTCDate(d.getUTCDate() + 1);
+      return d.toISOString().split('T')[0];
+    };
+
+    return [
+      { id: 'dd-1', event: 'Fact Discovery Cutoff (URCP 26)', currentDate: shiftDays(150), rule: '150 days before trial setting', type: 'Statutory Discovery Cutoff', status: 'Recalculated ✓' },
+      { id: 'dd-2', event: "Plaintiff's Expert Witness Disclosures", currentDate: shiftDays(120), rule: '120 days before trial setting', type: 'Expert Reports Due', status: 'Recalculated ✓' },
+      { id: 'dd-3', event: "Defendant's Expert Witness Disclosures", currentDate: shiftDays(90), rule: '90 days before trial setting (30 days after plaintiff)', type: 'Defense Rebuttal Due', status: 'Recalculated ✓' },
+      { id: 'dd-4', event: 'Dispositive Motions Deadline (URCP 56)', currentDate: shiftDays(60), rule: '60 days before trial setting', type: 'Dispositive Motion Cutoff', status: 'Recalculated ✓' },
+      { id: 'dd-5', event: 'Pretrial Conference & Motions in Limine', currentDate: shiftDays(21), rule: '21 days before trial setting', type: 'Court Hearing Setting', status: 'Recalculated ✓' },
+      { id: 'dd-6', event: 'Jury Trial Setting (4 Days Estimated)', currentDate: trialDateStr, rule: 'Amended Trial Order', type: 'Court Trial Setting', status: 'Recalculated ✓' },
+    ];
+  };
+
+  const handleApplyRecalculation = async () => {
+    if (!newTrialDate) {
+      addToast('Please choose a valid target trial date.', 'error');
+      return;
+    }
+    const shifted = computeShiftedDeadlines(newTrialDate);
+    if (shifted.length === 0) {
+      addToast('Invalid trial date provided.', 'error');
+      return;
     }
 
-    setDeadlines(shifted);
-    setIsRecalcModalOpen(false);
-    addToast(`Utah URCP Rule 6 recalculation applied! 6 deadlines adjusted for ${newTrialDate}.`, 'success');
+    if (!activeCase?.id) {
+      addToast('Select a litigation matter before applying scheduling recalculation.', 'error');
+      return;
+    }
+
+    try {
+      await litigationService.saveLitigationCase(activeCase.id, {
+        trialDate: newTrialDate,
+        notes: recalcReason,
+      });
+      setDeadlines(shifted);
+      setIsRecalcModalOpen(false);
+      addToast(`Utah URCP Rule 6 recalculation saved for ${newTrialDate}.`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to persist updated trial date to database.', 'error');
+    }
   };
 
   return (
@@ -220,25 +247,22 @@ export function CourtScheduling() {
                 Proposed Deadline Shifts (Before vs After)
               </div>
               <div className="p-3 divide-y divide-slate-200 space-y-2">
-                {[
-                  { title: 'Fact Discovery Cutoff', oldDate: '2026-05-15', newDate: '2026-06-18', diff: '+34 Days' },
-                  { title: "Plaintiff's Expert Disclosures", oldDate: '2026-06-15', newDate: '2026-07-20', diff: '+35 Days' },
-                  { title: "Defendant's Expert Disclosures", oldDate: '2026-07-15', newDate: '2026-08-19', diff: '+35 Days' },
-                  { title: 'Dispositive Motions Deadline', oldDate: '2026-08-14', newDate: '2026-09-18', diff: '+35 Days' },
-                  { title: 'Jury Trial Setting', oldDate: '2026-10-14', newDate: newTrialDate, diff: '+34 Days' },
-                ].map((row, i) => (
-                  <div key={i} className="flex justify-between items-center pt-2 first:pt-0">
-                    <span className="font-semibold text-[#06244B]">{row.title}</span>
-                    <div className="flex items-center gap-3 font-mono text-xs">
-                      <span className="text-slate-400 line-through">{row.oldDate}</span>
-                      <span>&rarr;</span>
-                      <span className="font-bold text-emerald-700">{row.newDate}</span>
-                      <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-1.5 py-0.2 rounded">
-                        {row.diff}
-                      </span>
+                {computeShiftedDeadlines(newTrialDate).map((row) => {
+                  const existing = deadlines.find((d) => d.event === row.event);
+                  return (
+                    <div key={row.id} className="flex justify-between items-center pt-2 first:pt-0">
+                      <span className="font-semibold text-[#06244B]">{row.event}</span>
+                      <div className="flex items-center gap-3 font-mono text-xs">
+                        <span className="text-slate-400 line-through">{existing?.currentDate || 'Prior'}</span>
+                        <span>&rarr;</span>
+                        <span className="font-bold text-emerald-700">{row.currentDate}</span>
+                        <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-1.5 py-0.2 rounded">
+                          {row.rule}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 

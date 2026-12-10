@@ -233,8 +233,8 @@ export function MatterForm({ initialData = null, defaultClientId = null, initial
         practiceAreaId: selectedPracticeArea?.id || 'pa-civ',
         responsibleAttorneyId: attorneyUuid,
         assignedStaffId: staffUuid || null,
-        hourlyRate: formData.billingType === 'Hourly' ? (formData.hourlyRate ? Number(formData.hourlyRate) : null) : null,
-        flatFeeAmount: formData.billingType === 'Flat Fee' ? (formData.flatFeeAmount ? Number(formData.flatFeeAmount) : null) : null,
+        hourlyRate: formData.billingType === 'Hourly' ? (formData.hourlyRate !== '' && formData.hourlyRate !== null && formData.hourlyRate !== undefined ? Number(formData.hourlyRate) : undefined) : null,
+        flatFeeAmount: formData.billingType === 'Flat Fee' ? (formData.flatFeeAmount !== '' && formData.flatFeeAmount !== null && formData.flatFeeAmount !== undefined ? Number(formData.flatFeeAmount) : undefined) : null,
         contingencyPercentage: formData.billingType === 'Contingency' ? (formData.contingencyPercentage ? Number(formData.contingencyPercentage) : 33.33) : null,
         budget: formData.budget ? Number(formData.budget) : 0,
         courtName: formData.courtName?.trim() || null,
@@ -374,6 +374,7 @@ export function MatterForm({ initialData = null, defaultClientId = null, initial
             value={formData.status}
             onChange={(e) => setFormData({ ...formData, status: e.target.value })}
             options={[
+              { value: 'Intake', label: 'Intake (Pending Conversion)' },
               { value: 'Active', label: 'Active (Pre-Trial / Active)' },
               { value: 'In Discovery', label: 'In Discovery' },
               { value: 'Trial Prep', label: 'Trial Preparation' },

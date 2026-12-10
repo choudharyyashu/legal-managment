@@ -339,6 +339,17 @@ export class PersonalInjuryController {
     }
   }
 
+  static async deleteDamage(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { matterId, damageId } = req.params;
+      const user = (req as any).user;
+      const result = await PersonalInjuryService.deleteDamage(matterId, damageId, user);
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // SETTLEMENT CONTROLLERS
   // ---------------------------------------------------------------------------

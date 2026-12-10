@@ -193,4 +193,40 @@ export class ImmigrationService {
 
     return party;
   }
+
+  static async updateParty(matterId: string, partyId: string, data: any, currentUser: AuthenticatedUser) {
+    if (!data || !data.name || !data.relationshipRole) {
+      throw AppError.badRequest('Party name and relationship role are required');
+    }
+    const immCase = await this.getImmigrationCase(matterId);
+    const existing = await prisma.immigrationParty.findFirst({
+      where: { id: partyId, immigrationCaseId: immCase.id },
+    });
+    if (!existing) {
+      throw AppError.notFound(`Immigration party '${partyId}' not found on this matter.`, 'PARTY_NOT_FOUND');
+    }
+
+    const updated = await prisma.immigrationParty.update({
+      where: { id: existing.id },
+      data: {
+        name: data.name,
+        relationshipRole: data.relationshipRole,
+        citizenship: data.citizenship ?? existing.citizenship,
+        phone: data.phone ?? existing.phone,
+        email: data.email ?? existing.email,
+        address: data.address ?? existing.address,
+      },
+    });
+
+    await createAuditLog({
+      userId: currentUser.id,
+      userRole: currentUser.role,
+      action: 'IMMIGRATION_PARTY_UPDATED',
+      resourceType: 'IMMIGRATION_PARTY',
+      resourceId: updated.id,
+      details: { name: updated.name, role: updated.relationshipRole },
+    });
+
+    return updated;
+  }
 }
