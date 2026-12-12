@@ -460,38 +460,70 @@ export const PRACTICE_AREA_WORKFLOWS = {
 
 export const PRACTICE_AREA_NAME_TO_ID = {
   'Civil Litigation & Dispute Resolution': 'pa-civ',
+  'Civil/Commercial Litigation': 'pa-civ',
+  'Civil Litigation': 'pa-civ',
   'Family Law & Domestic Relations': 'pa-fam',
+  'Family Law': 'pa-fam',
   'Criminal Defense & State Prosecution Response': 'pa-crim',
+  'Criminal Defense': 'pa-crim',
   'Probate & Estate Administration': 'pa-prob',
+  'Probate': 'pa-prob',
   'Appeals': 'pa-app',
   'Landlord-Tenant / Evictions': 'pa-evict',
+  'Landlord-Tenant/Evictions': 'pa-evict',
+  'Evictions': 'pa-evict',
   'Bankruptcy': 'pa-bk',
   'Immigration': 'pa-imm',
-  'Personal Injury & Wrongful Death': 'pa-pi'
+  'Personal Injury & Wrongful Death': 'pa-pi',
+  'Personal Injury': 'pa-pi',
 };
 
 export const PRACTICE_AREA_ID_TO_NAME = {
   'pa-civ': 'Civil Litigation & Dispute Resolution',
+  'pa-1': 'Civil Litigation & Dispute Resolution',
   'pa-fam': 'Family Law & Domestic Relations',
+  'pa-2': 'Family Law & Domestic Relations',
   'pa-crim': 'Criminal Defense & State Prosecution Response',
+  'pa-3': 'Criminal Defense & State Prosecution Response',
   'pa-prob': 'Probate & Estate Administration',
-  'pa-app': 'Appeals',
-  'pa-evict': 'Landlord-Tenant / Evictions',
+  'pa-4': 'Probate & Estate Administration',
   'pa-bk': 'Bankruptcy',
+  'pa-5': 'Bankruptcy',
+  'pa-evict': 'Landlord-Tenant / Evictions',
+  'pa-6': 'Landlord-Tenant / Evictions',
+  'pa-pi': 'Personal Injury & Wrongful Death',
+  'pa-7': 'Personal Injury & Wrongful Death',
   'pa-imm': 'Immigration',
-  'pa-pi': 'Personal Injury & Wrongful Death'
+  'pa-8': 'Immigration',
+  'pa-app': 'Appeals',
+  'pa-9': 'Appeals',
 };
 
-export const getWorkflowForPracticeArea = (practiceAreaNameOrId) => {
-  if (!practiceAreaNameOrId) return PRACTICE_AREA_WORKFLOWS['Civil Litigation & Dispute Resolution'];
-  
-  if (PRACTICE_AREA_WORKFLOWS[practiceAreaNameOrId]) {
-    return PRACTICE_AREA_WORKFLOWS[practiceAreaNameOrId];
-  }
-  
-  const nameFromId = PRACTICE_AREA_ID_TO_NAME[practiceAreaNameOrId];
-  if (nameFromId && PRACTICE_AREA_WORKFLOWS[nameFromId]) {
-    return PRACTICE_AREA_WORKFLOWS[nameFromId];
+export const getWorkflowForPracticeArea = (practiceAreaNameOrId, fallbackName = null) => {
+  const candidates = [practiceAreaNameOrId, fallbackName].filter(Boolean);
+
+  for (const candidate of candidates) {
+    const raw = String(candidate).trim();
+    if (PRACTICE_AREA_WORKFLOWS[raw]) {
+      return PRACTICE_AREA_WORKFLOWS[raw];
+    }
+
+    const lower = raw.toLowerCase();
+    const directKey = Object.keys(PRACTICE_AREA_WORKFLOWS).find((k) => k.toLowerCase() === lower);
+    if (directKey) {
+      return PRACTICE_AREA_WORKFLOWS[directKey];
+    }
+
+    const mappedId =
+      PRACTICE_AREA_ID_TO_NAME[lower] ||
+      Object.entries(PRACTICE_AREA_NAME_TO_ID).find(([name]) => name.toLowerCase() === lower)?.[1];
+
+    if (mappedId) {
+      const targetName = PRACTICE_AREA_WORKFLOWS[mappedId] ? mappedId : PRACTICE_AREA_ID_TO_NAME[mappedId];
+      if (targetName && PRACTICE_AREA_WORKFLOWS[targetName]) {
+        return PRACTICE_AREA_WORKFLOWS[targetName];
+      }
+    }
   }
 
   return PRACTICE_AREA_WORKFLOWS['Civil Litigation & Dispute Resolution'];

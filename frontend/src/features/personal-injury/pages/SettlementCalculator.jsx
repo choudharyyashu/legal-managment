@@ -130,16 +130,33 @@ export function SettlementCalculator() {
         const rawLiens = Array.isArray(dbLiens) ? dbLiens : (dbLiens?.data || []);
         const eligibleLiens = rawLiens.filter((l) => {
           const s = String(l?.status || '').toUpperCase();
-          return s !== 'REJECTED' && s !== 'DISPUTED' && s !== 'VOID' && s !== 'UNAPPROVED' && s !== 'EXCLUDED';
+          return (
+            s !== 'WAIVED' &&
+            s !== 'REJECTED' &&
+            s !== 'DISPUTED' &&
+            s !== 'VOID' &&
+            s !== 'UNAPPROVED' &&
+            s !== 'EXCLUDED'
+          );
         });
-        const mappedLiens = eligibleLiens.map((l) => ({
-          id: l.id,
-          holder: l.lienholderName || l.provider?.providerName || 'Medical Provider',
-          originalAmount: Number(l.assertedAmount || l.originalAmount || 0),
-          negotiatedAmount: Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0),
-          amount: Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0),
-          status: l.status || 'APPROVED',
-        }));
+        const mappedLiens = eligibleLiens.map((l) => {
+          const s = String(l?.status || '').toUpperCase();
+          const hasExplicitPayoff =
+            (s === 'NEGOTIATED' || s === 'SETTLED') &&
+            (l.finalPayoffAmount !== undefined && l.finalPayoffAmount !== null ||
+              l.negotiatedAmount !== undefined && l.negotiatedAmount !== null);
+          const resolvedPayoff = hasExplicitPayoff
+            ? Number(l.finalPayoffAmount ?? l.negotiatedAmount ?? 0)
+            : Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0);
+          return {
+            id: l.id,
+            holder: l.lienholderName || l.provider?.providerName || 'Medical Provider',
+            originalAmount: Number(l.assertedAmount || l.originalAmount || 0),
+            negotiatedAmount: resolvedPayoff,
+            amount: resolvedPayoff,
+            status: l.status || 'APPROVED',
+          };
+        });
 
         // Populate itemized costs: prefer database posted expenses over draft summary
         if (mappedExpenses.length > 0) {

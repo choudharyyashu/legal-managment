@@ -1329,6 +1329,9 @@ export class PersonalInjuryService {
       if (['WAIVED', 'REJECTED', 'DISPUTED', 'VOID', 'UNAPPROVED', 'EXCLUDED'].includes(s)) {
         return 0;
       }
+      if ((s === 'NEGOTIATED' || s === 'SETTLED') && Number(lien.finalPayoffAmount ?? lien.negotiatedAmount) === 0) {
+        return 0;
+      }
     }
     const raw =
       Number(lien.negotiatedAmount || 0) > 0

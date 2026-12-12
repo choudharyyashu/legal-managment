@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   CheckCircle2,
   ChevronRight,
@@ -19,33 +19,85 @@ import { useMatters } from '../../../context/MatterContext';
 import { useTasks } from '../../../context/TaskContext';
 import { useAuth } from '../../../hooks/useAuth';
 import { getWorkflowForPracticeArea } from '../../../data/practiceAreaWorkflows';
+import { normalizePracticeAreaId } from '../../../data/practiceAreas';
+import { workflowService } from '../../../services/workflowService';
+import { calendarService } from '../../../services/calendarService';
 
 export function StageProgressBar({ matter, onStageAdvance }) {
-  const { updateMatter } = useMatters();
+  const { updateMatterStatus } = useMatters();
   const { addTask } = useTasks();
   const { addToast } = useToast();
   const { allUsers, currentUser } = useAuth();
 
-  // Dynamically load workflow stages tailored to this matter's practice area
-  const stages = getWorkflowForPracticeArea(matter.practiceAreaName);
+  const fallbackStages = React.useMemo(
+    () => getWorkflowForPracticeArea(matter.practiceAreaId || matter.practiceAreaName, matter.practiceAreaName),
+    [matter.practiceAreaId, matter.practiceAreaName]
+  );
 
-  const currentStageIndex = stages.findIndex(s => s.name.toLowerCase() === (matter.stage || '').toLowerCase()) !== -1
-    ? stages.findIndex(s => s.name.toLowerCase() === (matter.stage || '').toLowerCase())
-    : 0;
+  const [dbStages, setDbStages] = useState(null);
+  const [advancing, setAdvancing] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const paId = normalizePracticeAreaId(matter.practiceAreaId);
+    if (!paId) {
+      setDbStages(null);
+      return;
+    }
+    workflowService
+      .getStages({ practiceAreaId: paId })
+      .then((rows) => {
+        if (!active) return;
+        if (Array.isArray(rows) && rows.length > 0) {
+          setDbStages(
+            rows
+              .filter((s) => s.isActive !== false)
+              .sort((a, b) => (a.stageOrder || 0) - (b.stageOrder || 0))
+              .map((s) => ({
+                id: s.id,
+                name: s.stageName,
+                code: s.stageCode,
+                requiredFields: Array.isArray(s.requiredFields) ? s.requiredFields : [],
+                autoTasks: Array.isArray(s.autoTasks) ? s.autoTasks : [],
+              }))
+          );
+        } else {
+          setDbStages(null);
+        }
+      })
+      .catch(() => {
+        if (active) setDbStages(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [matter.practiceAreaId]);
+
+  // Dynamically load workflow stages tailored to this matter's practice area (DB authoritative, canonical fallback)
+  const stages = dbStages && dbStages.length > 0 ? dbStages : fallbackStages;
+
+  const matchedIndex = stages.findIndex(
+    (s) =>
+      (matter.currentStageId && s.id === matter.currentStageId) ||
+      s.name.toLowerCase() === (matter.stage || '').toLowerCase()
+  );
+  const currentStageIndex = matchedIndex !== -1 ? matchedIndex : 0;
 
   const currentStage = stages[currentStageIndex] || stages[0];
   const nextStage = currentStageIndex < stages.length - 1 ? stages[currentStageIndex + 1] : null;
 
   const [isAdvanceModalOpen, setIsAdvanceModalOpen] = useState(false);
-  const [completedRequirements, setCompletedRequirements] = useState(() => {
+  const [completedRequirements, setCompletedRequirements] = useState({});
+
+  useEffect(() => {
     const initial = {};
     if (currentStage?.requiredFields) {
       currentStage.requiredFields.forEach((req, idx) => {
         initial[req] = idx === 0 || idx === 1;
       });
     }
-    return initial;
-  });
+    setCompletedRequirements(initial);
+  }, [currentStage?.id]);
 
   const allRequirementsMet = currentStage?.requiredFields?.every(req => completedRequirements[req]) ?? true;
 
@@ -53,61 +105,94 @@ export function StageProgressBar({ matter, onStageAdvance }) {
     setCompletedRequirements(prev => ({ ...prev, [req]: !prev[req] }));
   };
 
-  const handleAdvanceStage = () => {
-    if (!nextStage) return;
+  const resolveMatterStatusForStage = (stageName) => {
+    const lower = String(stageName || '').toLowerCase();
+    if (lower.includes('trial')) return 'Trial Prep';
+    if (lower.includes('discovery')) return 'In Discovery';
+    return 'Active';
+  };
 
-    // 1. Update Matter Stage in Context
-    updateMatter(matter.id, {
-      stage: nextStage.name,
-      status: nextStage.name.includes('Trial') || nextStage.name.includes('Enforcement') ? 'In Trial' : 'Active',
-      lastStageAdvanceDate: new Date().toISOString().split('T')[0],
-    });
+  const handleAdvanceStage = async () => {
+    if (!nextStage || advancing) return;
+    setAdvancing(true);
 
-    if (onStageAdvance) {
-      onStageAdvance(nextStage.name);
-    }
+    try {
+      const nextStatus = resolveMatterStatusForStage(nextStage.name);
 
-    // 2. Automatically spawn practice-area specific workflow tasks (Filevine Automation)
-    let spawnedCount = 0;
-    if (nextStage.autoTasks && nextStage.autoTasks.length > 0) {
-      const attorneyUser = allUsers?.find(u => u.role === 'attorney' || u.role === 'super_admin') || currentUser;
-      const billingUser = allUsers?.find(u => u.role === 'billing') || attorneyUser;
-      const paralegalUser = allUsers?.find(u => u.role === 'paralegal') || attorneyUser;
+      // 1. Persist valid Matter Status + currentStageId in database
+      await updateMatterStatus(matter.id, nextStatus, nextStage.id);
 
-      nextStage.autoTasks.forEach((taskTpl, i) => {
-        const dueDate = new Date();
-        dueDate.setDate(dueDate.getDate() + (taskTpl.dueDays || 7));
+      if (onStageAdvance) {
+        await onStageAdvance(nextStage.name);
+      }
 
-        const assignee = taskTpl.role === 'Attorney'
-          ? (matter.responsibleAttorneyId ? allUsers?.find(u => u.id === matter.responsibleAttorneyId) || attorneyUser : attorneyUser)
-          : (taskTpl.role === 'Billing' ? billingUser : paralegalUser);
+      // 2. Automatically spawn practice-area specific workflow tasks & milestone deadline
+      let spawnedCount = 0;
+      if (nextStage.autoTasks && nextStage.autoTasks.length > 0) {
+        const attorneyUser = allUsers?.find(u => u.role === 'attorney' || u.role === 'super_admin') || currentUser;
+        const billingUser = allUsers?.find(u => u.role === 'billing') || attorneyUser;
+        const paralegalUser = allUsers?.find(u => u.role === 'paralegal') || attorneyUser;
 
-        const assignedUserId = assignee?.id || matter.responsibleAttorneyId || currentUser?.id;
-        const assignedUserName = assignee?.name || matter.responsibleAttorneyName || currentUser?.name || 'Staff Member';
+        const taskPromises = nextStage.autoTasks.map((taskTpl) => {
+          const dueDate = new Date();
+          dueDate.setDate(dueDate.getDate() + (taskTpl.dueDays || 7));
+          const roleKey = String(taskTpl.role || '').toLowerCase();
 
-        addTask({
-          title: taskTpl.title,
-          matterId: matter.id,
-          matterTitle: matter.title,
-          clientId: matter.clientId,
-          clientName: matter.clientName,
-          assignedToId: assignedUserId,
-          assignedToUserId: assignedUserId,
-          assignedToName: assignedUserName,
-          dueDate: dueDate.toISOString().split('T')[0],
-          priority: taskTpl.priority || 'High',
-          status: 'Not Started',
-          description: `Auto-generated by Filevine Workflow Engine upon advancing to "${nextStage.name}" stage (${matter.practiceAreaName || 'Civil/Commercial Litigation'}).`,
+          const assignee = roleKey === 'attorney'
+            ? (matter.responsibleAttorneyId ? allUsers?.find(u => u.id === matter.responsibleAttorneyId) || attorneyUser : attorneyUser)
+            : (roleKey === 'billing' ? billingUser : paralegalUser);
+
+          const assignedUserId = assignee?.id || matter.responsibleAttorneyId || currentUser?.id;
+          const assignedUserName = assignee?.name || matter.responsibleAttorneyName || currentUser?.name || 'Staff Member';
+
+          return addTask({
+            title: taskTpl.title,
+            matterId: matter.id,
+            matterTitle: matter.title,
+            clientId: matter.clientId,
+            clientName: matter.clientName,
+            assignedToId: assignedUserId,
+            assignedToUserId: assignedUserId,
+            assignedToName: assignedUserName,
+            dueDate: dueDate.toISOString().split('T')[0],
+            priority: taskTpl.priority || 'High',
+            status: 'Not Started',
+            description: `Auto-generated upon advancing to "${nextStage.name}" (${matter.practiceAreaName || 'Legal Workflow'}).`,
+          });
         });
-        spawnedCount++;
-      });
-    }
 
-    addToast(
-      `Matter advanced to "${nextStage.name}"! ${spawnedCount} practice-specific workflow tasks assigned automatically.`,
-      'success'
-    );
-    setIsAdvanceModalOpen(false);
+        const firstDueDays = Math.min(...nextStage.autoTasks.map((t) => Number(t.dueDays) || 7));
+        const deadlineDate = new Date();
+        deadlineDate.setDate(deadlineDate.getDate() + firstDueDays);
+        const deadlineIsoDate = deadlineDate.toISOString().split('T')[0];
+
+        const [taskResults] = await Promise.all([
+          Promise.allSettled(taskPromises),
+          calendarService
+            .createEvent({
+              matterId: matter.id,
+              title: `${nextStage.name} Milestone`,
+              eventType: 'Filing Deadline',
+              startTime: `${deadlineIsoDate}T09:00:00.000Z`,
+              endTime: `${deadlineIsoDate}T09:30:00.000Z`,
+              location: matter.courtName || 'Matter Workflow Milestone',
+              isCourtAppearance: false,
+            })
+            .catch(() => null),
+        ]);
+        spawnedCount = taskResults.filter((r) => r.status === 'fulfilled').length;
+      }
+
+      addToast(
+        `Matter advanced to "${nextStage.name}" (${nextStatus}). ${spawnedCount} workflow task(s) created automatically.`,
+        'success'
+      );
+      setIsAdvanceModalOpen(false);
+    } catch (err) {
+      addToast(err?.message || 'Failed to advance workflow stage.', 'error');
+    } finally {
+      setAdvancing(false);
+    }
   };
 
   return (
@@ -247,11 +332,11 @@ export function StageProgressBar({ matter, onStageAdvance }) {
                 type="button"
                 variant="primary"
                 size="sm"
-                disabled={!allRequirementsMet}
+                disabled={!allRequirementsMet || advancing}
                 onClick={handleAdvanceStage}
-                className={allRequirementsMet ? '' : 'opacity-50 cursor-not-allowed'}
+                className={allRequirementsMet && !advancing ? '' : 'opacity-50 cursor-not-allowed'}
               >
-                <span>Confirm &amp; Advance Stage</span>
+                <span>{advancing ? 'Advancing...' : 'Confirm & Advance Stage'}</span>
                 <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
               </Button>
             </div>

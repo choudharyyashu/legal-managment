@@ -44,6 +44,9 @@ export function resolveApprovedLienCents(lien: any): number {
     if (s === 'WAIVED' || s === 'REJECTED' || s === 'DISPUTED' || s === 'VOID' || s === 'UNAPPROVED' || s === 'EXCLUDED') {
       return 0;
     }
+    if ((s === 'NEGOTIATED' || s === 'SETTLED') && Number(lien.finalPayoffAmount ?? lien.negotiatedAmount) === 0) {
+      return 0;
+    }
   }
   if (lien.negotiatedAmount !== undefined && lien.negotiatedAmount !== null && Number(lien.negotiatedAmount) > 0) {
     return toCents(lien.negotiatedAmount);

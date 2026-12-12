@@ -52,10 +52,13 @@ export function resolveEligibleExpenseCents(expense) {
 export function resolveApprovedLienCents(lien) {
   if (!lien) return 0;
 
-  // Status check: if status is explicitly specified, exclude unapproved/rejected/voided/disputed
+  // Status check: if status is explicitly specified, exclude unapproved/rejected/voided/disputed/waived
   if (lien.status) {
     const s = String(lien.status).toUpperCase();
-    if (s === 'REJECTED' || s === 'DISPUTED' || s === 'VOID' || s === 'UNAPPROVED' || s === 'EXCLUDED') {
+    if (s === 'WAIVED' || s === 'REJECTED' || s === 'DISPUTED' || s === 'VOID' || s === 'UNAPPROVED' || s === 'EXCLUDED') {
+      return 0;
+    }
+    if ((s === 'NEGOTIATED' || s === 'SETTLED') && Number(lien.finalPayoffAmount ?? lien.negotiatedAmount) === 0) {
       return 0;
     }
   }

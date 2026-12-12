@@ -337,10 +337,14 @@ export function ClosingStatementModal({
                       {draft && (
                         <span
                           className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            isApproved ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                            draft.isStale
+                              ? 'bg-rose-100 text-rose-800'
+                              : isApproved
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-800'
                           }`}
                         >
-                          {draft.draftCode} • {draft.status}
+                          {draft.draftCode} • {draft.isStale ? 'Stale (Regenerate)' : draft.status}
                         </span>
                       )}
                     </div>
