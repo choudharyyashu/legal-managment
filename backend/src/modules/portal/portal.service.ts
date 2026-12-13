@@ -42,28 +42,31 @@ export class ClientPortalService {
         email: normalizedEmail,
         status: 'Active',
       },
-      take: 2,
+      take: 20,
     });
 
-    if (matchingClients.length > 1) {
+    if (matchingClients.length === 0) {
+      throw AppError.unauthorized('Invalid email or portal access code/password.', 'CLIENT_NOT_FOUND');
+    }
+
+    // Ignore unconverted intake placeholder rows (e.g. CLT-INT-*) where portalAccessEnabled is false
+    const portalEnabledClients = matchingClients.filter((c) => Boolean(c.portalAccessEnabled));
+
+    if (portalEnabledClients.length === 0) {
+      throw AppError.forbidden(
+        'Client portal access is currently disabled for your account. Please contact your responsible attorney at Heugly & Bludworth.',
+        'PORTAL_ACCESS_DISABLED'
+      );
+    }
+
+    if (portalEnabledClients.length > 1) {
       throw AppError.conflict(
         'Multiple client accounts share this email address. Please contact firm staff to resolve your portal login.',
         'AMBIGUOUS_CLIENT_EMAIL'
       );
     }
 
-    const client = matchingClients[0];
-
-    if (!client) {
-      throw AppError.unauthorized('Invalid email or portal access code/password.', 'CLIENT_NOT_FOUND');
-    }
-
-    if (!client.portalAccessEnabled) {
-      throw AppError.forbidden(
-        'Client portal access is currently disabled for your account. Please contact your responsible attorney at Heugly & Bludworth.',
-        'PORTAL_ACCESS_DISABLED'
-      );
-    }
+    const client = portalEnabledClients[0];
 
     await PortalCredentialService.verifyClientCredential(client.id, accessCodeOrPin);
 

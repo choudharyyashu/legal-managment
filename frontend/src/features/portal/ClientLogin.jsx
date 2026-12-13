@@ -1,11 +1,24 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  Mail,
+  Scale,
+  ShieldCheck,
+} from 'lucide-react';
 import { apiClient } from '../../services/apiClient';
 
 export function ClientLogin() {
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [accessCode, setAccessCode] = useState('');
+  const [showAccessCode, setShowAccessCode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -105,162 +118,311 @@ export function ClientLogin() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-900 flex flex-col justify-center py-12 sm:px-6 lg:px-8 text-slate-100">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="text-center">
-          <h1 className="text-2xl font-serif font-bold text-amber-400 tracking-wide">
-            HEUGLY & BLUDWORTH
-          </h1>
-          <p className="text-xs uppercase tracking-widest text-slate-400 mt-1">
-            Attorneys at Law • Independent Client Portal
-          </p>
-        </div>
+    <div className="min-h-screen w-full md:h-screen md:overflow-hidden flex flex-col md:flex-row bg-[#F8F9FA] select-none">
+      {/* LEFT PANEL: Deep Navy Brand Showcase (Matches Firm Workspace Login) */}
+      <div className="hidden md:flex md:w-[40%] lg:w-[36%] xl:w-[33%] bg-[#06244B] text-white flex-col justify-between p-6 lg:p-8 relative overflow-hidden flex-shrink-0 h-full self-stretch">
+        <div className="absolute -right-16 -bottom-16 w-64 h-64 rounded-full bg-white/[0.03] pointer-events-none" />
+        <div className="absolute -left-12 -top-12 w-48 h-48 rounded-full bg-[#A4432B]/15 pointer-events-none" />
 
-        <div className="mt-8 bg-slate-800 py-8 px-4 shadow-xl sm:rounded-lg sm:px-10 border border-slate-700">
-          <h2 className="text-lg font-medium text-white mb-4 text-center">
-            {mode === 'login' ? 'Client Secure Access' : mode === 'forgot' ? 'Reset Portal Access Code' : 'Confirm New Access Code'}
-          </h2>
-          <p className="text-xs text-slate-400 text-center mb-6">
-            Log in to view your legal matters, exchange messages with your attorney, upload documents, and review invoices.
-          </p>
-
-          {error && (
-            <div className="mb-4 bg-red-900/50 border border-red-500 text-red-200 text-xs p-3 rounded">
-              {error}
+        <div className="relative z-10 space-y-6">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-xl bg-[#A4432B] flex items-center justify-center font-serif font-bold text-white text-lg shadow-md border border-white/10 flex-shrink-0">
+              HB
             </div>
-          )}
-
-          {notice && (
-            <div className="mb-4 bg-emerald-900/50 border border-emerald-500 text-emerald-200 text-xs p-3 rounded">
-              {notice}
+            <div>
+              <h1 className="font-serif font-bold text-base tracking-wider text-[#F5F0E5] leading-tight">
+                HEUGLY &amp; BLUDWORTH
+              </h1>
+              <span className="text-[10px] tracking-widest text-[#B8C0C4] font-semibold uppercase block mt-0.5">
+                ATTORNEYS AT LAW • SALT LAKE CITY
+              </span>
             </div>
-          )}
+          </div>
 
-          {mode === 'login' && (
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-300">
-                  Client Email Address
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="client@example.com"
-                  className="mt-1 block w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-md text-white placeholder-slate-500 focus:outline-none focus:ring-amber-500 focus:border-amber-500 text-sm"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between items-center">
-                  <label className="block text-xs font-medium text-slate-300">
-                    Portal Access Code / Password *
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => { setError(null); setMode('forgot'); }}
-                    className="text-[11px] text-amber-400 hover:underline"
-                  >
-                    Forgot Access Code?
-                  </button>
-                </div>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={accessCode}
-                  onChange={(e) => setAccessCode(e.target.value)}
-                  placeholder="Enter 6+ character PIN / password"
-                  className="mt-1 block w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-md text-white placeholder-slate-500 focus:outline-none focus:ring-amber-500 focus:border-amber-500 text-sm"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full flex justify-center py-2.5 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-slate-900 bg-amber-400 hover:bg-amber-300 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-amber-500 disabled:opacity-50 font-semibold"
-              >
-                {loading ? 'Authenticating...' : 'Sign In to Client Portal'}
-              </button>
-            </form>
-          )}
-
-          {mode === 'forgot' && (
-            <form onSubmit={handleForgot} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-300">Registered Client Email</label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="mt-1 block w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-md text-white text-sm"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-2.5 px-4 rounded-md text-sm font-semibold text-slate-900 bg-amber-400 hover:bg-amber-300"
-              >
-                {loading ? 'Submitting...' : 'Request Access Reset'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('login')}
-                className="w-full text-xs text-slate-400 hover:text-white"
-              >
-                Back to Sign In
-              </button>
-            </form>
-          )}
-
-          {mode === 'reset' && (
-            <form onSubmit={handleReset} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-300">Reset Token</label>
-                <input
-                  type="text"
-                  required
-                  value={resetToken}
-                  onChange={(e) => setResetToken(e.target.value)}
-                  className="mt-1 block w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-md text-white text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-300">New Access Code (min 6 chars)</label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={newAccessCode}
-                  onChange={(e) => setNewAccessCode(e.target.value)}
-                  className="mt-1 block w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-md text-white text-sm"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-2.5 px-4 rounded-md text-sm font-semibold text-slate-900 bg-amber-400 hover:bg-amber-300"
-              >
-                {loading ? 'Updating...' : 'Update Access Code'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('login')}
-                className="w-full text-xs text-slate-400 hover:text-white"
-              >
-                Back to Sign In
-              </button>
-            </form>
-          )}
-
-          <div className="mt-6 border-t border-slate-700 pt-4 text-center">
-            <p className="text-xs text-slate-400">
-              Need assistance? Contact our Salt Lake City office at{' '}
-              <span className="text-amber-400">(801) 532-7300</span>
+          <div className="pt-4 border-t border-white/10 space-y-2.5">
+            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[11px] font-semibold text-[#F5F0E5]">
+              <Scale className="w-3 h-3 text-[#A4432B]" />
+              <span>Independent Client Portal</span>
+            </div>
+            <h2 className="font-serif font-bold text-xl lg:text-2xl text-white leading-snug">
+              Secure Client Case &amp; Document Portal
+            </h2>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Dedicated encrypted access for Heugly &amp; Bludworth clients to track case milestones, share records, and sign engagements.
             </p>
           </div>
+
+          <div className="space-y-2.5 pt-1 text-xs text-slate-200">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+              <span>Real-Time Matter Status &amp; Stage Progress</span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+              <span>Encrypted Document Upload &amp; Download</span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+              <span>Direct Attorney &amp; Legal Team Messaging</span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+              <span>Electronic Signatures, Invoices &amp; Payments</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-white/10 relative z-10 flex-shrink-0">
+          <div className="flex items-center gap-2 text-[11px] text-slate-300">
+            <ShieldCheck className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+            <span>Utah RPC 1.6 Strictly Isolated Client Access</span>
+          </div>
+        </div>
+      </div>
+
+      {/* RIGHT PANEL: Centered White Form Card */}
+      <div className="flex-1 h-full min-h-screen md:min-h-0 overflow-y-auto flex flex-col justify-between items-center p-4 sm:p-6 lg:p-8 w-full bg-[#F8F9FA]">
+        {/* Mobile Header */}
+        <div className="w-full flex items-center justify-between md:hidden pb-2 border-b border-slate-200 flex-shrink-0">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-[#A4432B] flex items-center justify-center font-serif font-bold text-white text-xs">
+              HB
+            </div>
+            <span className="font-serif font-bold text-xs tracking-wide text-[#06244B]">
+              HEUGLY &amp; BLUDWORTH
+            </span>
+          </div>
+          <span className="text-[10px] font-mono font-bold bg-[#06244B] text-white px-2 py-0.5 rounded">
+            CLIENT PORTAL
+          </span>
+        </div>
+
+        <div className="w-full max-w-lg my-auto">
+          <div className="bg-white rounded-xl border border-slate-200/90 shadow-lg p-5 sm:p-6 space-y-4">
+            <div>
+              <button
+                type="button"
+                onClick={() => navigate('/')}
+                className="inline-flex items-center gap-1.5 text-[11px] text-[#667085] hover:text-[#06244B] font-medium mb-1.5 cursor-pointer transition-colors"
+              >
+                <ArrowLeft className="w-3 h-3" />
+                <span>Return to Firm Overview</span>
+              </button>
+              <h2 className="font-serif font-bold text-2xl text-[#06244B]">
+                {mode === 'login'
+                  ? 'Client Secure Access'
+                  : mode === 'forgot'
+                  ? 'Reset Portal Access Code'
+                  : 'Confirm New Access Code'}
+              </h2>
+              <p className="text-xs text-[#667085] mt-0.5">
+                Log in to view your legal matters, exchange messages with your attorney, upload documents, and review invoices.
+              </p>
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="rounded-lg border border-[#B42318]/30 bg-[#B42318]/10 px-3 py-2.5 text-xs text-[#B42318] font-medium"
+              >
+                {error}
+              </div>
+            )}
+
+            {notice && (
+              <div
+                role="status"
+                className="rounded-lg border border-[#287A55]/30 bg-[#287A55]/10 px-3 py-2.5 text-xs text-[#287A55] font-medium"
+              >
+                {notice}
+              </div>
+            )}
+
+            {mode === 'login' && (
+              <form onSubmit={handleLogin} className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-[#344054] mb-1">
+                    Client Email Address
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                      <Mail className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="client@example.com"
+                      className="block w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-[#101828] placeholder-slate-400 focus:outline-none focus:border-[#06244B] focus:ring-1 focus:ring-[#06244B] transition-all shadow-xs"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-[#344054]">
+                      Portal Access Code / Password *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError(null);
+                        setMode('forgot');
+                      }}
+                      className="text-[11px] text-[#A4432B] hover:underline font-semibold cursor-pointer"
+                    >
+                      Forgot Access Code?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                      <Lock className="w-4 h-4" />
+                    </div>
+                    <input
+                      type={showAccessCode ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={accessCode}
+                      onChange={(e) => setAccessCode(e.target.value)}
+                      placeholder="Enter 6+ character PIN / password"
+                      className="block w-full pl-9 pr-9 py-2 text-xs bg-white border border-slate-300 rounded-lg text-[#101828] placeholder-slate-400 focus:outline-none focus:border-[#06244B] focus:ring-1 focus:ring-[#06244B] transition-all shadow-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowAccessCode(!showAccessCode)}
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                      aria-label="Toggle access code visibility"
+                    >
+                      {showAccessCode ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2.5 px-4 bg-[#A4432B] hover:bg-[#8D3823] disabled:opacity-60 text-white font-bold rounded-lg text-xs shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <span>{loading ? 'Authenticating...' : 'Sign In to Client Portal'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            )}
+
+            {mode === 'forgot' && (
+              <form onSubmit={handleForgot} className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-[#344054] mb-1">
+                    Registered Client Email
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                      <Mail className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="client@example.com"
+                      className="block w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-[#101828] placeholder-slate-400 focus:outline-none focus:border-[#06244B] focus:ring-1 focus:ring-[#06244B]"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2.5 px-4 bg-[#A4432B] hover:bg-[#8D3823] disabled:opacity-60 text-white font-bold rounded-lg text-xs shadow-md transition-all cursor-pointer"
+                >
+                  {loading ? 'Submitting...' : 'Request Access Reset'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('login')}
+                  className="w-full text-xs text-[#667085] hover:text-[#06244B] font-medium cursor-pointer"
+                >
+                  Back to Sign In
+                </button>
+              </form>
+            )}
+
+            {mode === 'reset' && (
+              <form onSubmit={handleReset} className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-[#344054] mb-1">
+                    Reset Token
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                      <KeyRound className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      value={resetToken}
+                      onChange={(e) => setResetToken(e.target.value)}
+                      className="block w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-[#101828] focus:outline-none focus:border-[#06244B] focus:ring-1 focus:ring-[#06244B]"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-[#344054] mb-1">
+                    New Access Code (min 6 chars)
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                      <Lock className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={newAccessCode}
+                      onChange={(e) => setNewAccessCode(e.target.value)}
+                      className="block w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-[#101828] focus:outline-none focus:border-[#06244B] focus:ring-1 focus:ring-[#06244B]"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2.5 px-4 bg-[#A4432B] hover:bg-[#8D3823] disabled:opacity-60 text-white font-bold rounded-lg text-xs shadow-md transition-all cursor-pointer"
+                >
+                  {loading ? 'Updating...' : 'Update Access Code'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('login')}
+                  className="w-full text-xs text-[#667085] hover:text-[#06244B] font-medium cursor-pointer"
+                >
+                  Back to Sign In
+                </button>
+              </form>
+            )}
+
+            <div className="pt-3 border-t border-slate-200 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#475467]">Firm attorney or staff member?</span>
+                <button
+                  type="button"
+                  onClick={() => navigate('/login')}
+                  className="inline-flex items-center gap-1 font-semibold text-[#06244B] hover:text-[#A4432B] hover:underline cursor-pointer"
+                >
+                  <span>Sign in to Staff Workspace</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <p className="text-[11px] text-[#667085] text-center pt-1">
+                Need assistance? Contact our Salt Lake City office at{' '}
+                <span className="font-semibold text-[#06244B]">(801) 532-7300</span>
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="w-full text-center py-1 text-[10px] text-[#667085] flex-shrink-0">
+          <span>Protected by 256-Bit SSL Encryption • Strictly Isolated Client Portal Access</span>
         </div>
       </div>
     </div>

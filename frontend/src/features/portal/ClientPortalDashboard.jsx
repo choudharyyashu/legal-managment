@@ -1,5 +1,18 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import {
+  Briefcase,
+  CheckCircle2,
+  Download,
+  FileText,
+  LogOut,
+  MessageSquare,
+  PenTool,
+  Receipt,
+  CreditCard,
+  ShieldCheck,
+  Upload,
+} from 'lucide-react';
 import { apiClient } from '../../services/apiClient';
 
 export function ClientPortalDashboard() {
@@ -275,145 +288,172 @@ export function ClientPortalDashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center text-white">
+      <div className="min-h-screen bg-[#F5F0E5] flex items-center justify-center text-[#06244B] font-serif font-semibold text-base">
         Loading Client Portal...
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-900 text-slate-100">
-      <header className="bg-slate-800 border-b border-slate-700 px-6 py-4 flex justify-between items-center">
-        <div>
-          <span className="text-xs uppercase tracking-widest text-amber-400 font-bold">
-            HEUGLY & BLUDWORTH
-          </span>
-          <h1 className="text-base font-medium text-white">Independent Client Portal</h1>
-        </div>
-        <div className="flex items-center space-x-4">
-          <div className="text-right">
-            <div className="text-sm font-medium text-white">{user?.name}</div>
-            <div className="text-xs text-slate-400">Client ID: {user?.clientNumber}</div>
+    <div className="min-h-screen bg-[#F5F0E5] text-[#202A35] flex flex-col">
+      {/* Top Firm Brand Header */}
+      <header className="bg-[#06244B] text-white border-b border-[#0B356D] px-4 sm:px-6 py-3.5 shadow-sm">
+        <div className="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-[#A4432B] flex items-center justify-center font-serif font-bold text-white text-sm shadow-xs border border-white/10 flex-shrink-0">
+              HB
+            </div>
+            <div>
+              <span className="text-[10px] uppercase tracking-widest text-[#B8C0C4] font-semibold block leading-tight">
+                HEUGLY &amp; BLUDWORTH • ATTORNEYS AT LAW
+              </span>
+              <h1 className="font-serif text-base font-bold text-[#F5F0E5] leading-tight">
+                Independent Client Portal
+              </h1>
+            </div>
           </div>
-          <button
-            onClick={handleLogout}
-            className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded text-xs text-slate-200 border border-slate-600"
-          >
-            Sign Out
-          </button>
+
+          <div className="flex items-center gap-3">
+            <div className="text-right">
+              <div className="text-xs sm:text-sm font-semibold text-white">{user?.name}</div>
+              <div className="text-[11px] font-mono text-[#B8C0C4]">Client ID: {user?.clientNumber}</div>
+            </div>
+            <button
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 rounded-lg text-xs font-medium text-white border border-white/20 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </div>
         </div>
       </header>
 
       {notification && (
-        <div className="bg-emerald-900 border-b border-emerald-500 text-emerald-200 px-6 py-2.5 text-xs font-medium text-center">
-          {notification}
+        <div className="bg-[#287A55]/10 border-b border-[#287A55]/30 text-[#287A55] px-6 py-2.5 text-xs font-semibold text-center flex items-center justify-center gap-2">
+          <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+          <span>{notification}</span>
         </div>
       )}
       {errorBanner && (
-        <div className="bg-red-900/80 border-b border-red-500 text-red-200 px-6 py-2.5 text-xs font-medium text-center">
+        <div className="bg-[#B42318]/10 border-b border-[#B42318]/30 text-[#B42318] px-6 py-2.5 text-xs font-semibold text-center">
           {errorBanner}
         </div>
       )}
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
         {matters.length === 0 ? (
-          <div className="bg-slate-800 p-8 rounded-lg border border-slate-700 text-center">
-            <h3 className="text-lg font-medium text-white mb-2">No Active Matters Found</h3>
-            <p className="text-sm text-slate-400">
+          <div className="bg-white p-8 rounded-lg border border-[#D9D6CF] shadow-subtle text-center">
+            <Briefcase className="w-8 h-8 text-[#667085] mx-auto mb-2" />
+            <h3 className="font-serif text-lg font-bold text-[#06244B] mb-1">No Active Matters Found</h3>
+            <p className="text-xs sm:text-sm text-[#667085]">
               There are currently no open legal matters linked to your account.
             </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-            <div className="lg:col-span-1 space-y-4">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            {/* Left Sidebar: Authorized Matters List */}
+            <div className="lg:col-span-1 space-y-3">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[#667085]">
                 Your Matters ({matters.length})
               </h2>
-              <div className="space-y-2">
-                {matters.map((m) => (
-                  <button
-                    key={m.id}
-                    onClick={() => setSelectedMatter(m)}
-                    className={`w-full text-left p-3.5 rounded-lg border transition ${
-                      selectedMatter?.id === m.id
-                        ? 'bg-slate-800 border-amber-400 text-white shadow-md'
-                        : 'bg-slate-800/60 border-slate-700 hover:border-slate-500 text-slate-300'
-                    }`}
-                  >
-                    <div className="text-xs font-semibold text-amber-400">{m.matterNumber}</div>
-                    <div className="text-sm font-medium mt-1 truncate">{m.title}</div>
-                    <div className="text-xs text-slate-400 mt-2 flex justify-between">
-                      <span>{m.practiceArea}</span>
-                      <span className="text-emerald-400 font-medium">{m.stageName}</span>
-                    </div>
-                  </button>
-                ))}
+              <div className="space-y-2.5">
+                {matters.map((m) => {
+                  const isSelected = selectedMatter?.id === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      onClick={() => setSelectedMatter(m)}
+                      className={`w-full text-left p-3.5 rounded-lg border transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-white border-[#A4432B] ring-1 ring-[#A4432B] shadow-subtle'
+                          : 'bg-white/80 border-[#D9D6CF] hover:bg-white hover:border-[#06244B]/40'
+                      }`}
+                    >
+                      <div className="text-xs font-mono font-bold text-[#A4432B]">{m.matterNumber}</div>
+                      <div className="text-sm font-semibold text-[#06244B] mt-1 truncate">{m.title}</div>
+                      <div className="text-[11px] text-[#667085] mt-2 flex items-center justify-between gap-2">
+                        <span className="truncate">{m.practiceArea}</span>
+                        <span className="text-[#287A55] font-semibold flex-shrink-0">{m.stageName}</span>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            <div className="lg:col-span-3 bg-slate-800 rounded-lg border border-slate-700 p-6">
-              <div className="border-b border-slate-700 pb-4 mb-6">
-                <div className="flex justify-between items-start">
+            {/* Main Matter Workspace Card */}
+            <div className="lg:col-span-3 bg-white rounded-lg border border-[#D9D6CF] shadow-subtle p-5 sm:p-6">
+              <div className="border-b border-[#D9D6CF] pb-4 mb-6">
+                <div className="flex flex-wrap justify-between items-start gap-3">
                   <div>
-                    <span className="text-xs font-semibold uppercase tracking-wider text-amber-400">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#A4432B]">
                       {selectedMatter?.practiceArea} • {selectedMatter?.matterNumber}
                     </span>
-                    <h2 className="text-xl font-bold text-white mt-1">{selectedMatter?.title}</h2>
-                    <p className="text-xs text-slate-400 mt-1">
+                    <h2 className="font-serif text-xl sm:text-2xl font-bold text-[#06244B] mt-1">
+                      {selectedMatter?.title}
+                    </h2>
+                    <p className="text-xs text-[#667085] mt-1">
                       Responsible Counsel:{' '}
-                      <span className="text-slate-200">
+                      <span className="font-semibold text-[#202A35]">
                         {selectedMatter?.responsibleAttorney?.name || 'Heugly & Bludworth Legal Team'}
                       </span>{' '}
                       ({selectedMatter?.responsibleAttorney?.email || 'office@heuglybludworth.com'})
                     </p>
                   </div>
-                  <span className="px-2.5 py-1 bg-emerald-950 text-emerald-400 border border-emerald-700 rounded-full text-xs font-medium">
+                  <span className="px-3 py-1 bg-[#287A55]/10 text-[#287A55] border border-[#287A55]/30 rounded-full text-xs font-semibold">
                     {selectedMatter?.stageName}
                   </span>
                 </div>
 
-                <div className="flex space-x-6 mt-6 text-sm font-medium overflow-x-auto">
+                {/* Section Tabs */}
+                <div className="flex space-x-6 mt-6 text-xs sm:text-sm font-semibold overflow-x-auto">
                   {[
-                    { id: 'overview', label: 'Overview' },
-                    { id: 'documents', label: `Documents (${documents.length})` },
-                    { id: 'messages', label: `Messages (${messages.length})` },
-                    { id: 'invoices', label: `Invoices (${invoices.length})` },
-                    { id: 'payments', label: `Payments (${payments.length})` },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      onClick={() => setActiveTab(tab.id)}
-                      className={`pb-2 border-b-2 transition whitespace-nowrap ${
-                        activeTab === tab.id
-                          ? 'border-amber-400 text-amber-400'
-                          : 'border-transparent text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
+                    { id: 'overview', label: 'Overview', icon: Briefcase },
+                    { id: 'documents', label: `Documents (${documents.length})`, icon: FileText },
+                    { id: 'messages', label: `Messages (${messages.length})`, icon: MessageSquare },
+                    { id: 'invoices', label: `Invoices (${invoices.length})`, icon: Receipt },
+                    { id: 'payments', label: `Payments (${payments.length})`, icon: CreditCard },
+                  ].map((tab) => {
+                    const Icon = tab.icon;
+                    const active = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        onClick={() => setActiveTab(tab.id)}
+                        className={`pb-2.5 border-b-2 transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
+                          active
+                            ? 'border-[#A4432B] text-[#06244B]'
+                            : 'border-transparent text-[#667085] hover:text-[#06244B]'
+                        }`}
+                      >
+                        <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#A4432B]' : ''}`} />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
               {activeTab === 'overview' && (
-                <div className="bg-slate-900/60 p-4 rounded border border-slate-700/60">
-                  <h3 className="text-sm font-semibold text-white mb-2">Matter Summary</h3>
-                  <dl className="grid grid-cols-2 gap-4 text-xs">
+                <div className="bg-[#F8F9FA] p-4 sm:p-5 rounded-lg border border-[#D9D6CF]">
+                  <h3 className="font-serif text-sm font-bold text-[#06244B] mb-3">Matter Summary</h3>
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                     <div>
-                      <dt className="text-slate-400">Docket / Matter Number:</dt>
-                      <dd className="text-slate-200 font-mono mt-0.5">{selectedMatter?.matterNumber}</dd>
+                      <dt className="text-[#667085] font-medium">Docket / Matter Number</dt>
+                      <dd className="text-[#06244B] font-mono font-bold mt-0.5">{selectedMatter?.matterNumber}</dd>
                     </div>
                     <div>
-                      <dt className="text-slate-400">File Opened Date:</dt>
-                      <dd className="text-slate-200 mt-0.5">{selectedMatter?.openedDate}</dd>
+                      <dt className="text-[#667085] font-medium">File Opened Date</dt>
+                      <dd className="text-[#202A35] font-semibold mt-0.5">{selectedMatter?.openedDate}</dd>
                     </div>
                     <div>
-                      <dt className="text-slate-400">Practice Area:</dt>
-                      <dd className="text-slate-200 mt-0.5">{selectedMatter?.practiceArea}</dd>
+                      <dt className="text-[#667085] font-medium">Practice Area</dt>
+                      <dd className="text-[#202A35] font-semibold mt-0.5">{selectedMatter?.practiceArea}</dd>
                     </div>
                     <div>
-                      <dt className="text-slate-400">File Status:</dt>
-                      <dd className="text-emerald-400 font-medium mt-0.5">{selectedMatter?.status}</dd>
+                      <dt className="text-[#667085] font-medium">File Status</dt>
+                      <dd className="text-[#287A55] font-semibold mt-0.5">{selectedMatter?.status}</dd>
                     </div>
                   </dl>
                 </div>
@@ -421,35 +461,39 @@ export function ClientPortalDashboard() {
 
               {activeTab === 'documents' && (
                 <div className="space-y-4">
-                  <div className="flex justify-between items-center">
-                    <h3 className="text-sm font-semibold text-white">Matter Documents & Vault</h3>
+                  <div className="flex justify-between items-center gap-2">
+                    <h3 className="font-serif text-sm font-bold text-[#06244B]">Matter Documents &amp; Vault</h3>
                     <button
                       onClick={() => setShowUploadForm((prev) => !prev)}
-                      className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-900 rounded text-xs font-semibold"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#A4432B] hover:bg-[#8D3823] text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
                     >
-                      {showUploadForm ? 'Cancel Upload' : '+ Upload Document'}
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{showUploadForm ? 'Cancel Upload' : 'Upload Document'}</span>
                     </button>
                   </div>
 
                   {showUploadForm && (
-                    <form onSubmit={handleUploadSubmit} className="p-4 bg-slate-900/70 border border-slate-700 rounded-lg space-y-3 text-xs">
+                    <form
+                      onSubmit={handleUploadSubmit}
+                      className="p-4 bg-[#F8F9FA] border border-[#D9D6CF] rounded-lg space-y-3 text-xs"
+                    >
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-slate-300 mb-1">Document Title</label>
+                          <label className="block font-semibold text-[#202A35] mb-1">Document Title</label>
                           <input
                             type="text"
                             value={uploadTitle}
                             onChange={(e) => setUploadTitle(e.target.value)}
                             placeholder="e.g. Medical Bill Summary"
-                            className="w-full px-3 py-1.5 bg-slate-800 border border-slate-600 rounded text-white"
+                            className="w-full px-3 py-2 bg-white border border-[#D9D6CF] rounded-lg text-[#202A35] focus:outline-none focus:border-[#06244B]"
                           />
                         </div>
                         <div>
-                          <label className="block text-slate-300 mb-1">Category</label>
+                          <label className="block font-semibold text-[#202A35] mb-1">Category</label>
                           <select
                             value={uploadCategory}
                             onChange={(e) => setUploadCategory(e.target.value)}
-                            className="w-full px-3 py-1.5 bg-slate-800 border border-slate-600 rounded text-white"
+                            className="w-full px-3 py-2 bg-white border border-[#D9D6CF] rounded-lg text-[#202A35] focus:outline-none focus:border-[#06244B]"
                           >
                             <option value="Client Upload">Client Upload</option>
                             <option value="Evidence">Evidence / Records</option>
@@ -459,17 +503,19 @@ export function ClientPortalDashboard() {
                         </div>
                       </div>
                       <div>
-                        <label className="block text-slate-300 mb-1">Select File (PDF, DOCX, JPG, PNG)</label>
+                        <label className="block font-semibold text-[#202A35] mb-1">
+                          Select File (PDF, DOCX, JPG, PNG)
+                        </label>
                         <input
                           type="file"
                           onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
-                          className="block w-full text-slate-300"
+                          className="block w-full text-[#667085] file:mr-3 file:py-1.5 file:px-3 file:rounded file:border file:border-[#D9D6CF] file:text-xs file:font-semibold file:bg-white file:text-[#06244B] hover:file:bg-[#F5F0E5]"
                         />
                       </div>
                       <button
                         type="submit"
                         disabled={uploading}
-                        className="px-4 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-900 font-semibold rounded"
+                        className="px-4 py-2 bg-[#06244B] hover:bg-[#0B356D] disabled:opacity-60 text-white font-semibold rounded-lg transition-colors cursor-pointer"
                       >
                         {uploading ? 'Uploading...' : 'Submit Upload to Attorney'}
                       </button>
@@ -477,16 +523,19 @@ export function ClientPortalDashboard() {
                   )}
 
                   {documents.length === 0 ? (
-                    <p className="text-xs text-slate-400 py-4 text-center">
+                    <p className="text-xs text-[#667085] py-6 text-center bg-[#F8F9FA] rounded-lg border border-[#D9D6CF]">
                       No non-privileged documents currently shared for this matter.
                     </p>
                   ) : (
-                    <div className="divide-y divide-slate-700/60 border border-slate-700 rounded-lg overflow-hidden">
+                    <div className="divide-y divide-[#D9D6CF] border border-[#D9D6CF] rounded-lg overflow-hidden">
                       {documents.map((doc) => (
-                        <div key={doc.id} className="p-3.5 bg-slate-900/40 flex justify-between items-center gap-3">
+                        <div
+                          key={doc.id}
+                          className="p-3.5 bg-white hover:bg-[#F8F9FA] flex justify-between items-center gap-3 transition-colors"
+                        >
                           <div>
-                            <div className="text-xs font-medium text-white">{doc.title}</div>
-                            <div className="text-xs text-slate-400 mt-0.5">
+                            <div className="text-xs font-semibold text-[#06244B]">{doc.title}</div>
+                            <div className="text-xs text-[#667085] mt-0.5">
                               {doc.documentType} • {(doc.fileSizeBytes / 1024).toFixed(1)} KB
                             </div>
                           </div>
@@ -494,22 +543,24 @@ export function ClientPortalDashboard() {
                             {doc.hasBinaryFile && (
                               <button
                                 onClick={() => handleDownloadDocument(doc)}
-                                className="px-2.5 py-1 bg-slate-700 hover:bg-slate-600 text-white text-xs rounded"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-[#F5F0E5] border border-[#D9D6CF] text-[#06244B] text-xs font-medium rounded cursor-pointer"
                               >
-                                Download
+                                <Download className="w-3 h-3" />
+                                <span>Download</span>
                               </button>
                             )}
                             {doc.requiresSignature && !doc.isSigned ? (
                               <button
                                 onClick={() => handleSignDocument(doc.id, doc.title)}
-                                className="px-3 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs rounded"
+                                className="inline-flex items-center gap-1 px-3 py-1 bg-[#A4432B] hover:bg-[#8D3823] text-white font-semibold text-xs rounded cursor-pointer"
                               >
-                                Sign Now
+                                <PenTool className="w-3 h-3" />
+                                <span>Sign Now</span>
                               </button>
                             ) : doc.isSigned ? (
-                              <span className="text-xs text-emerald-400 font-medium">✓ Signed</span>
+                              <span className="text-xs text-[#287A55] font-semibold">✓ Signed</span>
                             ) : (
-                              <span className="text-xs text-slate-400">Available</span>
+                              <span className="text-xs text-[#667085]">Available</span>
                             )}
                           </div>
                         </div>
@@ -521,24 +572,34 @@ export function ClientPortalDashboard() {
 
               {activeTab === 'messages' && (
                 <div className="space-y-4">
-                  <div className="h-64 overflow-y-auto space-y-3 p-3 bg-slate-900/60 rounded border border-slate-700/60">
+                  <div className="h-64 overflow-y-auto space-y-3 p-3.5 bg-[#F8F9FA] rounded-lg border border-[#D9D6CF]">
                     {messages.length === 0 ? (
-                      <p className="text-xs text-slate-400 text-center py-8">
+                      <p className="text-xs text-[#667085] text-center py-8">
                         No previous messages on this matter. Use the form below to message your legal team.
                       </p>
                     ) : (
                       messages.map((m) => (
                         <div
                           key={m.id}
-                          className={`p-3 rounded text-xs max-w-[80%] ${
+                          className={`p-3 rounded-lg text-xs max-w-[80%] border ${
                             m.senderType === 'CLIENT'
-                              ? 'ml-auto bg-amber-950/60 border border-amber-800 text-amber-100'
-                              : 'mr-auto bg-slate-800 border border-slate-700 text-slate-200'
+                              ? 'ml-auto bg-[#06244B] border-[#06244B] text-white'
+                              : 'mr-auto bg-white border-[#D9D6CF] text-[#202A35]'
                           }`}
                         >
-                          <div className="font-semibold text-amber-400 mb-1">{m.senderName}</div>
+                          <div
+                            className={`font-semibold mb-1 ${
+                              m.senderType === 'CLIENT' ? 'text-[#F5F0E5]' : 'text-[#A4432B]'
+                            }`}
+                          >
+                            {m.senderName}
+                          </div>
                           <div className="whitespace-pre-wrap">{m.body}</div>
-                          <div className="text-[10px] text-slate-400 mt-1 text-right">
+                          <div
+                            className={`text-[10px] mt-1 text-right ${
+                              m.senderType === 'CLIENT' ? 'text-[#B8C0C4]' : 'text-[#667085]'
+                            }`}
+                          >
                             {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </div>
                         </div>
@@ -552,11 +613,11 @@ export function ClientPortalDashboard() {
                       value={newMessage}
                       onChange={(e) => setNewMessage(e.target.value)}
                       placeholder="Type a message to your attorney..."
-                      className="flex-1 bg-slate-900 border border-slate-700 rounded px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                      className="flex-1 bg-white border border-[#D9D6CF] rounded-lg px-3 py-2 text-xs text-[#202A35] placeholder-[#667085] focus:outline-none focus:border-[#06244B]"
                     />
                     <button
                       type="submit"
-                      className="px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-900 font-semibold text-xs rounded"
+                      className="px-4 py-2 bg-[#A4432B] hover:bg-[#8D3823] text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer"
                     >
                       Send Message
                     </button>
@@ -566,15 +627,15 @@ export function ClientPortalDashboard() {
 
               {activeTab === 'invoices' && (
                 <div className="space-y-4">
-                  <h3 className="text-sm font-semibold text-white">Client Invoices & Statement</h3>
+                  <h3 className="font-serif text-sm font-bold text-[#06244B]">Client Invoices &amp; Statement</h3>
                   {invoices.length === 0 ? (
-                    <p className="text-xs text-slate-400 py-4 text-center">
+                    <p className="text-xs text-[#667085] py-6 text-center bg-[#F8F9FA] rounded-lg border border-[#D9D6CF]">
                       No issued invoices currently available for your account.
                     </p>
                   ) : (
-                    <div className="border border-slate-700 rounded-lg overflow-hidden">
-                      <table className="min-w-full divide-y divide-slate-700 text-xs">
-                        <thead className="bg-slate-900/80 text-slate-400">
+                    <div className="border border-[#D9D6CF] rounded-lg overflow-hidden">
+                      <table className="min-w-full divide-y divide-[#D9D6CF] text-xs">
+                        <thead className="bg-[#F8F9FA] text-[#667085]">
                           <tr>
                             <th className="px-4 py-2.5 text-left font-semibold">Invoice #</th>
                             <th className="px-4 py-2.5 text-left font-semibold">Matter</th>
@@ -584,18 +645,20 @@ export function ClientPortalDashboard() {
                             <th className="px-4 py-2.5 text-center font-semibold">Status</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-700/50 bg-slate-900/40 text-slate-200">
+                        <tbody className="divide-y divide-[#D9D6CF] bg-white text-[#202A35]">
                           {invoices.map((inv) => (
-                            <tr key={inv.id}>
-                              <td className="px-4 py-2.5 font-mono text-amber-400">{inv.invoiceNumber}</td>
+                            <tr key={inv.id} className="hover:bg-[#F8F9FA]">
+                              <td className="px-4 py-2.5 font-mono font-semibold text-[#06244B]">
+                                {inv.invoiceNumber}
+                              </td>
                               <td className="px-4 py-2.5">{inv.matterNumber}</td>
                               <td className="px-4 py-2.5">{inv.issueDate}</td>
                               <td className="px-4 py-2.5 text-right font-mono">${inv.totalAmount.toFixed(2)}</td>
-                              <td className="px-4 py-2.5 text-right font-mono font-semibold text-white">
+                              <td className="px-4 py-2.5 text-right font-mono font-bold text-[#06244B]">
                                 ${inv.balanceDue.toFixed(2)}
                               </td>
                               <td className="px-4 py-2.5 text-center">
-                                <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-amber-950 text-amber-400 border border-amber-800">
+                                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[#A4432B]/10 text-[#A4432B] border border-[#A4432B]/25">
                                   {inv.status}
                                 </span>
                               </td>
@@ -610,15 +673,15 @@ export function ClientPortalDashboard() {
 
               {activeTab === 'payments' && (
                 <div className="space-y-4">
-                  <h3 className="text-sm font-semibold text-white">Recorded Payment History</h3>
+                  <h3 className="font-serif text-sm font-bold text-[#06244B]">Recorded Payment History</h3>
                   {payments.length === 0 ? (
-                    <p className="text-xs text-slate-400 py-4 text-center">
+                    <p className="text-xs text-[#667085] py-6 text-center bg-[#F8F9FA] rounded-lg border border-[#D9D6CF]">
                       No payment records posted for your account.
                     </p>
                   ) : (
-                    <div className="border border-slate-700 rounded-lg overflow-hidden">
-                      <table className="min-w-full divide-y divide-slate-700 text-xs">
-                        <thead className="bg-slate-900/80 text-slate-400">
+                    <div className="border border-[#D9D6CF] rounded-lg overflow-hidden">
+                      <table className="min-w-full divide-y divide-[#D9D6CF] text-xs">
+                        <thead className="bg-[#F8F9FA] text-[#667085]">
                           <tr>
                             <th className="px-4 py-2.5 text-left font-semibold">Reference #</th>
                             <th className="px-4 py-2.5 text-left font-semibold">Method</th>
@@ -627,16 +690,18 @@ export function ClientPortalDashboard() {
                             <th className="px-4 py-2.5 text-center font-semibold">Status</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-700/50 bg-slate-900/40 text-slate-200">
+                        <tbody className="divide-y divide-[#D9D6CF] bg-white text-[#202A35]">
                           {payments.map((p) => (
-                            <tr key={p.id}>
-                              <td className="px-4 py-2.5 font-mono text-amber-400">{p.referenceNumber}</td>
+                            <tr key={p.id} className="hover:bg-[#F8F9FA]">
+                              <td className="px-4 py-2.5 font-mono font-semibold text-[#06244B]">
+                                {p.referenceNumber}
+                              </td>
                               <td className="px-4 py-2.5">{p.paymentMethod}</td>
                               <td className="px-4 py-2.5">{p.paymentDate}</td>
-                              <td className="px-4 py-2.5 text-right font-mono font-semibold text-emerald-400">
+                              <td className="px-4 py-2.5 text-right font-mono font-bold text-[#287A55]">
                                 ${p.amount.toFixed(2)}
                               </td>
-                              <td className="px-4 py-2.5 text-center text-emerald-400">{p.status}</td>
+                              <td className="px-4 py-2.5 text-center font-semibold text-[#287A55]">{p.status}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -650,34 +715,45 @@ export function ClientPortalDashboard() {
         )}
       </main>
 
+      {/* Firm Footer */}
+      <footer className="border-t border-[#D9D6CF] py-4 px-4 sm:px-6 text-xs text-[#667085] bg-[#F5F0E5]/50">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-2 text-center sm:text-left">
+          <div>
+            <span className="font-semibold text-[#06244B]">HEUGLY &amp; BLUDWORTH</span> — Independent Client Portal
+          </div>
+          <div className="flex items-center gap-1.5 text-[#06244B] font-medium">
+            <ShieldCheck className="w-3.5 h-3.5 text-[#287A55]" />
+            <span>Utah RPC 1.6 Privileged &amp; Isolated Client Session</span>
+          </div>
+        </div>
+      </footer>
+
       {signModalDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4">
-          <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-6 text-slate-100 shadow-2xl">
-            <h3 className="text-base font-semibold text-white">Electronic Signature Confirmation</h3>
-            <p className="mt-1 text-xs text-slate-400">
-              Signing document: <span className="font-medium text-amber-300">{signModalDoc.title}</span>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs px-4">
+          <div className="w-full max-w-md rounded-xl border border-[#D9D6CF] bg-white p-6 text-[#202A35] shadow-2xl">
+            <h3 className="font-serif text-lg font-bold text-[#06244B]">Electronic Signature Confirmation</h3>
+            <p className="mt-1 text-xs text-[#667085]">
+              Signing document: <span className="font-semibold text-[#A4432B]">{signModalDoc.title}</span>
             </p>
             <form onSubmit={handleConfirmSignDocument} className="mt-4 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
-                  Full Legal Name
-                </label>
+                <label className="block text-xs font-semibold text-[#202A35] mb-1">Full Legal Name</label>
                 <input
                   type="text"
                   value={signerNameInput}
                   onChange={(e) => setSignerNameInput(e.target.value)}
                   placeholder="Enter your full legal name"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white focus:border-amber-500 focus:outline-none"
+                  className="w-full rounded-lg border border-[#D9D6CF] bg-white px-3 py-2 text-sm text-[#202A35] focus:border-[#06244B] focus:outline-none"
                   autoFocus
                   disabled={signingBusy}
                 />
               </div>
               {signError && (
-                <p className="text-xs text-red-400 bg-red-950/50 border border-red-800/60 rounded px-3 py-2">
+                <p className="text-xs text-[#B42318] bg-[#B42318]/10 border border-[#B42318]/30 rounded px-3 py-2">
                   {signError}
                 </p>
               )}
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
                 <button
                   type="button"
                   onClick={() => {
@@ -685,14 +761,14 @@ export function ClientPortalDashboard() {
                     setSignError('');
                   }}
                   disabled={signingBusy}
-                  className="px-3.5 py-2 rounded-lg border border-slate-700 text-xs font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                  className="px-3.5 py-2 rounded-lg border border-[#D9D6CF] text-xs font-medium text-[#202A35] hover:bg-[#F5F0E5] disabled:opacity-50 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={signingBusy}
-                  className="px-4 py-2 rounded-lg bg-amber-600 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+                  className="px-4 py-2 rounded-lg bg-[#A4432B] hover:bg-[#8D3823] text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
                 >
                   {signingBusy ? 'Signing...' : 'Confirm & Sign Document'}
                 </button>
