@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -31,8 +31,20 @@ export function ClientLogin() {
     return params.get('resetToken') || '';
   });
   const [newAccessCode, setNewAccessCode] = useState('');
+  const [branding, setBranding] = useState(null);
 
   const apiBase = apiClient.getBaseUrl().replace(/\/+$/, '');
+
+  useEffect(() => {
+    fetch(`${apiBase}/portal/branding`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => {
+        if (res?.success && res?.data) {
+          setBranding(res.data);
+        }
+      })
+      .catch(() => {});
+  }, [apiBase]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -131,10 +143,10 @@ export function ClientLogin() {
             </div>
             <div>
               <h1 className="font-serif font-bold text-base tracking-wider text-[#F5F0E5] leading-tight">
-                HEUGLY &amp; BLUDWORTH
+                {branding?.firmName || 'HEUGLY & BLUDWORTH'}
               </h1>
               <span className="text-[10px] tracking-widest text-[#B8C0C4] font-semibold uppercase block mt-0.5">
-                ATTORNEYS AT LAW • SALT LAKE CITY
+                {branding?.tagline || 'ATTORNEYS AT LAW • SALT LAKE CITY'}
               </span>
             </div>
           </div>
@@ -189,7 +201,7 @@ export function ClientLogin() {
               HB
             </div>
             <span className="font-serif font-bold text-xs tracking-wide text-[#06244B]">
-              HEUGLY &amp; BLUDWORTH
+              {branding?.firmName || 'HEUGLY & BLUDWORTH'}
             </span>
           </div>
           <span className="text-[10px] font-mono font-bold bg-[#06244B] text-white px-2 py-0.5 rounded">
@@ -413,10 +425,21 @@ export function ClientLogin() {
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <p className="text-[11px] text-[#667085] text-center pt-1">
-                Need assistance? Contact our Salt Lake City office at{' '}
-                <span className="font-semibold text-[#06244B]">(801) 532-7300</span>
-              </p>
+              {(branding?.primaryPhone || branding?.primaryEmail) && (
+                <p className="text-[11px] text-[#667085] text-center pt-1">
+                  Need assistance? Contact our office
+                  {branding?.primaryPhone ? (
+                    <>
+                      {' '}at <span className="font-semibold text-[#06244B]">{branding.primaryPhone}</span>
+                    </>
+                  ) : null}
+                  {branding?.primaryEmail ? (
+                    <>
+                      {' '}({branding.primaryEmail})
+                    </>
+                  ) : null}
+                </p>
+              )}
             </div>
           </div>
         </div>

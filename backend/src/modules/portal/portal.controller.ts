@@ -3,6 +3,15 @@ import { ClientPortalService } from './portal.service.js';
 import { AuthenticatedRequest } from '../auth/auth.types.js';
 
 export class ClientPortalController {
+  static async getBranding(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const branding = await ClientPortalService.getPortalBranding();
+      res.json({ success: true, data: branding });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async login(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { email, accessCode } = req.body;

@@ -2,14 +2,16 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Briefcase,
+  Calendar,
   CheckCircle2,
+  CreditCard,
   Download,
   FileText,
   LogOut,
   MessageSquare,
   PenTool,
   Receipt,
-  CreditCard,
+  RefreshCw,
   ShieldCheck,
   Upload,
 } from 'lucide-react';
@@ -18,15 +20,19 @@ import { apiClient } from '../../services/apiClient';
 export function ClientPortalDashboard() {
   const navigate = useNavigate();
   const [user, setUser] = useState(null);
+  const [branding, setBranding] = useState(null);
   const [matters, setMatters] = useState([]);
   const [selectedMatter, setSelectedMatter] = useState(null);
+  const [matterDetail, setMatterDetail] = useState(null);
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'documents' | 'messages' | 'invoices' | 'payments'
   const [documents, setDocuments] = useState([]);
   const [messages, setMessages] = useState([]);
   const [newMessage, setNewMessage] = useState('');
+  const [sendingMessage, setSendingMessage] = useState(false);
   const [invoices, setInvoices] = useState([]);
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [notification, setNotification] = useState(null);
   const [errorBanner, setErrorBanner] = useState(null);
 
@@ -70,6 +76,19 @@ export function ClientPortalDashboard() {
     setTimeout(() => setNotification(null), 4500);
   };
 
+  const fetchBranding = useCallback(async () => {
+    try {
+      const res = await fetch(`${apiBase}/portal/branding`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.success && data?.data) {
+        setBranding(data.data);
+      }
+    } catch {
+      // Branding fetch failure is non-fatal
+    }
+  }, [apiBase]);
+
   const fetchMatters = useCallback(async () => {
     try {
       const res = await portalFetch('/portal/matters');
@@ -77,7 +96,12 @@ export function ClientPortalDashboard() {
       if (data.success && data.data) {
         setMatters(data.data);
         if (data.data.length > 0) {
-          setSelectedMatter((prev) => prev || data.data[0]);
+          setSelectedMatter((prev) => {
+            if (!prev) return data.data[0];
+            return data.data.find((m) => m.id === prev.id) || data.data[0];
+          });
+        } else {
+          setSelectedMatter(null);
         }
       }
     } catch (err) {
@@ -86,6 +110,21 @@ export function ClientPortalDashboard() {
       setLoading(false);
     }
   }, [portalFetch]);
+
+  const fetchMatterDetail = useCallback(
+    async (matterId) => {
+      try {
+        const res = await portalFetch(`/portal/matters/${matterId}`);
+        const data = await res.json();
+        if (data.success && data.data) {
+          setMatterDetail(data.data);
+        }
+      } catch (err) {
+        setErrorBanner(err.message || 'Failed to load matter details');
+      }
+    },
+    [portalFetch]
+  );
 
   const fetchDocuments = useCallback(
     async (matterId) => {
@@ -135,6 +174,7 @@ export function ClientPortalDashboard() {
       return;
     }
     setUser(JSON.parse(storedUser));
+    fetchBranding();
     // Verify active session via /portal/auth/me before loading data
     portalFetch('/portal/auth/me')
       .then((r) => r.json())
@@ -147,24 +187,45 @@ export function ClientPortalDashboard() {
         fetchInvoicesAndPayments();
       })
       .catch(() => {});
-  }, [token, navigate, portalFetch, handleSessionExpired, fetchMatters, fetchInvoicesAndPayments]);
+  }, [token, navigate, portalFetch, handleSessionExpired, fetchBranding, fetchMatters, fetchInvoicesAndPayments]);
 
   useEffect(() => {
-    if (selectedMatter) {
+    if (selectedMatter?.id) {
+      fetchMatterDetail(selectedMatter.id);
       fetchDocuments(selectedMatter.id);
       fetchMessages(selectedMatter.id);
     }
-  }, [selectedMatter, fetchDocuments, fetchMessages]);
+  }, [selectedMatter?.id, fetchMatterDetail, fetchDocuments, fetchMessages]);
+
+  const handleRefreshAll = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setErrorBanner(null);
+    try {
+      await Promise.all([fetchBranding(), fetchMatters(), fetchInvoicesAndPayments()]);
+      if (selectedMatter?.id) {
+        await Promise.all([
+          fetchMatterDetail(selectedMatter.id),
+          fetchDocuments(selectedMatter.id),
+          fetchMessages(selectedMatter.id),
+        ]);
+      }
+      showNotice('Portal records synchronized with database.');
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const handleSendMessage = async (e) => {
     e.preventDefault();
-    if (!newMessage.trim() || !selectedMatter) return;
+    if (sendingMessage || !newMessage.trim() || !selectedMatter) return;
 
+    setSendingMessage(true);
     try {
       const res = await portalFetch(`/portal/matters/${selectedMatter.id}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body: newMessage }),
+        body: JSON.stringify({ body: newMessage.trim() }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -175,6 +236,8 @@ export function ClientPortalDashboard() {
       showNotice('Message transmitted securely and queued for your responsible attorney.');
     } catch (err) {
       setErrorBanner(err.message);
+    } finally {
+      setSendingMessage(false);
     }
   };
 
@@ -224,16 +287,17 @@ export function ClientPortalDashboard() {
   const handleUploadSubmit = async (e) => {
     e.preventDefault();
     if (!selectedMatter) return;
-    if (!uploadFile && !uploadTitle.trim()) {
-      setErrorBanner('Select a file or provide a document title.');
+    if (!uploadFile) {
+      setErrorBanner('Please select a file (PDF, DOCX, DOC, JPG, PNG, TXT) to upload.');
       return;
     }
 
     setUploading(true);
+    setErrorBanner(null);
     try {
       const fd = new FormData();
-      if (uploadFile) fd.append('file', uploadFile);
-      fd.append('title', uploadTitle.trim() || uploadFile?.name || 'Client Upload');
+      fd.append('file', uploadFile);
+      fd.append('title', uploadTitle.trim() || uploadFile.name);
       fd.append('category', uploadCategory);
 
       const res = await portalFetch(`/portal/matters/${selectedMatter.id}/documents/upload`, {
@@ -276,6 +340,13 @@ export function ClientPortalDashboard() {
     }
   };
 
+  const handleInquireInvoice = (inv) => {
+    setNewMessage(
+      `Inquiry regarding Invoice ${inv.invoiceNumber} (Matter ${inv.matterNumber}, Balance Due: $${inv.balanceDue.toFixed(2)}): `
+    );
+    setActiveTab('messages');
+  };
+
   const handleLogout = async () => {
     try {
       await fetch(`${apiBase}/portal/auth/logout`, {
@@ -285,6 +356,11 @@ export function ClientPortalDashboard() {
     } catch {}
     handleSessionExpired();
   };
+
+  const activeMatter = matterDetail?.id === selectedMatter?.id ? matterDetail : selectedMatter;
+  const totalBilled = invoices.reduce((sum, inv) => sum + Number(inv.totalAmount || 0), 0);
+  const totalBalanceDue = invoices.reduce((sum, inv) => sum + Number(inv.balanceDue || 0), 0);
+  const totalPaid = payments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
 
   if (loading) {
     return (
@@ -305,7 +381,7 @@ export function ClientPortalDashboard() {
             </div>
             <div>
               <span className="text-[10px] uppercase tracking-widest text-[#B8C0C4] font-semibold block leading-tight">
-                HEUGLY &amp; BLUDWORTH • ATTORNEYS AT LAW
+                {branding?.firmName || 'HEUGLY & BLUDWORTH'}
               </span>
               <h1 className="font-serif text-base font-bold text-[#F5F0E5] leading-tight">
                 Independent Client Portal
@@ -313,12 +389,23 @@ export function ClientPortalDashboard() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3">
             <div className="text-right">
               <div className="text-xs sm:text-sm font-semibold text-white">{user?.name}</div>
               <div className="text-[11px] font-mono text-[#B8C0C4]">Client ID: {user?.clientNumber}</div>
             </div>
             <button
+              type="button"
+              onClick={handleRefreshAll}
+              disabled={refreshing}
+              title="Refresh data from database"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-white/10 hover:bg-white/20 disabled:opacity-50 rounded-lg text-xs font-medium text-white border border-white/20 transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
+            <button
+              type="button"
               onClick={handleLogout}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 rounded-lg text-xs font-medium text-white border border-white/20 transition-colors cursor-pointer"
             >
@@ -388,21 +475,21 @@ export function ClientPortalDashboard() {
                 <div className="flex flex-wrap justify-between items-start gap-3">
                   <div>
                     <span className="text-xs font-bold uppercase tracking-wider text-[#A4432B]">
-                      {selectedMatter?.practiceArea} • {selectedMatter?.matterNumber}
+                      {activeMatter?.practiceArea} • {activeMatter?.matterNumber}
                     </span>
                     <h2 className="font-serif text-xl sm:text-2xl font-bold text-[#06244B] mt-1">
-                      {selectedMatter?.title}
+                      {activeMatter?.title}
                     </h2>
                     <p className="text-xs text-[#667085] mt-1">
                       Responsible Counsel:{' '}
                       <span className="font-semibold text-[#202A35]">
-                        {selectedMatter?.responsibleAttorney?.name || 'Heugly & Bludworth Legal Team'}
-                      </span>{' '}
-                      ({selectedMatter?.responsibleAttorney?.email || 'office@heuglybludworth.com'})
+                        {activeMatter?.responsibleAttorney?.name || 'Unassigned'}
+                      </span>
+                      {activeMatter?.responsibleAttorney?.email ? ` (${activeMatter.responsibleAttorney.email})` : ''}
                     </p>
                   </div>
                   <span className="px-3 py-1 bg-[#287A55]/10 text-[#287A55] border border-[#287A55]/30 rounded-full text-xs font-semibold">
-                    {selectedMatter?.stageName}
+                    {activeMatter?.stageName}
                   </span>
                 </div>
 
@@ -436,26 +523,93 @@ export function ClientPortalDashboard() {
               </div>
 
               {activeTab === 'overview' && (
-                <div className="bg-[#F8F9FA] p-4 sm:p-5 rounded-lg border border-[#D9D6CF]">
-                  <h3 className="font-serif text-sm font-bold text-[#06244B] mb-3">Matter Summary</h3>
-                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                    <div>
-                      <dt className="text-[#667085] font-medium">Docket / Matter Number</dt>
-                      <dd className="text-[#06244B] font-mono font-bold mt-0.5">{selectedMatter?.matterNumber}</dd>
+                <div className="space-y-4">
+                  <div className="bg-[#F8F9FA] p-4 sm:p-5 rounded-lg border border-[#D9D6CF]">
+                    <h3 className="font-serif text-sm font-bold text-[#06244B] mb-3">Matter Summary</h3>
+                    <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+                      <div>
+                        <dt className="text-[#667085] font-medium">Docket / Matter Number</dt>
+                        <dd className="text-[#06244B] font-mono font-bold mt-0.5">{activeMatter?.matterNumber}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[#667085] font-medium">File Opened Date</dt>
+                        <dd className="text-[#202A35] font-semibold mt-0.5">{activeMatter?.openedDate}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[#667085] font-medium">Practice Area</dt>
+                        <dd className="text-[#202A35] font-semibold mt-0.5">{activeMatter?.practiceArea}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[#667085] font-medium">File Status</dt>
+                        <dd className="text-[#287A55] font-semibold mt-0.5">{activeMatter?.status}</dd>
+                      </div>
+                      {activeMatter?.billingType && (
+                        <div>
+                          <dt className="text-[#667085] font-medium">Fee Arrangement</dt>
+                          <dd className="text-[#202A35] font-semibold mt-0.5">{activeMatter.billingType}</dd>
+                        </div>
+                      )}
+                      {activeMatter?.courtName && (
+                        <div>
+                          <dt className="text-[#667085] font-medium">Court / Venue</dt>
+                          <dd className="text-[#202A35] font-semibold mt-0.5">{activeMatter.courtName}</dd>
+                        </div>
+                      )}
+                      {activeMatter?.caseDocketNumber && (
+                        <div>
+                          <dt className="text-[#667085] font-medium">Court Case Number</dt>
+                          <dd className="text-[#06244B] font-mono font-semibold mt-0.5">{activeMatter.caseDocketNumber}</dd>
+                        </div>
+                      )}
+                      {activeMatter?.judge && (
+                        <div>
+                          <dt className="text-[#667085] font-medium">Assigned Judge</dt>
+                          <dd className="text-[#202A35] font-semibold mt-0.5">{activeMatter.judge}</dd>
+                        </div>
+                      )}
+                      {activeMatter?.nextCourtDate && (
+                        <div>
+                          <dt className="text-[#667085] font-medium">Next Court Date</dt>
+                          <dd className="text-[#A4432B] font-semibold mt-0.5">
+                            {new Date(activeMatter.nextCourtDate).toLocaleString()}
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
+                    {activeMatter?.description && (
+                      <div className="mt-4 pt-3 border-t border-[#D9D6CF]">
+                        <div className="text-[11px] text-[#667085] font-medium mb-1">Matter Summary</div>
+                        <p className="text-xs text-[#202A35] leading-relaxed whitespace-pre-wrap">
+                          {activeMatter.description}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {Array.isArray(activeMatter?.upcomingEvents) && activeMatter.upcomingEvents.length > 0 && (
+                    <div className="bg-[#F8F9FA] p-4 sm:p-5 rounded-lg border border-[#D9D6CF]">
+                      <h3 className="font-serif text-sm font-bold text-[#06244B] mb-3 flex items-center gap-1.5">
+                        <Calendar className="w-4 h-4 text-[#A4432B]" />
+                        <span>Scheduled Hearings &amp; Events</span>
+                      </h3>
+                      <div className="divide-y divide-[#D9D6CF] border border-[#D9D6CF] rounded-lg bg-white overflow-hidden">
+                        {activeMatter.upcomingEvents.map((ev) => (
+                          <div key={ev.id} className="p-3 flex flex-wrap justify-between items-center gap-2 text-xs">
+                            <div>
+                              <div className="font-semibold text-[#06244B]">{ev.title}</div>
+                              <div className="text-[#667085] mt-0.5">
+                                {ev.eventType}
+                                {ev.location ? ` • ${ev.location}` : ''}
+                              </div>
+                            </div>
+                            <span className="font-mono text-[11px] text-[#A4432B] font-semibold">
+                              {new Date(ev.startTime).toLocaleString()}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                    <div>
-                      <dt className="text-[#667085] font-medium">File Opened Date</dt>
-                      <dd className="text-[#202A35] font-semibold mt-0.5">{selectedMatter?.openedDate}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-[#667085] font-medium">Practice Area</dt>
-                      <dd className="text-[#202A35] font-semibold mt-0.5">{selectedMatter?.practiceArea}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-[#667085] font-medium">File Status</dt>
-                      <dd className="text-[#287A55] font-semibold mt-0.5">{selectedMatter?.status}</dd>
-                    </div>
-                  </dl>
+                  )}
                 </div>
               )}
 
@@ -464,6 +618,7 @@ export function ClientPortalDashboard() {
                   <div className="flex justify-between items-center gap-2">
                     <h3 className="font-serif text-sm font-bold text-[#06244B]">Matter Documents &amp; Vault</h3>
                     <button
+                      type="button"
                       onClick={() => setShowUploadForm((prev) => !prev)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#A4432B] hover:bg-[#8D3823] text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
                     >
@@ -504,10 +659,12 @@ export function ClientPortalDashboard() {
                       </div>
                       <div>
                         <label className="block font-semibold text-[#202A35] mb-1">
-                          Select File (PDF, DOCX, JPG, PNG)
+                          Select File * (PDF, DOCX, DOC, JPG, PNG, TXT)
                         </label>
                         <input
                           type="file"
+                          required
+                          accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.txt"
                           onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
                           className="block w-full text-[#667085] file:mr-3 file:py-1.5 file:px-3 file:rounded file:border file:border-[#D9D6CF] file:text-xs file:font-semibold file:bg-white file:text-[#06244B] hover:file:bg-[#F5F0E5]"
                         />
@@ -531,17 +688,19 @@ export function ClientPortalDashboard() {
                       {documents.map((doc) => (
                         <div
                           key={doc.id}
-                          className="p-3.5 bg-white hover:bg-[#F8F9FA] flex justify-between items-center gap-3 transition-colors"
+                          className="p-3.5 bg-white hover:bg-[#F8F9FA] flex flex-wrap justify-between items-center gap-3 transition-colors"
                         >
                           <div>
                             <div className="text-xs font-semibold text-[#06244B]">{doc.title}</div>
                             <div className="text-xs text-[#667085] mt-0.5">
-                              {doc.documentType} • {(doc.fileSizeBytes / 1024).toFixed(1)} KB
+                              {doc.documentType} • {(doc.fileSizeBytes / 1024).toFixed(1)} KB • Uploaded{' '}
+                              {new Date(doc.uploadedAt).toLocaleDateString()}
                             </div>
                           </div>
                           <div className="flex items-center gap-2">
                             {doc.hasBinaryFile && (
                               <button
+                                type="button"
                                 onClick={() => handleDownloadDocument(doc)}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-[#F5F0E5] border border-[#D9D6CF] text-[#06244B] text-xs font-medium rounded cursor-pointer"
                               >
@@ -551,6 +710,7 @@ export function ClientPortalDashboard() {
                             )}
                             {doc.requiresSignature && !doc.isSigned ? (
                               <button
+                                type="button"
                                 onClick={() => handleSignDocument(doc.id, doc.title)}
                                 className="inline-flex items-center gap-1 px-3 py-1 bg-[#A4432B] hover:bg-[#8D3823] text-white font-semibold text-xs rounded cursor-pointer"
                               >
@@ -558,7 +718,12 @@ export function ClientPortalDashboard() {
                                 <span>Sign Now</span>
                               </button>
                             ) : doc.isSigned ? (
-                              <span className="text-xs text-[#287A55] font-semibold">✓ Signed</span>
+                              <span
+                                title={doc.signedAt ? `Signed at ${new Date(doc.signedAt).toLocaleString()}` : ''}
+                                className="text-xs text-[#287A55] font-semibold"
+                              >
+                                ✓ Signed{doc.signedBy ? ` by ${doc.signedBy}` : ''}
+                              </span>
                             ) : (
                               <span className="text-xs text-[#667085]">Available</span>
                             )}
@@ -600,7 +765,10 @@ export function ClientPortalDashboard() {
                               m.senderType === 'CLIENT' ? 'text-[#B8C0C4]' : 'text-[#667085]'
                             }`}
                           >
-                            {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {new Date(m.timestamp).toLocaleString([], {
+                              dateStyle: 'short',
+                              timeStyle: 'short',
+                            })}
                           </div>
                         </div>
                       ))
@@ -613,13 +781,15 @@ export function ClientPortalDashboard() {
                       value={newMessage}
                       onChange={(e) => setNewMessage(e.target.value)}
                       placeholder="Type a message to your attorney..."
+                      disabled={sendingMessage}
                       className="flex-1 bg-white border border-[#D9D6CF] rounded-lg px-3 py-2 text-xs text-[#202A35] placeholder-[#667085] focus:outline-none focus:border-[#06244B]"
                     />
                     <button
                       type="submit"
-                      className="px-4 py-2 bg-[#A4432B] hover:bg-[#8D3823] text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer"
+                      disabled={sendingMessage || !newMessage.trim()}
+                      className="px-4 py-2 bg-[#A4432B] hover:bg-[#8D3823] disabled:opacity-60 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer"
                     >
-                      Send Message
+                      {sendingMessage ? 'Sending...' : 'Send Message'}
                     </button>
                   </form>
                 </div>
@@ -627,22 +797,36 @@ export function ClientPortalDashboard() {
 
               {activeTab === 'invoices' && (
                 <div className="space-y-4">
-                  <h3 className="font-serif text-sm font-bold text-[#06244B]">Client Invoices &amp; Statement</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-serif text-sm font-bold text-[#06244B]">Client Invoices &amp; Statement</h3>
+                    <div className="flex items-center gap-4 text-xs">
+                      <span className="text-[#667085]">
+                        Total Billed:{' '}
+                        <strong className="text-[#06244B] font-mono">${totalBilled.toFixed(2)}</strong>
+                      </span>
+                      <span className="text-[#667085]">
+                        Balance Due:{' '}
+                        <strong className="text-[#A4432B] font-mono">${totalBalanceDue.toFixed(2)}</strong>
+                      </span>
+                    </div>
+                  </div>
                   {invoices.length === 0 ? (
                     <p className="text-xs text-[#667085] py-6 text-center bg-[#F8F9FA] rounded-lg border border-[#D9D6CF]">
                       No issued invoices currently available for your account.
                     </p>
                   ) : (
-                    <div className="border border-[#D9D6CF] rounded-lg overflow-hidden">
+                    <div className="border border-[#D9D6CF] rounded-lg overflow-x-auto">
                       <table className="min-w-full divide-y divide-[#D9D6CF] text-xs">
                         <thead className="bg-[#F8F9FA] text-[#667085]">
                           <tr>
                             <th className="px-4 py-2.5 text-left font-semibold">Invoice #</th>
                             <th className="px-4 py-2.5 text-left font-semibold">Matter</th>
                             <th className="px-4 py-2.5 text-left font-semibold">Issue Date</th>
+                            <th className="px-4 py-2.5 text-left font-semibold">Due Date</th>
                             <th className="px-4 py-2.5 text-right font-semibold">Total Amount</th>
                             <th className="px-4 py-2.5 text-right font-semibold">Balance Due</th>
                             <th className="px-4 py-2.5 text-center font-semibold">Status</th>
+                            <th className="px-4 py-2.5 text-right font-semibold">Action</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#D9D6CF] bg-white text-[#202A35]">
@@ -653,6 +837,7 @@ export function ClientPortalDashboard() {
                               </td>
                               <td className="px-4 py-2.5">{inv.matterNumber}</td>
                               <td className="px-4 py-2.5">{inv.issueDate}</td>
+                              <td className="px-4 py-2.5">{inv.dueDate}</td>
                               <td className="px-4 py-2.5 text-right font-mono">${inv.totalAmount.toFixed(2)}</td>
                               <td className="px-4 py-2.5 text-right font-mono font-bold text-[#06244B]">
                                 ${inv.balanceDue.toFixed(2)}
@@ -661,6 +846,19 @@ export function ClientPortalDashboard() {
                                 <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[#A4432B]/10 text-[#A4432B] border border-[#A4432B]/25">
                                   {inv.status}
                                 </span>
+                              </td>
+                              <td className="px-4 py-2.5 text-right">
+                                {inv.balanceDue > 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleInquireInvoice(inv)}
+                                    className="px-2.5 py-1 rounded border border-[#D9D6CF] bg-white hover:bg-[#F5F0E5] text-[#06244B] font-semibold cursor-pointer"
+                                  >
+                                    Inquire
+                                  </button>
+                                ) : (
+                                  <span className="text-[#287A55] font-semibold">Settled</span>
+                                )}
                               </td>
                             </tr>
                           ))}
@@ -673,17 +871,25 @@ export function ClientPortalDashboard() {
 
               {activeTab === 'payments' && (
                 <div className="space-y-4">
-                  <h3 className="font-serif text-sm font-bold text-[#06244B]">Recorded Payment History</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-serif text-sm font-bold text-[#06244B]">Recorded Payment History</h3>
+                    <span className="text-xs text-[#667085]">
+                      Total Paid:{' '}
+                      <strong className="text-[#287A55] font-mono">${totalPaid.toFixed(2)}</strong>
+                    </span>
+                  </div>
                   {payments.length === 0 ? (
                     <p className="text-xs text-[#667085] py-6 text-center bg-[#F8F9FA] rounded-lg border border-[#D9D6CF]">
                       No payment records posted for your account.
                     </p>
                   ) : (
-                    <div className="border border-[#D9D6CF] rounded-lg overflow-hidden">
+                    <div className="border border-[#D9D6CF] rounded-lg overflow-x-auto">
                       <table className="min-w-full divide-y divide-[#D9D6CF] text-xs">
                         <thead className="bg-[#F8F9FA] text-[#667085]">
                           <tr>
                             <th className="px-4 py-2.5 text-left font-semibold">Reference #</th>
+                            <th className="px-4 py-2.5 text-left font-semibold">Invoice #</th>
+                            <th className="px-4 py-2.5 text-left font-semibold">Matter</th>
                             <th className="px-4 py-2.5 text-left font-semibold">Method</th>
                             <th className="px-4 py-2.5 text-left font-semibold">Date</th>
                             <th className="px-4 py-2.5 text-right font-semibold">Amount</th>
@@ -696,6 +902,8 @@ export function ClientPortalDashboard() {
                               <td className="px-4 py-2.5 font-mono font-semibold text-[#06244B]">
                                 {p.referenceNumber}
                               </td>
+                              <td className="px-4 py-2.5 font-mono">{p.invoiceNumber || '—'}</td>
+                              <td className="px-4 py-2.5">{p.matterNumber || '—'}</td>
                               <td className="px-4 py-2.5">{p.paymentMethod}</td>
                               <td className="px-4 py-2.5">{p.paymentDate}</td>
                               <td className="px-4 py-2.5 text-right font-mono font-bold text-[#287A55]">
@@ -719,7 +927,11 @@ export function ClientPortalDashboard() {
       <footer className="border-t border-[#D9D6CF] py-4 px-4 sm:px-6 text-xs text-[#667085] bg-[#F5F0E5]/50">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-2 text-center sm:text-left">
           <div>
-            <span className="font-semibold text-[#06244B]">HEUGLY &amp; BLUDWORTH</span> — Independent Client Portal
+            <span className="font-semibold text-[#06244B]">
+              {branding?.firmName || 'HEUGLY & BLUDWORTH'}
+            </span>
+            {branding?.primaryPhone ? ` • ${branding.primaryPhone}` : ''}
+            {branding?.primaryEmail ? ` • ${branding.primaryEmail}` : ''}
           </div>
           <div className="flex items-center gap-1.5 text-[#06244B] font-medium">
             <ShieldCheck className="w-3.5 h-3.5 text-[#287A55]" />
