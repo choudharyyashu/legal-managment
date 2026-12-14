@@ -173,13 +173,46 @@ export function CalendarPage() {
     }
   };
 
-  const prevMonth = () => {
-    setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1));
+  const toDateStr = (dt) =>
+    `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+
+  const prevPeriod = () => {
+    if (viewMode === 'week') {
+      setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate() - 7));
+    } else if (viewMode === 'day') {
+      setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate() - 1));
+    } else {
+      setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1));
+    }
   };
 
-  const nextMonth = () => {
-    setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1));
+  const nextPeriod = () => {
+    if (viewMode === 'week') {
+      setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate() + 7));
+    } else if (viewMode === 'day') {
+      setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate() + 1));
+    } else {
+      setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1));
+    }
   };
+
+  // Week view dates (Sunday-Saturday containing currentDate)
+  const weekStart = new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate() - currentDate.getDay());
+  const weekDays = Array.from({ length: 7 }, (_, i) => {
+    const dt = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + i);
+    const dateStr = toDateStr(dt);
+    return {
+      date: dt,
+      dateStr,
+      dayNumber: dt.getDate(),
+      weekdayShort: dt.toLocaleDateString('en-US', { weekday: 'short' }),
+      monthShort: dt.toLocaleDateString('en-US', { month: 'short' }),
+      events: events.filter((e) => e.date === dateStr),
+    };
+  });
+
+  const currentDayStr = toDateStr(currentDate);
+  const currentDayEvents = events.filter((e) => e.date === currentDayStr);
 
   // Month view generation
   const year = currentDate.getFullYear();
@@ -277,7 +310,11 @@ export function CalendarPage() {
         <div className="flex items-center gap-3">
           <CalendarIcon className="w-5 h-5 text-[#A4432B]" />
           <h2 className="text-xl font-serif font-bold text-[#06244B]">
-            {currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+            {viewMode === 'week'
+              ? `${weekDays[0].monthShort} ${weekDays[0].dayNumber} – ${weekDays[6].monthShort} ${weekDays[6].dayNumber}, ${weekDays[6].date.getFullYear()}`
+              : viewMode === 'day'
+                ? currentDate.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+                : currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
           </h2>
           {loading && <span className="text-xs text-[#667085] italic">Syncing with court docket...</span>}
         </div>
@@ -292,8 +329,8 @@ export function CalendarPage() {
             Today (Nov 2026)
           </Button>
           <div className="flex items-center gap-1">
-            <Button size="sm" variant="outline" icon={ChevronLeft} onClick={prevMonth} />
-            <Button size="sm" variant="outline" icon={ChevronRight} onClick={nextMonth} />
+            <Button size="sm" variant="outline" icon={ChevronLeft} onClick={prevPeriod} />
+            <Button size="sm" variant="outline" icon={ChevronRight} onClick={nextPeriod} />
           </div>
         </div>
       </div>
@@ -409,16 +446,134 @@ export function CalendarPage() {
         </div>
       )}
 
-      {/* Week & Day Placeholder Views */}
-      {(viewMode === 'week' || viewMode === 'day') && (
-        <div className="bg-white p-12 text-center rounded border border-[#D9D6CF] space-y-2">
-          <CalendarIcon className="w-10 h-10 text-[#667085] mx-auto opacity-40" />
-          <h3 className="font-serif font-bold text-base text-[#06244B]">
-            {viewMode.toUpperCase()} Docket Timeline
-          </h3>
-          <p className="text-xs text-[#667085] max-w-sm mx-auto">
-            Switch to <strong>Month</strong> or <strong>Agenda</strong> view to inspect complete Utah District Court appearances.
-          </p>
+      {/* Week View */}
+      {viewMode === 'week' && (
+        <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle overflow-hidden">
+          <div className="grid grid-cols-7 border-b border-[#D9D6CF] bg-[#FAF8F5] text-center text-xs font-bold text-[#667085] uppercase py-2">
+            {weekDays.map((day) => (
+              <div key={day.dateStr} className="px-1">
+                <span>{day.weekdayShort}</span>{' '}
+                <span className="text-[#06244B]">{day.monthShort} {day.dayNumber}</span>
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 divide-x divide-[#D9D6CF] min-h-[340px]">
+            {weekDays.map((day) => (
+              <div key={day.dateStr} className="p-2 space-y-1.5 bg-white">
+                <div className="flex items-center justify-between mb-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCurrentDate(day.date);
+                      setViewMode('day');
+                    }}
+                    className="text-[11px] font-bold text-[#06244B] hover:text-[#A4432B] font-mono"
+                    title="Open Day View"
+                  >
+                    {day.dayNumber}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEventDate(day.dateStr);
+                      setIsAddEventOpen(true);
+                    }}
+                    className="text-[10px] text-[#667085] hover:text-[#06244B]"
+                    title={`Schedule event on ${day.dateStr}`}
+                  >
+                    + Add
+                  </button>
+                </div>
+                {day.events.length === 0 ? (
+                  <p className="text-[10px] text-slate-400 italic pt-2">No appearances</p>
+                ) : (
+                  day.events.map((evt) => (
+                    <button
+                      key={evt.id}
+                      onClick={() => setSelectedEvent(evt)}
+                      className={`w-full text-left p-1.5 rounded text-[11px] block font-medium shadow-2xs transition-transform hover:scale-[1.01] ${getEventBadge(evt.type)}`}
+                    >
+                      <div className="font-bold truncate">{evt.title}</div>
+                      <div className="text-[9px] opacity-80 flex items-center gap-1 mt-0.5">
+                        <Clock className="w-2.5 h-2.5 inline" /> {evt.startTime}
+                      </div>
+                      {evt.location && (
+                        <div className="text-[9px] opacity-75 truncate">{evt.location}</div>
+                      )}
+                    </button>
+                  ))
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Day View */}
+      {viewMode === 'day' && (
+        <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle divide-y divide-[#D9D6CF]">
+          <div className="p-4 bg-[#FAF8F5] flex items-center justify-between">
+            <div>
+              <h3 className="font-serif font-bold text-sm text-[#06244B]">
+                Daily Court &amp; Filing Schedule — {currentDayStr}
+              </h3>
+              <p className="text-xs text-[#667085]">
+                {currentDayEvents.length} scheduled item(s) on this docket date.
+              </p>
+            </div>
+            <Button
+              size="xs"
+              variant="primary"
+              icon={Plus}
+              onClick={() => {
+                setEventDate(currentDayStr);
+                setIsAddEventOpen(true);
+              }}
+            >
+              Add Event on Day
+            </Button>
+          </div>
+          {currentDayEvents.length === 0 ? (
+            <div className="p-10 text-center space-y-2">
+              <CalendarIcon className="w-8 h-8 text-[#667085] mx-auto opacity-40" />
+              <p className="text-xs font-semibold text-[#06244B]">No hearings or deadlines on {currentDayStr}</p>
+              <p className="text-[11px] text-[#667085]">Use &quot;Add Event on Day&quot; or navigation arrows to inspect adjacent dates.</p>
+            </div>
+          ) : (
+            currentDayEvents.map((evt) => (
+              <div
+                key={evt.id}
+                onClick={() => setSelectedEvent(evt)}
+                className="p-4 flex items-start justify-between hover:bg-gray-50 cursor-pointer"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${getEventBadge(evt.type)}`}>
+                      {evt.type}
+                    </span>
+                    <span className="font-bold text-xs text-[#06244B]">{evt.title}</span>
+                  </div>
+                  <p className="text-xs text-[#667085]">{evt.matterTitle || evt.matter} — {evt.clientName}</p>
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-[#667085] pt-1">
+                    <span className="flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5 text-[#A4432B]" /> {evt.startTime} - {evt.endTime}
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5" /> {evt.location}
+                    </span>
+                    {evt.presidingJudge && (
+                      <span className="flex items-center gap-1">
+                        <Scale className="w-3.5 h-3.5" /> {evt.presidingJudge}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <Button size="xs" variant="outline">
+                  View Details
+                </Button>
+              </div>
+            ))
+          )}
         </div>
       )}
 

@@ -127,6 +127,7 @@ export function TrustAccount() {
   const [selectedLedgerId, setSelectedLedgerId] = useState('');
   const [amount, setAmount] = useState(1000);
   const [reference, setReference] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!selectedLedgerId && combinedLedgers.length > 0) {
@@ -138,63 +139,61 @@ export function TrustAccount() {
 
   const handleDeposit = async (e) => {
     e.preventDefault();
-    if (amount <= 0) return;
+    if (submitting || amount <= 0) return;
     const target = combinedLedgers.find((l) => l.id === selectedLedgerId) || combinedLedgers[0];
-    if (!target) {
-      addToast('Please select a valid client trust sub-ledger.', 'error');
+    if (!target?.matterId) {
+      addToast('Selected sub-ledger is missing a linked Matter ID and cannot be persisted to the trust database.', 'error');
       return;
     }
+    setSubmitting(true);
     try {
-      if (target?.matterId) {
-        await trustService.deposit({
-          matterId: target.matterId,
-          amount: Number(amount),
-          sourceReference: reference || 'Wire Transfer / Client Retainer',
-          purpose: 'Retainer deposit to trust account',
-        });
-        await loadLedgers();
-      } else {
-        setLedgers((prev) =>
-          prev.map((l) => (l.id === selectedLedgerId ? { ...l, balance: l.balance + Number(amount) } : l))
-        );
-      }
+      await trustService.deposit({
+        matterId: target.matterId,
+        amount: Number(amount),
+        sourceReference: reference || 'Wire Transfer / Client Retainer',
+        purpose: 'Retainer deposit to trust account',
+      });
+      await loadLedgers();
       addToast(`Client trust deposit of ${formatCurrency(amount)} recorded successfully.`, 'success');
       setIsDepositOpen(false);
       setAmount(1000);
       setReference('');
     } catch (err) {
-      addToast(err?.message || 'Failed to deposit trust funds', 'error');
+      addToast(err?.response?.data?.message || err?.message || 'Failed to deposit trust funds', 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleDisburse = async (e) => {
     e.preventDefault();
-    if (amount <= 0) return;
+    if (submitting || amount <= 0) return;
     const target = combinedLedgers.find((l) => l.id === selectedLedgerId) || combinedLedgers[0];
-    if (target && target.balance < amount) {
+    if (!target?.matterId) {
+      addToast('Selected sub-ledger is missing a linked Matter ID and cannot be persisted to the trust database.', 'error');
+      return;
+    }
+    if (target.balance < amount) {
       addToast('Cannot disburse more than the individual client ledger balance (Utah Rule 1.15 anti-commingling).', 'error');
       return;
     }
+    setSubmitting(true);
     try {
-      if (target?.matterId) {
-        await trustService.disburse({
-          matterId: target.matterId,
-          amount: Number(amount),
-          sourceReference: reference || 'Earned Fee Transfer',
-          purpose: 'Transfer earned fees to operating account',
-        });
-        await loadLedgers();
-      } else {
-        setLedgers((prev) =>
-          prev.map((l) => (l.id === selectedLedgerId ? { ...l, balance: l.balance - Number(amount) } : l))
-        );
-      }
+      await trustService.disburse({
+        matterId: target.matterId,
+        amount: Number(amount),
+        sourceReference: reference || 'Earned Fee Transfer',
+        purpose: 'Transfer earned fees to operating account',
+      });
+      await loadLedgers();
       addToast(`Earned fee disbursement of ${formatCurrency(amount)} transferred to Operating Account.`, 'success');
       setIsDisburseOpen(false);
       setAmount(1000);
       setReference('');
     } catch (err) {
-      addToast(err?.message || 'Failed to disburse trust funds', 'error');
+      addToast(err?.response?.data?.message || err?.message || 'Failed to disburse trust funds', 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -410,11 +409,11 @@ export function TrustAccount() {
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
-            <Button size="sm" variant="outline" type="button" onClick={() => setIsDepositOpen(false)}>
+            <Button size="sm" variant="outline" type="button" disabled={submitting} onClick={() => setIsDepositOpen(false)}>
               Cancel
             </Button>
-            <Button size="sm" variant="primary" type="submit" icon={Plus}>
-              Confirm Deposit
+            <Button size="sm" variant="primary" type="submit" icon={Plus} disabled={submitting}>
+              {submitting ? 'Recording...' : 'Confirm Deposit'}
             </Button>
           </div>
         </form>
@@ -470,11 +469,11 @@ export function TrustAccount() {
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
-            <Button size="sm" variant="outline" type="button" onClick={() => setIsDisburseOpen(false)}>
+            <Button size="sm" variant="outline" type="button" disabled={submitting} onClick={() => setIsDisburseOpen(false)}>
               Cancel
             </Button>
-            <Button size="sm" variant="primary" type="submit" icon={ArrowUpRight}>
-              Authorize Transfer
+            <Button size="sm" variant="primary" type="submit" icon={ArrowUpRight} disabled={submitting}>
+              {submitting ? 'Transferring...' : 'Authorize Transfer'}
             </Button>
           </div>
         </form>

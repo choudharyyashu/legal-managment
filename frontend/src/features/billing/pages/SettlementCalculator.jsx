@@ -21,7 +21,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
 import { formatCurrency } from '../../../utils/formatCurrency';
-import { calculateSettlement } from '../../../utils/settlementCalculations';
+import { calculateSettlement, mapMatterExpensesForSettlement, mapMatterLiensForSettlement } from '../../../utils/settlementCalculations';
 import { trustService } from '../../../services/trustService';
 import { piService } from '../../../services/piService';
 import { expenseService } from '../../../services/expenseService';
@@ -77,37 +77,11 @@ export function SettlementCalculator() {
 
         // 1. Authoritative itemized posted expenses from billing records
         const rawExpenses = expRes?.expenses || expRes?.data || (Array.isArray(expRes) ? expRes : []);
-        const eligibleExpenses = rawExpenses.filter((e) => {
-          const s = String(e?.status || '').toUpperCase();
-          return s !== 'DRAFT' && s !== 'VOID' && s !== 'VOIDED' && s !== 'REJECTED' && s !== 'DELETED';
-        });
-        const mappedExpenses = eligibleExpenses.map((e) => {
-          const name = e.vendorName ? `${e.category || 'Expense'}: ${e.vendorName}` : (e.category || 'Case Expense');
-          return {
-            id: e.id,
-            label: name,
-            description: name,
-            category: e.category,
-            vendor: e.vendorName,
-            amount: Number(e.amount || 0),
-            status: e.status || 'POSTED',
-          };
-        });
+        const mappedExpenses = mapMatterExpensesForSettlement(rawExpenses);
 
         // 2. Authoritative approved liens from lien register
         const rawLiens = Array.isArray(dbLiens) ? dbLiens : (dbLiens?.data || []);
-        const eligibleLiens = rawLiens.filter((l) => {
-          const s = String(l?.status || '').toUpperCase();
-          return s !== 'REJECTED' && s !== 'DISPUTED' && s !== 'VOID' && s !== 'UNAPPROVED' && s !== 'EXCLUDED';
-        });
-        const mappedLiens = eligibleLiens.map((l) => ({
-          id: l.id,
-          holder: l.lienholderName || l.provider?.providerName || 'Medical Provider',
-          originalAmount: Number(l.assertedAmount || l.originalAmount || 0),
-          negotiatedAmount: Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0),
-          amount: Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0),
-          status: l.status || 'APPROVED',
-        }));
+        const mappedLiens = mapMatterLiensForSettlement(rawLiens, 'Medical Provider');
 
         // Populate itemized costs: prefer database posted expenses over collapsed draft summary
         if (mappedExpenses.length > 0) {
@@ -162,34 +136,104 @@ export function SettlementCalculator() {
   });
   const totalDeductions = attorneyFee + totalCosts + totalLiens;
 
-  // Handlers for adding/removing items
-  const handleAddCost = (e) => {
+  // Handlers for adding/removing items (persists to DB when a matter is selected)
+  const handleAddCost = async (e) => {
     e.preventDefault();
-    if (!newCostLabel.trim() || !newCostAmount) return;
-    setCosts(prev => [
+    const desc = newCostLabel.trim();
+    const amt = Number(newCostAmount);
+    if (!desc || !Number.isFinite(amt) || amt <= 0) return;
+    if (selectedMatter?.id) {
+      try {
+        const created = await expenseService.createExpense({
+          matterId: selectedMatter.id,
+          date: new Date().toISOString().split('T')[0],
+          category: desc,
+          amount: amt,
+          vendorName: desc,
+          isBillable: true,
+        });
+        const label = created?.vendorName ? `${created.category || desc}: ${created.vendorName}` : desc;
+        setCosts((prev) => [
+          ...prev,
+          { id: created?.id || `c-${Date.now()}`, label, description: label, amount: Number(created?.amount ?? amt), status: created?.status || 'Unbilled' },
+        ]);
+        setNewCostLabel('');
+        setNewCostAmount('');
+        addToast('Case expense saved to Billing and added to settlement.', 'success');
+      } catch (err) {
+        addToast(err?.response?.data?.message || err?.message || 'Failed to save expense to Billing.', 'error');
+      }
+      return;
+    }
+    setCosts((prev) => [
       ...prev,
-      { id: `c-${Date.now()}`, label: newCostLabel.trim(), description: newCostLabel.trim(), amount: Number(newCostAmount) }
+      { id: `c-${Date.now()}`, label: desc, description: desc, amount: amt },
     ]);
     setNewCostLabel('');
     setNewCostAmount('');
     addToast('Litigation disbursement expense added.', 'success');
   };
 
-  const handleRemoveCost = (id) => {
-    setCosts(prev => prev.filter(c => c.id !== id));
+  const handleRemoveCost = async (id) => {
+    if (id && !String(id).startsWith('saved-') && !String(id).startsWith('c-') && selectedMatter?.id) {
+      try {
+        await expenseService.deleteExpense(id);
+      } catch (err) {
+        addToast(err?.response?.data?.message || err?.message || 'Could not remove expense from Billing.', 'error');
+        return;
+      }
+    }
+    setCosts((prev) => prev.filter((c) => c.id !== id));
   };
 
-  const handleAddLien = (e) => {
+  const handleAddLien = async (e) => {
     e.preventDefault();
-    if (!newLienHolder.trim() || !newLienNegotiated) return;
-    setLiens(prev => [
+    const holder = newLienHolder.trim();
+    if (!holder || newLienNegotiated === '') return;
+    const negAmt = Number(newLienNegotiated);
+    const origAmt = Number(newLienOriginal || newLienNegotiated);
+    if (!Number.isFinite(negAmt) || negAmt < 0) return;
+
+    if (selectedMatter?.id) {
+      try {
+        const created = await piService.createLien(selectedMatter.id, {
+          lienholderName: holder,
+          assertedAmount: origAmt,
+          verifiedAmount: origAmt,
+          negotiatedAmount: negAmt,
+          finalPayoffAmount: negAmt,
+          status: 'Written Payoff Confirmed',
+        });
+        setLiens((prev) => [
+          ...prev,
+          {
+            id: created?.id || `l-${Date.now()}`,
+            holder: created?.lienholderName || holder,
+            originalAmount: Number(created?.assertedAmount ?? origAmt),
+            negotiatedAmount: Number(created?.finalPayoffAmount ?? created?.negotiatedAmount ?? negAmt),
+            amount: Number(created?.finalPayoffAmount ?? created?.negotiatedAmount ?? negAmt),
+            status: created?.status || 'Written Payoff Confirmed',
+          },
+        ]);
+        setNewLienHolder('');
+        setNewLienOriginal('');
+        setNewLienNegotiated('');
+        addToast('Third-party lien saved to Lien Register.', 'success');
+      } catch (err) {
+        addToast(err?.response?.data?.message || err?.message || 'Failed to save lien to Lien Register.', 'error');
+      }
+      return;
+    }
+
+    setLiens((prev) => [
       ...prev,
       {
         id: `l-${Date.now()}`,
-        holder: newLienHolder.trim(),
-        originalAmount: Number(newLienOriginal || newLienNegotiated),
-        negotiatedAmount: Number(newLienNegotiated),
-      }
+        holder,
+        originalAmount: origAmt,
+        negotiatedAmount: negAmt,
+        amount: negAmt,
+      },
     ]);
     setNewLienHolder('');
     setNewLienOriginal('');
@@ -197,8 +241,16 @@ export function SettlementCalculator() {
     addToast('Third-party lien record added.', 'success');
   };
 
-  const handleRemoveLien = (id) => {
-    setLiens(prev => prev.filter(l => l.id !== id));
+  const handleRemoveLien = async (id) => {
+    if (id && !String(id).startsWith('saved-') && !String(id).startsWith('l-') && selectedMatter?.id) {
+      try {
+        await piService.updateLien(selectedMatter.id, id, { status: 'EXCLUDED' });
+      } catch (err) {
+        addToast(err?.response?.data?.message || err?.message || 'Could not exclude lien in Lien Register.', 'error');
+        return;
+      }
+    }
+    setLiens((prev) => prev.filter((l) => l.id !== id));
   };
 
   const handleSaveSettlement = async () => {
@@ -311,8 +363,9 @@ export function SettlementCalculator() {
               size="sm"
               icon={CheckCircle2}
               onClick={handleSaveSettlement}
+              disabled={isSaving}
             >
-              Save Closing Statement
+              {isSaving ? 'Saving...' : 'Save Closing Statement'}
             </Button>
           </div>
         }

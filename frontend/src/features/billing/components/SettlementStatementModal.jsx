@@ -4,7 +4,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { formatCurrency } from '../../../utils/formatCurrency';
 import { useToast } from '../../../components/ui/Toast';
-import { calculateSettlement, formatFeeRateDisplay } from '../../../utils/settlementCalculations';
+import { calculateSettlement, formatFeeRateDisplay, mapMatterExpensesForSettlement, mapMatterLiensForSettlement } from '../../../utils/settlementCalculations';
 import { piService } from '../../../services/piService';
 import { expenseService } from '../../../services/expenseService';
 
@@ -67,34 +67,10 @@ export function SettlementStatementModal({
           const latest = Array.isArray(res) ? res[0]?.versions?.[0] : null;
 
           const rawExpenses = expRes?.expenses || (Array.isArray(expRes) ? expRes : []);
-          const eligibleExpenses = rawExpenses.filter((e) => {
-            const s = String(e?.status || '').toUpperCase();
-            return s !== 'DRAFT' && s !== 'VOID' && s !== 'VOIDED' && s !== 'REJECTED' && s !== 'DELETED';
-          });
-          const mappedExpenses = eligibleExpenses.map((e) => {
-            const name = e.vendorName ? `${e.category || 'Expense'}: ${e.vendorName}` : (e.category || 'Case Expense');
-            return {
-              id: e.id,
-              label: name,
-              description: name,
-              amount: Number(e.amount || 0),
-              status: e.status || 'POSTED',
-            };
-          });
+          const mappedExpenses = mapMatterExpensesForSettlement(rawExpenses);
 
           const rawLiens = Array.isArray(dbLiens) ? dbLiens : (dbLiens?.data || []);
-          const eligibleLiens = rawLiens.filter((l) => {
-            const s = String(l?.status || '').toUpperCase();
-            return s !== 'REJECTED' && s !== 'DISPUTED' && s !== 'VOID' && s !== 'UNAPPROVED' && s !== 'EXCLUDED';
-          });
-          const mappedLiens = eligibleLiens.map((l) => ({
-            id: l.id,
-            holder: l.lienholderName || l.provider?.providerName || 'Healthcare Lien',
-            originalAmount: Number(l.assertedAmount || l.originalAmount || 0),
-            negotiatedAmount: Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0),
-            amount: Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0),
-            status: l.status || 'APPROVED',
-          }));
+          const mappedLiens = mapMatterLiensForSettlement(rawLiens, 'Healthcare Lien');
 
           if (mappedExpenses.length > 0) {
             setCosts(mappedExpenses);

@@ -25,6 +25,51 @@ export function formatFeeRateDisplay(feeRate, feeRateOption = 'standard') {
   return `${numericRate.toFixed(2)}%`;
 }
 
+const INELIGIBLE_EXPENSE_STATUSES = new Set(['DRAFT', 'VOID', 'VOIDED', 'REJECTED', 'DELETED']);
+const INELIGIBLE_LIEN_STATUSES = new Set(['WAIVED', 'REJECTED', 'DISPUTED', 'VOID', 'UNAPPROVED', 'EXCLUDED']);
+
+/**
+ * Filter and normalize matter billing expense records for settlement calculation.
+ */
+export function mapMatterExpensesForSettlement(rawExpenses = []) {
+  if (!Array.isArray(rawExpenses)) return [];
+  return rawExpenses
+    .filter((e) => !INELIGIBLE_EXPENSE_STATUSES.has(String(e?.status || '').toUpperCase()))
+    .map((e) => {
+      const name = e.vendorName ? `${e.category || 'Expense'}: ${e.vendorName}` : (e.category || 'Case Expense');
+      return {
+        id: e.id,
+        label: name,
+        description: name,
+        category: e.category,
+        vendor: e.vendorName,
+        amount: Number(e.amount || 0),
+        status: e.status || 'POSTED',
+      };
+    });
+}
+
+/**
+ * Filter and normalize matter lien register records using authoritative negotiated payoffs.
+ * Preserves explicit $0 negotiated/settled payoffs instead of falling back to asserted amounts.
+ */
+export function mapMatterLiensForSettlement(rawLiens = [], defaultHolder = 'Medical Provider') {
+  if (!Array.isArray(rawLiens)) return [];
+  return rawLiens
+    .filter((l) => !INELIGIBLE_LIEN_STATUSES.has(String(l?.status || '').toUpperCase()))
+    .map((l) => {
+      const resolvedPayoff = centsToDollars(resolveApprovedLienCents(l));
+      return {
+        id: l.id,
+        holder: l.lienholderName || l.holder || l.provider?.providerName || defaultHolder,
+        originalAmount: Number(l.assertedAmount || l.originalAmount || 0),
+        negotiatedAmount: resolvedPayoff,
+        amount: resolvedPayoff,
+        status: l.status || 'APPROVED',
+      };
+    });
+}
+
 /**
  * Filter and resolve an itemized expense line to its eligible payable cent amount.
  * Excludes drafts, unposted expenses, voided expenses, and duplicate entries.
@@ -73,8 +118,14 @@ export function resolveApprovedLienCents(lien) {
   if (lien.amount !== undefined && lien.amount !== null) {
     return toCents(lien.amount);
   }
+  if (lien.verifiedAmount !== undefined && lien.verifiedAmount !== null && Number(lien.verifiedAmount) > 0) {
+    return toCents(lien.verifiedAmount);
+  }
   if (lien.originalAmount !== undefined && lien.originalAmount !== null) {
     return toCents(lien.originalAmount);
+  }
+  if (lien.assertedAmount !== undefined && lien.assertedAmount !== null) {
+    return toCents(lien.assertedAmount);
   }
   if (typeof lien === 'number' || typeof lien === 'string') {
     return toCents(lien);

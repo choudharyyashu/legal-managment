@@ -574,10 +574,30 @@ export class DraftDataResolver {
 
     const eligibleLiens = (matter.liens || []).filter((l: any) => {
       const s = String(l?.status || '').toUpperCase();
-      return s !== 'REJECTED' && s !== 'DISPUTED' && s !== 'VOID' && s !== 'UNAPPROVED' && s !== 'EXCLUDED';
+      return (
+        s !== 'WAIVED' &&
+        s !== 'REJECTED' &&
+        s !== 'DISPUTED' &&
+        s !== 'VOID' &&
+        s !== 'UNAPPROVED' &&
+        s !== 'EXCLUDED'
+      );
     });
     const settlementLiens = eligibleLiens.map((l: any) => {
-      const payoff = Number(l.finalPayoffAmount ?? l.negotiatedAmount ?? l.assertedAmount ?? 0);
+      const s = String(l?.status || '').toUpperCase();
+      const isExplicitZeroSettlement =
+        (s === 'NEGOTIATED' || s === 'SETTLED') &&
+        Number(l.finalPayoffAmount ?? l.negotiatedAmount) === 0;
+      const rawPayoff = isExplicitZeroSettlement
+        ? 0
+        : Number(l.negotiatedAmount || 0) > 0
+          ? l.negotiatedAmount
+          : Number(l.finalPayoffAmount || 0) > 0
+            ? l.finalPayoffAmount
+            : Number(l.verifiedAmount || 0) > 0
+              ? l.verifiedAmount
+              : l.assertedAmount || 0;
+      const payoff = Number(Number(rawPayoff).toFixed(2));
       return {
         lienholderName: l.lienholderName || 'Medical Provider',
         status: l.status || 'APPROVED',

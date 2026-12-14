@@ -191,11 +191,23 @@ export function LienModal({ isOpen, onClose, onSave, lien, cases = [], defaultCa
               type="number"
               step="0.01"
               value={formData.finalPayoffAmount}
-              onChange={(e) => setFormData({
-                ...formData,
-                finalPayoffAmount: e.target.value,
-                negotiatedAmount: e.target.value,
-              })}
+              onChange={(e) => {
+                const val = e.target.value;
+                const preConfirmedStatuses = new Set([
+                  'ASSERTED',
+                  'Initial Notice Received (Awaiting Claims Detail)',
+                  'Reduction Request Submitted (Under Review)',
+                ]);
+                setFormData((prev) => ({
+                  ...prev,
+                  finalPayoffAmount: val,
+                  negotiatedAmount: val,
+                  confirmationStatus:
+                    val !== '' && preConfirmedStatuses.has(prev.confirmationStatus)
+                      ? 'Written Payoff Confirmed'
+                      : prev.confirmationStatus,
+                }));
+              }}
               required
             />
           </div>
