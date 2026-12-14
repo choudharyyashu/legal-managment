@@ -26,6 +26,20 @@ export interface ClientPortalMatterSummary {
   } | null;
   openedDate: string;
   stageName: string;
+  billingType?: string;
+  courtName?: string | null;
+  judge?: string | null;
+  caseDocketNumber?: string | null;
+  nextCourtDate?: string | null;
+  description?: string | null;
+  upcomingEvents?: Array<{
+    id: string;
+    title: string;
+    eventType: string;
+    startTime: string;
+    location: string | null;
+    isCourtAppearance: boolean;
+  }>;
 }
 
 export interface ClientPortalDocument {

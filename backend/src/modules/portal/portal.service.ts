@@ -9,6 +9,7 @@ import { StorageService } from '../documents/storage/storage.service.js';
 import { OcrService } from '../documents/ocr/ocr.service.js';
 import { PortalCredentialService } from './portal-credential.service.js';
 import { MailerService } from '../../utils/mailer.js';
+import { BrandingService } from '../settings/branding.service.js';
 import {
   ClientPortalUser,
   ClientPortalAuthToken,
@@ -42,28 +43,31 @@ export class ClientPortalService {
         email: normalizedEmail,
         status: 'Active',
       },
-      take: 2,
+      take: 20,
     });
 
-    if (matchingClients.length > 1) {
+    if (matchingClients.length === 0) {
+      throw AppError.unauthorized('Invalid email or portal access code/password.', 'CLIENT_NOT_FOUND');
+    }
+
+    // Ignore unconverted intake placeholder rows (e.g. CLT-INT-*) where portalAccessEnabled is false
+    const portalEnabledClients = matchingClients.filter((c) => Boolean(c.portalAccessEnabled));
+
+    if (portalEnabledClients.length === 0) {
+      throw AppError.forbidden(
+        'Client portal access is currently disabled for your account. Please contact your responsible attorney at Heugly & Bludworth.',
+        'PORTAL_ACCESS_DISABLED'
+      );
+    }
+
+    if (portalEnabledClients.length > 1) {
       throw AppError.conflict(
         'Multiple client accounts share this email address. Please contact firm staff to resolve your portal login.',
         'AMBIGUOUS_CLIENT_EMAIL'
       );
     }
 
-    const client = matchingClients[0];
-
-    if (!client) {
-      throw AppError.unauthorized('Invalid email or portal access code/password.', 'CLIENT_NOT_FOUND');
-    }
-
-    if (!client.portalAccessEnabled) {
-      throw AppError.forbidden(
-        'Client portal access is currently disabled for your account. Please contact your responsible attorney at Heugly & Bludworth.',
-        'PORTAL_ACCESS_DISABLED'
-      );
-    }
+    const client = portalEnabledClients[0];
 
     await PortalCredentialService.verifyClientCredential(client.id, accessCodeOrPin);
 
@@ -324,8 +328,32 @@ export class ClientPortalService {
           }
         : null,
       openedDate: m.openDate.toISOString().split('T')[0],
-      stageName: m.currentStage?.stageName || 'In Progress',
+      stageName: m.currentStage?.stageName || m.status,
+      billingType: m.billingType,
+      courtName: m.courtName || null,
+      judge: m.judge || null,
+      caseDocketNumber: m.caseDocketNumber || null,
+      nextCourtDate: m.nextCourtDate ? m.nextCourtDate.toISOString() : null,
+      description: m.description || null,
     }));
+  }
+
+  /**
+   * Public firm branding metadata read from firm_settings table in DB.
+   */
+  static async getPortalBranding() {
+    const branding = await BrandingService.getFirmBranding();
+    return {
+      firmName: branding.firmName,
+      tagline: branding.tagline,
+      primaryPhone: branding.primaryPhone,
+      primaryEmail: branding.primaryEmail,
+      address: branding.address,
+      logoUrl: branding.logoUrl,
+      primaryColor: branding.primaryColor,
+      secondaryColor: branding.secondaryColor,
+      accentColor: branding.accentColor,
+    };
   }
 
   /**
@@ -333,6 +361,25 @@ export class ClientPortalService {
    */
   static async getMatterDetail(clientId: string, matterId: string): Promise<ClientPortalMatterSummary> {
     const matter = await this.verifyMatterOwnership(clientId, matterId);
+    let upcomingEvents: ClientPortalMatterSummary['upcomingEvents'] = [];
+    if (typeof (prisma.calendarEvent as any)?.findMany === 'function') {
+      const events = await prisma.calendarEvent
+        .findMany({
+          where: { matterId: matter.id },
+          orderBy: { startTime: 'asc' },
+          take: 10,
+        })
+        .catch(() => []);
+      upcomingEvents = events.map((ev: any) => ({
+        id: ev.id,
+        title: ev.title,
+        eventType: ev.eventType,
+        startTime: ev.startTime instanceof Date ? ev.startTime.toISOString() : String(ev.startTime),
+        location: ev.location || null,
+        isCourtAppearance: Boolean(ev.isCourtAppearance),
+      }));
+    }
+
     return {
       id: matter.id,
       matterNumber: matter.matterNumber,
@@ -347,7 +394,14 @@ export class ClientPortalService {
           }
         : null,
       openedDate: matter.openDate.toISOString().split('T')[0],
-      stageName: matter.currentStage?.stageName || 'In Progress',
+      stageName: matter.currentStage?.stageName || matter.status,
+      billingType: matter.billingType,
+      courtName: matter.courtName || null,
+      judge: matter.judge || null,
+      caseDocketNumber: matter.caseDocketNumber || null,
+      nextCourtDate: matter.nextCourtDate ? matter.nextCourtDate.toISOString() : null,
+      description: matter.description || null,
+      upcomingEvents,
     };
   }
 
@@ -742,6 +796,13 @@ export class ClientPortalService {
     }
 
     const matter = await this.verifyMatterOwnership(clientId, matterId);
+    let clientDisplayName = 'Client';
+    if (typeof (prisma.client as any)?.findUnique === 'function') {
+      const clientRow = await prisma.client
+        .findUnique({ where: { id: clientId }, select: { name: true } })
+        .catch(() => null);
+      if (clientRow?.name) clientDisplayName = clientRow.name;
+    }
 
     const comm = await prisma.communication.create({
       data: {
@@ -749,7 +810,7 @@ export class ClientPortalService {
         clientId,
         type: 'Mobile Message',
         direction: 'INBOUND',
-        sender: 'Client (Portal)',
+        sender: clientDisplayName,
         recipient: matter.responsibleAttorney?.name || 'Legal Staff',
         subject: `Portal Message: Matter ${matter.matterNumber}`,
         summary: body.trim(),
@@ -786,7 +847,7 @@ export class ClientPortalService {
       id: comm.id,
       matterId: matter.id,
       senderType: 'CLIENT',
-      senderName: 'You (Client)',
+      senderName: clientDisplayName,
       body: comm.summary || '',
       timestamp: comm.date.toISOString(),
       isRead: false,
@@ -894,16 +955,28 @@ export class ClientPortalService {
   static async getClientPayments(clientId: string): Promise<any[]> {
     const payments = await prisma.paymentRecord.findMany({
       where: { clientId },
+      include: {
+        invoice: {
+          select: {
+            invoiceNumber: true,
+            matter: { select: { matterNumber: true } },
+          },
+        },
+      },
       orderBy: { receivedDate: 'desc' },
     });
 
-    return payments.map((p) => ({
+    return payments.map((p: any) => ({
       id: p.id,
       referenceNumber: p.paymentReference,
+      invoiceNumber: p.invoice?.invoiceNumber || null,
+      matterNumber: p.invoice?.matter?.matterNumber || null,
       amount: Number(p.amount || 0),
       paymentMethod: p.paymentMethod,
+      destinationAccount: p.destinationAccount || null,
+      transactionReference: p.transactionReference || null,
       paymentDate: p.receivedDate.toISOString().split('T')[0],
-      status: 'COMPLETED',
+      status: 'Recorded',
     }));
   }
 }

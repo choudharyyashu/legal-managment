@@ -221,10 +221,10 @@ export function Login() {
                 <span>Return to Firm Overview</span>
               </button>
               <h2 className="font-serif font-bold text-2xl text-[#06244B]">
-                Sign In
+                Staff &amp; Attorney Sign In
               </h2>
               <p className="text-xs text-[#667085]">
-                Enter your work email and password to sign in.
+                Enter your firm work email and password to access the staff workspace.
               </p>
             </div>
 
@@ -311,10 +311,23 @@ export function Login() {
                 disabled={submitting}
                 className="w-full py-2.5 px-4 bg-[#A4432B] hover:bg-[#8D3823] disabled:opacity-60 text-white font-bold rounded-lg text-xs shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <span>{submitting ? 'Authenticating...' : 'Sign In to Legal Portal'}</span>
+                <span>{submitting ? 'Authenticating...' : 'Sign In to Firm Workspace'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </form>
+
+            {/* Separate Client Portal Navigation */}
+            <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-2 text-xs">
+              <span className="text-[#475467]">Are you a firm client?</span>
+              <button
+                type="button"
+                onClick={() => navigate('/portal/login')}
+                className="inline-flex items-center gap-1 font-semibold text-[#06244B] hover:text-[#A4432B] hover:underline cursor-pointer"
+              >
+                <span>Go to Client Portal Sign In</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
 
             {/* Isolated Non-Admin Demo Quick Select (Disabled in Production Builds) */}
             {IS_DEMO_LOGIN_ENABLED && (

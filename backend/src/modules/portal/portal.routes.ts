@@ -127,6 +127,9 @@ export async function requireClientPortalAuth(
   }
 }
 
+// Public Firm Branding Metadata (read from firm_settings DB table)
+router.get('/branding', ClientPortalController.getBranding);
+
 // Public Portal Auth Routes (Rate-limited & Zod-validated)
 router.post('/auth/login', portalLoginLimiter, validateRequest({ body: portalLoginSchema }), ClientPortalController.login);
 router.post(
