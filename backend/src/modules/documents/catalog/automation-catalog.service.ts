@@ -154,21 +154,158 @@ export class AutomationCatalogService {
       if (lower.includes('date') || lower.includes('deadline')) {
         addMapping('{{CurrentDate.Long}}', 'CurrentDate', 'long', false);
       }
+      if (lower.includes('trust') || lower.includes('retainer') || lower.includes('deposit') || lower.includes('availability')) {
+        addMapping('{{TrustLedger.LedgerCode}}', 'TrustLedger', 'ledgerCode', false);
+        addMapping('{{TrustLedger.BalanceFormatted}}', 'TrustLedger', 'balanceFormatted', false);
+      }
+      if (lower.includes('payor')) {
+        addMapping('{{TrustLedger.PayorName}}', 'TrustLedger', 'payorName', false);
+      }
+      if (lower.includes('decedent')) {
+        addMapping('{{Probate.DecedentName}}', 'Probate', 'decedentName', false);
+      }
+      if (lower.includes('estate') || lower.includes('personal rep') || lower.includes('probate')) {
+        addMapping('{{Probate.PersonalRepName}}', 'Probate', 'personalRepName', false);
+        addMapping('{{Probate.CountyJurisdiction}}', 'Probate', 'countyJurisdiction', false);
+      }
+      if (lower.includes('custody') || lower.includes('visitation') || lower.includes('parenting')) {
+        addMapping('{{FamilyLaw.CustodyArrangement}}', 'FamilyLaw', 'custodyArrangement', false);
+      }
+      if (lower.includes('support') || lower.includes('alimony')) {
+        addMapping('{{FamilyLaw.MonthlyChildSupport}}', 'FamilyLaw', 'monthlyChildSupport', false);
+      }
+      if (lower.includes('defendant') || lower.includes('charge') || lower.includes('offense')) {
+        addMapping('{{Criminal.DefendantName}}', 'Criminal', 'defendantName', false);
+        addMapping('{{Criminal.CourtJurisdiction}}', 'Criminal', 'courtJurisdiction', false);
+      }
+      if (lower.includes('bail') || lower.includes('arraignment')) {
+        addMapping('{{Criminal.BailAmount}}', 'Criminal', 'bailAmount', false);
+      }
+      if (lower.includes('appeal') || lower.includes('appellate')) {
+        addMapping('{{Appeals.AppellateCourt}}', 'Appeals', 'appellateCourt', false);
+        addMapping('{{Appeals.AppellateDocketNumber}}', 'Appeals', 'appellateDocketNumber', false);
+      }
+      if (lower.includes('tenant') || lower.includes('lease') || lower.includes('landlord') || lower.includes('evict') || lower.includes('rent')) {
+        addMapping('{{Evictions.TenantName}}', 'Evictions', 'tenantName', false);
+        addMapping('{{Evictions.PropertyAddress}}', 'Evictions', 'propertyAddress', false);
+      }
+      if (lower.includes('chapter') || lower.includes('bankrupt') || lower.includes('trustee')) {
+        addMapping('{{Bankruptcy.Chapter}}', 'Bankruptcy', 'chapter', false);
+        addMapping('{{Bankruptcy.CaseNumber}}', 'Bankruptcy', 'caseNumber', false);
+      }
+      if (lower.includes('visa') || lower.includes('uscis') || lower.includes('beneficiary') || lower.includes('alien')) {
+        addMapping('{{Immigration.VisaCategory}}', 'Immigration', 'visaCategory', false);
+        addMapping('{{Immigration.BeneficiaryName}}', 'Immigration', 'beneficiaryName', false);
+      }
     }
 
-    if (item.catalogId === 'CAT-143' || item.catalogId === 'CAT-150') {
-      addMapping('{{Settlement.GrossAmountFormatted}}', 'Settlement', 'grossAmount', true, 'CURRENCY_USD');
-      addMapping('{{Settlement.FeeAmountFormatted}}', 'Settlement', 'feeAmount', true, 'CURRENCY_USD');
-      addMapping('{{Settlement.ExpensesTotalFormatted}}', 'Settlement', 'expensesTotal', true, 'CURRENCY_USD');
-      addMapping('{{Settlement.LiensTotalFormatted}}', 'Settlement', 'liensTotal', true, 'CURRENCY_USD');
-      addMapping('{{Settlement.NetClientRecoveryFormatted}}', 'Settlement', 'netClientRecovery', true, 'CURRENCY_USD');
+    if (item.catalogId === 'CAT-143' || item.catalogId === 'CAT-144' || item.catalogId === 'CAT-150') {
+      addMapping('{{Settlement.GrossRecoveryFormatted}}', 'Settlement', 'grossRecoveryFormatted', true, 'CURRENCY_USD');
+      addMapping('{{Settlement.AttorneyFeeFormatted}}', 'Settlement', 'attorneyFeeFormatted', true, 'CURRENCY_USD');
+      addMapping('{{Settlement.TotalExpensesFormatted}}', 'Settlement', 'totalExpensesFormatted', true, 'CURRENCY_USD');
+      addMapping('{{Settlement.TotalLiensFormatted}}', 'Settlement', 'totalLiensFormatted', true, 'CURRENCY_USD');
+      addMapping('{{Settlement.NetClientRecoveryFormatted}}', 'Settlement', 'netClientRecoveryFormatted', true, 'CURRENCY_USD');
+    }
+
+    if (item.catalogId === 'CAT-144') {
+      addMapping('{{TrustLedger.PayorName}}', 'TrustLedger', 'payorName', true);
+      addMapping('{{TrustLedger.LedgerCode}}', 'TrustLedger', 'ledgerCode', true);
+      addMapping('{{TrustLedger.DepositAmountFormatted}}', 'TrustLedger', 'depositAmountFormatted', true, 'CURRENCY_USD');
+      addMapping('{{TrustLedger.BalanceFormatted}}', 'TrustLedger', 'balanceFormatted', true, 'CURRENCY_USD');
+      addMapping('{{TrustLedger.AvailabilityStatus}}', 'TrustLedger', 'availabilityStatus', true);
     }
 
     return mappings;
   }
 
+  private static getPracticeAreaDocumentBlock(item: CatalogAutomationItem): string[] {
+    if (item.category === 'Engagement') {
+      return [
+        'REPRESENTATION & FEE ENGAGEMENT PARTICULARS:',
+        'Matter Scope: {{Matter.Description}}',
+        'Billing Type: {{Matter.BillingType}} | Open Date: {{Matter.OpenDate}}',
+        '{{#isContingency}}Fee Basis: Contingency Representation ({{Matter.ContingencyPercentage}}% per signed agreement){{/isContingency}}',
+        '{{#isHourly}}Fee Basis: Hourly Billing Rate (\${{Matter.HourlyRate}}/hr) | IOLTA Trust Ledger: {{TrustLedger.LedgerCode}} (Balance: {{TrustLedger.BalanceFormatted}}){{/isHourly}}',
+        '{{#isFlatFee}}Fee Basis: Flat Fee Arrangement (\${{Matter.FlatFeeAmount}}){{/isFlatFee}}',
+      ];
+    }
+
+    const blocksByPracticeArea: Record<string, string[]> = {
+      'pa-pi': [
+        'INCIDENT, COVERAGE & TREATMENT DETAILS:',
+        'Incident Date: {{Incident.AccidentDate}} | Type: {{Incident.AccidentType}} | Location: {{Incident.IncidentLocation}}',
+        'Insurer / Carrier: {{Insurance.CarrierName}} | Named Insured: {{Insurance.InsuredName}} | Claim No.: {{Insurance.ClaimNumber}} | Policy No.: {{Insurance.PolicyNumber}}',
+        'Adjuster: {{Insurance.AdjusterName}} | Phone: {{Insurance.AdjusterPhone}}',
+        '{{#hasProviders}}TREATING MEDICAL PROVIDERS:',
+        '{{#providers}}- {{providerName}} ({{facilityAddress}}){{/providers}}{{/hasProviders}}',
+        '{{#hasLiens}}SUBROGATION & HEALTHCARE LIENS:',
+        '{{#liens}}- {{lienholderName}} ({{status}}): Asserted {{assertedAmount}}{{/liens}}{{/hasLiens}}',
+      ],
+      'pa-bk': [
+        'BANKRUPTCY PETITION & ESTATE DETAILS:',
+        'Chapter: {{Bankruptcy.Chapter}} | District: {{Bankruptcy.CourtDistrict}} ({{Bankruptcy.CourtDivision}}) | Case No.: {{Bankruptcy.CaseNumber}}',
+        'Assigned Judge: {{Bankruptcy.AssignedJudge}} | Trustee: {{Bankruptcy.TrusteeName}} | 341 Meeting: {{Bankruptcy.Meeting341Date}}',
+        '{{#hasCreditors}}SCHEDULED CREDITORS:',
+        '{{#creditors}}- {{creditorName}} ({{claimType}}): \${{claimAmount}}{{/creditors}}{{/hasCreditors}}',
+      ],
+      'pa-imm': [
+        'IMMIGRATION FILING & PETITIONER DETAILS:',
+        'Visa Category: {{Immigration.VisaCategory}} | Beneficiary: {{Immigration.BeneficiaryName}} | Country: {{Immigration.CountryOfCitizenship}}',
+        'A-Number: {{Immigration.AlienRegistrationNum}} | USCIS Account: {{Immigration.UsCISOnlineAccountNum}} | I-94: {{Immigration.I94Number}} | Priority Date: {{Immigration.PriorityDate}}',
+        '{{#hasParties}}LINKED CASE PARTICIPANTS:',
+        '{{#parties}}- {{name}} ({{relationshipRole}}){{/parties}}{{/hasParties}}',
+      ],
+      'pa-civ': [
+        'CIVIL LITIGATION COURT CAPTION & DOCKET:',
+        'Court: {{Litigation.CourtName}} | Docket No.: {{Litigation.CaseDocketNumber}} | Presiding Judge: {{Litigation.PresidingJudge}}',
+        'Litigation Stage: {{Litigation.LitigationStage}} | Filing Date: {{Litigation.FilingDate}} | Discovery Cutoff: {{Litigation.DiscoveryCutoffDate}} | Trial Date: {{Litigation.TrialDate}}',
+        '{{#hasHearings}}SCHEDULED HEARINGS & APPEARANCES:',
+        '{{#hearings}}- {{hearingType}} ({{hearingDate}}) — {{status}}{{/hearings}}{{/hasHearings}}',
+      ],
+      'pa-prob': [
+        'ESTATE & PROBATE ADMINISTRATION DETAILS:',
+        'Decedent: {{Probate.DecedentName}} | Date of Death: {{Probate.DateOfDeath}} | Probate Type: {{Probate.ProbateType}}',
+        'County Jurisdiction: {{Probate.CountyJurisdiction}} | Case No.: {{Probate.CourtCaseNumber}} | Personal Representative: {{Probate.PersonalRepName}} | Inventory Value: {{Probate.InventoryValue}}',
+        '{{#hasBeneficiaries}}HEIRS & BENEFICIARIES:',
+        '{{#beneficiaries}}- {{name}} ({{relationship}}){{/beneficiaries}}{{/hasBeneficiaries}}',
+      ],
+      'pa-fam': [
+        'DOMESTIC RELATIONS & FAMILY LAW PARTICULARS:',
+        'Proceeding Type: {{FamilyLaw.CaseType}} | Court Docket No.: {{FamilyLaw.CourtDocketNumber}}',
+        'Marriage Date: {{FamilyLaw.MarriageDate}} | Separation Date: {{FamilyLaw.SeparationDate}} | Custody Arrangement: {{FamilyLaw.CustodyArrangement}}',
+        'Monthly Child Support: {{FamilyLaw.MonthlyChildSupport}} | Monthly Spousal Support / Alimony: {{FamilyLaw.MonthlyAlimony}}',
+      ],
+      'pa-crim': [
+        'CRIMINAL DEFENSE DOCKET & CUSTODY DETAILS:',
+        'Defendant: {{Criminal.DefendantName}} | Court: {{Criminal.CourtJurisdiction}} | Docket No.: {{Criminal.CaseDocketNumber}}',
+        'Presiding Judge: {{Criminal.PresidingJudge}} | Prosecuting Agency: {{Criminal.ProsecutingAgency}}',
+        'Custody Status: {{Criminal.CustodyStatus}} | Bail / Bond: {{Criminal.BailAmount}} | Arraignment Date: {{Criminal.ArraignmentDate}}',
+        '{{#hasCharges}}COUNT SUMMARY:',
+        '{{#charges}}- Count {{countNumber}}: {{chargeTitle}} ({{statuteCode}} — {{severityClass}}){{/charges}}{{/hasCharges}}',
+      ],
+      'pa-app': [
+        'APPELLATE COURT & RECORD DETAILS:',
+        'Appellate Court: {{Appeals.AppellateCourt}} | Appellate Docket No.: {{Appeals.AppellateDocketNumber}}',
+        'Lower Tribunal: {{Appeals.LowerCourtName}} | Lower Court Docket No.: {{Appeals.LowerCourtDocketNumber}}',
+        'Notice of Appeal Date: {{Appeals.NoticeOfAppealDate}} | Opening Brief Deadline: {{Appeals.OpeningBriefDeadline}}',
+      ],
+      'pa-evict': [
+        'LANDLORD-TENANT & PREMISES PARTICULARS:',
+        'Property Address: {{Evictions.PropertyAddress}} (Unit: {{Evictions.UnitNumber}})',
+        'Landlord / Owner: {{Evictions.LandlordName}} | Tenant / Occupant: {{Evictions.TenantName}}',
+        'Monthly Rent: {{Evictions.MonthlyRent}} | Outstanding Arrears: {{Evictions.OutstandingBalance}} | Notice: {{Evictions.NoticeType}} (Served: {{Evictions.NoticeServedDate}})',
+      ],
+    };
+
+    return blocksByPracticeArea[item.practiceAreaId] || [
+      'COURT & MATTER SUMMARY:',
+      'Court: {{Court.Name}} | Docket No.: {{Court.CaseDocketNumber}} | Judge: {{Court.Judge}}',
+      'Matter Scope: {{Matter.Description}}',
+    ];
+  }
+
   static buildCatalogTemplateDocx(item: CatalogAutomationItem): Buffer {
-    const mappings = this.inferFieldMappings(item);
+    this.inferFieldMappings(item);
 
     if (item.catalogId === 'CAT-143') {
       const cat143Lines = [
@@ -212,6 +349,49 @@ export class AutomationCatalogService {
       return DraftEngine.buildDocxFromText(item.title, cat143Lines.join('\n'));
     }
 
+    if (item.catalogId === 'CAT-144') {
+      const cat144Lines = [
+        'HEUGLY & BLUDWORTH, ATTORNEYS AT LAW — PERSONAL INJURY',
+        'SETTLEMENT DEPOSIT ALLOCATION SHEET (CAT-144)',
+        'Utah Rules of Professional Conduct Rule 1.15 IOLTA Trust Accounting Allocation',
+        '',
+        'I. MATTER & TRUST SUB-LEDGER IDENTIFICATION:',
+        'Client: {{Client.Name}} | Matter: {{Matter.Title}} ({{Matter.MatterNumber}})',
+        'Responsible Counsel: {{Attorney.Name}} | Allocation Version: v{{Settlement.VersionNumber}} ({{Settlement.Status}})',
+        'Trust Account: {{TrustLedger.AccountName}} | Client Sub-Ledger: {{TrustLedger.LedgerCode}}',
+        '',
+        'II. DEPOSIT RECEIPT, PAYOR & FUND AVAILABILITY:',
+        'Payor / Remitting Source: {{TrustLedger.PayorName}}',
+        'Deposit Reference: {{TrustLedger.SourceReference}} | Audit Date: {{TrustLedger.LastAuditDate}}',
+        'Settlement Deposit Received: {{TrustLedger.DepositAmountFormatted}} | Current Sub-Ledger Balance: {{TrustLedger.BalanceFormatted}}',
+        'Funds Availability Status: {{TrustLedger.AvailabilityStatus}}',
+        '',
+        'III. AUTHORIZED ALLOCATION OF DEPOSITED SETTLEMENT PROCEEDS:',
+        '- Gross Settlement Deposit Allocation Base: {{Settlement.GrossRecoveryFormatted}}',
+        '- Operating Transfer — Earned Contingency Fee ({{Settlement.FeePercentageDisplay}}): {{Settlement.AttorneyFeeFormatted}}',
+        '- Operating Transfer — Reimbursed Litigation Expenses: {{Settlement.TotalExpensesFormatted}}',
+        '- Trust Escrow Reserve — Approved Healthcare & Subrogation Liens: {{Settlement.TotalLiensFormatted}}',
+        '- Client Advances & Other Authorized Deductions: {{Settlement.TotalAdvancesFormatted}} / {{Settlement.OtherDeductionsFormatted}}',
+        '- Client Net Settlement Allocation (Trust Payable to Client): {{Settlement.NetClientRecoveryFormatted}}',
+        '',
+        'IV. ITEMIZED EXPENSE & LIEN PAYEE ALLOCATIONS:',
+        '{{#hasSettlementExpenses}}Posted Case Expenses Allocated to Operating Reimbursement:',
+        '{{#settlementExpenses}}- {{description}}: {{amountFormatted}}',
+        '{{/settlementExpenses}}{{/hasSettlementExpenses}}',
+        '{{#hasSettlementLiens}}Approved Third-Party Lien Payees Allocated from Escrow:',
+        '{{#settlementLiens}}- {{lienholderName}} ({{status}}): Asserted {{assertedFormatted}} | Payoff Allocation {{payoffFormatted}}',
+        '{{/settlementLiens}}{{/hasSettlementLiens}}',
+        '',
+        '{{#hasTrustTransactions}}V. RECENT IOLTA SUB-LEDGER TRANSACTIONS:',
+        '{{#trustTransactions}}- [{{dateFormatted}}] {{transactionType}} | {{amountFormatted}} | Bal: {{runningBalanceFormatted}} | {{sourceReference}}',
+        '{{/trustTransactions}}{{/hasTrustTransactions}}',
+        '',
+        'Trust Administrator Verification: ___________________________    Date: _______________',
+        'Prepared by: {{Attorney.Name}} | {{Firm.Name}} | Date: {{CurrentDate.Long}}',
+      ];
+      return DraftEngine.buildDocxFromText(item.title, cat144Lines.join('\n'));
+    }
+
     if (item.catalogId === 'CAT-150') {
       const cat150Lines = [
         'HEUGLY & BLUDWORTH, ATTORNEYS AT LAW — PERSONAL INJURY',
@@ -242,61 +422,30 @@ export class AutomationCatalogService {
       return DraftEngine.buildDocxFromText(item.title, cat150Lines.join('\n'));
     }
 
-    const practiceConditionalBlock: string[] = [];
-    if (item.practiceAreaId === 'pa-pi') {
-      practiceConditionalBlock.push(
-        'INCIDENT & INSURANCE DETAILS:',
-        'Incident Date: {{Incident.AccidentDate}} | Location: {{Incident.IncidentLocation}}',
-        'Carrier: {{Insurance.CarrierName}} | Insured: {{Insurance.InsuredName}} | Claim No.: {{Insurance.ClaimNumber}} | Adjuster: {{Insurance.AdjusterName}}',
-        '{{#hasProviders}}TREATING PROVIDERS:',
-        '{{#providers}}- {{providerName}} ({{facilityAddress}}){{/providers}}{{/hasProviders}}'
-      );
-    } else if (item.practiceAreaId === 'pa-bk') {
-      practiceConditionalBlock.push(
-        'BANKRUPTCY CASE DETAILS:',
-        'Chapter: {{Bankruptcy.Chapter}} | District: {{Bankruptcy.CourtDistrict}} | Case No.: {{Bankruptcy.CaseNumber}}',
-        '{{#hasCreditors}}SCHEDULED CREDITORS:',
-        '{{#creditors}}- {{creditorName}} ({{claimType}}): {{claimAmount}}{{/creditors}}{{/hasCreditors}}'
-      );
-    } else if (item.practiceAreaId === 'pa-imm') {
-      practiceConditionalBlock.push(
-        'IMMIGRATION FILING DETAILS:',
-        'Visa Category: {{Immigration.VisaCategory}} | Beneficiary: {{Immigration.BeneficiaryName}} | A-Number: {{Immigration.AlienRegistrationNum}}',
-        '{{#hasParties}}LINKED PARTICIPANTS:',
-        '{{#parties}}- {{name}} ({{relationshipRole}}){{/parties}}{{/hasParties}}'
-      );
-    } else if (item.practiceAreaId === 'pa-civ') {
-      practiceConditionalBlock.push(
-        '{{#hasCourt}}COURT CAPTION: {{Court.Name}} | Docket: {{Court.CaseDocketNumber}} | Judge: {{Court.Judge}}{{/hasCourt}}',
-        '{{#hasHearings}}SCHEDULED HEARINGS:',
-        '{{#hearings}}- {{hearingType}} on {{hearingDate}}{{/hearings}}{{/hasHearings}}'
-      );
-    }
+    const practiceConditionalBlock = this.getPracticeAreaDocumentBlock(item);
 
     const bodyLines = [
       `HEUGLY & BLUDWORTH, ATTORNEYS AT LAW — ${item.practiceArea.toUpperCase()}`,
-      `Catalog Automation: ${item.catalogId} | Trigger: ${item.trigger}`,
+      item.title.toUpperCase(),
       '',
-      'MATTER & CLIENT CAPTION:',
-      'Client: {{Client.Name}} | Matter: {{Matter.Title}} ({{Matter.MatterNumber}})',
-      'Responsible Counsel: {{Attorney.Name}}',
+      `Date: {{CurrentDate.Long}}`,
+      'Client: {{Client.Name}} ({{Client.ClientNumber}})',
+      'Client Contact: {{Client.Email}} | {{Client.Phone}} | {{Client.Address}}',
+      'Matter: {{Matter.Title}} ({{Matter.MatterNumber}})',
+      'Responsible Counsel: {{Attorney.Name}} ({{Attorney.Email}})',
       '',
-      'INSTRUMENT PURPOSE & OUTPUT:',
-      item.recipe?.output || `${item.title} generated automatically from verified matter records.`,
+      'INSTRUMENT SUMMARY:',
+      item.recipe?.output || `${item.title} prepared from verified client and matter records.`,
       '',
       ...practiceConditionalBlock,
       '',
-      'CAPTURED CASE & FIELD BINDINGS:',
-      ...mappings.map((m) => `- ${m.placeholderTag.replace(/^\{\{|\}\}$/g, '')}: ${m.placeholderTag}`),
+      '{{#isContingency}}FEE BASIS: Contingency Fee Representation pursuant to executed engagement terms.{{/isContingency}}',
+      '{{#isHourly}}FEE BASIS: Hourly Representation pursuant to executed engagement terms.{{/isHourly}}',
+      '{{#isFlatFee}}FEE BASIS: Flat-Fee Representation pursuant to executed engagement terms.{{/isFlatFee}}',
       '',
-      '{{#isContingency}}FEE BASIS: Contingency Fee Arrangement pursuant to signed engagement terms.{{/isContingency}}',
-      '{{#isHourly}}FEE BASIS: Standard Hourly Representation pursuant to signed engagement terms.{{/isHourly}}',
-      '',
-      `Configured Source Fields: ${item.fields}`,
-      `Follow-On Workflow: ${item.recipe?.follow_on || 'Matter-linked record, attorney review task, and exception tracking.'}`,
-      '',
-      'Prepared by: {{Attorney.Name}} | {{Firm.Name}}',
-      'Date: {{CurrentDate.Long}}',
+      'Prepared and Reviewed by:',
+      '{{Attorney.Name}}',
+      '{{Firm.Name}} | {{Firm.Address}}',
     ];
 
     return DraftEngine.buildDocxFromText(item.title, bodyLines.join('\n'));

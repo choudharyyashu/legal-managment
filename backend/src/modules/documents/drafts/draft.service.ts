@@ -132,6 +132,11 @@ export class DraftService {
           include: { versions: { orderBy: { versionNumber: 'desc' } } },
           orderBy: { updatedAt: 'desc' },
         },
+        trustSubLedger: {
+          include: {
+            transactions: { take: 20, orderBy: { createdAt: 'desc' } },
+          },
+        },
         litigationCase: { include: { hearings: true, discoveryRequests: true } },
         bankruptcyCase: { include: { creditors: true, schedules: true } },
         immigrationCase: { include: { parties: true, receipts: true } },

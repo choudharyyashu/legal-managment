@@ -519,6 +519,8 @@ export class DraftDataResolver {
     const crimCase = matter.criminalCase || {};
     const appCase = matter.appealsCase || {};
     const evictCase = matter.evictionsCase || {};
+    const trustLedgerRecord = matter.trustSubLedger || {};
+    const trustTransactions = Array.isArray(trustLedgerRecord.transactions) ? trustLedgerRecord.transactions : [];
 
     const totalMedicalBilled = (matter.medicalBillingSummaries || []).reduce(
       (sum: number, b: any) => sum + Number(b.totalBilled || 0),
@@ -622,6 +624,35 @@ export class DraftDataResolver {
       : candidateSettlementTitle || `Settlement Disbursement - ${matter.title || ''}`;
 
     const now = new Date();
+    const depositTransactions = trustTransactions.filter(
+      (t: any) => String(t?.transactionType || '').toUpperCase() === 'DEPOSIT'
+    );
+    const latestDepositTx = depositTransactions[0] || trustTransactions[0] || null;
+    const settlementGrossNum = Number(settlementVersion?.grossSettlementAmount ?? 0);
+    const trustBalanceNum = Number(trustLedgerRecord.balance ?? 0);
+    const depositAmountNum = Number(
+      latestDepositTx?.amount ?? customOverrides?.depositAmount ?? settlementGrossNum
+    );
+    const trustTxsFormatted = trustTransactions.slice(0, 10).map((t: any) => ({
+      transactionType: t.transactionType || 'ENTRY',
+      amountFormatted: fmtUsd(t.amount || 0),
+      runningBalanceFormatted: fmtUsd(t.runningBalance || 0),
+      sourceReference: t.sourceReference || 'IOLTA Reference',
+      purpose: t.purpose || 'Trust Accounting Entry',
+      dateFormatted: t.createdAt ? this.formatDate(t.createdAt, 'DATE_SHORT') : this.formatDate(now, 'DATE_SHORT'),
+    }));
+    const trustPayorName =
+      customOverrides?.payorName ||
+      customOverrides?.payor ||
+      latestDepositTx?.sourceReference ||
+      policyRecord.insuranceCompany ||
+      'Third-Party Settlement Payor';
+    const trustAvailabilityStatus =
+      trustBalanceNum > 0
+        ? 'Cleared / Available in Client Trust Sub-Ledger (Subject to Approved Allocations)'
+        : settlementGrossNum > 0
+          ? 'Pending IOLTA Deposit Receipt Clearing'
+          : 'Awaiting Settlement Deposit';
 
     const rawEntityLookup: Record<string, Record<string, any>> = {
       Client: {
@@ -896,70 +927,101 @@ export class DraftDataResolver {
         netClientRecoveryFormatted: fmtUsd(settlementVersion?.netClientRecovery ?? 0),
         notes: settlementVersion?.notes || 'None',
       },
+      TrustLedger: {
+        ledgerCode: trustLedgerRecord.ledgerCode || 'PENDING-TRUST-LEDGER',
+        accountName: 'IOLTA Client Trust Account (Account 1020)',
+        balance: trustBalanceNum,
+        balanceFormatted: fmtUsd(trustBalanceNum),
+        depositAmount: depositAmountNum,
+        depositAmountFormatted: fmtUsd(depositAmountNum),
+        payorName: trustPayorName,
+        sourceReference: latestDepositTx?.sourceReference || 'Settlement Wire / Check Deposit',
+        availabilityStatus: trustAvailabilityStatus,
+        lastAuditDate: trustLedgerRecord.lastAuditDate
+          ? this.formatDate(trustLedgerRecord.lastAuditDate, 'DATE_LONG')
+          : this.formatDate(now, 'DATE_LONG'),
+      },
       CustomField: {
         ...(customOverrides || {}),
       },
     };
 
-    // Pre-populate nested objects & repeating collections for docxtemplater loops
+    const withPascalAliases = (obj: Record<string, any>) => {
+      const out: Record<string, any> = { ...obj };
+      for (const [k, v] of Object.entries(obj)) {
+        if (k.length > 0) {
+          out[k.charAt(0).toUpperCase() + k.slice(1)] = v;
+        }
+      }
+      return out;
+    };
+
+    // Pre-populate nested objects & repeating collections for docxtemplater loops (camelCase + PascalCase)
     resolvedData['client'] = { ...rawEntityLookup.Client };
-    resolvedData['Client'] = { ...rawEntityLookup.Client, Name: rawEntityLookup.Client.name };
+    resolvedData['Client'] = withPascalAliases(rawEntityLookup.Client);
     resolvedData['matter'] = { ...rawEntityLookup.Matter };
-    resolvedData['Matter'] = { ...rawEntityLookup.Matter, Title: rawEntityLookup.Matter.title, MatterNumber: rawEntityLookup.Matter.matterNumber };
+    resolvedData['Matter'] = withPascalAliases(rawEntityLookup.Matter);
     resolvedData['attorney'] = { ...rawEntityLookup.ResponsibleAttorney };
-    resolvedData['Attorney'] = { ...rawEntityLookup.ResponsibleAttorney, Name: rawEntityLookup.ResponsibleAttorney.name };
+    resolvedData['Attorney'] = withPascalAliases(rawEntityLookup.ResponsibleAttorney);
+    resolvedData['ResponsibleAttorney'] = withPascalAliases(rawEntityLookup.ResponsibleAttorney);
     resolvedData['court'] = { ...rawEntityLookup.Court };
-    resolvedData['Court'] = { ...rawEntityLookup.Court, Name: rawEntityLookup.Court.name };
+    resolvedData['Court'] = withPascalAliases(rawEntityLookup.Court);
+    resolvedData['intake'] = { ...rawEntityLookup.Intake };
+    resolvedData['Intake'] = withPascalAliases(rawEntityLookup.Intake);
     resolvedData['incident'] = { ...rawEntityLookup.Incident };
+    resolvedData['Incident'] = withPascalAliases(rawEntityLookup.Incident);
     resolvedData['insurance'] = { ...rawEntityLookup.Insurance };
+    resolvedData['Insurance'] = withPascalAliases(rawEntityLookup.Insurance);
     resolvedData['medicalProvider'] = { ...rawEntityLookup.MedicalProvider };
+    resolvedData['MedicalProvider'] = withPascalAliases(rawEntityLookup.MedicalProvider);
     resolvedData['medicalRecords'] = { ...rawEntityLookup.MedicalRecords };
+    resolvedData['MedicalRecords'] = withPascalAliases(rawEntityLookup.MedicalRecords);
     resolvedData['demand'] = { ...rawEntityLookup.Demand };
+    resolvedData['Demand'] = withPascalAliases(rawEntityLookup.Demand);
     resolvedData['damages'] = { ...rawEntityLookup.Damages };
+    resolvedData['Damages'] = withPascalAliases(rawEntityLookup.Damages);
     resolvedData['wageLoss'] = { ...rawEntityLookup.WageLoss };
+    resolvedData['WageLoss'] = withPascalAliases(rawEntityLookup.WageLoss);
     resolvedData['medicalBilling'] = { ...rawEntityLookup.MedicalBilling };
+    resolvedData['MedicalBilling'] = withPascalAliases(rawEntityLookup.MedicalBilling);
     resolvedData['specials'] = { ...rawEntityLookup.Specials };
+    resolvedData['Specials'] = withPascalAliases(rawEntityLookup.Specials);
     resolvedData['litigation'] = { ...rawEntityLookup.Litigation };
+    resolvedData['Litigation'] = withPascalAliases(rawEntityLookup.Litigation);
     resolvedData['bankruptcy'] = { ...rawEntityLookup.Bankruptcy };
+    resolvedData['Bankruptcy'] = withPascalAliases(rawEntityLookup.Bankruptcy);
     resolvedData['immigration'] = { ...rawEntityLookup.Immigration };
+    resolvedData['Immigration'] = withPascalAliases(rawEntityLookup.Immigration);
     resolvedData['probate'] = { ...rawEntityLookup.Probate };
+    resolvedData['Probate'] = withPascalAliases(rawEntityLookup.Probate);
     resolvedData['familyLaw'] = { ...rawEntityLookup.FamilyLaw };
+    resolvedData['FamilyLaw'] = withPascalAliases(rawEntityLookup.FamilyLaw);
     resolvedData['criminal'] = { ...rawEntityLookup.Criminal };
+    resolvedData['Criminal'] = withPascalAliases(rawEntityLookup.Criminal);
     resolvedData['appeals'] = { ...rawEntityLookup.Appeals };
+    resolvedData['Appeals'] = withPascalAliases(rawEntityLookup.Appeals);
     resolvedData['evictions'] = { ...rawEntityLookup.Evictions };
+    resolvedData['Evictions'] = withPascalAliases(rawEntityLookup.Evictions);
     resolvedData['firm'] = { ...rawEntityLookup.Firm };
-    resolvedData['Firm'] = {
-      ...rawEntityLookup.Firm,
-      Name: rawEntityLookup.Firm.name,
-    };
+    resolvedData['Firm'] = withPascalAliases(rawEntityLookup.Firm);
     resolvedData['currentDate'] = { ...rawEntityLookup.CurrentDate };
-    resolvedData['CurrentDate'] = {
-      ...rawEntityLookup.CurrentDate,
-      Long: rawEntityLookup.CurrentDate.long,
-      Short: rawEntityLookup.CurrentDate.short,
-      Court: rawEntityLookup.CurrentDate.court,
-      Year: rawEntityLookup.CurrentDate.year,
-    };
+    resolvedData['CurrentDate'] = withPascalAliases(rawEntityLookup.CurrentDate);
+    resolvedData['trustLedger'] = { ...rawEntityLookup.TrustLedger };
+    resolvedData['TrustLedger'] = withPascalAliases(rawEntityLookup.TrustLedger);
     resolvedData['settlement'] = { ...rawEntityLookup.Settlement };
     resolvedData['Settlement'] = {
-      ...rawEntityLookup.Settlement,
-      Title: rawEntityLookup.Settlement.title,
-      Status: rawEntityLookup.Settlement.status,
-      VersionNumber: rawEntityLookup.Settlement.versionNumber,
-      GrossRecoveryFormatted: rawEntityLookup.Settlement.grossRecoveryFormatted,
-      FeePercentageDisplay: rawEntityLookup.Settlement.feePercentageDisplay,
-      AttorneyFeeFormatted: rawEntityLookup.Settlement.attorneyFeeFormatted,
-      TotalExpensesFormatted: rawEntityLookup.Settlement.totalExpensesFormatted,
-      TotalLiensFormatted: rawEntityLookup.Settlement.totalLiensFormatted,
-      TotalAdvancesFormatted: rawEntityLookup.Settlement.totalAdvancesFormatted,
-      OtherDeductionsFormatted: rawEntityLookup.Settlement.otherDeductionsFormatted,
-      NetClientRecoveryFormatted: rawEntityLookup.Settlement.netClientRecoveryFormatted,
-      Notes: rawEntityLookup.Settlement.notes,
+      ...withPascalAliases(rawEntityLookup.Settlement),
+      GrossAmountFormatted: rawEntityLookup.Settlement.grossRecoveryFormatted,
+      FeeAmountFormatted: rawEntityLookup.Settlement.attorneyFeeFormatted,
+      ExpensesTotalFormatted: rawEntityLookup.Settlement.totalExpensesFormatted,
+      LiensTotalFormatted: rawEntityLookup.Settlement.totalLiensFormatted,
     };
     resolvedData['settlementExpenses'] = settlementExpenses;
     resolvedData['settlementLiens'] = settlementLiens;
     resolvedData['hasSettlementExpenses'] = settlementExpenses.length > 0;
     resolvedData['hasSettlementLiens'] = settlementLiens.length > 0;
+    resolvedData['trustTransactions'] = trustTxsFormatted;
+    resolvedData['hasTrustTransactions'] = trustTxsFormatted.length > 0;
     resolvedData['today'] = rawEntityLookup.CurrentDate.long;
     resolvedData['currentYear'] = rawEntityLookup.CurrentDate.year;
 
@@ -1143,6 +1205,10 @@ export class DraftDataResolver {
         lower === 'hassettlementliens' ||
         lower === 'settlement' ||
         lower.startsWith('settlement.') ||
+        lower === 'trustledger' ||
+        lower.startsWith('trustledger.') ||
+        lower === 'trusttransactions' ||
+        lower === 'hastrusttransactions' ||
         lower === 'liens' ||
         lower === 'expenses' ||
         lower === 'totalliens' ||
@@ -1183,7 +1249,7 @@ export class DraftDataResolver {
         ''
     ).toUpperCase();
     const usesSettlementFields =
-      ['CAT-143', 'CAT-150'].includes(resolvedTemplateCode) ||
+      ['CAT-143', 'CAT-144', 'CAT-150'].includes(resolvedTemplateCode) ||
       Boolean(customOverrides?.validateSettlementConsistency) ||
       mappings.some(
         (m: any) =>
