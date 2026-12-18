@@ -38,9 +38,15 @@ export function CaseAssessment() {
         tier: m.courtName ? 'District Court' : 'Pre-Trial',
         leadAttorney: m.responsibleAttorneyName || '',
         status: m.status || 'Active',
+        claims: [],
+        litigationHolds: [],
       }));
   }, [matters]);
   const [activeCase, setActiveCase] = useState(() => cases[0] || null);
+  // Matters load asynchronously, so activeCase can still be null on first render: fall back to the
+  // first litigation case, or an empty placeholder when there are none, and always have arrays.
+  const baseCase = activeCase || cases[0] || { caseTitle: 'No litigation matter selected' };
+  const currentCase = { ...baseCase, claims: baseCase.claims || [], litigationHolds: baseCase.litigationHolds || [] };
   const [isAddIssueOpen, setIsAddIssueOpen] = useState(false);
   const [isHoldModalOpen, setIsHoldModalOpen] = useState(false);
   const { addToast } = useToast();
@@ -76,10 +82,10 @@ export function CaseAssessment() {
       status: 'Active Review'
     };
 
-    setActiveCase(prev => ({
-      ...prev,
-      claims: [newClaim, ...prev.claims]
-    }));
+    setActiveCase(prev => {
+      const base = prev || currentCase;
+      return { ...base, claims: [newClaim, ...(base.claims || [])] };
+    });
 
     addToast(`Issue "${issueTitle}" added to Proof Matrix!`, 'success');
     setIsAddIssueOpen(false);
@@ -109,10 +115,10 @@ export function CaseAssessment() {
       notes: 'Preservation notice transmitted via certified electronic delivery.'
     };
 
-    setActiveCase(prev => ({
-      ...prev,
-      litigationHolds: [newHold, ...(prev.litigationHolds || [])]
-    }));
+    setActiveCase(prev => {
+      const base = prev || currentCase;
+      return { ...base, litigationHolds: [newHold, ...(base.litigationHolds || [])] };
+    });
 
     addToast(`Litigation Hold issued to ${holdRecipient}!`, 'success');
     setIsHoldModalOpen(false);
@@ -124,7 +130,7 @@ export function CaseAssessment() {
   return (
     <div className="space-y-6">
       <LitigationNavigationHeader
-        activeCase={activeCase}
+        activeCase={currentCase}
         cases={cases}
         onSelectCase={setActiveCase}
       />
@@ -162,14 +168,14 @@ export function CaseAssessment() {
       {/* Case Details Callout */}
       <div className="p-4 bg-[#F5F0E5] rounded-xl border border-[#D9D6CF] flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
         <div>
-          <span className="font-bold text-sm text-[#06244B] block">{activeCase.caseTitle}</span>
+          <span className="font-bold text-sm text-[#06244B] block">{currentCase.caseTitle}</span>
           <span className="text-[#667085]">
-            Matter Type: <strong>{activeCase.matterType}</strong> • Court: <strong>{activeCase.courtVenue}</strong> • Judge: <strong>{activeCase.judge}</strong>
+            Matter Type: <strong>{currentCase.matterType}</strong> • Court: <strong>{currentCase.courtVenue}</strong> • Judge: <strong>{currentCase.judge}</strong>
           </span>
         </div>
         <div className="flex items-center gap-2">
           <span className="bg-white px-2.5 py-1 rounded border border-[#D9D6CF] font-bold text-[#06244B]">
-            {activeCase.role}
+            {currentCase.role}
           </span>
         </div>
       </div>
@@ -184,7 +190,7 @@ export function CaseAssessment() {
             </h3>
           </div>
           <span className="text-xs bg-white/10 px-2 py-0.5 rounded font-mono font-bold text-amber-200">
-            {activeCase.claims.length} Claims Mapped
+            {currentCase.claims.length} Claims Mapped
           </span>
         </div>
 
@@ -202,7 +208,7 @@ export function CaseAssessment() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#D9D6CF] text-[#202A35]">
-              {activeCase.claims.map((claim) => (
+              {currentCase.claims.map((claim) => (
                 <tr key={claim.id} className="hover:bg-slate-50 transition-colors">
                   <td className="p-3 align-top">
                     <span className="font-bold text-[#06244B] block">{claim.title}</span>
@@ -280,7 +286,7 @@ export function CaseAssessment() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#D9D6CF]">
-              {(activeCase.litigationHolds || []).map((hold) => (
+              {(currentCase.litigationHolds || []).map((hold) => (
                 <tr key={hold.id} className="hover:bg-slate-50">
                   <td className="p-2.5 font-bold text-[#06244B]">{hold.recipient}</td>
                   <td className="p-2.5 text-[#667085]">{hold.department}</td>
@@ -348,7 +354,7 @@ export function CaseAssessment() {
           isOpen={isAddIssueOpen}
           onClose={() => setIsAddIssueOpen(false)}
           title="Add Legal Claim to Issues &amp; Proof Matrix"
-          subtitle={`Case: ${activeCase.caseTitle}`}
+          subtitle={`Case: ${currentCase.caseTitle}`}
           maxWidth="max-w-xl"
         >
           <form onSubmit={handleAddIssue} className="space-y-4 text-xs">

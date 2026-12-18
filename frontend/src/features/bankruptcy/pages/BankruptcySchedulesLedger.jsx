@@ -55,7 +55,19 @@ export function BankruptcySchedulesLedger() {
   }, [selectedCaseId]);
 
   const caseData = bankruptcyMatters.find(c => c.id === selectedCaseId) || bankruptcyMatters[0] || null;
-  const schedules = schedulesMap[selectedCaseId] || { scheduleAB: [], scheduleD: [], scheduleEF: [], scheduleIJ: [] };
+  // Schedules I/J (income/expenses) are not returned by the API yet; default every figure to 0
+  // so the cash-flow card and the I/J tab render instead of crashing on undefined.
+  const EMPTY_SCHEDULE_I = { monthlyGrossWages: 0, payrollDeductionTax: 0, payrollDeductionInsurance: 0, payrollDeduction401k: 0, netMonthlyTakeHomePay: 0 };
+  const EMPTY_SCHEDULE_J = { rentOrMortgage: 0, utilitiesElectricGas: 0, foodAndGroceries: 0, transportationGasMaintenance: 0, autoInsurance: 0, totalMonthlyLivingExpenses: 0, netMonthlyDisposableIncome: 0 };
+  const loadedSchedules = schedulesMap[selectedCaseId] || {};
+  const schedules = {
+    scheduleAB: loadedSchedules.scheduleAB || [],
+    scheduleD: loadedSchedules.scheduleD || [],
+    scheduleEF: loadedSchedules.scheduleEF || [],
+    scheduleIJ: loadedSchedules.scheduleIJ || [],
+    scheduleI: { ...EMPTY_SCHEDULE_I, ...(loadedSchedules.scheduleI || {}) },
+    scheduleJ: { ...EMPTY_SCHEDULE_J, ...(loadedSchedules.scheduleJ || {}) },
+  };
 
   const handleAddCreditor = async (newCreditor) => {
     if (selectedCaseId) {

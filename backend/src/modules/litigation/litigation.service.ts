@@ -44,34 +44,63 @@ export class LitigationService {
       const matter = await prisma.matter.findUnique({ where: { id: matterId } });
       if (!matter) throw AppError.notFound('Matter not found');
 
-      litCase = await prisma.litigationCase.create({
-        data: {
-          matterId,
-          courtJurisdiction: 'State of Utah',
-          courtName: matter.courtName || 'Third Judicial District Court, Salt Lake County',
-          presidingJudge: matter.judge || undefined,
-          litigationStage: 'Pre-Trial Discovery',
-        },
-        include: {
-          matter: {
-            select: {
-              id: true,
-              title: true,
-              matterNumber: true,
-              status: true,
-              practiceArea: true,
-              judge: true,
-              courtName: true,
-              nextCourtDate: true,
-              client: { select: { id: true, name: true, clientNumber: true } },
-            },
+      try {
+        litCase = await prisma.litigationCase.create({
+          data: {
+            matterId,
+            courtJurisdiction: 'State of Utah',
+            courtName: matter.courtName || 'Third Judicial District Court, Salt Lake County',
+            presidingJudge: matter.judge || undefined,
+            litigationStage: 'Pre-Trial Discovery',
           },
-          hearings: true,
-          discoveryRequests: true,
-          pleadings: true,
-          trialNotebooks: true,
-        },
-      });
+          include: {
+            matter: {
+              select: {
+                id: true,
+                title: true,
+                matterNumber: true,
+                status: true,
+                practiceArea: true,
+                judge: true,
+                courtName: true,
+                nextCourtDate: true,
+                client: { select: { id: true, name: true, clientNumber: true } },
+              },
+            },
+            hearings: true,
+            discoveryRequests: true,
+            pleadings: true,
+            trialNotebooks: true,
+          },
+        });
+      } catch (err: any) {
+        // Two concurrent GETs for the same matter can both miss the row and both try to create it.
+        // The loser hits the unique matterId constraint (P2002): read the row the winner created.
+        if (err?.code !== 'P2002') throw err;
+        litCase = await prisma.litigationCase.findUnique({
+          where: { matterId },
+          include: {
+            matter: {
+              select: {
+                id: true,
+                title: true,
+                matterNumber: true,
+                status: true,
+                practiceArea: true,
+                judge: true,
+                courtName: true,
+                nextCourtDate: true,
+                client: { select: { id: true, name: true, clientNumber: true } },
+              },
+            },
+            hearings: { orderBy: { hearingDate: 'asc' } },
+            discoveryRequests: { orderBy: { dueDate: 'asc' } },
+            pleadings: { orderBy: { createdAt: 'desc' } },
+            trialNotebooks: { orderBy: { orderIndex: 'asc' } },
+          },
+        });
+        if (!litCase) throw err;
+      }
     }
 
     return litCase;

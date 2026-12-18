@@ -148,24 +148,44 @@ export const router = createBrowserRouter([
       // Module 1
       {
         path: 'dashboard',
-        element: <Dashboard />,
+        element: (
+          <RoleRoute>
+            <Dashboard />
+          </RoleRoute>
+        ),
       },
       // Module 2: Clients & Matters
       {
         path: 'clients',
-        element: <ClientsList />,
+        element: (
+          <RoleRoute>
+            <ClientsList />
+          </RoleRoute>
+        ),
       },
       {
         path: 'clients/:clientId',
-        element: <ClientDetails />,
+        element: (
+          <RoleRoute>
+            <ClientDetails />
+          </RoleRoute>
+        ),
       },
       {
         path: 'matters',
-        element: <MattersList />,
+        element: (
+          <RoleRoute>
+            <MattersList />
+          </RoleRoute>
+        ),
       },
       {
         path: 'matters/:matterId',
-        element: <MatterDetails />,
+        element: (
+          <RoleRoute>
+            <MatterDetails />
+          </RoleRoute>
+        ),
       },
       {
         path: 'intake',
@@ -177,7 +197,12 @@ export const router = createBrowserRouter([
       },
       {
         path: 'documents',
-        element: <DocumentsList />,
+        element: (
+          // Guarded by ROUTE_PERMISSIONS['/documents'] (documents:view), the same permission the documents API requires
+          <RoleRoute>
+            <DocumentsList />
+          </RoleRoute>
+        ),
       },
       {
         path: 'communications',
@@ -189,7 +214,11 @@ export const router = createBrowserRouter([
       },
       {
         path: 'client-portal',
-        element: <ClientPortalPreview />,
+        element: (
+          <RoleRoute>
+            <ClientPortalPreview />
+          </RoleRoute>
+        ),
       },
       // Phase 2: Specialty Practice - Immigration
       {
@@ -198,7 +227,11 @@ export const router = createBrowserRouter([
       },
       {
         path: 'immigration/cases',
-        element: <ImmigrationCasesList />,
+        element: (
+          <RoleRoute>
+            <ImmigrationCasesList />
+          </RoleRoute>
+        ),
       },
       {
         path: 'immigration/parties',
@@ -218,11 +251,19 @@ export const router = createBrowserRouter([
       },
       {
         path: 'immigration/receipts',
-        element: <USCISReceiptTracker />,
+        element: (
+          <RoleRoute>
+            <USCISReceiptTracker />
+          </RoleRoute>
+        ),
       },
       {
         path: 'immigration/questionnaires',
-        element: <MultilingualQuestionnaires />,
+        element: (
+          <RoleRoute>
+            <MultilingualQuestionnaires />
+          </RoleRoute>
+        ),
       },
       // Phase 2: Specialty Practice - Bankruptcy
       {
@@ -231,7 +272,11 @@ export const router = createBrowserRouter([
       },
       {
         path: 'bankruptcy/cases',
-        element: <BankruptcyCasesList />,
+        element: (
+          <RoleRoute>
+            <BankruptcyCasesList />
+          </RoleRoute>
+        ),
       },
       {
         path: 'bankruptcy/schedules',
@@ -280,11 +325,19 @@ export const router = createBrowserRouter([
       },
       {
         path: 'personal-injury/dashboard',
-        element: <PIDashboard />,
+        element: (
+          <RoleRoute>
+            <PIDashboard />
+          </RoleRoute>
+        ),
       },
       {
         path: 'personal-injury/incident-liability',
-        element: <IncidentLiability />,
+        element: (
+          <RoleRoute>
+            <IncidentLiability />
+          </RoleRoute>
+        ),
       },
       {
         path: 'personal-injury/incident',
@@ -292,15 +345,27 @@ export const router = createBrowserRouter([
       },
       {
         path: 'personal-injury/client-damages',
-        element: <ClientDamages />,
+        element: (
+          <RoleRoute>
+            <ClientDamages />
+          </RoleRoute>
+        ),
       },
       {
         path: 'personal-injury/insurance',
-        element: <InsuranceManagement />,
+        element: (
+          <RoleRoute>
+            <InsuranceManagement />
+          </RoleRoute>
+        ),
       },
       {
         path: 'personal-injury/medical-treatment',
-        element: <MedicalTreatment />,
+        element: (
+          <RoleRoute>
+            <MedicalTreatment />
+          </RoleRoute>
+        ),
       },
       {
         path: 'personal-injury/medical',
@@ -308,7 +373,11 @@ export const router = createBrowserRouter([
       },
       {
         path: 'personal-injury/vendor-assignments',
-        element: <VendorAssignments />,
+        element: (
+          <RoleRoute>
+            <VendorAssignments />
+          </RoleRoute>
+        ),
       },
       {
         path: 'personal-injury/vendors',
@@ -316,7 +385,11 @@ export const router = createBrowserRouter([
       },
       {
         path: 'personal-injury/demand-packages',
-        element: <DemandPackages />,
+        element: (
+          <RoleRoute>
+            <DemandPackages />
+          </RoleRoute>
+        ),
       },
       {
         path: 'personal-injury/demands',
@@ -324,7 +397,11 @@ export const router = createBrowserRouter([
       },
       {
         path: 'personal-injury/lien-register',
-        element: <LienRegister />,
+        element: (
+          <RoleRoute>
+            <LienRegister />
+          </RoleRoute>
+        ),
       },
       {
         path: 'personal-injury/liens',
@@ -332,7 +409,11 @@ export const router = createBrowserRouter([
       },
       {
         path: 'personal-injury/settlement-calculator',
-        element: <PISettlementCalculator />,
+        element: (
+          <RoleRoute>
+            <PISettlementCalculator />
+          </RoleRoute>
+        ),
       },
       {
         path: 'personal-injury/settlement',
@@ -345,49 +426,93 @@ export const router = createBrowserRouter([
       },
       {
         path: 'litigation/dashboard',
-        element: <LitigationDashboard />,
+        element: (
+          <RoleRoute>
+            <LitigationDashboard />
+          </RoleRoute>
+        ),
       },
       {
         path: 'litigation/assessment',
-        element: <CaseAssessment />,
+        element: (
+          <RoleRoute>
+            <CaseAssessment />
+          </RoleRoute>
+        ),
       },
       {
         path: 'litigation/pleadings-service',
-        element: <PleadingsService />,
+        element: (
+          <RoleRoute>
+            <PleadingsService />
+          </RoleRoute>
+        ),
       },
       {
         path: 'litigation/scheduling',
-        element: <CourtScheduling />,
+        element: (
+          <RoleRoute>
+            <CourtScheduling />
+          </RoleRoute>
+        ),
       },
       {
         path: 'litigation/discovery',
-        element: <DiscoveryManagement />,
+        element: (
+          <RoleRoute>
+            <DiscoveryManagement />
+          </RoleRoute>
+        ),
       },
       {
         path: 'litigation/trial',
-        element: <TrialNotebook />,
+        element: (
+          <RoleRoute>
+            <TrialNotebook />
+          </RoleRoute>
+        ),
       },
 
       // 5 Specialized Practice Workspaces (Sections 20-24)
       {
         path: 'probate',
-        element: <ProbateWorkspace />,
+        element: (
+          <RoleRoute>
+            <ProbateWorkspace />
+          </RoleRoute>
+        ),
       },
       {
         path: 'family-law',
-        element: <FamilyLawWorkspace />,
+        element: (
+          <RoleRoute>
+            <FamilyLawWorkspace />
+          </RoleRoute>
+        ),
       },
       {
         path: 'criminal',
-        element: <CriminalWorkspace />,
+        element: (
+          <RoleRoute>
+            <CriminalWorkspace />
+          </RoleRoute>
+        ),
       },
       {
         path: 'appeals',
-        element: <AppealsWorkspace />,
+        element: (
+          <RoleRoute>
+            <AppealsWorkspace />
+          </RoleRoute>
+        ),
       },
       {
         path: 'evictions',
-        element: <EvictionsWorkspace />,
+        element: (
+          <RoleRoute>
+            <EvictionsWorkspace />
+          </RoleRoute>
+        ),
       },
 
       // Module 3: Tasks & Activities
@@ -397,27 +522,51 @@ export const router = createBrowserRouter([
       },
       {
         path: 'tasks/mine',
-        element: <MyTasks />,
+        element: (
+          <RoleRoute>
+            <MyTasks />
+          </RoleRoute>
+        ),
       },
       {
         path: 'tasks/team',
-        element: <TeamTasks />,
+        element: (
+          <RoleRoute>
+            <TeamTasks />
+          </RoleRoute>
+        ),
       },
       {
         path: 'calendar',
-        element: <CalendarPage />,
+        element: (
+          <RoleRoute>
+            <CalendarPage />
+          </RoleRoute>
+        ),
       },
       {
         path: 'deadlines',
-        element: <CourtDeadlines />,
+        element: (
+          <RoleRoute>
+            <CourtDeadlines />
+          </RoleRoute>
+        ),
       },
       {
         path: 'time',
-        element: <TimeTracking />,
+        element: (
+          <RoleRoute>
+            <TimeTracking />
+          </RoleRoute>
+        ),
       },
       {
         path: 'time/review',
-        element: <DailyTimeReview />,
+        element: (
+          <RoleRoute>
+            <DailyTimeReview />
+          </RoleRoute>
+        ),
       },
       {
         path: 'time/approvals',
@@ -575,11 +724,19 @@ export const router = createBrowserRouter([
       },
       {
         path: 'compliance',
-        element: <ComplianceMatrix />,
+        element: (
+          <RoleRoute>
+            <ComplianceMatrix />
+          </RoleRoute>
+        ),
       },
       {
         path: 'reports/compliance',
-        element: <ComplianceMatrix />,
+        element: (
+          <RoleRoute>
+            <ComplianceMatrix />
+          </RoleRoute>
+        ),
       },
       {
         path: 'settings',

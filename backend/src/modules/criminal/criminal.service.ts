@@ -33,27 +33,49 @@ export class CriminalService {
       const matter = await prisma.matter.findUnique({ where: { id: matterId } });
       if (!matter) throw AppError.notFound('Matter not found');
 
-      crimCase = await prisma.criminalCase.create({
-        data: {
-          matterId,
-          defendantName: matter.title || 'Defendant',
-          courtJurisdiction: 'State of Utah, Third District Court',
-          custodyStatus: 'Released on Bail',
-          status: 'Arraignment Scheduled',
-        },
-        include: {
-          matter: {
-            select: {
-              id: true,
-              title: true,
-              matterNumber: true,
-              status: true,
-              client: { select: { id: true, name: true, clientNumber: true } },
-            },
+      try {
+        crimCase = await prisma.criminalCase.create({
+          data: {
+            matterId,
+            defendantName: matter.title || 'Defendant',
+            courtJurisdiction: 'State of Utah, Third District Court',
+            custodyStatus: 'Released on Bail',
+            status: 'Arraignment Scheduled',
           },
-          charges: true,
-        },
-      });
+          include: {
+            matter: {
+              select: {
+                id: true,
+                title: true,
+                matterNumber: true,
+                status: true,
+                client: { select: { id: true, name: true, clientNumber: true } },
+              },
+            },
+            charges: true,
+          },
+        });
+      } catch (err: any) {
+        // Two concurrent GETs for the same matter can both miss the row and both try to create it.
+        // The loser hits the unique matterId constraint (P2002): read the row the winner created.
+        if (err?.code !== 'P2002') throw err;
+        crimCase = await prisma.criminalCase.findUnique({
+          where: { matterId },
+          include: {
+            matter: {
+              select: {
+                id: true,
+                title: true,
+                matterNumber: true,
+                status: true,
+                client: { select: { id: true, name: true, clientNumber: true } },
+              },
+            },
+            charges: { orderBy: { countNumber: 'asc' } },
+          },
+        });
+        if (!crimCase) throw err;
+      }
     }
 
     return crimCase;

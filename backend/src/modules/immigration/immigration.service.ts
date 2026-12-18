@@ -36,26 +36,49 @@ export class ImmigrationService {
       const matter = await prisma.matter.findUnique({ where: { id: matterId } });
       if (!matter) throw AppError.notFound('Matter not found');
 
-      immCase = await prisma.immigrationCase.create({
-        data: {
-          matterId,
-          visaCategory: 'Family-Based (AOS)',
-          status: 'Preparation',
-        },
-        include: {
-          matter: {
-            select: {
-              id: true,
-              title: true,
-              matterNumber: true,
-              status: true,
-              client: { select: { id: true, name: true, clientNumber: true } },
-            },
+      try {
+        immCase = await prisma.immigrationCase.create({
+          data: {
+            matterId,
+            visaCategory: 'Family-Based (AOS)',
+            status: 'Preparation',
           },
-          receipts: true,
-          parties: true,
-        },
-      });
+          include: {
+            matter: {
+              select: {
+                id: true,
+                title: true,
+                matterNumber: true,
+                status: true,
+                client: { select: { id: true, name: true, clientNumber: true } },
+              },
+            },
+            receipts: true,
+            parties: true,
+          },
+        });
+      } catch (err: any) {
+        // Two concurrent GETs for the same matter can both miss the row and both try to create it.
+        // The loser hits the unique matterId constraint (P2002): read the row the winner created.
+        if (err?.code !== 'P2002') throw err;
+        immCase = await prisma.immigrationCase.findUnique({
+          where: { matterId },
+          include: {
+            matter: {
+              select: {
+                id: true,
+                title: true,
+                matterNumber: true,
+                status: true,
+                client: { select: { id: true, name: true, clientNumber: true } },
+              },
+            },
+            receipts: { orderBy: { filingDate: 'desc' } },
+            parties: { orderBy: { name: 'asc' } },
+          },
+        });
+        if (!immCase) throw err;
+      }
     }
 
     return immCase;

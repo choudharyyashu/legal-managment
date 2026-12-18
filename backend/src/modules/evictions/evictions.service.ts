@@ -33,28 +33,49 @@ export class EvictionsService {
       const matter = await prisma.matter.findUnique({ where: { id: matterId } });
       if (!matter) throw AppError.notFound('Matter not found');
 
-      evCase = await prisma.evictionsCase.create({
-        data: {
-          matterId,
-          propertyAddress: '123 Main Street',
-          tenantName: 'Tenant Respondent',
-          landlordName: matter.title || 'Landlord Petitioner',
-          monthlyRent: 1500.0,
-          outstandingBalance: 1500.0,
-          status: 'Notice Phase',
-        },
-        include: {
-          matter: {
-            select: {
-              id: true,
-              title: true,
-              matterNumber: true,
-              status: true,
-              client: { select: { id: true, name: true, clientNumber: true } },
+      try {
+        evCase = await prisma.evictionsCase.create({
+          data: {
+            matterId,
+            propertyAddress: '123 Main Street',
+            tenantName: 'Tenant Respondent',
+            landlordName: matter.title || 'Landlord Petitioner',
+            monthlyRent: 1500.0,
+            outstandingBalance: 1500.0,
+            status: 'Notice Phase',
+          },
+          include: {
+            matter: {
+              select: {
+                id: true,
+                title: true,
+                matterNumber: true,
+                status: true,
+                client: { select: { id: true, name: true, clientNumber: true } },
+              },
             },
           },
-        },
-      });
+        });
+      } catch (err: any) {
+        // Two concurrent GETs for the same matter can both miss the row and both try to create it.
+        // The loser hits the unique matterId constraint (P2002): read the row the winner created.
+        if (err?.code !== 'P2002') throw err;
+        evCase = await prisma.evictionsCase.findUnique({
+          where: { matterId },
+          include: {
+            matter: {
+              select: {
+                id: true,
+                title: true,
+                matterNumber: true,
+                status: true,
+                client: { select: { id: true, name: true, clientNumber: true } },
+              },
+            },
+          },
+        });
+        if (!evCase) throw err;
+      }
     }
 
     return evCase;

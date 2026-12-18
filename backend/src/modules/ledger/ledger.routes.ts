@@ -10,13 +10,13 @@ ledgerRouter.use(requireAuth, blockDemoFirmDataAccess);
 
 ledgerRouter.get(
   '/accounts',
-  requireAnyPermission(['operating:view', 'trust:view', 'billing:overview_view']),
+  requireAnyPermission(['operating:view', 'trust:view']),
   LedgerController.getChartOfAccounts
 );
 
 ledgerRouter.get(
   '/trial-balance',
-  requireAnyPermission(['operating:view', 'trust:view', 'billing:overview_view', 'reports:financial_view']),
+  requireAnyPermission(['operating:view', 'trust:view', 'reports:financial_view']),
   LedgerController.getTrialBalance
 );
 
@@ -29,13 +29,13 @@ ledgerRouter.post(
 
 ledgerRouter.get(
   '/journals',
-  requireAnyPermission(['operating:view', 'trust:view', 'billing:overview_view']),
+  requireAnyPermission(['operating:view', 'trust:view']),
   LedgerController.getJournals
 );
 
 ledgerRouter.get(
   '/journals/:id',
-  requireAnyPermission(['operating:view', 'trust:view', 'billing:overview_view']),
+  requireAnyPermission(['operating:view', 'trust:view']),
   LedgerController.getJournalById
 );
 

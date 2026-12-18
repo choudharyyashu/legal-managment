@@ -33,25 +33,47 @@ export class FamilyLawService {
       const matter = await prisma.matter.findUnique({ where: { id: matterId } });
       if (!matter) throw AppError.notFound('Matter not found');
 
-      famCase = await prisma.familyLawCase.create({
-        data: {
-          matterId,
-          caseType: 'Divorce / Dissolution',
-          status: 'Filing Pending',
-        },
-        include: {
-          matter: {
-            select: {
-              id: true,
-              title: true,
-              matterNumber: true,
-              status: true,
-              client: { select: { id: true, name: true, clientNumber: true } },
-            },
+      try {
+        famCase = await prisma.familyLawCase.create({
+          data: {
+            matterId,
+            caseType: 'Divorce / Dissolution',
+            status: 'Filing Pending',
           },
-          orders: true,
-        },
-      });
+          include: {
+            matter: {
+              select: {
+                id: true,
+                title: true,
+                matterNumber: true,
+                status: true,
+                client: { select: { id: true, name: true, clientNumber: true } },
+              },
+            },
+            orders: true,
+          },
+        });
+      } catch (err: any) {
+        // Two concurrent GETs for the same matter can both miss the row and both try to create it.
+        // The loser hits the unique matterId constraint (P2002): read the row the winner created.
+        if (err?.code !== 'P2002') throw err;
+        famCase = await prisma.familyLawCase.findUnique({
+          where: { matterId },
+          include: {
+            matter: {
+              select: {
+                id: true,
+                title: true,
+                matterNumber: true,
+                status: true,
+                client: { select: { id: true, name: true, clientNumber: true } },
+              },
+            },
+            orders: { orderBy: { entryDate: 'desc' } },
+          },
+        });
+        if (!famCase) throw err;
+      }
     }
 
     return famCase;

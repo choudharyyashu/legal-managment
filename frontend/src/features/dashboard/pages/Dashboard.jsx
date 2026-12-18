@@ -96,7 +96,8 @@ export function Dashboard() {
         console.warn('Could not fetch calendar events for dashboard:', err?.message);
       });
 
-    documentService.getDocuments({ limit: 50 })
+    // Roles without documents:view (e.g. billing) get a 403 from this API, so skip the call for them
+    if (permissions.hasPermission('documents:view')) documentService.getDocuments({ limit: 50 })
       .then((docs) => {
         if (isMounted && Array.isArray(docs)) {
           setRecentDocumentsCount(docs.length);

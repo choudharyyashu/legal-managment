@@ -74,7 +74,7 @@ export function CreditorMatrixGenerator() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <PageHeader
           title="Bankruptcy Court Creditor Mailing Matrix Generator"
-          subtitle={`Case: ${caseData.caseNumber} — ${caseData.debtorName}`}
+          subtitle={`Case: ${caseData?.caseNumber || caseData?.matterNumber || 'N/A'} — ${caseData?.debtorName || caseData?.title || 'No bankruptcy matter selected'}`}
           breadcrumbs={[
             { label: 'Clients & Matters', to: '/matters' },
             { label: 'Bankruptcy', to: '/bankruptcy/cases' },
