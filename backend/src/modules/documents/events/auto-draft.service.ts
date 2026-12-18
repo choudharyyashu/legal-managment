@@ -1720,6 +1720,17 @@ export class AutoDraftService {
       return await this.inFlightOperations.get(inFlightKey)!;
     }
 
+    // Converting an intake also creates the matter through MatterService, which emits
+    // `catalog.matter_opened` and drafts CAT-010 through handleCatalogEvent at the same
+    // moment. Share that handler's per-matter CAT-010 lock so only one welcome letter
+    // is drafted: wait for a catalog run already in flight (the idempotency check below
+    // then finds its draft), and hold the lock while this run drafts.
+    const catalogLockKey = `${payload.matterId}::CAT-010`;
+    const pendingCatalogRun = this.inFlightOperations.get(catalogLockKey);
+    if (pendingCatalogRun) {
+      await pendingCatalogRun.catch(() => undefined);
+    }
+
     const operation = (async () => {
       try {
         const matter = await prisma.matter.findUnique({
@@ -1809,10 +1820,17 @@ export class AutoDraftService {
     })();
 
     this.inFlightOperations.set(inFlightKey, operation);
+    const holdsCatalogLock = !this.inFlightOperations.has(catalogLockKey);
+    if (holdsCatalogLock) {
+      this.inFlightOperations.set(catalogLockKey, operation);
+    }
     try {
       return await operation;
     } finally {
       this.inFlightOperations.delete(inFlightKey);
+      if (holdsCatalogLock && this.inFlightOperations.get(catalogLockKey) === operation) {
+        this.inFlightOperations.delete(catalogLockKey);
+      }
     }
   }
 

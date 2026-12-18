@@ -23,6 +23,20 @@ import { useMatters } from '../../../context/MatterContext';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
 import { piService } from '../../../services/piService';
 
+// API lien records use backend field names and Decimal-as-string amounts; the
+// table and totals expect UI field names with numeric amounts.
+function normalizeLien(l) {
+  return {
+    ...l,
+    lienHolder: l.lienholderName || l.lienHolder,
+    lienType: l.category || l.lienType,
+    originalLienAmount: Number(l.assertedAmount ?? l.originalLienAmount ?? 0) || 0,
+    verifiedLienAmount: Number(l.verifiedAmount ?? l.verifiedLienAmount ?? 0) || 0,
+    finalPayoffAmount: Number(l.finalPayoffAmount ?? 0) || 0,
+    confirmationStatus: l.status || l.confirmationStatus || 'ASSERTED',
+  };
+}
+
 export function LienRegister() {
   const navigate = useNavigate();
   const { addToast } = useToast();
@@ -58,15 +72,7 @@ export function LienRegister() {
         .then((res) => {
           if (isMounted) {
             const list = Array.isArray(res) ? res : (res?.data || []);
-            setLiens(list.map((l) => ({
-              ...l,
-              lienHolder: l.lienholderName || l.lienHolder,
-              lienType: l.category || l.lienType,
-              originalLienAmount: Number(l.assertedAmount || l.originalLienAmount || 0),
-              verifiedLienAmount: Number(l.verifiedAmount || l.verifiedLienAmount || 0),
-              finalPayoffAmount: Number(l.finalPayoffAmount || 0),
-              confirmationStatus: l.status || l.confirmationStatus || 'ASSERTED',
-            })));
+            setLiens(list.map(normalizeLien));
           }
         })
         .catch((err) => {
@@ -112,7 +118,8 @@ export function LienRegister() {
     try {
       if (activeCaseId && activeCaseId !== 'ALL') {
         if (savedRecord.id && liens.some((l) => l.id === savedRecord.id)) {
-          await piService.updateLien(activeCaseId, savedRecord.id, savedRecord);
+          const updated = await piService.updateLien(activeCaseId, savedRecord.id, savedRecord);
+          savedRecord = updated || savedRecord;
           addToast('Healthcare lien updated persistently in database.', 'success');
         } else {
           const created = await piService.createLien(activeCaseId, savedRecord);
@@ -123,9 +130,9 @@ export function LienRegister() {
       setLiens((prev) => {
         const exists = prev.some((l) => l.id === savedRecord.id);
         if (exists) {
-          return prev.map((l) => (l.id === savedRecord.id ? { ...l, ...savedRecord } : l));
+          return prev.map((l) => (l.id === savedRecord.id ? normalizeLien({ ...l, ...savedRecord }) : l));
         }
-        return [savedRecord, ...prev];
+        return [normalizeLien(savedRecord), ...prev];
       });
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || 'Error saving lien', 'error');
