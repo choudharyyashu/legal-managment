@@ -57,6 +57,26 @@ export class AutomationController {
     }
   }
 
+  /** Without dryRun: false this only lists what would change. */
+  static async publishContent(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { dryRun, catalogIds } = req.body || {};
+      const result = await AutomationCatalogService.publishCatalogContent(req.user!, {
+        dryRun: dryRun !== false,
+        catalogIds: Array.isArray(catalogIds) ? catalogIds.map(String) : undefined,
+      });
+      res.status(200).json({
+        success: true,
+        message: result.dryRun
+          ? `${result.published.length} template(s) would get version ${result.version}. Nothing was changed.`
+          : `${result.published.length} template(s) now use version ${result.version}.`,
+        data: result,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async triggerAutomation(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const { matterId, customOverrides } = req.body || {};

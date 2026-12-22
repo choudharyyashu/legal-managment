@@ -453,6 +453,16 @@ export class MatterService {
       }
     }
 
+    if (input.currentStageId) {
+      const stage = await prisma.workflowStage.findFirst({
+        where: { id: input.currentStageId, practiceAreaId: practiceArea.id, isActive: true },
+        select: { id: true },
+      });
+      if (!stage) {
+        throw AppError.badRequest('This stage is not an active stage of the matter\'s practice area.', 'INVALID_STAGE');
+      }
+    }
+
     // 5. Serialize Ethical Wall metadata into description
     const serializedDescription = this.serializeEthicalWall(
       input.description,
@@ -627,9 +637,18 @@ export class MatterService {
       : undefined;
 
     // Verify practiceArea if changing
+    let areaChanged = false;
+    let areaStage: { id: string } | null = null;
     if (normalizedUpdatePracticeAreaId && normalizedUpdatePracticeAreaId !== existing.practiceAreaId) {
       const pa = await prisma.practiceArea.findUnique({ where: { id: normalizedUpdatePracticeAreaId } });
       if (!pa) throw AppError.badRequest('Invalid practice area ID.', 'INVALID_PRACTICE_AREA');
+      // The old stage belongs to the old practice area, so the matter starts the new area's workflow.
+      areaStage = await prisma.workflowStage.findFirst({
+        where: { practiceAreaId: normalizedUpdatePracticeAreaId, isActive: true },
+        orderBy: { stageOrder: 'asc' },
+        select: { id: true },
+      });
+      areaChanged = true;
     }
 
     // Verify attorney if changing
@@ -701,6 +720,19 @@ export class MatterService {
       data: {
         ...(input.title !== undefined ? { title: input.title.trim() } : {}),
         ...(normalizedUpdatePracticeAreaId !== undefined ? { practiceAreaId: normalizedUpdatePracticeAreaId } : {}),
+        ...(areaChanged ? { currentStageId: areaStage?.id || null } : {}),
+        ...(areaStage
+          ? {
+              stageHistories: {
+                create: {
+                  fromStageId: existing.currentStageId || null,
+                  toStageId: areaStage.id,
+                  transitionedByUserId: updaterUser.id,
+                  verifiedGatekeepers: [] as any,
+                },
+              },
+            }
+          : {}),
         ...(input.responsibleAttorneyId !== undefined ? { responsibleAttorneyId: input.responsibleAttorneyId } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
         ...(input.billingType !== undefined ? { billingType: input.billingType } : {}),
@@ -766,23 +798,43 @@ export class MatterService {
 
     const isConcluding = input.status === 'Concluded';
 
-    const updated = await prisma.matter.update({
-      where: { id: existing.id },
-      data: {
-        status: input.status,
-        ...(input.currentStageId !== undefined ? { currentStageId: input.currentStageId } : {}),
-        closeDate: isConcluding ? new Date() : (existing.status === 'Concluded' ? null : undefined),
-      },
-      include: {
-        client: { select: { id: true, clientNumber: true, name: true } },
-        practiceArea: { select: { id: true, name: true, code: true, brandColor: true } },
-        responsibleAttorney: { select: { id: true, name: true, title: true, role: true } },
-        staffAssignments: {
-          include: {
-            user: { select: { id: true, userCode: true, name: true, role: true, title: true } },
+    const { updated, stageMove } = await prisma.$transaction(async (tx) => {
+      // Two people moving the same matter are handled one after the other.
+      await tx.$queryRaw`SELECT id FROM matters WHERE id = ${existing.id} FOR UPDATE`;
+      // No stage, or null, means "only the status changes": screens send null when they do not name a stage.
+      const move = input.currentStageId ? await this.planStageMove(tx, existing.id, input.currentStageId) : null;
+
+      const matter = await tx.matter.update({
+        where: { id: existing.id },
+        data: {
+          status: input.status,
+          ...(move ? { currentStageId: move.to.id } : {}),
+          closeDate: isConcluding ? new Date() : (existing.status === 'Concluded' ? null : undefined),
+        },
+        include: {
+          client: { select: { id: true, clientNumber: true, name: true } },
+          practiceArea: { select: { id: true, name: true, code: true, brandColor: true } },
+          responsibleAttorney: { select: { id: true, name: true, title: true, role: true } },
+          staffAssignments: {
+            include: {
+              user: { select: { id: true, userCode: true, name: true, role: true, title: true } },
+            },
           },
         },
-      },
+      });
+
+      if (move) {
+        await tx.matterStageHistory.create({
+          data: {
+            matterId: existing.id,
+            fromStageId: move.from?.id || null,
+            toStageId: move.to.id,
+            transitionedByUserId: updaterUser.id,
+            verifiedGatekeepers: [] as any,
+          },
+        });
+      }
+      return { updated: matter, stageMove: move };
     });
 
     await createAuditLog({
@@ -796,6 +848,7 @@ export class MatterService {
         matterNumber: updated.matterNumber,
         previousStatus: existing.status,
         newStatus: input.status,
+        ...(stageMove ? { fromStage: stageMove.from?.stageName || null, toStage: stageMove.to.stageName } : {}),
       },
       ipAddress: updaterContext.ipAddress,
       userAgent: updaterContext.userAgent,
@@ -810,6 +863,52 @@ export class MatterService {
     }
 
     return this.formatMatter(updated);
+  }
+
+  /**
+   * Checks a move to another workflow stage. Returns null when the matter is already there.
+   * Going forward needs every checklist item of the stages being left behind; going back is a correction and is allowed.
+   */
+  private static async planStageMove(tx: any, matterId: string, toStageId: string) {
+    const matter = await tx.matter.findUniqueOrThrow({
+      where: { id: matterId },
+      select: { practiceAreaId: true, currentStage: true, stageHistories: { select: { toStageId: true, verifiedGatekeepers: true } } },
+    });
+    const from = matter.currentStage;
+    if (from?.id === toStageId) return null;
+
+    const stages = await tx.workflowStage.findMany({
+      where: { practiceAreaId: matter.practiceAreaId },
+      orderBy: { stageOrder: 'asc' },
+    });
+    const to = stages.find((s: any) => s.id === toStageId);
+    if (!to || !to.isActive) {
+      throw AppError.badRequest('This stage is not an active stage of the matter\'s practice area.', 'INVALID_STAGE');
+    }
+
+    if (from && to.stageOrder > from.stageOrder) {
+      const done = new Set(
+        matter.stageHistories.flatMap((h: any) =>
+          Array.isArray(h.verifiedGatekeepers) ? h.verifiedGatekeepers.map((item: string) => `${h.toStageId}|${item}`) : []
+        )
+      );
+      const missing = stages
+        .filter((s: any) => (s.isActive || s.id === from.id) && s.stageOrder >= from.stageOrder && s.stageOrder < to.stageOrder)
+        .flatMap((s: any) =>
+          (Array.isArray(s.requiredFields) ? s.requiredFields : [])
+            .filter((item: string) => !done.has(`${s.id}|${item}`))
+            .map((item: string) => ({ stageId: s.id, stageName: s.stageName, item }))
+        );
+      if (missing.length) {
+        throw new AppError(
+          `Complete the checklist before moving to "${to.stageName}": ${missing.map((m: any) => m.item).join('; ')}.`,
+          409,
+          'STAGE_REQUIREMENTS_INCOMPLETE',
+          { missing }
+        );
+      }
+    }
+    return { from, to };
   }
 
   /**

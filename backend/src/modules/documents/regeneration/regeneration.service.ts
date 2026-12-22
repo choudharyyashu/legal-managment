@@ -182,6 +182,7 @@ export class RegenerationService {
     await MatterService.getMatterByIdOrNumber(previousDraft.matterId, currentUser);
 
     const mergedOverrides: Record<string, any> = {
+      ...DraftService.getDraftInputs(previousDraft.missingFieldsFlags),
       ...(previousDraft.settlementVersionId ? { settlementVersionId: previousDraft.settlementVersionId } : {}),
       ...(previousDraft.settlementVersionNumber !== null && previousDraft.settlementVersionNumber !== undefined
         ? { settlementVersionNumber: previousDraft.settlementVersionNumber }
@@ -275,6 +276,7 @@ export class RegenerationService {
       prisma.documentDraft.findUnique({
         where: { id: candidateDraftId },
         include: {
+          templateVersion: { include: { fieldMappings: true } },
           matter: {
             include: {
               client: true,
@@ -305,22 +307,25 @@ export class RegenerationService {
 
     await MatterService.getMatterByIdOrNumber(previousDraft.matterId, currentUser);
 
-    const version = candidateDraft.template?.versions?.[0] || previousDraft.template?.versions?.[0];
+    // Each draft is compared under its own template version and answers, with the same records generation reads.
+    const matter = await DraftService.loadMatterForDraftResolution(previousDraft.matterId, currentUser);
+    const version =
+      (candidateDraft as any).templateVersion || candidateDraft.template?.versions?.[0] || previousDraft.template?.versions?.[0];
     const mappings = version?.fieldMappings || [];
 
-    const prevOverrides: Record<string, any> = {};
+    const prevOverrides: Record<string, any> = DraftService.getDraftInputs(previousDraft.missingFieldsFlags);
     if (previousDraft.settlementVersionId) prevOverrides.settlementVersionId = previousDraft.settlementVersionId;
     if (previousDraft.settlementVersionNumber !== null && previousDraft.settlementVersionNumber !== undefined) {
       prevOverrides.settlementVersionNumber = previousDraft.settlementVersionNumber;
     }
-    const candOverrides: Record<string, any> = {};
+    const candOverrides: Record<string, any> = DraftService.getDraftInputs(candidateDraft.missingFieldsFlags);
     if (candidateDraft.settlementVersionId) candOverrides.settlementVersionId = candidateDraft.settlementVersionId;
     if (candidateDraft.settlementVersionNumber !== null && candidateDraft.settlementVersionNumber !== undefined) {
       candOverrides.settlementVersionNumber = candidateDraft.settlementVersionNumber;
     }
 
-    const prevResolved = DraftDataResolver.resolve(previousDraft.matter, version, prevOverrides);
-    const candResolved = DraftDataResolver.resolve(candidateDraft.matter, version, candOverrides);
+    const prevResolved = DraftDataResolver.resolve(matter, version, prevOverrides);
+    const candResolved = DraftDataResolver.resolve(matter, version, candOverrides);
 
     const diffItems: FieldDiffItem[] = [];
 
@@ -377,6 +382,20 @@ export class RegenerationService {
     };
   }
 
+  /** Only a real candidate of this same document may replace it, and a sent document is never replaced. */
+  private static assertCandidateOf(previous: any, candidate: any): void {
+    if (
+      candidate.status !== 'Candidate' ||
+      candidate.matterId !== previous.matterId ||
+      candidate.templateId !== previous.templateId
+    ) {
+      throw AppError.conflict(`Draft '${candidate.draftCode}' is not a candidate version of '${previous.draftCode}'.`, 'NOT_A_CANDIDATE');
+    }
+    if (previous.status === 'Sent') {
+      throw AppError.conflict(`Draft '${previous.draftCode}' has already been sent and cannot be replaced.`, 'INVALID_STATE_TRANSITION');
+    }
+  }
+
   /**
    * Accepts candidate version: marks previous draft as 'Superseded' and candidate as 'Draft'.
    * Never overwrites or deletes previous file binaries.
@@ -395,6 +414,7 @@ export class RegenerationService {
     }
 
     await MatterService.getMatterByIdOrNumber(previous.matterId, currentUser);
+    this.assertCandidateOf(previous, candidate);
 
     // 1. Mark previous draft as Superseded
     const updatedPrevious = await prisma.documentDraft.update({
@@ -457,6 +477,7 @@ export class RegenerationService {
     }
 
     await MatterService.getMatterByIdOrNumber(previous.matterId, currentUser);
+    this.assertCandidateOf(previous, candidate);
 
     // 1. Mark candidate as Rejected
     const updatedCandidate = await prisma.documentDraft.update({

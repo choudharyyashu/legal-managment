@@ -72,8 +72,8 @@ const BY_AREA: Record<string, Record<string, Binding>> = {
     agency: b('Incident.policeAgency'),
     mechanism: b('Incident.description'),
     insured: b('Insurance.insuredName'),
-    insurer: b('Insurance.insuranceCompany'),
-    carrier: b('Insurance.insuranceCompany'),
+    insurer: b('Insurance.carrierName'),
+    carrier: b('Insurance.carrierName'),
     adjuster: b('Insurance.adjusterName'),
     'claim number': b('Insurance.claimNumber'),
     'claim reference': b('Insurance.claimNumber'),
@@ -188,7 +188,11 @@ const input = (label: string, key: string, rule?: string, required = true): Line
   required,
 });
 
-const WORDING = (what: string): Part[] => ['', `FIRM-APPROVED WORDING: ${what.toUpperCase()}`, { label: '', bind: b('Content.approvedWording'), required: true }];
+const WORDING = (what: string): Part[] => [
+  '',
+  { label: '', bind: b('Content.approvedWording'), required: true },
+  { when: 'wordingMissing', parts: [`[FIRM-APPROVED WORDING REQUIRED: ${what}]`] },
+];
 const CLIENT_SIGNATURE = ['', 'Client signature: ___________________________    Date: _______________'];
 
 const PI_INCIDENT: Part[] = [
@@ -336,12 +340,12 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
   },
   'CAT-096': {
     needs: 'Statement of representation, instructions on contact with the client, and preservation or disclosure requests',
-    to: '{{Insurance.InsuranceCompany}}\nAttention: {{Insurance.AdjusterName}}',
+    to: '{{Insurance.CarrierName}}\nAttention: {{Insurance.AdjusterName}}',
     parts: [
       'CLAIM',
       line('Our client', 'Client.name'),
       line('Your insured', 'Insurance.insuredName'),
-      line('Insurance company', 'Insurance.insuranceCompany'),
+      line('Insurance company', 'Insurance.carrierName'),
       line('Adjuster', 'Insurance.adjusterName'),
       line('Claim number', 'Insurance.claimNumber'),
       optional('Policy number', 'Insurance.policyNumber'),
@@ -373,7 +377,7 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
       line('Provider address', 'MedicalProvider.address'),
       line('Service dates', 'MedicalProvider.treatmentDates'),
       input('Records requested', 'requested_components'),
-      input('Send to', 'delivery_instructions'),
+      'Send to: {{Firm.Name}}, {{Firm.Address}}, fax {{Firm.Fax}}, email {{Firm.Email}}',
       line('Signed authorization', 'Records.authorizationStatus'),
     ],
   },
@@ -612,7 +616,7 @@ export function catalogTemplateText(item: CatalogItemSpec): string {
     }
   };
   write(partsFor(item));
-  out.push('', 'Prepared for review by {{Attorney.Name}}', '{{Firm.Name}}');
+  out.push('', '{{Attorney.Name}}', '{{Firm.Name}}');
   return out.join('\n');
 }
 

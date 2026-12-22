@@ -125,6 +125,12 @@ export class PortalCredentialService {
     return Boolean(store[clientId]?.passwordHash);
   }
 
+  /** Changes every time the password is set. A session carries the value it was opened with. */
+  static credentialVersion(clientId: string): number {
+    const changedAt = Date.parse(this.loadStore()[clientId]?.updatedAt || '');
+    return Number.isNaN(changedAt) ? 0 : changedAt;
+  }
+
   static async verifyClientCredential(clientId: string, rawPinOrPassword?: string): Promise<void> {
     if (!rawPinOrPassword || !rawPinOrPassword.trim()) {
       throw AppError.unauthorized('Portal password or access code is required.', 'ACCESS_CODE_REQUIRED');

@@ -16,3 +16,4 @@ evictionsRouter.param('matterId', guardMatterParam);
 
 evictionsRouter.get('/matter/:matterId', requirePermission('matters:view'), EvictionsController.getEvictionsCase);
 evictionsRouter.post('/matter/:matterId', requirePermission('matters:edit'), EvictionsController.saveEvictionsCase);
+evictionsRouter.post('/matter/:matterId/closure-review', requirePermission('matters:edit'), EvictionsController.reviewClosure);

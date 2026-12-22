@@ -24,6 +24,12 @@ automationRouter.post(
   AutomationController.materializeCatalog
 );
 
+automationRouter.post(
+  '/publish-content',
+  requirePermission('templates:manage'),
+  AutomationController.publishContent
+);
+
 automationRouter.get(
   '/:catalogId',
   requirePermission('documents:view'),

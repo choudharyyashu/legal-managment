@@ -7,6 +7,8 @@ import { Router } from 'express';
 import { ProbateController } from './probate.controller.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { guardMatterParam } from '../../middleware/matterAccess.js';
+import { beneficiaries, estateAssets } from './probate.service.js';
+import { mountEntryRoutes } from '../practice-areas/practice-records.js';
 
 export const probateRouter = Router();
 
@@ -22,3 +24,7 @@ probateRouter.post('/matter/:matterId/beneficiaries', requirePermission('matters
 
 probateRouter.get('/matter/:matterId/assets', requirePermission('matters:view'), ProbateController.getAssets);
 probateRouter.post('/matter/:matterId/assets', requirePermission('matters:edit'), ProbateController.createAsset);
+
+// Correct or remove a single entry
+mountEntryRoutes(probateRouter, 'beneficiaries', beneficiaries);
+mountEntryRoutes(probateRouter, 'assets', estateAssets);

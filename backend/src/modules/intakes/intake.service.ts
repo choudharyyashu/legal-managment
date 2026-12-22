@@ -14,7 +14,7 @@ import {
 import { IntakeResponse, IntakeListQuery } from './intake.types.js';
 import { ClientService } from '../clients/client.service.js';
 import { MatterService } from '../matters/matter.service.js';
-import { RelatedPartyService, stripPiMetadataBlock } from '../related-parties/related-party.service.js';
+import { RelatedPartyService, stripPiMetadataBlock, type ConflictScanResult } from '../related-parties/related-party.service.js';
 import { normalizePracticeAreaId } from '../../utils/practiceAreaCanonical.js';
 import { DocumentEventBus } from '../documents/events/event-bus.js';
 import { DOCUMENT_EVENT } from '../documents/events/event.types.js';
@@ -323,6 +323,17 @@ export class IntakeService {
   private static async scanForIntake(intake: any) {
     const { piData } = stripPiMetadataBlock(intake.matterSummary);
     const own = await this.findPlaceholders(prisma, intake.intakeNumber);
+    const scan = await this.scanAgainstOthers(intake, piData, own);
+    if (own.client && own.matter) return scan;
+    // Drafting runs in the background and may have created this intake's own stand-ins while the search ran.
+    // Search again, so the intake is never reported as a conflict with itself.
+    const now = await this.findPlaceholders(prisma, intake.intakeNumber);
+    return now.client?.id !== own.client?.id || now.matter?.id !== own.matter?.id
+      ? this.scanAgainstOthers(intake, piData, now)
+      : scan;
+  }
+
+  private static scanAgainstOthers(intake: any, piData: any, own: { client: any; matter: any }) {
     return RelatedPartyService.scanConflicts({
       names: [
         intake.prospectiveClient,
@@ -455,6 +466,7 @@ export class IntakeService {
         hasConflicts: scan.hasConflicts,
         scanComplete: scan.scanComplete,
         incompleteCategories: scan.incompleteCategories,
+        searchedCategories: scan.searchedCategories,
         matches,
         searchedByUserId: context.userId,
       },
@@ -563,15 +575,14 @@ export class IntakeService {
     // The decision is recorded against the signed-in user, who must be a real, active account.
     const reviewer = await prisma.user.findUnique({
       where: { id: context.userId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, name: true },
     });
     if (!reviewer || reviewer.status !== 'Active') {
       throw AppError.forbidden('Only an active staff account can record a conflict decision.', 'REVIEWER_NOT_ACTIVE');
     }
 
-    if (this.isConflictClearedForConversion(resolvedStatus)) {
-      await this.assertSearchSupportsClearance(existing, context);
-    }
+    const isClearing = this.isConflictClearedForConversion(resolvedStatus);
+    const clearedScan = isClearing ? await this.assertSearchSupportsClearance(existing, context) : null;
 
     const [updated] = await Promise.all([
       prisma.intake.update({
@@ -601,6 +612,36 @@ export class IntakeService {
       }),
     ]);
 
+    // The report on file must show the decision, not only the search that came before it.
+    if (clearedScan) {
+      DocumentEventBus.emitAsync(
+        DOCUMENT_EVENT.INTAKE_CONFLICT_SEARCH_COMPLETED,
+        {
+          intakeId: existing.id,
+          prospectiveClient: existing.prospectiveClient,
+          queriedTerms: clearedScan.queriedTerms,
+          conflictStatus: 'Cleared',
+          hasConflicts: clearedScan.matches.length > 0,
+          scanComplete: true,
+          searchedCategories: clearedScan.searchedCategories,
+          matches: clearedScan.matches.map((m) => ({
+            id: m.recordId,
+            entityType: m.entityType,
+            displayName: m.displayName,
+            queriedTerm: m.queriedTerm,
+          })),
+          reviewerName: reviewer.name,
+          reviewerNotes: input.notes,
+          searchedByUserId: context.userId,
+        },
+        {
+          user: { id: context.userId, role: context.userRole, name: reviewer.name } as any,
+          ipAddress: context.ipAddress,
+          userAgent: context.userAgent,
+        }
+      );
+    }
+
     return this.formatResponse(updated);
   }
 
@@ -611,7 +652,7 @@ export class IntakeService {
   private static async assertSearchSupportsClearance(
     intake: any,
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
-  ): Promise<void> {
+  ): Promise<ConflictScanResult> {
     const scan = await this.scanForIntake(intake);
     if (!scan.scanComplete) {
       throw new AppError(
@@ -621,7 +662,7 @@ export class IntakeService {
         { incompleteCategories: scan.incompleteCategories }
       );
     }
-    if (!scan.matches.length) return;
+    if (!scan.matches.length) return scan;
     const shown = await prisma.conflictSearchLog.findMany({
       where: { intakeId: intake.id },
       select: { matchedEntityType: true, matchedRecordId: true },
@@ -637,6 +678,7 @@ export class IntakeService {
         { matches: unseen.map((m) => ({ entityType: m.entityType, recordId: m.recordId, displayName: m.displayName, matchedField: m.matchedField })) }
       );
     }
+    return scan;
   }
 
   private static isConflictClearedForConversion(status: string): boolean {

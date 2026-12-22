@@ -7,6 +7,8 @@ import { Router } from 'express';
 import { FamilyLawController } from './family-law.controller.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { guardMatterParam } from '../../middleware/matterAccess.js';
+import { familyOrders } from './family-law.service.js';
+import { mountEntryRoutes } from '../practice-areas/practice-records.js';
 
 export const familyLawRouter = Router();
 
@@ -19,3 +21,6 @@ familyLawRouter.post('/matter/:matterId', requirePermission('matters:edit'), Fam
 
 familyLawRouter.get('/matter/:matterId/orders', requirePermission('matters:view'), FamilyLawController.getOrders);
 familyLawRouter.post('/matter/:matterId/orders', requirePermission('matters:edit'), FamilyLawController.createOrder);
+
+// Correct or remove a single entry
+mountEntryRoutes(familyLawRouter, 'orders', familyOrders);

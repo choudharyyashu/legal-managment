@@ -280,6 +280,8 @@ async function runFivePIWorkflowsTestSuite() {
     },
   };
 
+  (prisma as any).$transaction = async (work: any) => (typeof work === 'function' ? work(prisma) : Promise.all(work));
+  (prisma as any).$queryRaw = async () => [];
   (prisma as any).documentDraft = {
     count: async () => db.documentDrafts.size,
     findFirst: async ({ where }: any) => {

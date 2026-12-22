@@ -66,14 +66,4 @@ export class ImmigrationController {
       next(error);
     }
   }
-
-  static async updateParty(req: Request, res: Response, next: NextFunction) {
-    try {
-      const { matterId, partyId } = req.params;
-      const data = await ImmigrationService.updateParty(matterId, partyId, req.body, (req as any).user);
-      res.json({ success: true, data });
-    } catch (error) {
-      next(error);
-    }
-  }
 }

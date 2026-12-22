@@ -87,6 +87,7 @@ export class ClientPortalService {
         email: client.email,
         role: 'client',
         permissions: ['portal:read', 'portal:write', 'portal:sign'],
+        tokenVersion: PortalCredentialService.credentialVersion(client.id),
       },
       '1h'
     );

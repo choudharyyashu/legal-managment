@@ -82,11 +82,11 @@ export class DraftEngine {
 
   private static decodeXml(text: string): string {
     return (text || '')
-      .replace(/&amp;/g, '&')
       .replace(/&lt;/g, '<')
       .replace(/&gt;/g, '>')
       .replace(/&quot;/g, '"')
-      .replace(/&apos;/g, "'");
+      .replace(/&apos;/g, "'")
+      .replace(/&amp;/g, '&');
   }
 
   /**
@@ -97,7 +97,9 @@ export class DraftEngine {
     const bodyParagraphs = lines
       .map((line) => {
         const escaped = this.escapeXml(line);
-        return `<w:p><w:r><w:t xml:space="preserve">${escaped}</w:t></w:r></w:p>`;
+        const isHeading = line === line.toUpperCase() && line.length > 4 && line.length < 90 && /^[A-Z][^{}_]*$/.test(line);
+        const bold = isHeading ? '<w:rPr><w:b/></w:rPr>' : '';
+        return `<w:p><w:r>${bold}<w:t xml:space="preserve">${escaped}</w:t></w:r></w:p>`;
       })
       .join('');
 
@@ -107,7 +109,7 @@ export class DraftEngine {
     <w:p><w:r><w:rPr><w:b/><w:sz w:val="30"/></w:rPr><w:t>${this.escapeXml(title)}</w:t></w:r></w:p>
     <w:p><w:r><w:t></w:t></w:r></w:p>
     ${bodyParagraphs}
-    <w:sectPr/>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>
   </w:body>
 </w:document>`;
 
@@ -141,9 +143,10 @@ export class DraftEngine {
     const paragraphs: string[] = [];
 
     for (const pXml of pMatches) {
-      const runs = Array.from(pXml.matchAll(/<w:t[^>]*>([\s\S]*?)<\/w:t>/g) as Iterable<RegExpMatchArray>).map((m) =>
-        this.decodeXml(m[1])
-      );
+      // A line break inside a paragraph (one item per line) must stay a line break in the PDF.
+      const runs = Array.from(
+        pXml.matchAll(/<w:br\s*\/>|<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g) as Iterable<RegExpMatchArray>
+      ).map((m) => (m[1] === undefined ? '\n' : this.decodeXml(m[1])));
       const text = runs.join('').trim();
       if (text) {
         paragraphs.push(text);

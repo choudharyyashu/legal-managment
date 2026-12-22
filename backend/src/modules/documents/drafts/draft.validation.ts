@@ -14,8 +14,8 @@ export const generateDraftInputSchema = z.object({
   title: z.string().min(2).max(255).optional(),
   allowIncomplete: z.boolean().default(false),
   customOverrides: z.record(z.string(), z.any()).optional(),
-  initialStatus: z.enum(['Draft', 'Under Review', 'Approved', 'Rejected', 'Sent', 'Finalized', 'Stale', 'Candidate', 'Superseded']).optional(),
-  missingFieldsFlags: z.any().optional(),
+  // A new draft always starts before review. Approval, sending and its checks have their own endpoints.
+  initialStatus: z.enum(['Draft', 'Under Review']).optional(),
 });
 
 export const createFollowUpTaskSchema = z.object({
@@ -87,7 +87,11 @@ export const sendDraftSchema = z.object({
 });
 
 export type ValidateDraftInput = z.infer<typeof validateDraftInputSchema>;
-export type GenerateDraftInput = z.infer<typeof generateDraftInputSchema>;
+/** Services may also create candidates and add their own review flags; neither is accepted from a request. */
+export type GenerateDraftInput = Omit<z.infer<typeof generateDraftInputSchema>, 'initialStatus'> & {
+  initialStatus?: 'Draft' | 'Under Review' | 'Candidate';
+  missingFieldsFlags?: any[];
+};
 export type CreateFollowUpTaskInput = z.infer<typeof createFollowUpTaskSchema>;
 export type DraftQueryInput = z.infer<typeof draftQuerySchema>;
 export type ApproveDraftInput = z.infer<typeof approveDraftSchema>;

@@ -9,6 +9,7 @@ export const DOCUMENT_EVENT = {
   PI_PROVIDER_ADDED: 'pi.provider.added',
   PI_MISSING_RECORDS: 'pi.missing.records',
   PI_DEMAND_READY: 'pi.demand.ready',
+  PI_LIEN_PAID: 'pi.lien.paid',
   PI_LIEN_PAYOFF_RECORDED: 'pi.lien_payoff.recorded',
   PI_SETTLEMENT_READY: 'pi.settlement.ready',
   PI_CLOSURE_REVIEWED: 'pi.closure.reviewed',
@@ -141,7 +142,20 @@ export interface ConflictSearchCompletedPayload {
     status?: string;
   }>;
   searchedByUserId?: string;
+  searchedCategories?: string[];
+  scanComplete?: boolean;
+  incompleteCategories?: string[];
+  reviewerName?: string;
+  reviewerNotes?: string;
   customOverrides?: Record<string, any>;
+}
+
+export interface LienPaidPayload {
+  matterId: string;
+  lienId: string;
+  payeeName: string;
+  amount: number;
+  trustTransactionId: string;
 }
 
 export interface MatterCreatedFromIntakePayload {
@@ -166,6 +180,7 @@ export interface EvictionClosureReviewedPayload {
   judgmentAmount: number;
   totalCollected: number;
   outstandingBalance: number;
+  possessionOutcome?: string;
   closureReviewNotes?: string;
   customOverrides?: Record<string, any>;
 }

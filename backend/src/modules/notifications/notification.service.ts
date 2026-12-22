@@ -17,9 +17,6 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: UserNotificationPreferences = {
 };
 
 export class NotificationService {
-  // In-memory cache keyed by userId ensuring strict user-level preference isolation
-  private static userPreferencesStore = new Map<string, { preferences: UserNotificationPreferences; updatedAt: string }>();
-
   /**
    * Authoritative check of external messaging gateways (Twilio, SMTP/Exchange).
    * Ensures the system NEVER simulates or fakes delivery when external services are unconfigured.
@@ -44,46 +41,26 @@ export class NotificationService {
   static async getPreferences(userId: string): Promise<NotificationPreferencesResponse> {
     const gatewayStatus = this.getGatewayStatus();
 
-    try {
-      const pref = await prisma.userNotificationPreference.findUnique({
-        where: { userId },
-      });
+    const pref = await prisma.userNotificationPreference.findUnique({
+      where: { userId },
+    });
 
-      if (pref) {
-        const preferences: UserNotificationPreferences = {
-          courtDeadlineEmail: pref.courtDeadlineEmail,
-          courtDeadlineSms: pref.courtDeadlineSms,
-          courtDeadlineLeadTime: pref.courtDeadlineLeadTime,
-          timeApprovalAlerts: pref.timeApprovalAlerts,
-          conflictCheckNotices: pref.conflictCheckNotices,
-          dailyDigestEmail: pref.dailyDigestEmail,
-          clientMessageNotification: pref.clientMessageNotification,
-        };
+    if (pref) {
+      const preferences: UserNotificationPreferences = {
+        courtDeadlineEmail: pref.courtDeadlineEmail,
+        courtDeadlineSms: pref.courtDeadlineSms,
+        courtDeadlineLeadTime: pref.courtDeadlineLeadTime,
+        timeApprovalAlerts: pref.timeApprovalAlerts,
+        conflictCheckNotices: pref.conflictCheckNotices,
+        dailyDigestEmail: pref.dailyDigestEmail,
+        clientMessageNotification: pref.clientMessageNotification,
+      };
 
-        // Sync local cache
-        this.userPreferencesStore.set(userId, {
-          preferences,
-          updatedAt: pref.updatedAt.toISOString(),
-        });
-
-        return {
-          preferences,
-          gatewayStatus,
-          userId,
-          updatedAt: pref.updatedAt.toISOString(),
-        };
-      }
-    } catch (err) {
-      console.warn('Failed to query user_notification_preferences table, checking cache/defaults:', err);
-    }
-
-    const existing = this.userPreferencesStore.get(userId);
-    if (existing) {
       return {
-        preferences: existing.preferences,
+        preferences,
         gatewayStatus,
         userId,
-        updatedAt: existing.updatedAt,
+        updatedAt: pref.updatedAt.toISOString(),
       };
     }
 
@@ -138,8 +115,6 @@ export class NotificationService {
 
     const updatedAt = saved.updatedAt.toISOString();
 
-    // Update user-isolated memory store
-    this.userPreferencesStore.set(userId, { preferences: prefs, updatedAt });
 
     // Record audit trail entry
     try {
@@ -209,7 +184,6 @@ export class NotificationService {
     });
 
     const updatedAt = saved.updatedAt.toISOString();
-    this.userPreferencesStore.set(userId, { preferences: prefs, updatedAt });
 
     try {
       const dbUser = await prisma.user.findUnique({

@@ -16,6 +16,7 @@ import { DocumentService } from '../document.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { OcrService } from '../ocr/ocr.service.js';
 import { AutomationCatalogService } from '../catalog/automation-catalog.service.js';
+import { CATALOG_CONTENT_VERSION } from '../catalog/catalog-content.js';
 import { isGlobalTemplate as isGlobalTemplateRecord } from '../../templates/template-scope.js';
 import {
   ValidateDraftInput,
@@ -41,18 +42,70 @@ export class DraftService {
     return StorageService.resolvePath(storageKey);
   }
 
+  /** One more than the highest number used this year. Two drafts made at once may collide; the caller retries. */
   private static async generateDraftCode(): Promise<string> {
-    const year = new Date().getFullYear().toString().slice(-2);
-    let attempts = 0;
-    while (attempts < 10) {
-      attempts++;
-      const count = await prisma.documentDraft.count();
-      const sequence = String(count + attempts).padStart(4, '0');
-      const candidate = `DFT-${year}-${sequence}`;
-      const existing = await prisma.documentDraft.findUnique({ where: { draftCode: candidate } });
-      if (!existing) return candidate;
+    const prefix = `DFT-${new Date().getFullYear().toString().slice(-2)}-`;
+    const rows = await prisma.documentDraft.findMany({
+      where: { draftCode: { startsWith: prefix } },
+      select: { draftCode: true },
+    });
+    const highest = rows.reduce((max: number, r: any) => {
+      const n = /^\d+$/.test(r.draftCode.slice(prefix.length)) ? Number(r.draftCode.slice(prefix.length)) : 0;
+      return Math.max(max, n);
+    }, 0);
+    return `${prefix}${String(highest + 1).padStart(4, '0')}`;
+  }
+
+  /**
+   * What was typed in for a draft is kept with it, so a lost file can be rebuilt and a candidate can start from the
+   * same answers. It sits in the draft's JSON notes and is never a reason to block approval.
+   */
+  static getDraftInputs(rawFlags: unknown): Record<string, any> {
+    let flags: any = rawFlags;
+    if (typeof flags === 'string') {
+      try {
+        flags = JSON.parse(flags);
+      } catch {
+        flags = [];
+      }
     }
-    return `DFT-${year}-${Date.now().toString().slice(-4)}`;
+    const entry = Array.isArray(flags) ? flags.find((x: any) => x?.type === 'DRAFT_INPUTS') : null;
+    return entry?.inputs && typeof entry.inputs === 'object' ? entry.inputs : {};
+  }
+
+  private static withInputs(flags: any[], inputs?: Record<string, any>): any[] {
+    const kept = Object.fromEntries(Object.entries(inputs || {}).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+    const others = (flags || []).filter((x: any) => x?.type !== 'DRAFT_INPUTS');
+    return Object.keys(kept).length ? [...others, { type: 'DRAFT_INPUTS', inputs: kept }] : others;
+  }
+
+  /** Legal wording typed into a draft counts as the firm's only when an attorney supplies it. */
+  private static assertMaySupplyWording(overrides: Record<string, any> | undefined, user: AuthenticatedUser): void {
+    if (overrides?.approvedWording && !['attorney', 'super_admin'].includes(user.role)) {
+      throw AppError.forbidden('Only an attorney can supply approved legal wording.', 'ATTORNEY_WORDING_ONLY');
+    }
+  }
+
+  /** Reads the template file; a catalog template of the current content version can also be rebuilt from its source. */
+  private static async readTemplateFile(version: any, templateCode?: string | null): Promise<Buffer> {
+    if (version?.docxStorageKey) {
+      try {
+        return await StorageService.readFile(version.docxStorageKey);
+      } catch {
+        // Not on this disk: see below.
+      }
+    }
+    if (version?.versionNumber === CATALOG_CONTENT_VERSION) {
+      const item = AutomationCatalogService.loadCatalog().items.find(
+        (i) => i.templateCode === templateCode || i.catalogId === templateCode
+      );
+      const rebuilt = item ? AutomationCatalogService.buildCatalogTemplateDocx(item) : null;
+      if (rebuilt) return rebuilt;
+    }
+    throw AppError.notFound(
+      `Template document binary file could not be read from storage ('${version?.docxStorageKey || 'no file'}').`,
+      'TEMPLATE_FILE_NOT_FOUND'
+    );
   }
 
   private static formatDraft(draft: any): DocumentDraftResponse {
@@ -88,7 +141,7 @@ export class DraftService {
       docxStorageKey: draft.docxStorageKey,
       pdfStorageKey: draft.pdfStorageKey,
       hasPdf: Boolean(draft.pdfStorageKey),
-      missingFieldsFlags: Array.isArray(missingFlags) ? missingFlags : [],
+      missingFieldsFlags: Array.isArray(missingFlags) ? missingFlags.filter((x: any) => x?.type !== 'DRAFT_INPUTS') : [],
       generatedByUserId: draft.generatedByUserId,
       generatedByName: draft.generatedByUser?.name || null,
       reviewedByUserId: draft.reviewedByUserId || null,
@@ -120,10 +173,10 @@ export class DraftService {
         client: true,
         responsibleAttorney: true,
         practiceArea: true,
-        originatingIntakes: { take: 1 },
+        originatingIntakes: { take: 1, orderBy: { createdAt: 'desc' } },
         incidents: { take: 1, orderBy: { createdAt: 'desc' } },
-        insurancePolicies: { take: 1, orderBy: { createdAt: 'desc' } },
-        medicalProviders: { take: 1, orderBy: { createdAt: 'desc' } },
+        insurancePolicies: { orderBy: { createdAt: 'desc' } },
+        medicalProviders: { orderBy: { createdAt: 'desc' } },
         demandPackages: { take: 1, orderBy: { createdAt: 'desc' } },
         damagesRecords: { orderBy: { createdAt: 'desc' } },
         wageLossRecords: { orderBy: { createdAt: 'desc' } },
@@ -131,7 +184,12 @@ export class DraftService {
         liens: { orderBy: { createdAt: 'desc' } },
         expenses: { orderBy: { createdAt: 'desc' } },
         settlementDisbursements: {
-          include: { versions: { orderBy: { versionNumber: 'desc' } } },
+          include: {
+            versions: {
+              orderBy: { versionNumber: 'desc' },
+              include: { executionRecord: { include: { lines: { orderBy: { createdAt: 'asc' } } } } },
+            },
+          },
           orderBy: { updatedAt: 'desc' },
         },
         trustSubLedger: {
@@ -147,6 +205,17 @@ export class DraftService {
         criminalCase: { include: { charges: true } },
         appealsCase: true,
         evictionsCase: true,
+        staffAssignments: { include: { user: { select: { name: true, role: true } } } },
+        relatedParties: { orderBy: { createdAt: 'asc' } },
+        tasks: { where: { status: { not: 'Completed' } }, orderBy: { dueDate: 'asc' }, take: 25 },
+        invoices: { orderBy: { dueDate: 'asc' } },
+        medicalRecordRequests: { orderBy: { createdAt: 'desc' } },
+        documentDrafts: {
+          where: { template: { templateCode: 'CAT-002' }, status: { notIn: ['Archived', 'Candidate', 'Superseded', 'Rejected'] } },
+          select: { status: true, createdAt: true },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
       },
     });
 
@@ -170,19 +239,6 @@ export class DraftService {
       matter.responsibleAttorney = await prisma.user.findUnique({
         where: { id: matter.responsibleAttorneyId },
       });
-    }
-
-    if (!matter.responsibleAttorney) {
-      const activeAttorney = await prisma.user.findFirst({
-        where: { role: { in: ['attorney', 'super_admin'] }, status: 'Active' },
-        orderBy: { createdAt: 'asc' },
-      });
-      if (activeAttorney) {
-        // In memory only, so the check matches what generateDraft would produce.
-        // Validation must never assign an attorney to the matter record.
-        matter.responsibleAttorney = activeAttorney;
-        matter.responsibleAttorneyId = activeAttorney.id;
-      }
     }
 
     // 2. Retrieve Template & Version
@@ -244,6 +300,7 @@ export class DraftService {
     const preview: Record<string, any> = {};
     Object.keys(resolved.resolvedData).forEach((key) => {
       const v = resolved.resolvedData[key];
+      if (typeof v === 'string' && /^\[(MISSING:|FIRM-APPROVED)/.test(v)) return;
       if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
         preview[key] = v;
       }
@@ -275,6 +332,7 @@ export class DraftService {
     currentUser: AuthenticatedUser,
     context: { ipAddress?: string; userAgent?: string }
   ): Promise<DocumentDraftResponse> {
+    this.assertMaySupplyWording(input.customOverrides, currentUser);
     const matter = await this.loadMatterForDraftResolution(input.matterId, currentUser);
 
     if (!matter.responsibleAttorney && matter.responsibleAttorneyId) {
@@ -283,24 +341,7 @@ export class DraftService {
       });
     }
 
-    if (!matter.responsibleAttorney) {
-      const activeAttorney = await prisma.user.findFirst({
-        where: { role: { in: ['attorney', 'super_admin'] }, status: 'Active' },
-        orderBy: { createdAt: 'asc' },
-      });
-      if (activeAttorney) {
-        matter.responsibleAttorney = activeAttorney;
-        matter.responsibleAttorneyId = activeAttorney.id;
-        try {
-          await prisma.matter.update({
-            where: { id: matter.id },
-            data: { responsibleAttorneyId: activeAttorney.id },
-          });
-        } catch {
-          // ignore
-        }
-      }
-    }
+    // A matter with no attorney keeps none: the name is reported as missing, never filled with another attorney.
 
     // 2. Load Template and Target Version
     const template = await prisma.documentTemplate.findFirst({
@@ -378,23 +419,17 @@ export class DraftService {
     }
 
     // 4. Read Template DOCX Binary from Storage
-    let templateBuffer: Buffer;
-    try {
-      templateBuffer = await StorageService.readFile(version.docxStorageKey);
-    } catch {
-      throw AppError.notFound(
-        `Template document binary file could not be read from storage ('${version.docxStorageKey}').`,
-        'TEMPLATE_FILE_NOT_FOUND'
-      );
-    }
+    const templateBuffer = await this.readTemplateFile(version, template.templateCode);
 
     // 5. Generate Populated Output DOCX
     const generatedBuffer = DraftEngine.generateDocx(templateBuffer, resolved.resolvedData);
     const title = input.title || `${template.templateName} - ${matter.title}`;
     const status = input.initialStatus || (resolved.isValid ? 'Draft' : 'Under Review');
-    const initialFlags = input.missingFieldsFlags !== undefined
-      ? input.missingFieldsFlags
-      : (resolved.missingFields as any);
+    // Extra flags are added to the missing fields; they never replace them.
+    const initialFlags: any = this.withInputs(
+      [...(resolved.missingFields as any[]), ...(Array.isArray(input.missingFieldsFlags) ? input.missingFieldsFlags : [])],
+      input.customOverrides
+    );
 
     const resolvedVersionNumRaw =
       input.customOverrides?.settlementVersionNumber ??
@@ -519,49 +554,67 @@ export class DraftService {
     let draft: any;
     let createAttempts = 0;
     let currentDraftCode = initialDraftCode;
-    while (createAttempts < 5) {
+    while (createAttempts < 8) {
       const targetDocxKey = `drafts/${matter.id}/${currentDraftCode}.docx`;
       const targetPdfKey = pdfBuffer ? `drafts/${matter.id}/${currentDraftCode}.pdf` : null;
       try {
-        draft = await prisma.documentDraft.create({
-          data: {
-            draftCode: currentDraftCode,
-            matterId: matter.id,
-            clientId: matter.clientId,
-            templateId: template.id,
-            templateVersionId: version.id,
-            settlementVersionId: resolvedSettlementVersionId,
-            settlementVersionNumber: resolvedSettlementVersionNumber,
-            title,
-            status,
-            docxStorageKey: targetDocxKey,
-            pdfStorageKey: targetPdfKey,
-            missingFieldsFlags: initialFlags,
-            generatedByUserId: currentUser.id,
-            hasManualEdits: false,
-            isStale: false,
-          },
-          include: {
-            matter: { select: { id: true, matterNumber: true, title: true } },
-            client: { select: { id: true, clientNumber: true, name: true } },
-            template: { select: { id: true, templateCode: true, templateName: true } },
-            templateVersion: { select: { id: true, versionNumber: true } },
-            generatedByUser: { select: { id: true, name: true } },
-          },
+        await prisma.$transaction(async (tx) => {
+          // An intake conversion may be moving this matter to another client right now. The shared lock waits for it.
+          const [current] = await tx.$queryRaw<{ client_id: string }[]>`SELECT client_id FROM matters WHERE id = ${matter.id} LOCK IN SHARE MODE`;
+          const clientId = current?.client_id || matter.clientId;
+          draft = await tx.documentDraft.create({
+            data: {
+              draftCode: currentDraftCode,
+              matterId: matter.id,
+              clientId,
+              templateId: template.id,
+              templateVersionId: version.id,
+              settlementVersionId: resolvedSettlementVersionId,
+              settlementVersionNumber: resolvedSettlementVersionNumber,
+              title,
+              status,
+              docxStorageKey: targetDocxKey,
+              pdfStorageKey: targetPdfKey,
+              missingFieldsFlags: initialFlags,
+              generatedByUserId: currentUser.id,
+              hasManualEdits: false,
+              // Printed for the client the matter had a moment ago: it must be made again.
+              isStale: clientId !== matter.clientId,
+            },
+            include: {
+              matter: { select: { id: true, matterNumber: true, title: true } },
+              client: { select: { id: true, clientNumber: true, name: true } },
+              template: { select: { id: true, templateCode: true, templateName: true } },
+              templateVersion: { select: { id: true, versionNumber: true } },
+              generatedByUser: { select: { id: true, name: true } },
+            },
+          });
         });
-        await StorageService.writeFile(targetDocxKey, generatedBuffer);
-        if (pdfBuffer && targetPdfKey) {
-          await StorageService.writeFile(targetPdfKey, pdfBuffer);
-        }
         break;
       } catch (err: any) {
-        if (err.code === 'P2002' && createAttempts < 4) {
+        // P2002: another draft took this number. P2034: MySQL chose this insert as a deadlock victim.
+        const isDeadlock = err.code === 'P2034' || (err.code === 'P2010' && /1213|deadlock/i.test(String(err.message)));
+        if ((err.code === 'P2002' || isDeadlock) && createAttempts < 7) {
           createAttempts++;
-          currentDraftCode = `DFT-${new Date().getFullYear().toString().slice(-2)}-${Date.now().toString().slice(-4)}${Math.floor(Math.random() * 10)}`;
+          await new Promise((done) => setTimeout(done, 20 + Math.random() * 80 * createAttempts));
+          currentDraftCode = await this.generateDraftCode();
           continue;
         }
         throw err;
       }
+    }
+    await StorageService.writeFile(draft.docxStorageKey, generatedBuffer);
+    if (pdfBuffer && draft.pdfStorageKey) {
+      // The PDF header prints the draft code, so it is made again if the code changed on the way.
+      if (currentDraftCode !== initialDraftCode) {
+        pdfBuffer = await DraftEngine.convertDocxToPdf(generatedBuffer, currentDraftCode, {
+          title,
+          draftCode: currentDraftCode,
+          matterNumber: matter.matterNumber,
+          clientName: matter.client?.name,
+        });
+      }
+      await StorageService.writeFile(draft.pdfStorageKey, pdfBuffer);
     }
 
     await createAuditLog({
@@ -768,35 +821,12 @@ export class DraftService {
       throw AppError.notFound('Draft physical document file could not be read from disk.', 'FILE_NOT_FOUND');
     }
 
-    let templateBuffer: Buffer | null = null;
-    if (dbDraft.templateVersion.docxStorageKey && StorageService.exists(dbDraft.templateVersion.docxStorageKey)) {
-      try {
-        templateBuffer = await StorageService.readFile(dbDraft.templateVersion.docxStorageKey);
-      } catch {
-        templateBuffer = null;
-      }
-    }
-
-    if (!templateBuffer) {
-      const code = dbDraft.template?.templateCode;
-      const catalog = AutomationCatalogService.loadCatalog();
-      const catItem = catalog.items.find(
-        (i) => i.templateCode === code || i.catalogId === code
-      );
-      if (catItem) {
-        templateBuffer = AutomationCatalogService.buildCatalogTemplateDocx(catItem);
-        if (dbDraft.templateVersion.docxStorageKey) {
-          await StorageService.writeFile(dbDraft.templateVersion.docxStorageKey, templateBuffer).catch(() => {});
-        }
-      }
-    }
-
-    if (!templateBuffer) {
+    const templateBuffer = await this.readTemplateFile(dbDraft.templateVersion, dbDraft.template?.templateCode).catch(() => {
       throw AppError.notFound('Draft physical document file could not be read from disk.', 'FILE_NOT_FOUND');
-    }
+    });
 
     const matter = await this.loadMatterForDraftResolution(dbDraft.matterId, currentUser);
-    const versionOverrides: Record<string, any> = {};
+    const versionOverrides: Record<string, any> = { ...this.getDraftInputs(dbDraft.missingFieldsFlags) };
     if (dbDraft.settlementVersionId) {
       versionOverrides.settlementVersionId = dbDraft.settlementVersionId;
     }
@@ -1347,7 +1377,7 @@ export class DraftService {
     }
     return parsedFlags.filter((f: any) => {
       const t = String(f?.type || '');
-      return !['REJECTION_NOTICE', 'TRANSMISSION_EVIDENCE', 'STALE_SOURCE_NOTICE'].includes(t);
+      return !['REJECTION_NOTICE', 'TRANSMISSION_EVIDENCE', 'STALE_SOURCE_NOTICE', 'DRAFT_INPUTS'].includes(t);
     });
   }
 

@@ -28,6 +28,7 @@ import {
   MatterCreatedFromIntakePayload,
   EvictionClosureReviewedPayload,
   LienPayoffPayload,
+  LienPaidPayload,
 } from './event.types.js';
 import { DocumentEventBus, DomainEventContext } from './event-bus.js';
 
@@ -203,6 +204,14 @@ export class AutoDraftService {
         }
       }
     );
+
+    DocumentEventBus.subscribe<LienPaidPayload>(DOCUMENT_EVENT.PI_LIEN_PAID, async (payload, context) => {
+      const res = await AutoDraftService.handleLienPaid(payload, context.user, {
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+      });
+      if (res.errors.length) console.error('[AutoDraftService] LienPaid errors:', res.errors);
+    });
 
     // Universal Catalog Subscriptions: Wire all 300 Document Automation Catalog triggers
     const catalogDefinitions = CatalogEventRegistry.getAllCatalogEventDefinitions();
@@ -506,6 +515,28 @@ export class AutoDraftService {
     user: AuthenticatedUser,
     context: { ipAddress?: string; userAgent?: string }
   ): Promise<AutoDraftTriggerResult> {
+    return this.once(`provider:${payload.matterId}:${payload.providerName}`, () =>
+      this.draftForProvider(payload, user, context)
+    );
+  }
+
+  /** Saving a record both publishes its event and drafts directly; the second call joins the first, so one letter is made. */
+  private static async once(
+    key: string,
+    work: () => Promise<AutoDraftTriggerResult>
+  ): Promise<AutoDraftTriggerResult> {
+    const running = this.inFlightOperations.get(key);
+    if (running) return running;
+    const operation = work().finally(() => this.inFlightOperations.delete(key));
+    this.inFlightOperations.set(key, operation);
+    return operation;
+  }
+
+  private static async draftForProvider(
+    payload: ProviderAddedPayload,
+    user: AuthenticatedUser,
+    context: { ipAddress?: string; userAgent?: string }
+  ): Promise<AutoDraftTriggerResult> {
     const result: AutoDraftTriggerResult = {
       success: true,
       event: DOCUMENT_EVENT.PI_PROVIDER_ADDED,
@@ -686,6 +717,16 @@ export class AutoDraftService {
     user: AuthenticatedUser,
     context: { ipAddress?: string; userAgent?: string }
   ): Promise<AutoDraftTriggerResult> {
+    return this.once(`records:${payload.matterId}:${payload.providerName}:${payload.followUpNotes || ''}`, () =>
+      this.draftForMissingRecords(payload, user, context)
+    );
+  }
+
+  private static async draftForMissingRecords(
+    payload: MissingRecordsPayload,
+    user: AuthenticatedUser,
+    context: { ipAddress?: string; userAgent?: string }
+  ): Promise<AutoDraftTriggerResult> {
     const result: AutoDraftTriggerResult = {
       success: true,
       event: DOCUMENT_EVENT.PI_MISSING_RECORDS,
@@ -753,8 +794,8 @@ export class AutoDraftService {
           customOverrides: {
             provider_name: payload.providerName,
             initial_request_date: payload.requestDate,
-            days_overdue: payload.daysOverdue || 30,
-            missing_records_summary: (payload.outstandingRecords || []).join(', ') || 'All outstanding medical & billing records',
+            days_overdue: payload.daysOverdue,
+            missing_records_summary: (payload.outstandingRecords || []).join('\n') || undefined,
             follow_up_notes: payload.followUpNotes,
             ...payload.customOverrides,
           },
@@ -1013,6 +1054,73 @@ export class AutoDraftService {
     return result;
   }
 
+  /** EVENT: a settlement paid a lien (CAT-146). One letter per payment, found again by its trust transaction. */
+  static async handleLienPaid(
+    payload: LienPaidPayload,
+    user: AuthenticatedUser,
+    context: { ipAddress?: string; userAgent?: string } = {}
+  ): Promise<AutoDraftTriggerResult> {
+    const result: AutoDraftTriggerResult = {
+      success: true,
+      event: DOCUMENT_EVENT.PI_LIEN_PAID,
+      matterId: payload.matterId,
+      draftsCreated: [],
+      skipped: [],
+      errors: [],
+    };
+    try {
+      const matter = await this.verifyPIMatter(payload.matterId, user);
+      const template = matter && (await this.findTemplate(['CAT-146'], 'Lien payment cover letter'));
+      if (!matter || !template) {
+        result.skipped.push({ templateCode: 'CAT-146', reason: matter ? 'Template CAT-146 is unavailable.' : 'Matter not found or access restricted.' });
+        return result;
+      }
+      const [lien, payment] = await Promise.all([
+        prisma.pILien.findUnique({ where: { id: payload.lienId } }),
+        prisma.trustTransaction.findUnique({ where: { id: payload.trustTransactionId } }),
+      ]);
+      const reference = payment?.sourceReference;
+      const title = `Lien payment and receipt request - ${payload.payeeName}${reference ? ` (${reference})` : ''}`;
+      const existing = await prisma.documentDraft.findFirst({
+        where: { matterId: matter.id, templateId: template.id, title, status: { not: 'Archived' } },
+      });
+      if (existing) {
+        result.skipped.push({ templateCode: 'CAT-146', reason: `Draft '${existing.draftCode}' already covers this payment.` });
+        return result;
+      }
+      const draft = await DraftService.generateDraft(
+        {
+          matterId: matter.id,
+          templateId: template.id,
+          title,
+          allowIncomplete: true,
+          customOverrides: {
+            Lienholder: payload.payeeName,
+            AgreedAmount: new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(payload.amount),
+            lien_claim_reference: lien?.accountReference,
+            payment_reference: reference,
+          },
+        },
+        user,
+        context
+      );
+      result.draftsCreated.push({
+        id: draft.id,
+        draftCode: draft.draftCode,
+        templateCode: template.templateCode,
+        templateName: template.templateName,
+        title: draft.title,
+        missingFieldsCount: draft.missingFieldsFlags.length,
+        filePath: draft.docxStorageKey || '',
+      });
+      await this.createDraftReviewTask(matter, draft, template.templateName, user, context);
+    } catch (err: any) {
+      result.success = false;
+      result.errors.push(err.message || String(err));
+    }
+    return result;
+  }
+
   /**
    * EVENT: Proposed Lien Payoff Agreement Recorded (CAT-140)
    * Catalog ID: CAT-140 | Lien payoff confirmation request
@@ -1082,8 +1190,8 @@ export class AutoDraftService {
           customOverrides: {
             Lienholder: payload.lienholderName,
             AgreedAmount: agreedFormatted,
-            PaymentInstructions: payload.paymentInstructions || 'Direct disbursement from firm client trust account upon receipt of executed release.',
-            ReleaseTerms: payload.releaseTerms || 'Full, final, and unconditional release of all claims, statutory liens, and subrogation rights.',
+            PaymentInstructions: payload.paymentInstructions,
+            ReleaseTerms: payload.releaseTerms,
             ...payload.customOverrides,
           },
         },
@@ -1097,7 +1205,7 @@ export class AutoDraftService {
         templateCode: 'CAT-140',
         templateName: template140.templateName,
         title: draft.title,
-        missingFieldsCount: (draft as any).missingFieldsCount || 0,
+        missingFieldsCount: draft.missingFieldsFlags.length,
         filePath: draft.docxStorageKey || '',
       });
 
@@ -1202,10 +1310,10 @@ export class AutoDraftService {
         const customOverrides = {
           client_name: clientName,
           consultation_date: payload.consultationDate,
-          consultation_time: payload.consultationTime || '10:00 AM MST',
-          consultation_location: payload.location || 'Heugly & Bludworth Law Offices, Salt Lake City, UT',
-          attorney_name: payload.attorneyName || matter.responsibleAttorney?.name || 'Responsible Counsel',
-          preparation_instructions: payload.preparationInstructions || 'Please bring government-issued photo ID and all documents relating to your inquiry.',
+          consultation_time: payload.consultationTime,
+          consultation_location: payload.location,
+          attorney_name: payload.attorneyName || matter.responsibleAttorney?.name,
+          preparation_instructions: payload.preparationInstructions,
           ...payload.customOverrides,
         };
 
@@ -1347,12 +1455,12 @@ export class AutoDraftService {
         const customOverrides = {
           client_name: clientName,
           consultation_date: payload.consultationDate,
-          consultation_time: payload.consultationTime || '10:00 AM MST',
-          consultation_location: payload.location || 'Heugly & Bludworth Law Offices, Salt Lake City, UT',
-          attorney_name: payload.attorneyName || matter.responsibleAttorney?.name || 'Responsible Counsel',
+          consultation_time: payload.consultationTime,
+          consultation_location: payload.location,
+          attorney_name: payload.attorneyName || matter.responsibleAttorney?.name,
           is_rescheduled: true,
-          superseded_draft_code: supersededRef || 'Initial Draft',
-          reschedule_reason: payload.rescheduleReason || 'Client requested scheduling adjustment.',
+          superseded_draft_code: supersededRef || undefined,
+          reschedule_reason: payload.rescheduleReason,
           ...payload.customOverrides,
         };
 
@@ -1467,7 +1575,7 @@ export class AutoDraftService {
         const clientName = payload.prospectiveClient || matter.client?.name || 'Prospect';
         const paId = (payload.practiceAreaId || matter.practiceAreaId || '').toLowerCase();
 
-        let subtypeLabel = 'General Legal';
+        let subtypeLabel = matter.practiceArea?.name || 'General Legal';
         const conditionalFlags: Record<string, boolean> = {
           is_family_law: false,
           is_personal_injury: false,
@@ -1594,19 +1702,13 @@ export class AutoDraftService {
             status: { in: ['Draft', 'Under Review'] },
           },
         });
-        if (existingDraft) {
-          result.skipped.push({
-            templateCode: template.templateCode,
-            reason: `Conflict report '${existingDraft.draftCode}' already active for this matter (Idempotent trigger).`,
-          });
-          return result;
-        }
-
         const clientName = payload.prospectiveClient || matter.client?.name || 'Subject Party';
-        const hasUnresolved =
+        // Matches count as resolved only once a named reviewer has cleared this exact search.
+        const isCleared = /^(cleared|review completed)$/i.test(payload.conflictStatus || '') && payload.scanComplete !== false;
+        const hasOpenMatches =
           payload.hasConflicts === true ||
-          payload.conflictStatus !== 'Cleared' ||
-          (payload.matches && payload.matches.some((m) => m.status === 'FLAGGED' || m.status === 'PENDING' || m.entityType === 'ADVERSE_PARTY'));
+          Boolean(payload.matches?.some((m) => m.status === 'FLAGGED' || m.status === 'PENDING' || m.entityType === 'ADVERSE_PARTY'));
+        const hasUnresolved = !isCleared || (hasOpenMatches && !payload.reviewerName);
 
         const draftTitle = hasUnresolved
           ? `Conflict Search Report (FLAGGED) - ${clientName}`
@@ -1627,8 +1729,31 @@ export class AutoDraftService {
           queried_terms: (payload.queriedTerms || []).join(', '),
           conflict_status: hasUnresolved ? 'FLAGGED / UNDER REVIEW' : 'CLEARED',
           unresolved_conflict: hasUnresolved,
+          searched_sources: payload.searchedCategories?.join(', '),
+          scan_incomplete: payload.scanComplete === false,
+          unread_sources: payload.incompleteCategories?.join(', '),
+          match_list:
+            (payload.matches || [])
+              .map((m) => `${m.displayName || m.id} (${String(m.entityType || 'record').toLowerCase().replace(/_/g, ' ')}), searched as "${m.queriedTerm || ''}"`)
+              .join('\n') || 'No matches found',
+          reviewer_name: payload.reviewerName,
+          reviewer_notes: payload.reviewerNotes,
           ...payload.customOverrides,
         };
+
+        // The same search reported again changes nothing. A different result gets a new report; the old one is archived.
+        if (existingDraft) {
+          const before = DraftService.getDraftInputs(existingDraft.missingFieldsFlags);
+          const compared = ['queried_terms', 'match_list', 'conflict_status', 'reviewer_name'] as const;
+          if (!before.queried_terms || compared.every((k) => (before[k] || '') === ((customOverrides as any)[k] || ''))) {
+            result.skipped.push({
+              templateCode: template.templateCode,
+              reason: `Conflict report '${existingDraft.draftCode}' already active for this matter (Idempotent trigger).`,
+            });
+            return result;
+          }
+          await prisma.documentDraft.update({ where: { id: existingDraft.id }, data: { status: 'Archived' } });
+        }
 
         const draft = await DraftService.generateDraft(
           {
@@ -1644,24 +1769,13 @@ export class AutoDraftService {
           context
         );
 
-        // Ensure status reflects Under Review when unresolved
-        if (hasUnresolved) {
-          await prisma.documentDraft.update({
-            where: { id: draft.id },
-            data: {
-              status: 'Under Review',
-              missingFieldsFlags,
-            },
-          });
-        }
-
         result.draftsCreated.push({
           id: draft.id,
           draftCode: draft.draftCode,
           templateCode: template.templateCode,
           templateName: template.templateName,
           title: draftTitle,
-          missingFieldsCount: missingFieldsFlags.length,
+          missingFieldsCount: draft.missingFieldsFlags.length,
           filePath: draft.docxStorageKey || '',
         });
 
@@ -1890,20 +2004,31 @@ export class AutoDraftService {
           return result;
         }
 
-        const bal = Number(payload.outstandingBalance || 0);
-        const isFull = bal === 0;
+        // An amount nobody entered is unknown, not zero, and an unknown balance is never reported as paid in full.
+        const amount = (v: any) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
+        const judgment = amount(payload.judgmentAmount);
+        const collected = amount(payload.totalCollected);
+        const balance = amount(payload.outstandingBalance);
+        const bal = balance ?? 0;
+        const addsUp =
+          judgment !== undefined && collected !== undefined && balance !== undefined && Math.abs(judgment - collected - balance) < 0.01;
+        const isFull = addsUp && balance === 0;
 
         const draftTitle = isFull
           ? `Eviction Closure Letter - Full Satisfaction ($${Number(payload.totalCollected || 0).toFixed(2)})`
+          : balance === undefined
+          ? 'Eviction Closure Letter - Balance Not Confirmed'
           : `Eviction Closure Letter - Partial Payment (Remaining Balance: $${bal.toFixed(2)})`;
 
         const customOverrides = {
-          tenant_name: payload.tenantName || matter.evictionsCase?.tenantName || 'Tenant',
-          landlord_name: payload.landlordName || matter.client?.name || 'Landlord',
-          property_address: payload.propertyAddress || matter.evictionsCase?.propertyAddress || 'Subject Premises',
-          judgment_amount: Number(payload.judgmentAmount || 0),
-          total_collected: Number(payload.totalCollected || 0),
-          outstanding_balance: bal,
+          tenant_name: payload.tenantName || matter.evictionsCase?.tenantName,
+          landlord_name: payload.landlordName || matter.client?.name,
+          property_address: payload.propertyAddress || matter.evictionsCase?.propertyAddress,
+          judgment_amount: judgment,
+          total_collected: collected,
+          outstanding_balance: balance,
+          has_balance_due: bal > 0,
+          possession_outcome: payload.possessionOutcome,
           is_full_satisfaction: isFull,
           satisfaction_declared: isFull,
           release_authorized: isFull,
@@ -1917,29 +2042,26 @@ export class AutoDraftService {
             templateId: template.id,
             title: draftTitle,
             allowIncomplete: true,
+            ...(isFull
+              ? {}
+              : {
+                  initialStatus: 'Under Review' as const,
+                  missingFieldsFlags: [
+                    {
+                      type: 'FINANCIAL_SAFEGUARD',
+                      balanceStatus: 'UNSATISFIED_BALANCE',
+                      remainingBalance: balance ?? null,
+                      details: addsUp
+                        ? `Partial payment of $${Number(collected).toFixed(2)} received against judgment $${Number(judgment).toFixed(2)}. Full satisfaction withheld. Remaining balance: $${bal.toFixed(2)}.`
+                        : 'The judgment, the payments and the balance are not all entered, or do not add up. Full satisfaction withheld.',
+                    },
+                  ],
+                }),
             customOverrides,
           },
           user,
           context
         );
-
-        if (!isFull) {
-          // Explicitly set to Under Review with withholding flag
-          await prisma.documentDraft.update({
-            where: { id: draft.id },
-            data: {
-              status: 'Under Review',
-              missingFieldsFlags: [
-                {
-                  type: 'FINANCIAL_SAFEGUARD',
-                  balanceStatus: 'UNSATISFIED_BALANCE',
-                  remainingBalance: bal,
-                  details: `Partial payment of $${Number(payload.totalCollected || 0).toFixed(2)} received against judgment $${Number(payload.judgmentAmount || 0).toFixed(2)}. Full satisfaction withheld. Remaining balance: $${bal.toFixed(2)}.`,
-                },
-              ],
-            },
-          });
-        }
 
         result.draftsCreated.push({
           id: draft.id,
@@ -1947,7 +2069,7 @@ export class AutoDraftService {
           templateCode: template.templateCode,
           templateName: template.templateName,
           title: draftTitle,
-          missingFieldsCount: isFull ? 0 : 1,
+          missingFieldsCount: draft.missingFieldsFlags.length,
           filePath: draft.docxStorageKey || '',
         });
 

@@ -420,7 +420,10 @@ async function runTests() {
     },
   };
 
+  (prisma as any).$transaction = async (work: any) => (typeof work === 'function' ? work(prisma) : Promise.all(work));
+  (prisma as any).$queryRaw = async () => [];
   (prisma as any).documentDraft = {
+    findMany: async () => [...db.documentDrafts.values()],
     count: async () => db.documentDrafts.size,
     findUnique: async ({ where }: any) => {
       for (const d of db.documentDrafts.values()) {

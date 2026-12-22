@@ -1,0 +1,155 @@
+# Backend API contracts for the frontend (22 December 2026)
+
+These changes are in the working copy only. They are not committed or deployed.
+
+## Rules that apply everywhere
+
+- Base path: `/api/v1`. Staff calls need `Authorization: Bearer <token>`.
+- Success: `{ "success": true, "data": ... }`, sometimes with `warnings: [{ code, message }]`. Show warnings; they do not mean failure.
+- Error: `{ "success": false, "error": { "code", "message", "details" } }`. Show `message`. For field errors, `details.fields` is `[{ field, message }]`.
+- A user screened from a matter gets 403 `ETHICAL_WALL_RESTRICTION`.
+- "Test" names the file in `backend/src/tests`. "Isolated" tests use a real private database and real HTTP.
+
+## 1. Practice-area case details
+
+| Area | Path | Required on first save |
+|---|---|---|
+| Probate | `/probate/matter/:matterId` | `decedentName`, `dateOfDeath`, `hasWill` |
+| Litigation | `/litigation/matter/:matterId` | none |
+| Bankruptcy | `/bankruptcy/matter/:matterId` | `chapter` |
+| Immigration | `/immigration/matter/:matterId` | none |
+| Family law | `/family-law/matter/:matterId` | `caseType` |
+| Criminal | `/criminal/matter/:matterId` | `defendantName`, `custodyStatus`, `status` |
+| Appeals | `/appeals/matter/:matterId` | `appellateCourt`, `status`, `appellantRole` |
+| Evictions | `/evictions/matter/:matterId` | `propertyAddress`, `tenantName`, `landlordName`, `monthlyRent` |
+
+- `GET` (`matters:view`) returns **`data: null` when nothing is saved**. It used to create a record with made-up values.
+- `POST` (`matters:edit`) creates the record, or updates only the fields you send. `null` or `""` clears an optional field.
+- Errors: 400 `REQUIRED_FIELDS_MISSING`, 400 `INVALID_FIELDS`, 404 `MATTER_NOT_FOUND`.
+- Bankruptcy `GET` also returns `recordedTotals: { secured, priority, unsecured, assets, exempt }`. Each creditor has `claimGroup` and `scheduleCode` (`D` or `E/F`).
+
+**Screens to change:** do not pre-fill facts the user has not given. Today the screens send `0` rent, "Informal Probate", "3-Day Pay or Quit" and similar values as if they were typed.
+
+Test: `practice-areas-isolated.test.ts`
+
+## 2. Entries under a case
+
+`GET` and `POST` on the list already existed. New: `PATCH /<area>/matter/:matterId/<list>/:entryId` and `DELETE` on the same path (`matters:edit`).
+
+| Area | List | Required |
+|---|---|---|
+| probate | `beneficiaries` | `name`, `relationship` |
+| probate | `assets` | `assetType`, `description`, `estimatedValue` |
+| litigation | `hearings` | `hearingType`, `hearingDate` |
+| litigation | `discovery` | `title`, `category`, `propoundingParty`, `respondingParty`, `dueDate` |
+| litigation | `pleadings` | `title`, `pleadingType`, `filingParty` |
+| litigation | `trial-notebook` | `section`, `title` |
+| bankruptcy | `creditors` | `creditorName`, `claimType`, `claimAmount` |
+| bankruptcy | `schedules` | `scheduleCode` (`A/B C D E/F G H I J`), `description`, `valueAmount` |
+| immigration | `receipts` | `receiptNumber`, `formType`, `filingDate` |
+| immigration | `parties` | `name`, `relationshipRole` |
+| family-law | `orders` | `orderTitle`, `orderType` |
+| criminal | `charges` | `countNumber`, `statuteCode`, `chargeTitle`, `severityClass` |
+
+- `PATCH` takes any of the fields and returns the saved entry. `DELETE` returns `{ id }`; ask the user to confirm first. The removed record is kept in the audit log.
+- Errors: 409 `CASE_DETAILS_REQUIRED` (save the case details first; `details.fields` lists them), 404 `<RECORD>_NOT_FOUND`, 409 `DUPLICATE_RECORD`.
+- Probate beneficiaries: `warnings` has `SHARES_EXCEED_100` when shares add up to more than 100%.
+
+Test: `practice-areas-isolated.test.ts`
+
+## 3. Eviction closure review (new screen needed)
+
+`POST /evictions/matter/:matterId/closure-review` (`matters:edit`). Body: `judgmentAmount`, `totalCollected`, optional `outstandingBalance`, `possessionOutcome`, `closureReviewNotes`. It drafts CAT-300. Errors: 400 `CLOSURE_AMOUNT_REQUIRED`, 400 `CLOSURE_AMOUNTS_MISMATCH`, 409 `CASE_DETAILS_REQUIRED`.
+
+Tests: `document-content-isolated.test.ts`, `practice-areas-isolated.test.ts`
+
+## 4. Matter stages and checklist
+
+- `PATCH /matters/:id/status` with `{ status, currentStageId? }`. A missing or `null` stage now keeps the current stage; before, it erased it.
+- Moving forward needs every checklist item of the stages being left. Otherwise 409 `STAGE_REQUIREMENTS_INCOMPLETE` with `details.missing: [{ stageId, stageName, item }]`. Moving back is allowed. Every move is recorded in the stage history.
+- 400 `INVALID_STAGE` for a stage that is inactive or belongs to another practice area. The built-in fallback stages in `StageProgressBar.jsx` have no real ids, so they will be refused.
+- `POST /workflows/matters/:id/checklist/toggle`: 400 `UNKNOWN_CHECKLIST_ITEM` for text not on the stage's list.
+- `PUT /matters/:id` with a new `practiceAreaId` puts the matter on the first stage of that area.
+- Tasks for a new stage are still created by the browser.
+
+Test: `practice-areas-isolated.test.ts`
+
+## 5. Personal injury corrections and treatment bills
+
+`PATCH` (`matters:edit`), any subset of fields: `/pi/matters/:matterId/providers/:id`, `/insurance/:id`, `/demands/:id`, `/damages/:id`. Unsent drafts of the matter are marked out of date. The warnings in the screens that a PATCH endpoint is pending can be removed.
+
+`POST /pi/matters/:matterId/damages` now requires `injuryCategory`, `anatomicalLocation` and `severityGrade`. `ClientDamages.jsx` still sends `ORTHOPEDIC`, `General` and `MODERATE` when the user leaves them empty. Please remove those defaults.
+
+| Call | Body | Notes |
+|---|---|---|
+| `GET /pi/matters/:matterId/treatment-bills` | | `{ bills, totals: { billed, paid, adjusted, balance } }` |
+| `POST` same path | `providerId`, `totalBilled`, optional `accountNumber`, `serviceCategory`, `treatmentStatus`, `notes` | 400 `INVALID_PROVIDER`, 409 `DUPLICATE_TREATMENT_BILL` |
+| `PATCH …/:billId` | any bill field | 409 `PAID_MORE_THAN_BILLED` |
+| `POST …/:billId/payments` | `transactionType` (`PAYMENT`, `ADJUSTMENT`), `paymentSource` (`PIP`, `MEDPAY`, `HEALTH_INSURANCE`, `CLIENT`, `OTHER`), `amount`, `paymentDate` | 409 `PAID_MORE_THAN_BILLED` |
+| `POST …/:billId/payments/:paymentId/reverse` | `reason` (10+ characters) | 409 `ALREADY_REVERSED`, `CANNOT_REVERSE_REVERSAL` |
+
+`treatmentStatus` is `ACTIVE`, `CONCLUDED`, `DISCHARGED` or `RELEASED`. These bills never post to the firm's ledger.
+
+Test: `pi-portal-users-isolated.test.ts`
+
+## 6. Settlement and payout
+
+`POST /pi/matters/:matterId/settlements`: the server works out fee, costs, liens and net. Lien amount used: negotiated, then final, then verified, then asserted. If you send totals that differ: 409 `SETTLEMENT_TOTALS_MISMATCH`. Other errors: `FEE_EXCEEDS_AGREEMENT`, `INVALID_SETTLEMENT_AMOUNT`, `SETTLEMENT_DEDUCTIONS_EXCEED_GROSS`, `EXPENSE_REGISTER_MISMATCH`.
+
+`POST …/settlements/:versionId/execute` (`payments:record` or `invoices:manage`): optional `clientApprovalDate`, `clientApprovalEvidence`, `signedClosingStatementDocId`, `clientAdvancePayee`, `otherDeductionsPayee`. Missing client approval comes back in `warnings`. 409 `SETTLEMENT_ALREADY_EXECUTED` on a repeat.
+
+**Please correct `SettlementCalculator.jsx`:** it adds advances into other deductions, uses the final lien amount before the negotiated one, ignores the verified amount, and counts expenses already reimbursed.
+
+Test: `financial-rules-isolated.test.ts`
+
+## 7. Trust and ledger
+
+| Call | Change |
+|---|---|
+| Deposit and disburse | 409 `DUPLICATE_TRUST_TRANSACTION`: ask the user, then resend with `confirmDuplicate: true`. 409 `OPEN_INVOICE_USE_PAYMENT`: use the invoice payment, or resend with `confirmNotInvoiced: true` |
+| `POST /trust/transactions/:id/reverse` (`payments:record`) | New. Body `{ reason }`, 10+ characters. Errors: `ALREADY_REVERSED`, `CANNOT_REVERSE_REVERSAL`, `SETTLEMENT_LINE_NOT_REVERSIBLE`, `INVOICE_PAYMENT_NOT_REVERSIBLE`, `SOURCE_JOURNAL_NOT_FOUND`, `INSUFFICIENT_TRUST_FUNDS` |
+| Manual journal touching 1020 or 2100 | Super Admin only, with `trustAdjustmentReason` of 10+ characters. Otherwise 400 `TRUST_JOURNAL_REQUIRES_TRUST_ENTRY` |
+| Any posting in a certified month | 409 `ACCOUNTING_PERIOD_CLOSED` |
+| Certifying a month again | Super Admin with `correctionReason`. Otherwise 409 `RECONCILIATION_PERIOD_CLOSED` |
+
+`TrustAccount.jsx` fills in generic default references. They can set off the duplicate check, so leave the reference empty for the user.
+
+Test: `financial-rules-isolated.test.ts`
+
+## 8. Intake
+
+- Convert returns `warnings`: `STATUTE_OF_LIMITATIONS_MISSING`, `STATUTE_OF_LIMITATIONS_PASSED`, `POSSIBLE_DUPLICATE_CLIENT`, `ACCIDENT_DATE_UNREADABLE`, `PI_QUESTIONNAIRE_UNREADABLE`, `INCIDENT_DRAFT_FAILED`. Please show them.
+- Convert errors: 409 `ALREADY_CONVERTED`, `CONFLICT_NOT_CLEARED`, `INTAKE_CLIENT_CONFLICT`, 400 `INVALID_STATUTE_OF_LIMITATIONS`, 422 when the chosen billing type has no rate.
+- Clear conflict: 403 `REVIEWER_NOT_ACTIVE`, 409 `CONFLICT_SCAN_INCOMPLETE`, 409 `CONFLICT_REVIEW_OUTDATED` (search again and review the new matches). The search returns `scanComplete` and `incompleteCategories`; please show both.
+- Changing the name, contact, email, phone or opposing party resets the clearance.
+- `piIntakeHelper.js` cuts the questionnaire short when an answer contains `]`. `MatterForm.jsx` fills in 33.33% without asking.
+
+Test: `intake-rules-isolated.test.ts`
+
+## 9. Documents
+
+- `GET /documents/automations`: each item has `contentStatus` (`BUILT` or `NEEDS_FIRM_WORDING`) and `requiredWording`. Show the second kind as not ready.
+- Validate and generate return `missingFields`. For each required one with `sourceEntity: "CustomField"`, show an input and send the answer in `customOverrides`. For `APPROVED_WORDING_REQUIRED`, show a text box to attorneys only and send `customOverrides.approvedWording`. Other roles get 403 `ATTORNEY_WORDING_ONLY`.
+- To complete an existing draft: `POST /documents/drafts/:id/regenerate` with `{ customOverrides }`, then `POST /documents/drafts/:id/accept/:candidateId`. Errors: 409 `NOT_A_CANDIDATE`.
+- Generate accepts `initialStatus` `Draft` or `Under Review` only, and refuses `missingFieldsFlags`.
+- `GenerateDraftModal.jsx` and `ClosingStatementModal.jsx` send `Attorney.Name: "Assigned Counsel"`. It is now ignored; please remove it.
+- `POST /documents/automations/publish-content` (`templates:manage`), body `{ dryRun, catalogIds? }`: moves the templates to the new version. `dryRun` is `true` unless you send `false`. Returns `published`, `upToDate`, `firmVersionKept`, `notRegistered`.
+
+Tests: `document-content-isolated.test.ts`, `document-sweep-isolated.test.ts`
+
+## 10. Portal, users, notifications
+
+- Setting a new portal password ends the client's open sessions: 401 `PORTAL_SESSION_ENDED`. Send the client to sign in.
+- `PUT /users/:id`: 400 `LAST_ADMIN_DEMOTION_BLOCKED` for the last active Super Admin.
+- `GET /notifications/preferences` now returns an error if the settings cannot be read. Before, it silently showed defaults.
+
+Test: `pi-portal-users-isolated.test.ts`
+
+## Asked for in the frontend handover, not built
+
+| Request | Why |
+|---|---|
+| `isLitigationContested`; probate creditor claims and fiduciary ledger; family property and income; plea bargains and Rule 16 log; proof matrix, holds, subpoenas, depositions, Bates, judgments; Chapter 13 plan and § 521 state; workflow branches and escalations; extra `ImmigrationParty` fields | Need new tables or columns, which have not been approved |
+| Bankruptcy Schedules I and J | Entries can be stored now through `schedules` with code `I` or `J`. The official form layout is not built |
+| Amended schedules (F.R.B.P. 1009) as Word/PDF | Needs the official form wording |
+| One payment split over several invoices (`/billing/payments/allocate`) | Not in this repair's scope. Record one payment per invoice until it is built |

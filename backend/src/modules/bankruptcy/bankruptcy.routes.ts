@@ -7,6 +7,8 @@ import { Router } from 'express';
 import { BankruptcyController } from './bankruptcy.controller.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { guardMatterParam } from '../../middleware/matterAccess.js';
+import { creditors, schedules } from './bankruptcy.service.js';
+import { mountEntryRoutes } from '../practice-areas/practice-records.js';
 
 export const bankruptcyRouter = Router();
 
@@ -22,3 +24,7 @@ bankruptcyRouter.post('/matter/:matterId/creditors', requirePermission('matters:
 
 bankruptcyRouter.get('/matter/:matterId/schedules', requirePermission('matters:view'), BankruptcyController.getSchedules);
 bankruptcyRouter.post('/matter/:matterId/schedules', requirePermission('matters:edit'), BankruptcyController.createScheduleItem);
+
+// Correct or remove a single entry
+mountEntryRoutes(bankruptcyRouter, 'creditors', creditors);
+mountEntryRoutes(bankruptcyRouter, 'schedules', schedules);

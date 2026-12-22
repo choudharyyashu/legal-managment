@@ -1,4 +1,14 @@
 import { MissingFieldFlag } from './draft.types.js';
+import {
+  buildPiIntake,
+  buildRecords,
+  dateParts,
+  lienPayoff,
+  longDate,
+  practiceFlags,
+  treatmentDates,
+} from './draft.records.js';
+import { stripPiMetadataBlock } from '../../related-parties/related-party.service.js';
 
 export interface FieldDictionaryEntity {
   entity: string;
@@ -234,6 +244,16 @@ export const FIELD_DICTIONARY: FieldDictionaryEntity[] = [
 ];
 
 export class DraftDataResolver {
+  private static fieldLabel(entity: string, field: string): string {
+    const words = field
+      .replace(/Formatted$/, '')
+      .replace(/_/g, ' ')
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .toLowerCase();
+    const owner = entity.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+    return ['customfield', 'records'].includes(entity.toLowerCase()) ? words : `${owner} ${words}`;
+  }
+
   private static formatOrdinal(day: number): string {
     const s = ['th', 'st', 'nd', 'rd'];
     const v = day % 100;
@@ -242,23 +262,22 @@ export class DraftDataResolver {
 
   private static formatDate(dateVal: any, style: 'DATE_LONG' | 'DATE_SHORT' | 'DATE_COURT'): string {
     if (!dateVal) return '';
-    const date = new Date(dateVal);
-    if (isNaN(date.getTime())) return String(dateVal);
+    const parts = dateParts(dateVal);
+    if (!parts) return String(dateVal);
 
     const months = [
       'January', 'February', 'March', 'April', 'May', 'June',
       'July', 'August', 'September', 'October', 'November', 'December',
     ];
 
-    const day = date.getDate();
-    const month = months[date.getMonth()];
-    const year = date.getFullYear();
+    const { day, year } = parts;
+    const month = months[parts.month - 1];
 
     switch (style) {
       case 'DATE_LONG':
         return `${month} ${day}, ${year}`;
       case 'DATE_SHORT':
-        return `${String(date.getMonth() + 1).padStart(2, '0')}/${String(day).padStart(2, '0')}/${year}`;
+        return `${String(parts.month).padStart(2, '0')}/${String(day).padStart(2, '0')}/${year}`;
       case 'DATE_COURT':
         return `${this.formatOrdinal(day)} day of ${month}, ${year}`;
       default:
@@ -287,7 +306,7 @@ export class DraftDataResolver {
 
   private static formatValue(val: any, rule?: string | null): any {
     if (val === null || val === undefined) return val;
-    if (!rule || rule === 'NONE') return val;
+    if (!rule || rule === 'NONE') return val instanceof Date ? longDate(val) : val;
 
     switch (rule) {
       case 'UPPERCASE':
@@ -504,8 +523,18 @@ export class DraftDataResolver {
     const pa = matter.practiceArea || {};
     const intake = matter.originatingIntakes?.[0] || {};
     const incidentRecord = matter.incidents?.[0] || {};
-    const policyRecord = matter.insurancePolicies?.[0] || {};
-    const providerRecord = matter.medicalProviders?.[0] || {};
+    // When a document is for a named insurer or provider, use that one's record, never another one's details.
+    const named = (records: any[] | undefined, key: string, wanted: any) => {
+      const target = String(wanted || '').trim().toLowerCase();
+      if (!target) return records?.[0] || {};
+      return (records || []).find((r: any) => String(r?.[key] || '').trim().toLowerCase() === target) || {};
+    };
+    const policyRecord = named(matter.insurancePolicies, 'insuranceCompany', customOverrides?.insurance_company);
+    const providerRecord = named(
+      matter.medicalProviders,
+      'providerName',
+      customOverrides?.provider_name || customOverrides?.['MedicalProvider.Name'] || customOverrides?.['MedicalProvider.name']
+    );
     const demandPackage = matter.demandPackages?.[0] || {};
     const damagesRecord = matter.damagesRecords?.[0] || {};
     const wageLossRecord = matter.wageLossRecords?.[0] || {};
@@ -558,9 +587,15 @@ export class DraftDataResolver {
     const fmtUsd = (val: any) =>
       new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(val || 0));
 
+    // Paying a settlement marks its liens paid and its expenses reimbursed, so an executed version stands on its own
+    // stored figures. Before that, reimbursed expenses are not charged to the client again.
+    const isExecuted =
+      Boolean(settlementVersion?.executionRecord) ||
+      (String(settlementParent?.status || '').toUpperCase() === 'EXECUTED' &&
+        Number(settlementParent?.currentVersionNumber) === Number(settlementVersion?.versionNumber));
     const eligibleExpenses = (matter.expenses || []).filter((e: any) => {
       const s = String(e?.status || '').toUpperCase();
-      return s !== 'DRAFT' && s !== 'VOID' && s !== 'VOIDED' && s !== 'REJECTED' && s !== 'DELETED';
+      return !['DRAFT', 'VOID', 'VOIDED', 'REJECTED', 'DELETED', ...(isExecuted ? [] : ['REIMBURSED'])].includes(s);
     });
     const settlementExpenses = eligibleExpenses.map((e: any) => ({
       expenseCode: e.expenseCode || '',
@@ -582,26 +617,14 @@ export class DraftDataResolver {
         s !== 'DISPUTED' &&
         s !== 'VOID' &&
         s !== 'UNAPPROVED' &&
-        s !== 'EXCLUDED'
+        s !== 'EXCLUDED' &&
+        (isExecuted || !s.startsWith('PAID'))
       );
     });
     const settlementLiens = eligibleLiens.map((l: any) => {
-      const s = String(l?.status || '').toUpperCase();
-      const isExplicitZeroSettlement =
-        (s === 'NEGOTIATED' || s === 'SETTLED') &&
-        Number(l.finalPayoffAmount ?? l.negotiatedAmount) === 0;
-      const rawPayoff = isExplicitZeroSettlement
-        ? 0
-        : Number(l.negotiatedAmount || 0) > 0
-          ? l.negotiatedAmount
-          : Number(l.finalPayoffAmount || 0) > 0
-            ? l.finalPayoffAmount
-            : Number(l.verifiedAmount || 0) > 0
-              ? l.verifiedAmount
-              : l.assertedAmount || 0;
-      const payoff = Number(Number(rawPayoff).toFixed(2));
+      const payoff = lienPayoff(l);
       return {
-        lienholderName: l.lienholderName || 'Medical Provider',
+        lienholderName: l.lienholderName || 'Unnamed lienholder',
         status: l.status || 'APPROVED',
         assertedAmount: Number(l.assertedAmount || 0),
         assertedFormatted: fmtUsd(l.assertedAmount || 0),
@@ -627,12 +650,12 @@ export class DraftDataResolver {
     const depositTransactions = trustTransactions.filter(
       (t: any) => String(t?.transactionType || '').toUpperCase() === 'DEPOSIT'
     );
-    const latestDepositTx = depositTransactions[0] || trustTransactions[0] || null;
+    const latestDepositTx = depositTransactions[0] || null;
     const settlementGrossNum = Number(settlementVersion?.grossSettlementAmount ?? 0);
     const trustBalanceNum = Number(trustLedgerRecord.balance ?? 0);
-    const depositAmountNum = Number(
-      latestDepositTx?.amount ?? customOverrides?.depositAmount ?? settlementGrossNum
-    );
+    // No deposit on the ledger means no deposit amount: the settlement figure is not proof that money arrived.
+    const depositAmountNum = latestDepositTx ? Number(latestDepositTx.amount) : null;
+    const hasTrustLedger = Boolean(trustLedgerRecord.id || trustLedgerRecord.ledgerCode);
     const trustTxsFormatted = trustTransactions.slice(0, 10).map((t: any) => ({
       transactionType: t.transactionType || 'ENTRY',
       amountFormatted: fmtUsd(t.amount || 0),
@@ -644,15 +667,19 @@ export class DraftDataResolver {
     const trustPayorName =
       customOverrides?.payorName ||
       customOverrides?.payor ||
-      latestDepositTx?.sourceReference ||
       policyRecord.insuranceCompany ||
-      'Third-Party Settlement Payor';
-    const trustAvailabilityStatus =
-      trustBalanceNum > 0
-        ? 'Cleared / Available in Client Trust Sub-Ledger (Subject to Approved Allocations)'
-        : settlementGrossNum > 0
-          ? 'Pending IOLTA Deposit Receipt Clearing'
-          : 'Awaiting Settlement Deposit';
+      null;
+    // The ledger records deposits and balances, not bank clearing, so the text claims no more than that.
+    const trustAvailabilityStatus = !latestDepositTx
+      ? settlementGrossNum > 0
+        ? 'No deposit recorded in trust yet'
+        : null
+      : trustBalanceNum > 0
+        ? 'Deposit recorded; confirm bank clearing before paying out'
+        : 'Deposit recorded; no balance left on the client ledger';
+
+    const feePercentRaw = settlementVersion?.contingencyFeePercentage ?? matter.contingencyPercentage;
+    const feePercent = feePercentRaw === null || feePercentRaw === undefined ? null : Number(feePercentRaw);
 
     const rawEntityLookup: Record<string, Record<string, any>> = {
       Client: {
@@ -727,7 +754,7 @@ export class DraftDataResolver {
       Intake: {
         intakeNumber: intake.intakeNumber,
         adverseParties: intake.adverseParties,
-        matterSummary: intake.matterSummary,
+        matterSummary: stripPiMetadataBlock(intake.matterSummary).cleanSummary || null,
         disputeAmount: intake.disputeAmount,
         jurisdictionVenue: intake.jurisdictionVenue,
       },
@@ -759,7 +786,7 @@ export class DraftDataResolver {
         providerType: customOverrides?.provider_type || providerRecord.providerType || customOverrides?.['MedicalProvider.providerType'] || null,
         phone: customOverrides?.provider_phone || customOverrides?.phone || providerRecord.phone || null,
         fax: customOverrides?.provider_fax || customOverrides?.fax || providerRecord.fax || null,
-        treatmentDates: customOverrides?.treatment_dates || customOverrides?.dates_of_service || null,
+        treatmentDates: customOverrides?.treatment_dates || customOverrides?.dates_of_service || treatmentDates(providerRecord),
       },
       MedicalRecords: {
         recordsStatus: customOverrides?.records_status || customOverrides?.['MedicalRecords.recordsStatus'] || null,
@@ -775,7 +802,7 @@ export class DraftDataResolver {
         recipientCarrier: customOverrides?.recipient_carrier || demandPackage.recipientCarrier || policyRecord.insuranceCompany || customOverrides?.['Demand.recipientCarrier'] || null,
         claimNumber: customOverrides?.claim_number || demandPackage.claimNumber || policyRecord.claimNumber || customOverrides?.['Demand.claimNumber'] || null,
         deadlineDate: customOverrides?.deadline_date || demandPackage.deadlineDate || customOverrides?.['Demand.deadlineDate'] || null,
-        status: demandPackage.status || customOverrides?.demand_status || 'DRAFTING',
+        status: demandPackage.status || customOverrides?.demand_status || null,
         notes: customOverrides?.demand_notes || demandPackage.notes || null,
       },
       Damages: {
@@ -824,8 +851,8 @@ export class DraftDataResolver {
       Bankruptcy: {
         chapter: bkCase.chapter || null,
         caseNumber: bkCase.caseNumber || matter.caseDocketNumber || null,
-        courtDistrict: bkCase.courtDistrict || 'District of Utah',
-        courtDivision: bkCase.courtDivision || 'Salt Lake City',
+        courtDistrict: bkCase.courtDistrict || null,
+        courtDivision: bkCase.courtDivision || null,
         assignedJudge: bkCase.assignedJudge || matter.judge || null,
         trusteeName: bkCase.trusteeName || null,
         debtorType: bkCase.debtorType || null,
@@ -907,39 +934,44 @@ export class DraftDataResolver {
       Settlement: {
         id: settlementParent?.id || null,
         title: resolvedSettlementTitle,
-        status: settlementVersion?.versionStatus || settlementParent?.status || 'DRAFT',
-        versionNumber: settlementVersion?.versionNumber ?? 1,
-        grossRecovery: Number(settlementVersion?.grossSettlementAmount ?? 0),
-        grossRecoveryFormatted: fmtUsd(settlementVersion?.grossSettlementAmount ?? 0),
-        contingencyFeePercentage: Number(settlementVersion?.contingencyFeePercentage ?? matter.contingencyPercentage ?? 33.33),
-        feePercentageDisplay: `${Number(settlementVersion?.contingencyFeePercentage ?? matter.contingencyPercentage ?? 33.33).toFixed(2)}%`,
-        attorneyFee: Number(settlementVersion?.calculatedAttorneyFee ?? 0),
-        attorneyFeeFormatted: fmtUsd(settlementVersion?.calculatedAttorneyFee ?? 0),
-        totalExpenses: Number(settlementVersion?.totalLitigationCosts ?? 0),
-        totalExpensesFormatted: fmtUsd(settlementVersion?.totalLitigationCosts ?? 0),
-        totalLiens: Number(settlementVersion?.totalMedicalLiens ?? 0),
-        totalLiensFormatted: fmtUsd(settlementVersion?.totalMedicalLiens ?? 0),
-        totalAdvances: Number(settlementVersion?.totalClientAdvances ?? 0),
-        totalAdvancesFormatted: fmtUsd(settlementVersion?.totalClientAdvances ?? 0),
-        otherDeductions: Number(settlementVersion?.otherDeductions ?? 0),
-        otherDeductionsFormatted: fmtUsd(settlementVersion?.otherDeductions ?? 0),
-        netClientRecovery: Number(settlementVersion?.netClientRecovery ?? 0),
-        netClientRecoveryFormatted: fmtUsd(settlementVersion?.netClientRecovery ?? 0),
+        status: settlementVersion?.versionStatus || settlementParent?.status || null,
+        versionNumber: settlementVersion?.versionNumber ?? null,
+        grossRecovery: settlementVersion ? Number(settlementVersion.grossSettlementAmount ?? 0) : null,
+        grossRecoveryFormatted: settlementVersion ? fmtUsd(settlementVersion.grossSettlementAmount ?? 0) : null,
+        contingencyFeePercentage: feePercent,
+        feePercentageDisplay: feePercent === null ? null : `${feePercent.toFixed(2)}%`,
+        attorneyFee: settlementVersion ? Number(settlementVersion.calculatedAttorneyFee ?? 0) : null,
+        attorneyFeeFormatted: settlementVersion ? fmtUsd(settlementVersion.calculatedAttorneyFee ?? 0) : null,
+        totalExpenses: settlementVersion ? Number(settlementVersion.totalLitigationCosts ?? 0) : null,
+        totalExpensesFormatted: settlementVersion ? fmtUsd(settlementVersion.totalLitigationCosts ?? 0) : null,
+        totalLiens: settlementVersion ? Number(settlementVersion.totalMedicalLiens ?? 0) : null,
+        totalLiensFormatted: settlementVersion ? fmtUsd(settlementVersion.totalMedicalLiens ?? 0) : null,
+        totalAdvances: settlementVersion ? Number(settlementVersion.totalClientAdvances ?? 0) : null,
+        totalAdvancesFormatted: settlementVersion ? fmtUsd(settlementVersion.totalClientAdvances ?? 0) : null,
+        otherDeductions: settlementVersion ? Number(settlementVersion.otherDeductions ?? 0) : null,
+        otherDeductionsFormatted: settlementVersion ? fmtUsd(settlementVersion.otherDeductions ?? 0) : null,
+        netClientRecovery: settlementVersion ? Number(settlementVersion.netClientRecovery ?? 0) : null,
+        netClientRecoveryFormatted: settlementVersion ? fmtUsd(settlementVersion.netClientRecovery ?? 0) : null,
         notes: settlementVersion?.notes || 'None',
       },
       TrustLedger: {
-        ledgerCode: trustLedgerRecord.ledgerCode || 'PENDING-TRUST-LEDGER',
+        ledgerCode: trustLedgerRecord.ledgerCode || null,
         accountName: 'IOLTA Client Trust Account (Account 1020)',
-        balance: trustBalanceNum,
-        balanceFormatted: fmtUsd(trustBalanceNum),
+        balance: hasTrustLedger ? trustBalanceNum : null,
+        balanceFormatted: hasTrustLedger ? fmtUsd(trustBalanceNum) : null,
         depositAmount: depositAmountNum,
-        depositAmountFormatted: fmtUsd(depositAmountNum),
+        depositAmountFormatted: depositAmountNum === null ? null : fmtUsd(depositAmountNum),
         payorName: trustPayorName,
-        sourceReference: latestDepositTx?.sourceReference || 'Settlement Wire / Check Deposit',
+        sourceReference: latestDepositTx?.sourceReference || null,
         availabilityStatus: trustAvailabilityStatus,
         lastAuditDate: trustLedgerRecord.lastAuditDate
           ? this.formatDate(trustLedgerRecord.lastAuditDate, 'DATE_LONG')
-          : this.formatDate(now, 'DATE_LONG'),
+          : null,
+      },
+      Records: buildRecords(matter, { provider: providerRecord, settlementVersion }),
+      PiIntake: buildPiIntake(matter),
+      Content: {
+        approvedWording: customOverrides?.approvedWording || null,
       },
       CustomField: {
         ...(customOverrides || {}),
@@ -949,8 +981,10 @@ export class DraftDataResolver {
     const withPascalAliases = (obj: Record<string, any>) => {
       const out: Record<string, any> = { ...obj };
       for (const [k, v] of Object.entries(obj)) {
+        const shown = v instanceof Date ? longDate(v) : v;
+        out[k] = shown;
         if (k.length > 0) {
-          out[k.charAt(0).toUpperCase() + k.slice(1)] = v;
+          out[k.charAt(0).toUpperCase() + k.slice(1)] = shown;
         }
       }
       return out;
@@ -1016,30 +1050,47 @@ export class DraftDataResolver {
       ExpensesTotalFormatted: rawEntityLookup.Settlement.totalExpensesFormatted,
       LiensTotalFormatted: rawEntityLookup.Settlement.totalLiensFormatted,
     };
+    resolvedData['Records'] = withPascalAliases(rawEntityLookup.Records);
+    resolvedData['PiIntake'] = withPascalAliases(rawEntityLookup.PiIntake);
     resolvedData['settlementExpenses'] = settlementExpenses;
     resolvedData['settlementLiens'] = settlementLiens;
-    resolvedData['hasSettlementExpenses'] = settlementExpenses.length > 0;
-    resolvedData['hasSettlementLiens'] = settlementLiens.length > 0;
+    // An executed statement lists its items only while they still add up to what was paid.
+    const addsUp = (items: any[], key: string, total: any) =>
+      !isExecuted || Math.abs(items.reduce((sum, i) => sum + Number(i[key]), 0) - Number(total ?? 0)) < 0.01;
+    resolvedData['hasSettlementExpenses'] =
+      settlementExpenses.length > 0 && addsUp(settlementExpenses, 'amount', settlementVersion?.totalLitigationCosts);
+    resolvedData['hasSettlementLiens'] =
+      settlementLiens.length > 0 && addsUp(settlementLiens, 'payoffAmount', settlementVersion?.totalMedicalLiens);
     resolvedData['trustTransactions'] = trustTxsFormatted;
     resolvedData['hasTrustTransactions'] = trustTxsFormatted.length > 0;
     resolvedData['today'] = rawEntityLookup.CurrentDate.long;
     resolvedData['currentYear'] = rawEntityLookup.CurrentDate.year;
 
+    // Dates inside repeating rows are printed, so they are turned into text too.
+    const rows = (items: any[] | undefined) =>
+      (items || []).map((row: any) =>
+        Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v instanceof Date ? longDate(v) : v]))
+      );
+
     // Repeating sections arrays for {{#providers}}...{{/providers}}, {{#creditors}}, etc.
-    resolvedData['providers'] = matter.medicalProviders || [];
-    resolvedData['policies'] = matter.insurancePolicies || [];
-    resolvedData['liens'] = matter.liens || [];
-    resolvedData['creditors'] = bkCase.creditors || [];
-    resolvedData['beneficiaries'] = probCase.beneficiaries || [];
-    resolvedData['charges'] = crimCase.charges || [];
-    resolvedData['hearings'] = litCase.hearings || [];
-    resolvedData['discoveryRequests'] = litCase.discoveryRequests || [];
-    resolvedData['parties'] = immCase.parties || [];
+    resolvedData['providers'] = rows(matter.medicalProviders);
+    resolvedData['policies'] = rows(matter.insurancePolicies);
+    resolvedData['liens'] = rows(matter.liens);
+    resolvedData['creditors'] = rows(bkCase.creditors);
+    resolvedData['beneficiaries'] = rows(probCase.beneficiaries);
+    resolvedData['charges'] = rows(crimCase.charges);
+    resolvedData['hearings'] = rows(litCase.hearings);
+    resolvedData['discoveryRequests'] = rows(litCase.discoveryRequests);
+    resolvedData['parties'] = rows(immCase.parties);
 
     // Conditionals flags
     resolvedData['isContingency'] = matter.billingType === 'Contingency';
     resolvedData['isHourly'] = matter.billingType === 'Hourly';
     resolvedData['isFlatFee'] = matter.billingType === 'Flat Fee';
+    resolvedData['isFeeUndecided'] = !['Contingency', 'Hourly', 'Flat Fee'].includes(matter.billingType);
+    resolvedData['wordingMissing'] = !rawEntityLookup.Content.approvedWording;
+    resolvedData['hasPoliceReport'] = Boolean(rawEntityLookup.Records.policeReport);
+    resolvedData['hasSpecials'] = Object.entries(rawEntityLookup.Specials).some(([k, v]) => k !== 'totalGeneralDamages' && Number(v) > 0);
     resolvedData['hasCourt'] = Boolean(matter.courtName || litCase.courtName);
     resolvedData['hasJudge'] = Boolean(matter.judge || litCase.presidingJudge);
     resolvedData['hasDocketNumber'] = Boolean(matter.caseDocketNumber || litCase.caseDocketNumber);
@@ -1130,8 +1181,11 @@ export class DraftDataResolver {
         );
       };
 
+      // The attorney on the matter record is the attorney. A screen's "Assigned Counsel" stand-in is not a name.
+      const isAttorneyName = sEntity.includes('attorney') && mapping.sourceField.toLowerCase() === 'name';
+
       if (customOverrides && customOverrides[cleanTag] !== undefined && !isProtectedTag(cleanTag)) {
-        val = customOverrides[cleanTag];
+        val = isAttorneyName && val ? val : customOverrides[cleanTag];
       } else if (
         customOverrides &&
         customOverrides[mapping.sourceField] !== undefined &&
@@ -1145,15 +1199,20 @@ export class DraftDataResolver {
         val = mapping.defaultValue;
       }
 
+      if (isAttorneyName && /^(assigned|responsible) counsel$/i.test(String(val || '').trim())) val = null;
+
       if (val === null || val === undefined || val === '') {
+        const isWording = sEntity === 'content';
         const details = this.getSourceRecordDetails(mapping.sourceEntity, mapping.sourceField);
         const flag: MissingFieldFlag = {
           placeholderTag: mapping.placeholderTag,
           sourceEntity: mapping.sourceEntity,
           sourceField: mapping.sourceField,
-          reason: 'MISSING_DATA',
+          reason: isWording ? 'APPROVED_WORDING_REQUIRED' : 'MISSING_DATA',
           isRequired: Boolean(mapping.isRequired),
-          description: mapping.isRequired
+          description: isWording
+            ? 'This document needs wording approved by the firm. Upload a template version that contains it, or supply it as approvedWording (attorneys only).'
+            : mapping.isRequired
             ? `Required field '${mapping.sourceEntity}.${mapping.sourceField}' is missing or empty in matter records.`
             : `Optional field '${mapping.sourceEntity}.${mapping.sourceField}' is not populated.`,
           sourceRecordType: details.recordType,
@@ -1170,7 +1229,16 @@ export class DraftDataResolver {
         }
       }
 
-      const formatted = this.formatValue(val, mapping.formattingRule);
+      const isEmpty = val === null || val === undefined || val === '';
+      // A required gap is printed, so nobody can mistake an incomplete draft for a finished document.
+      const formatted =
+        isEmpty && mapping.isRequired
+          ? sEntity === 'content'
+            ? '' // the template itself says which wording is needed
+            : `[MISSING: ${this.fieldLabel(mapping.sourceEntity, mapping.sourceField)}]`
+          : isEmpty
+            ? ''
+            : this.formatValue(val, mapping.formattingRule);
 
       resolvedData[cleanTag] = formatted ?? '';
       resolvedData[mapping.placeholderTag] = formatted ?? '';
@@ -1239,6 +1307,15 @@ export class DraftDataResolver {
           resolvedData[k] = v;
         }
       }
+    }
+
+    // Which part of a questionnaire is shown follows the matter's practice area unless the caller chose one.
+    for (const [flag, on] of Object.entries(practiceFlags(matter))) {
+      if (resolvedData[flag] === undefined) resolvedData[flag] = on;
+    }
+    if (resolvedData['isOtherPracticeArea'] === undefined) {
+      resolvedData['isOtherPracticeArea'] =
+        !resolvedData['is_personal_injury'] && !resolvedData['is_family_law'] && !resolvedData['is_estate_probate'];
     }
 
     // Reconcile PI settlement version totals against itemized approved liens & eligible expenses
@@ -1364,7 +1441,7 @@ export class DraftDataResolver {
         (sum: number, l: any) => sum + Number(l.payoffAmount || 0),
         0
       );
-      if (Math.abs(itemizedLiensSum - versionLiensTotal) >= 0.01) {
+      if (!isExecuted && Math.abs(itemizedLiensSum - versionLiensTotal) >= 0.01) {
         missingFields.push({
           placeholderTag: '{{Settlement.TotalLiensFormatted}}',
           sourceEntity: 'Settlement',
@@ -1388,7 +1465,7 @@ export class DraftDataResolver {
           (sum: number, e: any) => sum + Number(e.amount || 0),
           0
         );
-        if (Math.abs(itemizedExpensesSum - costsAmt) >= 0.01) {
+        if (!isExecuted && Math.abs(itemizedExpensesSum - costsAmt) >= 0.01) {
           missingFields.push({
             placeholderTag: '{{Settlement.TotalExpensesFormatted}}',
             sourceEntity: 'Settlement',

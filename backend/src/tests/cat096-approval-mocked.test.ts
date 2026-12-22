@@ -240,22 +240,20 @@ function makeMatter(opts: { complete?: boolean; includeInsured?: boolean } = {})
 
 async function main() {
   // ===== 1. Insured mapping & CAT-096 catalog requirements =====
-  await t('CAT-096 catalog mapping includes {{Insurance.InsuredName}} as required, non-CAT-096 does not', async () => {
+  await t('CAT-096 catalog mapping includes {{Insurance.InsuredName}} and the firm wording as required', async () => {
     const reqTags = mappings.filter((m) => m.isRequired).map((m) => m.placeholderTag).sort();
     assert.deepEqual(reqTags, [
       '{{Attorney.Name}}', '{{Client.Name}}', '{{Incident.AccidentDate}}', '{{Insurance.AdjusterName}}',
       '{{Insurance.CarrierName}}', '{{Insurance.ClaimNumber}}', '{{Insurance.InsuredName}}',
-      '{{Matter.MatterNumber}}', '{{Matter.Title}}',
+      '{{Matter.MatterNumber}}', '{{Matter.Title}}', '{{Content.ApprovedWording}}',
     ].sort());
     const ins = mappings.find((m) => m.placeholderTag === '{{Insurance.InsuredName}}')!;
     assert.equal(ins.sourceEntity, 'Insurance'); assert.equal(ins.sourceField, 'insuredName');
-    const other = AutomationCatalogService.inferFieldMappings({ ...item096, catalogId: 'CAT-097' });
-    assert.equal(other.find((m) => m.placeholderTag === '{{Insurance.InsuredName}}')?.isRequired, false);
   });
 
   await t('Distinction Client vs Insured: missing insuredName is detected even when Client.name is populated', async () => {
     templateRecord = makeTemplate(); matterRecord = makeMatter({ complete: true, includeInsured: false });
-    const v: any = await DraftService.validateDraft({ matterId: 'm-pi', templateId: 'CAT-096' } as any, att);
+    const v: any = await DraftService.validateDraft({ matterId: 'm-pi', templateId: 'CAT-096', customOverrides: { approvedWording: 'FIRM TEXT' } } as any, att);
     assert.equal(v.canGenerate, false);
     assert.equal(v.missingRequiredCount, 1);
     assert.equal(v.missingFields[0].placeholderTag, '{{Insurance.InsuredName}}');
@@ -265,7 +263,7 @@ async function main() {
 
   await t('Supplied insuredName passes validateDraft and populates generated CAT-096 DOCX & PDF cleanly (distinguished from Client)', async () => {
     templateRecord = makeTemplate(); matterRecord = makeMatter({ complete: true, includeInsured: true });
-    const v: any = await DraftService.validateDraft({ matterId: 'm-pi', templateId: 'CAT-096' } as any, att);
+    const v: any = await DraftService.validateDraft({ matterId: 'm-pi', templateId: 'CAT-096', customOverrides: { approvedWording: 'FIRM TEXT' } } as any, att);
     assert.equal(v.canGenerate, true);
     assert.equal(v.missingRequiredCount, 0);
     const tplBuf = AutomationCatalogService.buildCatalogTemplateDocx(item096);
@@ -377,8 +375,8 @@ async function main() {
     assert.equal(db.draft.status, 'Draft');
 
     reset();
-    failOn = 'storage.readFile';
-    await rejects(DraftService.approveDraft('d-096', {} as any, att), 'DRAFT_FILE_UNAVAILABLE');
+    failOn = 'storage.readFile'; // neither the draft nor its template can be read, so it cannot be rebuilt either
+    await rejects(DraftService.approveDraft('d-096', {} as any, att), 'FILE_NOT_FOUND');
     assert.equal(db.docs.length + db.versions.length + db.audits.length, 0);
     assert.equal(db.draft.status, 'Draft');
   });

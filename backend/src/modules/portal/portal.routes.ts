@@ -4,6 +4,7 @@ import rateLimit from 'express-rate-limit';
 import multer from 'multer';
 import { prisma } from '../../config/database.js';
 import { ClientPortalController } from './portal.controller.js';
+import { PortalCredentialService } from './portal-credential.service.js';
 import { TokenService } from '../auth/token.service.js';
 import { AuthenticatedRequest } from '../auth/auth.types.js';
 import { AppError } from '../../errors/AppError.js';
@@ -111,6 +112,15 @@ export async function requireClientPortalAuth(
 
     if (!liveClient.portalAccessEnabled) {
       throw AppError.forbidden('Client portal access has been disabled for your account.', 'PORTAL_ACCESS_DISABLED');
+    }
+
+    // Setting a new password ends every session opened with the old one.
+    // Sessions from before this check carry no version (1), so their start time is compared instead.
+    const version = PortalCredentialService.credentialVersion(liveClient.id);
+    const startedAt = Number((payload as any).iat || 0) * 1000;
+    const isCurrent = (payload.tokenVersion ?? 1) > 1 ? payload.tokenVersion === version : startedAt + 1000 > version;
+    if (!isCurrent) {
+      throw AppError.unauthorized('Your portal password was changed. Please sign in again.', 'PORTAL_SESSION_ENDED');
     }
 
     req.user = {

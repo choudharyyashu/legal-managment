@@ -10,127 +10,39 @@ import { AuthenticatedUser } from '../auth/auth.types.js';
 import { DocumentEventBus } from '../documents/events/event-bus.js';
 import { DOCUMENT_EVENT } from '../documents/events/event.types.js';
 
+import { CaseStore, date, DEFAULTED, longText, money, REQUIRED, text } from '../practice-areas/practice-records.js';
+
+export const evictionCases = new CaseStore({
+  model: 'evictionsCase',
+  resource: 'EVICTIONS_CASE',
+  label: 'eviction case',
+  fields: {
+    propertyAddress: text(255, REQUIRED),
+    tenantName: text(200, REQUIRED),
+    landlordName: text(200, REQUIRED),
+    monthlyRent: money({ required: true, max: 1e8 }),
+    outstandingBalance: money({ hasDefault: true, max: 1e8 }),
+    unitNumber: text(50),
+    leaseStartDate: date(),
+    noticeType: text(100),
+    noticeServedDate: date(),
+    summonsIssuedDate: date(),
+    occupancyHearingDate: date(),
+    writOfRestitutionDate: date(),
+    status: text(50, DEFAULTED),
+    notes: longText(),
+  },
+  auditDetails: (c) => ({ property: c.propertyAddress, status: c.status }),
+});
+
 export class EvictionsService {
-  static async getEvictionsCase(matterId: string) {
-    if (!matterId) throw AppError.badRequest('Matter ID is required');
-
-    let evCase = await prisma.evictionsCase.findUnique({
-      where: { matterId },
-      include: {
-        matter: {
-          select: {
-            id: true,
-            title: true,
-            matterNumber: true,
-            status: true,
-            client: { select: { id: true, name: true, clientNumber: true } },
-          },
-        },
-      },
-    });
-
-    if (!evCase) {
-      const matter = await prisma.matter.findUnique({ where: { id: matterId } });
-      if (!matter) throw AppError.notFound('Matter not found');
-
-      try {
-        evCase = await prisma.evictionsCase.create({
-          data: {
-            matterId,
-            propertyAddress: '123 Main Street',
-            tenantName: 'Tenant Respondent',
-            landlordName: matter.title || 'Landlord Petitioner',
-            monthlyRent: 1500.0,
-            outstandingBalance: 1500.0,
-            status: 'Notice Phase',
-          },
-          include: {
-            matter: {
-              select: {
-                id: true,
-                title: true,
-                matterNumber: true,
-                status: true,
-                client: { select: { id: true, name: true, clientNumber: true } },
-              },
-            },
-          },
-        });
-      } catch (err: any) {
-        // Two concurrent GETs for the same matter can both miss the row and both try to create it.
-        // The loser hits the unique matterId constraint (P2002): read the row the winner created.
-        if (err?.code !== 'P2002') throw err;
-        evCase = await prisma.evictionsCase.findUnique({
-          where: { matterId },
-          include: {
-            matter: {
-              select: {
-                id: true,
-                title: true,
-                matterNumber: true,
-                status: true,
-                client: { select: { id: true, name: true, clientNumber: true } },
-              },
-            },
-          },
-        });
-        if (!evCase) throw err;
-      }
-    }
-
-    return evCase;
+  /** Saved details, or null when none have been saved. */
+  static getEvictionsCase(matterId: string) {
+    return evictionCases.get(matterId);
   }
 
-  static async saveEvictionsCase(matterId: string, data: any, currentUser: AuthenticatedUser) {
-    if (!matterId) throw AppError.badRequest('Matter ID is required');
-
-    const updated = await prisma.evictionsCase.upsert({
-      where: { matterId },
-      update: {
-        propertyAddress: data.propertyAddress,
-        unitNumber: data.unitNumber,
-        tenantName: data.tenantName,
-        landlordName: data.landlordName,
-        leaseStartDate: data.leaseStartDate ? new Date(data.leaseStartDate) : undefined,
-        monthlyRent: data.monthlyRent !== undefined ? Number(data.monthlyRent) : undefined,
-        outstandingBalance: data.outstandingBalance !== undefined ? Number(data.outstandingBalance) : undefined,
-        noticeType: data.noticeType,
-        noticeServedDate: data.noticeServedDate ? new Date(data.noticeServedDate) : undefined,
-        summonsIssuedDate: data.summonsIssuedDate ? new Date(data.summonsIssuedDate) : undefined,
-        occupancyHearingDate: data.occupancyHearingDate ? new Date(data.occupancyHearingDate) : undefined,
-        writOfRestitutionDate: data.writOfRestitutionDate ? new Date(data.writOfRestitutionDate) : undefined,
-        status: data.status,
-        notes: data.notes,
-      },
-      create: {
-        matterId,
-        propertyAddress: data.propertyAddress || 'Property Address',
-        unitNumber: data.unitNumber,
-        tenantName: data.tenantName || 'Tenant',
-        landlordName: data.landlordName || 'Landlord',
-        leaseStartDate: data.leaseStartDate ? new Date(data.leaseStartDate) : undefined,
-        monthlyRent: Number(data.monthlyRent) || 0,
-        outstandingBalance: Number(data.outstandingBalance) || 0,
-        noticeType: data.noticeType || '3-Day Notice to Pay or Quit',
-        noticeServedDate: data.noticeServedDate ? new Date(data.noticeServedDate) : undefined,
-        summonsIssuedDate: data.summonsIssuedDate ? new Date(data.summonsIssuedDate) : undefined,
-        occupancyHearingDate: data.occupancyHearingDate ? new Date(data.occupancyHearingDate) : undefined,
-        writOfRestitutionDate: data.writOfRestitutionDate ? new Date(data.writOfRestitutionDate) : undefined,
-        status: data.status || 'Notice Phase',
-        notes: data.notes,
-      },
-    });
-
-    await createAuditLog({
-      userId: currentUser.id,
-      userRole: currentUser.role,
-      action: 'EVICTIONS_CASE_UPDATED',
-      resourceType: 'EVICTIONS_CASE',
-      resourceId: updated.id,
-      details: { matterId, property: updated.propertyAddress, status: updated.status },
-    });
-
-    return updated;
+  static saveEvictionsCase(matterId: string, data: any, currentUser: AuthenticatedUser) {
+    return evictionCases.save(matterId, data, currentUser);
   }
 
   static async reviewClosure(
@@ -139,16 +51,31 @@ export class EvictionsService {
       judgmentAmount?: number;
       totalCollected?: number;
       outstandingBalance?: number;
+      possessionOutcome?: string;
       closureReviewNotes?: string;
     },
     currentUser: AuthenticatedUser,
     context?: { ipAddress?: string; userAgent?: string }
   ) {
-    const evCase = await this.getEvictionsCase(matterId);
+    const evCase = await evictionCases.forEntry(matterId);
 
-    const judgmentAmount = Number(data.judgmentAmount !== undefined ? data.judgmentAmount : (Number(evCase.monthlyRent) * 2 || 3200));
-    const totalCollected = Number(data.totalCollected ?? 0);
-    const outstandingBalance = Number(data.outstandingBalance !== undefined ? data.outstandingBalance : (judgmentAmount - totalCollected));
+    // These figures go into a letter about a court judgment, so they are entered, never estimated from the rent.
+    const money = (value: unknown, label: string) => {
+      const n = value === null || value === undefined || value === '' ? NaN : Number(value);
+      if (!Number.isFinite(n) || n < 0) {
+        throw AppError.badRequest(`${label} is required and must be zero or more.`, 'CLOSURE_AMOUNT_REQUIRED');
+      }
+      return Math.round(n * 100) / 100;
+    };
+    const judgmentAmount = money(data.judgmentAmount, 'Judgment amount');
+    const totalCollected = money(data.totalCollected, 'Total collected');
+    const outstandingBalance = Math.round((judgmentAmount - totalCollected) * 100) / 100;
+    if (outstandingBalance < 0) {
+      throw AppError.badRequest('Total collected is more than the judgment amount.', 'CLOSURE_AMOUNTS_MISMATCH');
+    }
+    if (data.outstandingBalance !== undefined && Math.abs(money(data.outstandingBalance, 'Outstanding balance') - outstandingBalance) >= 0.01) {
+      throw AppError.badRequest('Outstanding balance must equal the judgment less the payments collected.', 'CLOSURE_AMOUNTS_MISMATCH');
+    }
 
     DocumentEventBus.emitAsync(
       DOCUMENT_EVENT.EVICTION_CLOSURE_REVIEWED,
@@ -161,6 +88,7 @@ export class EvictionsService {
         judgmentAmount,
         totalCollected,
         outstandingBalance,
+        possessionOutcome: data.possessionOutcome,
         closureReviewNotes: data.closureReviewNotes,
       },
       {

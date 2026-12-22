@@ -3,10 +3,11 @@
  * Personal Injury Routes
  */
 
-import { Router } from 'express';
+import { NextFunction, Request, Response, Router } from 'express';
 import { requireAuth, requirePermission, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import { PersonalInjuryController } from './pi.controller.js';
+import { PITreatmentService } from './pi-treatment.service.js';
 import { signAuthorizationSchema } from './pi.validation.js';
 
 export const piRouter = Router();
@@ -92,3 +93,34 @@ piRouter.post(
   requirePermission('tasks:edit'),
   PersonalInjuryController.processOverdueTasks
 );
+
+// Corrections, and the treatment billing register
+const reply = (status: number, work: (req: Request) => Promise<any>) => async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.status(status).json({ success: true, data: await work(req) });
+  } catch (err) {
+    next(err);
+  }
+};
+const edit = requirePermission('matters:edit');
+const userOf = (req: Request) => (req as any).user;
+
+piRouter.patch('/matters/:matterId/providers/:providerId', edit, reply(200, (req) =>
+  PITreatmentService.updateProvider(req.params.matterId, req.params.providerId, req.body, userOf(req))));
+piRouter.patch('/matters/:matterId/insurance/:policyId', edit, reply(200, (req) =>
+  PITreatmentService.updatePolicy(req.params.matterId, req.params.policyId, req.body, userOf(req))));
+piRouter.patch('/matters/:matterId/demands/:demandId', edit, reply(200, (req) =>
+  PITreatmentService.updateDemand(req.params.matterId, req.params.demandId, req.body, userOf(req))));
+piRouter.patch('/matters/:matterId/damages/:damageId', edit, reply(200, (req) =>
+  PITreatmentService.updateDamage(req.params.matterId, req.params.damageId, req.body, userOf(req))));
+
+piRouter.get('/matters/:matterId/treatment-bills', requireAnyPermission(['matters:view', 'billing:overview_view']), reply(200, (req) =>
+  PITreatmentService.listBills(req.params.matterId, userOf(req))));
+piRouter.post('/matters/:matterId/treatment-bills', edit, reply(201, (req) =>
+  PITreatmentService.createBill(req.params.matterId, req.body, userOf(req))));
+piRouter.patch('/matters/:matterId/treatment-bills/:billId', edit, reply(200, (req) =>
+  PITreatmentService.updateBill(req.params.matterId, req.params.billId, req.body, userOf(req))));
+piRouter.post('/matters/:matterId/treatment-bills/:billId/payments', edit, reply(201, (req) =>
+  PITreatmentService.addPayment(req.params.matterId, req.params.billId, req.body, userOf(req))));
+piRouter.post('/matters/:matterId/treatment-bills/:billId/payments/:paymentId/reverse', edit, reply(201, (req) =>
+  PITreatmentService.reversePayment(req.params.matterId, req.params.billId, req.params.paymentId, req.body, userOf(req))));

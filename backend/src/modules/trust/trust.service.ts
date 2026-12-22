@@ -480,6 +480,14 @@ export class TrustService {
       },
       buildDomainEventContext(context)
     );
+    // CAT-144: settlement money has arrived on a matter that has a settlement.
+    if (await prisma.pISettlementDisbursement?.count({ where: { matterId: updatedLedger.matterId } }).catch(() => 0)) {
+      DocumentEventBus.emitAsync(
+        'catalog.settlement_receipt_recorded',
+        { matterId: updatedLedger.matterId },
+        buildDomainEventContext(context)
+      );
+    }
 
     const formattedTx: TrustTransactionResponse = {
       id: transaction.id,
@@ -560,6 +568,14 @@ export class TrustService {
       },
       buildDomainEventContext(context)
     );
+    // CAT-144: settlement money has arrived on a matter that has a settlement.
+    if (await prisma.pISettlementDisbursement?.count({ where: { matterId: updatedLedger.matterId } }).catch(() => 0)) {
+      DocumentEventBus.emitAsync(
+        'catalog.settlement_receipt_recorded',
+        { matterId: updatedLedger.matterId },
+        buildDomainEventContext(context)
+      );
+    }
 
     const formattedTx: TrustTransactionResponse = {
       id: transaction.id,

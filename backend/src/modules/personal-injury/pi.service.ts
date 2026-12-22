@@ -8,6 +8,7 @@ import { screenedMatterConditions } from '../../middleware/matterAccess.js';
 import { Prisma } from '@prisma/client';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { PITreatmentService } from './pi-treatment.service.js';
 import { MatterService } from '../matters/matter.service.js';
 import { TrustService } from '../trust/trust.service.js';
 import { SettlementSafetyValidator } from './settlement-safety.js';
@@ -1302,16 +1303,7 @@ export class PersonalInjuryService {
   static async createDamage(matterId: string, input: any, currentUser: AuthenticatedUser) {
     const matter = await MatterService.getMatterByIdOrNumber(matterId, currentUser);
     const record = await prisma.pIDamagesRecord.create({
-      data: {
-        matterId: matter.id,
-        injuryCategory: input.injuryCategory || input.category || 'ORTHOPEDIC',
-        anatomicalLocation: input.anatomicalLocation || input.bodyPart || 'General',
-        severityGrade: input.severityGrade || input.severity || 'MODERATE',
-        icdCode: input.icdCode || null,
-        futureTreatmentProjected: Boolean(input.futureTreatmentProjected),
-        futureMedicalEstimatedCost: new Prisma.Decimal(input.futureMedicalEstimatedCost || 0),
-        treatmentSummary: input.treatmentSummary || input.description || null,
-      },
+      data: { ...PITreatmentService.readNewDamage(input), matterId: matter.id } as any,
     });
 
     await createAuditLog({
@@ -1609,6 +1601,13 @@ export class PersonalInjuryService {
       resourceId: targetSettlement?.id || '',
       details: { matterId: matter.id, gross: figures.gross.toFixed(2), net: figures.net.toFixed(2) },
     });
+
+    // CAT-143: the disbursement statement for this version.
+    DocumentEventBus.emitAsync(
+      'catalog.settlement_model_ready_for_review',
+      { matterId: matter.id },
+      { user: currentUser }
+    );
 
     return targetSettlement;
   }
@@ -2123,6 +2122,22 @@ export class PersonalInjuryService {
         ipAddress: context?.ipAddress,
         userAgent: context?.userAgent,
       });
+
+      // CAT-146: one payment letter for each lienholder that was paid.
+      for (const line of (result.execution as any).lines || []) {
+        if (line.disbursementRole !== 'LIEN_PAYOFF') continue;
+        DocumentEventBus.emitAsync(
+          DOCUMENT_EVENT.PI_LIEN_PAID,
+          {
+            matterId: matter.id,
+            lienId: line.lienId,
+            payeeName: line.payeeName,
+            amount: Number(line.amount),
+            trustTransactionId: line.trustTransactionId,
+          },
+          { user: currentUser, ipAddress: context?.ipAddress, userAgent: context?.userAgent }
+        );
+      }
     }
 
     return {

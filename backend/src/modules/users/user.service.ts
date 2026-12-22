@@ -181,24 +181,36 @@ export class UserService {
     }
 
     const passwordHash = await PasswordService.hash(input.password);
-    const userCode = await this.generateUserCode();
     const initials = input.initials || this.deriveInitials(input.name);
 
-    const newUser = await prisma.user.create({
-      data: {
-        userCode,
-        name: input.name.trim(),
-        email: normalizedEmail,
-        passwordHash,
-        phone: input.phone?.trim() || null,
-        role: input.role,
-        title: input.title?.trim() || null,
-        initials,
-        department: input.department?.trim() || null,
-        billingRate: input.billingRate,
-        status: input.status,
-      },
-    });
+    let newUser: any = null;
+    for (let attempt = 1; !newUser; attempt++) {
+      const userCode = await this.generateUserCode();
+      try {
+        newUser = await prisma.user.create({
+          data: {
+            userCode,
+            name: input.name.trim(),
+            email: normalizedEmail,
+            passwordHash,
+            phone: input.phone?.trim() || null,
+            role: input.role,
+            title: input.title?.trim() || null,
+            initials,
+            department: input.department?.trim() || null,
+            billingRate: input.billingRate,
+            status: input.status,
+          },
+        });
+      } catch (err: any) {
+        if (err?.code !== 'P2002') throw err;
+        if (await prisma.user.findUnique({ where: { email: normalizedEmail } })) {
+          throw AppError.conflict(`A user account with email '${normalizedEmail}' already exists.`, 'EMAIL_EXISTS');
+        }
+        // Another account took this user code at the same moment: take the next one.
+        if (attempt >= 5) throw err;
+      }
+    }
 
     const perms = roleRecord.permissions.map((p) => p.permissionKey);
 
@@ -285,6 +297,16 @@ export class UserService {
             'LAST_ADMIN_DEACTIVATION_BLOCKED'
           );
         }
+      }
+    }
+
+    if (input.role && input.role !== 'super_admin' && user.role === 'super_admin' && user.status === 'Active') {
+      const activeAdminCount = await prisma.user.count({ where: { role: 'super_admin', status: 'Active' } });
+      if (activeAdminCount <= 1) {
+        throw AppError.badRequest(
+          'Cannot change the role of the last active Super Admin. At least one active administrator must remain.',
+          'LAST_ADMIN_DEMOTION_BLOCKED'
+        );
       }
     }
 

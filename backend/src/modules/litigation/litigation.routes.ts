@@ -7,6 +7,8 @@ import { Router } from 'express';
 import { LitigationController } from './litigation.controller.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { guardMatterParam } from '../../middleware/matterAccess.js';
+import { hearings, discovery, pleadings, trialNotebook } from './litigation.service.js';
+import { mountEntryRoutes } from '../practice-areas/practice-records.js';
 
 export const litigationRouter = Router();
 
@@ -33,3 +35,9 @@ litigationRouter.post('/matter/:matterId/pleadings', requirePermission('matters:
 // Trial Notebook
 litigationRouter.get('/matter/:matterId/trial-notebook', requirePermission('matters:view'), LitigationController.getTrialNotebook);
 litigationRouter.post('/matter/:matterId/trial-notebook', requirePermission('matters:edit'), LitigationController.createTrialNotebookItem);
+
+// Correct or remove a single entry
+mountEntryRoutes(litigationRouter, 'hearings', hearings);
+mountEntryRoutes(litigationRouter, 'discovery', discovery);
+mountEntryRoutes(litigationRouter, 'pleadings', pleadings);
+mountEntryRoutes(litigationRouter, 'trial-notebook', trialNotebook);

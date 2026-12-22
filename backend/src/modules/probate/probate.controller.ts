@@ -31,7 +31,8 @@ export class ProbateController {
     try {
       const { matterId } = req.params;
       const data = await ProbateService.getBeneficiaries(matterId);
-      res.json({ success: true, data });
+      const warnings = await ProbateService.shareWarnings(matterId);
+      res.json({ success: true, data, warnings });
     } catch (error) {
       next(error);
     }
@@ -41,7 +42,8 @@ export class ProbateController {
     try {
       const { matterId } = req.params;
       const data = await ProbateService.createBeneficiary(matterId, req.body, (req as any).user);
-      res.status(201).json({ success: true, data });
+      const warnings = await ProbateService.shareWarnings(matterId);
+      res.status(201).json({ success: true, data, warnings });
     } catch (error) {
       next(error);
     }

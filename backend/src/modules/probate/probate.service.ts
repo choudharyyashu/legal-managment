@@ -3,206 +3,103 @@
  * Probate Practice Module Service
  */
 
-import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
-import { createAuditLog } from '../../utils/auditLogger.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
+import { bool, CaseStore, date, DEFAULTED, EntryStore, longText, money, percent, REQUIRED, text } from '../practice-areas/practice-records.js';
+
+export const probateCases = new CaseStore({
+  model: 'probateCase',
+  resource: 'PROBATE_CASE',
+  label: 'probate case',
+  fields: {
+    decedentName: text(200, REQUIRED),
+    dateOfDeath: date(REQUIRED),
+    hasWill: bool(REQUIRED),
+    countyJurisdiction: text(100),
+    courtCaseNumber: text(100),
+    probateType: text(100, DEFAULTED),
+    personalRepName: text(200),
+    personalRepRole: text(100),
+    inventoryValue: money(),
+    status: text(50, DEFAULTED),
+    noticeDeadline: date(),
+    notes: longText(),
+  },
+  include: { beneficiaries: { orderBy: { name: 'asc' } }, assets: { orderBy: { assetType: 'asc' } } },
+  check: (c) => {
+    // One day of room: the firm's evening is already tomorrow in UTC, and the reverse abroad.
+    if (c.dateOfDeath && c.dateOfDeath.getTime() > Date.now() + 86_400_000) {
+      throw AppError.badRequest('The date of death cannot be in the future.', 'INVALID_FIELDS', {
+        fields: [{ field: 'dateOfDeath', message: 'cannot be in the future' }],
+      });
+    }
+  },
+  auditDetails: (c) => ({ decedentName: c.decedentName, status: c.status }),
+});
+
+export const beneficiaries = new EntryStore(probateCases, {
+  model: 'probateBeneficiary',
+  resource: 'PROBATE_BENEFICIARY',
+  label: 'Beneficiary',
+  parentKey: 'probateCaseId',
+  fields: {
+    name: text(200, REQUIRED),
+    relationship: text(100, REQUIRED),
+    sharePercent: percent(),
+    specificGift: longText(),
+    isNoticeSent: bool(DEFAULTED),
+  },
+  orderBy: { name: 'asc' },
+  auditDetails: (b) => ({ name: b.name, relationship: b.relationship }),
+});
+
+export const estateAssets = new EntryStore(probateCases, {
+  model: 'probateAsset',
+  resource: 'PROBATE_ASSET',
+  label: 'Estate asset',
+  parentKey: 'probateCaseId',
+  fields: {
+    assetType: text(100, REQUIRED),
+    description: longText(REQUIRED),
+    estimatedValue: money(REQUIRED),
+    appraisalValue: money(),
+    isDisposed: bool(DEFAULTED),
+  },
+  orderBy: { assetType: 'asc' },
+  auditDetails: (a) => ({ assetType: a.assetType, estimatedValue: Number(a.estimatedValue) }),
+});
 
 export class ProbateService {
-  static async getProbateCase(matterId: string) {
-    if (!matterId) throw AppError.badRequest('Matter ID is required');
-
-    let probateCase = await prisma.probateCase.findUnique({
-      where: { matterId },
-      include: {
-        matter: {
-          select: {
-            id: true,
-            title: true,
-            matterNumber: true,
-            status: true,
-            client: { select: { id: true, name: true, clientNumber: true } },
-          },
-        },
-        beneficiaries: { orderBy: { name: 'asc' } },
-        assets: { orderBy: { assetType: 'asc' } },
-      },
-    });
-
-    if (!probateCase) {
-      const matter = await prisma.matter.findUnique({ where: { id: matterId } });
-      if (!matter) throw AppError.notFound('Matter not found');
-
-      try {
-        probateCase = await prisma.probateCase.create({
-          data: {
-            matterId,
-            decedentName: matter.title || 'Estate Decedent',
-            dateOfDeath: new Date(),
-            countyJurisdiction: 'Salt Lake County',
-            probateType: 'Informal Probate',
-            status: 'Opened',
-          },
-          include: {
-            matter: {
-              select: {
-                id: true,
-                title: true,
-                matterNumber: true,
-                status: true,
-                client: { select: { id: true, name: true, clientNumber: true } },
-              },
-            },
-            beneficiaries: true,
-            assets: true,
-          },
-        });
-      } catch (err: any) {
-        // Two concurrent GETs for the same matter can both miss the row and both try to create it.
-        // The loser hits the unique matterId constraint (P2002): read the row the winner created.
-        if (err?.code !== 'P2002') throw err;
-        probateCase = await prisma.probateCase.findUnique({
-          where: { matterId },
-          include: {
-            matter: {
-              select: {
-                id: true,
-                title: true,
-                matterNumber: true,
-                status: true,
-                client: { select: { id: true, name: true, clientNumber: true } },
-              },
-            },
-            beneficiaries: { orderBy: { name: 'asc' } },
-            assets: { orderBy: { assetType: 'asc' } },
-          },
-        });
-        if (!probateCase) throw err;
-      }
-    }
-
-    return probateCase;
+  /** Saved details, or null when none have been saved. */
+  static getProbateCase(matterId: string) {
+    return probateCases.get(matterId);
   }
 
   static async saveProbateCase(matterId: string, data: any, currentUser: AuthenticatedUser) {
-    if (!matterId) throw AppError.badRequest('Matter ID is required');
-
-    const updated = await prisma.probateCase.upsert({
-      where: { matterId },
-      update: {
-        decedentName: data.decedentName,
-        dateOfDeath: data.dateOfDeath ? new Date(data.dateOfDeath) : undefined,
-        countyJurisdiction: data.countyJurisdiction,
-        courtCaseNumber: data.courtCaseNumber,
-        probateType: data.probateType,
-        hasWill: data.hasWill !== undefined ? Boolean(data.hasWill) : undefined,
-        personalRepName: data.personalRepName,
-        personalRepRole: data.personalRepRole,
-        inventoryValue: data.inventoryValue !== undefined ? Number(data.inventoryValue) : undefined,
-        status: data.status,
-        noticeDeadline: data.noticeDeadline ? new Date(data.noticeDeadline) : undefined,
-        notes: data.notes,
-      },
-      create: {
-        matterId,
-        decedentName: data.decedentName || 'Estate Decedent',
-        dateOfDeath: data.dateOfDeath ? new Date(data.dateOfDeath) : new Date(),
-        countyJurisdiction: data.countyJurisdiction || 'Salt Lake County',
-        courtCaseNumber: data.courtCaseNumber,
-        probateType: data.probateType || 'Informal Probate',
-        hasWill: data.hasWill !== undefined ? Boolean(data.hasWill) : true,
-        personalRepName: data.personalRepName,
-        personalRepRole: data.personalRepRole || 'Executor',
-        inventoryValue: Number(data.inventoryValue) || 0,
-        status: data.status || 'Opened',
-        noticeDeadline: data.noticeDeadline ? new Date(data.noticeDeadline) : undefined,
-        notes: data.notes,
-      },
-    });
-
-    await createAuditLog({
-      userId: currentUser.id,
-      userRole: currentUser.role,
-      action: 'PROBATE_CASE_UPDATED',
-      resourceType: 'PROBATE_CASE',
-      resourceId: updated.id,
-      details: { matterId, decedentName: updated.decedentName, status: updated.status },
-    });
-
-    return updated;
+    return probateCases.save(matterId, data, currentUser);
   }
 
-  static async getBeneficiaries(matterId: string) {
-    const probateCase = await this.getProbateCase(matterId);
-    return prisma.probateBeneficiary.findMany({
-      where: { probateCaseId: probateCase.id },
-      orderBy: { name: 'asc' },
-    });
+  static getBeneficiaries(matterId: string) {
+    return beneficiaries.list(matterId);
   }
 
-  static async createBeneficiary(matterId: string, data: any, currentUser: AuthenticatedUser) {
-    if (!data || !data.name || !data.relationship) {
-      throw AppError.badRequest('Beneficiary name and relationship are required');
-    }
-    const probateCase = await this.getProbateCase(matterId);
-
-    const item = await prisma.probateBeneficiary.create({
-      data: {
-        probateCaseId: probateCase.id,
-        name: data.name,
-        relationship: data.relationship,
-        sharePercent: data.sharePercent !== undefined ? Number(data.sharePercent) : null,
-        specificGift: data.specificGift || null,
-        isNoticeSent: Boolean(data.isNoticeSent),
-      },
-    });
-
-    await createAuditLog({
-      userId: currentUser.id,
-      userRole: currentUser.role,
-      action: 'PROBATE_BENEFICIARY_CREATED',
-      resourceType: 'PROBATE_BENEFICIARY',
-      resourceId: item.id,
-      details: { name: item.name, relationship: item.relationship },
-    });
-
-    return item;
+  static getAssets(matterId: string) {
+    return estateAssets.list(matterId);
   }
 
-  static async getAssets(matterId: string) {
-    const probateCase = await this.getProbateCase(matterId);
-    return prisma.probateAsset.findMany({
-      where: { probateCaseId: probateCase.id },
-      orderBy: { assetType: 'asc' },
-    });
+  static createAsset(matterId: string, data: any, currentUser: AuthenticatedUser) {
+    return estateAssets.create(matterId, data, currentUser);
   }
 
-  static async createAsset(matterId: string, data: any, currentUser: AuthenticatedUser) {
-    if (!data || !data.assetType || !data.description || data.estimatedValue === undefined) {
-      throw AppError.badRequest('Asset type, description, and estimated value are required');
-    }
-    const probateCase = await this.getProbateCase(matterId);
+  static createBeneficiary(matterId: string, data: any, currentUser: AuthenticatedUser) {
+    return beneficiaries.create(matterId, data, currentUser);
+  }
 
-    const item = await prisma.probateAsset.create({
-      data: {
-        probateCaseId: probateCase.id,
-        assetType: data.assetType,
-        description: data.description,
-        estimatedValue: Number(data.estimatedValue),
-        appraisalValue: data.appraisalValue !== undefined ? Number(data.appraisalValue) : null,
-        isDisposed: Boolean(data.isDisposed),
-      },
-    });
-
-    await createAuditLog({
-      userId: currentUser.id,
-      userRole: currentUser.role,
-      action: 'PROBATE_ASSET_CREATED',
-      resourceType: 'PROBATE_ASSET',
-      resourceId: item.id,
-      details: { assetType: item.assetType, estimatedValue: Number(item.estimatedValue) },
-    });
-
-    return item;
+  /** Shares over 100% are reported, not refused: contingent beneficiaries may be listed beside the primary ones. */
+  static async shareWarnings(matterId: string): Promise<{ code: string; message: string }[]> {
+    const total = (await beneficiaries.list(matterId)).reduce((sum, b) => sum + Math.round(Number(b.sharePercent || 0) * 100), 0) / 100;
+    return total > 100
+      ? [{ code: 'SHARES_EXCEED_100', message: `The recorded shares add up to ${total}%. Please check them.` }]
+      : [];
   }
 }

@@ -370,40 +370,50 @@ export class WorkflowService {
       throw AppError.badRequest('No stage specified and matter has no active currentStageId.');
     }
 
-    // Find latest stage history record for this stage or create one
-    let history = await prisma.matterStageHistory.findFirst({
-      where: { matterId, toStageId: stageId },
-      orderBy: { transitionedAt: 'desc' },
+    const stage = await prisma.workflowStage.findFirst({
+      where: { id: stageId, practiceAreaId: matter.practiceAreaId },
     });
-
-    let gatekeepers: string[] = [];
-    if (history && Array.isArray(history.verifiedGatekeepers)) {
-      gatekeepers = [...(history.verifiedGatekeepers as string[])];
+    if (!stage) {
+      throw AppError.badRequest('This stage does not belong to the matter\'s practice area.', 'INVALID_STAGE');
+    }
+    const items = Array.isArray(stage.requiredFields) ? (stage.requiredFields as string[]) : [];
+    if (input.completed && !items.includes(input.itemText)) {
+      throw AppError.badRequest(`"${input.itemText}" is not on the checklist of stage "${stage.stageName}".`, 'UNKNOWN_CHECKLIST_ITEM');
     }
 
-    if (input.completed) {
-      if (!gatekeepers.includes(input.itemText)) {
-        gatekeepers.push(input.itemText);
+    await prisma.$transaction(async (tx) => {
+      // Two items ticked at the same moment must both be kept.
+      await tx.$queryRaw`SELECT id FROM matters WHERE id = ${matterId} FOR UPDATE`;
+      const rows = await tx.matterStageHistory.findMany({
+        where: { matterId, toStageId: stageId },
+        orderBy: { transitionedAt: 'desc' },
+      });
+      const itemsOf = (row: any): string[] => (Array.isArray(row.verifiedGatekeepers) ? row.verifiedGatekeepers : []);
+
+      if (!input.completed) {
+        // The stage may have been entered more than once, and progress counts every visit.
+        for (const row of rows.filter((r) => itemsOf(r).includes(input.itemText))) {
+          await tx.matterStageHistory.update({
+            where: { id: row.id },
+            data: { verifiedGatekeepers: itemsOf(row).filter((item) => item !== input.itemText) as any },
+          });
+        }
+      } else if (rows.length === 0) {
+        await tx.matterStageHistory.create({
+          data: {
+            matterId,
+            toStageId: stageId,
+            transitionedByUserId: context.userId,
+            verifiedGatekeepers: [input.itemText] as any,
+          },
+        });
+      } else if (!rows.some((r) => itemsOf(r).includes(input.itemText))) {
+        await tx.matterStageHistory.update({
+          where: { id: rows[0].id },
+          data: { verifiedGatekeepers: [...itemsOf(rows[0]), input.itemText] as any },
+        });
       }
-    } else {
-      gatekeepers = gatekeepers.filter((item) => item !== input.itemText);
-    }
-
-    if (history) {
-      await prisma.matterStageHistory.update({
-        where: { id: history.id },
-        data: { verifiedGatekeepers: gatekeepers as any },
-      });
-    } else {
-      await prisma.matterStageHistory.create({
-        data: {
-          matterId,
-          toStageId: stageId,
-          transitionedByUserId: context.userId,
-          verifiedGatekeepers: gatekeepers as any,
-        },
-      });
-    }
+    });
 
     return this.getMatterChecklistProgress(matterId);
   }
