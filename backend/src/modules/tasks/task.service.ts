@@ -149,7 +149,8 @@ export class TaskService {
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<TaskResponse> {
     // Validate matter exists by ID or matterNumber
-    let matter = await prisma.matter.findFirst({
+    // Never fall back to another matter: the task would show one client's work under another.
+    const matter = await prisma.matter.findFirst({
       where: {
         OR: [
           { id: input.matterId },
@@ -157,10 +158,6 @@ export class TaskService {
         ],
       },
     });
-
-    if (!matter) {
-      matter = await prisma.matter.findFirst({ where: { status: 'Active' } });
-    }
 
     if (!matter) throw AppError.badRequest('Referenced legal matter was not found.', 'MATTER_NOT_FOUND');
 
@@ -202,10 +199,6 @@ export class TaskService {
     if (!assignee && context.userId) {
       assignee = await prisma.user.findUnique({ where: { id: context.userId } });
     }
-    if (!assignee) {
-      assignee = await prisma.user.findFirst({ where: { status: 'Active' } });
-    }
-
     if (!assignee || assignee.status !== 'Active') {
       throw AppError.badRequest('Assigned staff member is invalid or inactive.', 'INVALID_ASSIGNEE');
     }

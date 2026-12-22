@@ -305,12 +305,14 @@ async function runSubstageETests() {
     findUnique: async ({ where }: any) => {
       return db.matters.get(where.id) || null;
     },
+    findFirst: async ({ where }: any) => db.matters.get(where.id || where.OR?.[0]?.id) || null,
   };
 
   (prisma as any).user = {
     findUnique: async ({ where }: any) => {
       return db.users.get(where.id) || null;
     },
+    findFirst: async ({ where }: any) => db.users.get(where.OR?.[0]?.id) || null,
   };
 
   // Mock MatterService to use in-memory fixtures and enforce Ethical Wall

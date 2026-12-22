@@ -231,6 +231,9 @@ async function runTests() {
       StorageService.readFile = async () => tplBuf;
       StorageService.writeFile = async (key: string, buf: Buffer) => ({ storageKey: key, absolutePath: key, fileSizeBytes: buf.length, sha256Checksum: 'sum' });
       (prisma.auditLog as any).create = async () => ({});
+      (prisma as any).$transaction = async (work: any) => (typeof work === 'function' ? work(prisma) : Promise.all(work));
+      (prisma as any).$queryRaw = async () => [];
+      (prisma.documentDraft as any).findMany = async () => storedDrafts;
       (prisma.documentDraft as any).count = async () => storedDrafts.length;
       (prisma.documentDraft as any).findUnique = async ({ where }: any) => storedDrafts.find((d) => d.id === where.id || d.draftCode === where.draftCode) || null;
       (prisma.documentDraft as any).findFirst = async ({ where }: any) => {
@@ -287,7 +290,7 @@ async function runTests() {
       MatterService.getMatterByIdOrNumber = async () => mockMatter as any;
       (prisma.documentDraft as any).findUnique = async ({ where }: any) => {
         const found = storedDrafts.find((d) => d.id === where.id);
-        return found ? { ...found, matter: mockMatter, template: { templateCode: 'CAT-143', versions: [{ fieldMappings: [{ placeholderTag: '{{Settlement.NetClientRecoveryFormatted}}', sourceEntity: 'Settlement', sourceField: 'netClientRecoveryFormatted' }] }] } } : null;
+        return found ? { ...found, matter: mockMatter, templateVersion: { fieldMappings: [{ placeholderTag: '{{Settlement.NetClientRecoveryFormatted}}', sourceEntity: 'Settlement', sourceField: 'netClientRecoveryFormatted' }] }, template: { templateCode: 'CAT-143', versions: [{ fieldMappings: [{ placeholderTag: '{{Settlement.NetClientRecoveryFormatted}}', sourceEntity: 'Settlement', sourceField: 'netClientRecoveryFormatted' }] }] } } : null;
       };
       const cmp = await RegenerationService.compareVersions(d23.id, d24First.id, staffUser);
       assert.strictEqual(cmp.changedFields[0].previousValue, '$60,000.00');

@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'crypto';
 import { startIsolated } from './isolated-harness.js';
+import { TokenService } from '../modules/auth/token.service.js';
 
 async function main() {
   const { prisma, api, tokens, users, newClient, newMatter, test, finish, run } = await startIsolated();
@@ -122,6 +123,30 @@ async function main() {
     const r = await api('PUT', `/users/${users.super_admin}`, tokens.super_admin, { role: 'attorney' });
     await prisma.user.updateMany({ where: { id: { in: admins.map((x: any) => x.id) } }, data: { status: 'Active' } });
     assert.equal(r.code, 'LAST_ADMIN_DEMOTION_BLOCKED');
+  });
+
+  await test('A deactivated user is stopped at once, and a reset link works one time', async () => {
+    const [p1, p2] = [secret(), secret()];
+    const email = `signin-${run}@example.com`;
+    const made = await api('POST', '/users', tokens.super_admin, { name: 'Sign In', email, password: p1, role: 'paralegal' });
+    assert.equal(made.status, 201, made.message);
+    const { id } = await prisma.user.findUniqueOrThrow({ where: { email } });
+    const login = (password: string) => api('POST', '/auth/login', undefined as any, { email, password });
+    const first = await login(p1);
+    assert.equal(first.status, 200, first.message);
+    const session = first.data.accessToken;
+    assert.equal((await api('GET', '/auth/me', session)).status, 200);
+    const link = TokenService.generatePasswordResetToken(id, email);
+    const reset = (newPassword: string) => api('POST', '/auth/reset-password', undefined as any, { token: link, newPassword });
+    assert.equal((await reset(p2)).status, 200);
+    assert.notEqual((await api('GET', '/auth/me', session)).status, 200, 'a reset ends open sessions');
+    assert.notEqual((await reset(secret())).status, 200, 'the link cannot be used twice');
+    assert.equal((await login(p1)).status, 401);
+    const second = await login(p2);
+    assert.equal(second.status, 200, second.message);
+    assert.equal((await api('PATCH', `/users/${id}/status`, tokens.super_admin, { status: 'Inactive' })).status, 200);
+    assert.ok([401, 403].includes((await api('GET', '/auth/me', second.data.accessToken)).status));
+    assert.ok([401, 403].includes((await login(p2)).status));
   });
 
   await finish();

@@ -1131,7 +1131,7 @@ export class DraftService {
       // Fail closed: never create a legal Document/Version pointing at a file that cannot be read.
       if (err instanceof AppError) throw err;
       throw AppError.notFound(
-        `Draft '${draft.draftCode}' file could not be read; approval aborted before any record was created.`,
+        `Draft '${draft.draftCode}' file could not be read, so nothing was approved. The file was`,
         'DRAFT_FILE_UNAVAILABLE'
       );
     }

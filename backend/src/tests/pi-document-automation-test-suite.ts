@@ -279,7 +279,7 @@ export async function runPIDocumentAutomationTestSuite(): Promise<void> {
     const drafts096 = await prisma.documentDraft.findMany({
       where: {
         matterId: testMatter.id,
-        template: { templateCode: 'UT-PI-REP-096' },
+        template: { templateCode: { in: ['UT-PI-REP-096', 'CAT-096'] } },
       },
     });
 
@@ -340,7 +340,7 @@ export async function runPIDocumentAutomationTestSuite(): Promise<void> {
     const drafts113 = await prisma.documentDraft.findMany({
       where: {
         matterId: testMatter.id,
-        template: { templateCode: 'UT-PI-MED-113' },
+        template: { templateCode: { in: ['UT-PI-MED-113', 'CAT-113'] } },
       },
     });
 
@@ -351,7 +351,7 @@ export async function runPIDocumentAutomationTestSuite(): Promise<void> {
     const drafts112 = await prisma.documentDraft.findMany({
       where: {
         matterId: testMatter.id,
-        template: { templateCode: 'UT-PI-MED-112' },
+        template: { templateCode: { in: ['UT-PI-MED-112', 'CAT-112'] } },
       },
     });
 
@@ -405,7 +405,7 @@ export async function runPIDocumentAutomationTestSuite(): Promise<void> {
     const drafts116 = await prisma.documentDraft.findMany({
       where: {
         matterId: testMatter.id,
-        template: { templateCode: 'UT-PI-DEF-116' },
+        template: { templateCode: { in: ['UT-PI-DEF-116', 'CAT-116'] } },
       },
     });
 
@@ -474,11 +474,11 @@ export async function runPIDocumentAutomationTestSuite(): Promise<void> {
     const skipped096 = reSaveResult.autoDraftResult.skipped.length > 0;
     record('5a. Idempotency Guard for Document 096 (Duplicate representation letter prevented)', skipped096, skipped096 ? 'PASS' : 'FAIL', `Skip reason: '${reSaveResult.autoDraftResult.skipped[0]?.reason}'`);
 
-    // Re-flagging incomplete records on same day should skip duplicate 116
+    // The same deficiency reported again must not draft a second letter (a different one may)
     const reMarkResult = await PersonalInjuryService.markRecordsIncomplete(
       initialRecordRequest.id,
       {
-        deficiencyNotes: 'Attempting duplicate deficiency follow-up on same day',
+        deficiencyNotes: 'Operative report from 10/16 surgical fixation and post-op physical therapy chart missing from received packet.',
       },
       testUser,
       { ipAddress: '127.0.0.1' }

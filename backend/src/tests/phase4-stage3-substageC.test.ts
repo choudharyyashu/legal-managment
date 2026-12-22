@@ -23,6 +23,7 @@
  * 16. RBAC dedicated permission mapping (documents:approve, send segregated from upload; paralegal denied)
  */
 
+import { StorageService } from '../modules/documents/storage/storage.service.js';
 import { prisma } from '../config/database.js';
 import { AppError } from '../errors/AppError.js';
 import { MatterService } from '../modules/matters/matter.service.js';
@@ -320,10 +321,18 @@ async function runSubstageCTests() {
   });
 
   // Prisma Method Mocking
+  // Storage is stood in for too: these drafts exist only in memory.
+  (StorageService as any).exists = () => true;
+  (prisma as any).$transaction = async (work: any) => (typeof work === 'function' ? work(prisma) : Promise.all(work));
+  (prisma as any).$queryRaw = async () => [];
+  (StorageService as any).readFile = async () => Buffer.from('PK draft');
+  (StorageService as any).writeFile = async (storageKey: string, buf: Buffer) => ({ storageKey, absolutePath: storageKey, fileSizeBytes: buf.length, sha256Checksum: 'sum' });
+  (StorageService as any).verifyIntegrity = async () => ({ exists: true, verified: true });
   (prisma as any).matter = {
     findUnique: async ({ where }: any) => db.matters.get(where.id),
     findFirst: async ({ where }: any) => {
       for (const m of db.matters.values()) {
+        if (where.OR?.some((o: any) => o.id === m.id || o.matterNumber === m.matterNumber)) return m;
         if (where.id && m.id === where.id) return m;
         if (where.matterNumber && (m.matterNumber === where.matterNumber || m.id === where.matterNumber)) return m;
       }
@@ -332,6 +341,12 @@ async function runSubstageCTests() {
   };
 
   (prisma as any).documentDraft = {
+    updateMany: async ({ where, data }: any) => {
+      const d = db.documentDrafts.get(where.id);
+      if (!d || (typeof where.status === 'string' && d.status !== where.status) || (where.status?.in && !where.status.in.includes(d.status))) return { count: 0 };
+      db.documentDrafts.set(d.id, { ...d, ...data });
+      return { count: 1 };
+    },
     findFirst: async ({ where }: any) => {
       for (const d of db.documentDrafts.values()) {
         if (where.OR) {
@@ -459,6 +474,7 @@ async function runSubstageCTests() {
       role: 'paralegal',
       status: 'Active',
     }),
+    findFirst: async ({ where }: any) => ({ id: where?.OR?.[0]?.id || 'usr-atty-01', name: 'Test Staff', role: 'attorney', status: 'Active' }),
   };
 
   (prisma as any).auditLog = {
@@ -817,7 +833,7 @@ async function runSubstageCTests() {
     });
 
     const approveRoutes = registeredRoutes.filter((r) => r.includes('/approve'));
-    const rejectRoutes = registeredRoutes.filter((r) => r.includes('/reject'));
+    const rejectRoutes = registeredRoutes.filter((r) => r.endsWith('/reject'));
     const sendRoutes = registeredRoutes.filter((r) => r.includes('/send'));
 
     const passed =

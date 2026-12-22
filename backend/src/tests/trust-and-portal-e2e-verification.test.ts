@@ -141,6 +141,7 @@ async function runTests() {
     };
     (prisma as any).auditLog = { create: async () => ({ id: 'audit-1' }) };
     (prisma as any).client = {
+      findMany: async ({ where }: any) => [clientA, clientB].filter((c: any) => !where?.email || c.email === where.email),
       findUnique: async ({ where }: any) => {
         if (where?.id === clientA.id) return clientA;
         if (where?.id === clientB.id) return clientB;
@@ -235,7 +236,7 @@ async function runTests() {
       assert.strictEqual(staffGuardCheck?.code, 'STAFF_ROLE_REQUIRED');
 
       // 4. Upload document as Client A -> Download & verify buffer
-      const sampleBuf = Buffer.from('Sample Confidential Client PDF Content 2026', 'utf8');
+      const sampleBuf = Buffer.from('%PDF-1.4\nSample Confidential Client PDF Content 2026', 'utf8');
       const uploaded = await ClientPortalService.uploadDocument(clientA.id, matterA.id, {
         title: 'Client Tax Return',
         file: { buffer: sampleBuf, originalname: 'tax-2025.pdf', mimetype: 'application/pdf', size: sampleBuf.length },

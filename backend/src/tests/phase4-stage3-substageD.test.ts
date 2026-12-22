@@ -230,6 +230,7 @@ async function runSubstageDTests() {
     findUnique: async ({ where }: any) => db.matters.get(where.id),
     findFirst: async ({ where }: any) => {
       for (const m of db.matters.values()) {
+        if (where.OR?.some((o: any) => o.id === m.id || o.matterNumber === m.matterNumber)) return m;
         if (where.id && m.id === where.id) return m;
         if (where.matterNumber && (m.matterNumber === where.matterNumber || m.id === where.matterNumber)) return m;
       }
@@ -306,6 +307,7 @@ async function runSubstageDTests() {
 
   (prisma as any).user = {
     findUnique: async () => ({ id: 'usr-atty-01', status: 'Active' }),
+    findFirst: async () => ({ id: 'usr-atty-01', status: 'Active' }),
   };
 
   // ---------------------------------------------------------------------------
