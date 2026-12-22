@@ -15,6 +15,7 @@ import { DocumentService } from '../document.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { OcrService } from '../ocr/ocr.service.js';
 import { AutomationCatalogService } from '../catalog/automation-catalog.service.js';
+import { isGlobalTemplate as isGlobalTemplateRecord } from '../../templates/template-scope.js';
 import {
   ValidateDraftInput,
   GenerateDraftInput,
@@ -176,16 +177,10 @@ export class DraftService {
         orderBy: { createdAt: 'asc' },
       });
       if (activeAttorney) {
+        // In memory only, so the check matches what generateDraft would produce.
+        // Validation must never assign an attorney to the matter record.
         matter.responsibleAttorney = activeAttorney;
         matter.responsibleAttorneyId = activeAttorney.id;
-        try {
-          await prisma.matter.update({
-            where: { id: matter.id },
-            data: { responsibleAttorneyId: activeAttorney.id },
-          });
-        } catch {
-          // ignore
-        }
       }
     }
 
@@ -215,14 +210,8 @@ export class DraftService {
     }
 
     // Validate Practice Area compatibility (Master/Retainer agreements apply globally)
-    const isGlobalTemplate =
-      template.isSystemDefault ||
-      template.templateCode === '001' ||
-      template.templateCode === 'UT-ENG-RET-001' ||
-      ['CAT-001', 'CAT-002', 'CAT-003', 'CAT-010'].includes(template.templateCode) ||
-      template.category === 'Engagement' ||
-      template.category === 'General' ||
-      template.category === 'Firm intake and finance';
+    // Shared rule (template-scope.ts): legacy templates flagged isSystemDefault are NOT global
+    const isGlobalTemplate = isGlobalTemplateRecord(template);
 
     if (!isGlobalTemplate && matter.practiceAreaId && template.practiceAreaId && template.practiceAreaId !== matter.practiceAreaId) {
       throw AppError.badRequest(
@@ -338,14 +327,8 @@ export class DraftService {
     }
 
     // Validate Practice Area compatibility (Master/Retainer agreements apply globally)
-    const isGlobalTemplate =
-      template.isSystemDefault ||
-      template.templateCode === '001' ||
-      template.templateCode === 'UT-ENG-RET-001' ||
-      ['CAT-001', 'CAT-002', 'CAT-003', 'CAT-010'].includes(template.templateCode) ||
-      template.category === 'Engagement' ||
-      template.category === 'General' ||
-      template.category === 'Firm intake and finance';
+    // Shared rule (template-scope.ts): legacy templates flagged isSystemDefault are NOT global
+    const isGlobalTemplate = isGlobalTemplateRecord(template);
 
     if (!isGlobalTemplate && matter.practiceAreaId && template.practiceAreaId && template.practiceAreaId !== matter.practiceAreaId) {
       throw AppError.badRequest(

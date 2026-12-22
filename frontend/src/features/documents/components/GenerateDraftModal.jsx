@@ -23,6 +23,8 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
 
   const [mode, setMode] = useState('templates'); // 'templates' | 'catalog300'
   const [templates, setTemplates] = useState([]);
+  // 'loading' | 'ready' | 'failed' — an empty list only means "none registered" once it is 'ready'
+  const [templatesStatus, setTemplatesStatus] = useState('loading');
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [selectedMatterId, setSelectedMatterId] = useState('');
   const [validating, setValidating] = useState(false);
@@ -55,14 +57,23 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
       setSelectedMatterId(matters[0].id);
     }
 
+    let isCurrent = true;
+    setTemplatesStatus('loading');
     templateService
       .getTemplates({ limit: 500, isActive: 'true' })
       .then((list) => {
+        if (!isCurrent) return;
         setTemplates(Array.isArray(list) ? list : []);
+        setTemplatesStatus('ready');
       })
       .catch(() => {
+        if (!isCurrent) return;
         setTemplates([]);
+        setTemplatesStatus('failed');
       });
+    return () => {
+      isCurrent = false;
+    };
   }, [isOpen, matters]);
 
   // Load 300-Document Automations Catalog when catalog mode or search changes
@@ -85,20 +96,24 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
       .finally(() => setCatalogLoading(false));
   }, [isOpen, mode, currentPracticeAreaId, catalogSearch]);
 
+  const templatesLoading = templatesStatus === 'loading' && templates.length === 0;
+
   const filteredTemplates = useMemo(() => {
     if (!templates || templates.length === 0) return [];
     if (!currentPracticeAreaId) return templates;
 
     return templates.filter((t) => {
+      // Mirrors backend template-scope.ts: isSystemDefault marks a global template only on
+      // CAT-* catalog templates, so legacy PI templates (096/113/115) stay within Personal Injury
+      const code = t.templateCode || '';
       const isGlobal =
-        t.isSystemDefault === true ||
+        (code.startsWith('CAT-') && t.isSystemDefault === true) ||
         t.practiceAreaId === 'ALL' ||
         t.category === 'Engagement' ||
         t.category === 'General' ||
         t.category === 'Firm intake and finance' ||
-        t.templateCode === '001' ||
-        t.templateCode === 'UT-ENG-RET-001' ||
-        ['CAT-001', 'CAT-002', 'CAT-003', 'CAT-010'].includes(t.templateCode);
+        code === '001' ||
+        code === 'UT-ENG-RET-001';
       if (isGlobal) return true;
       if (t.practiceAreaId && t.practiceAreaId === currentPracticeAreaId) return true;
       return false;
@@ -248,7 +263,7 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
-            Registered Templates ({filteredTemplates.length})
+            Registered Templates ({templatesLoading ? '…' : filteredTemplates.length})
           </button>
           <button
             type="button"
@@ -308,7 +323,11 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
                   ))
                 ) : (
                   <option value="" disabled>
-                    No registered templates for {currentPracticeAreaName || 'selected matter'} — try 300 Automations tab
+                    {templatesLoading
+                      ? 'Loading templates…'
+                      : templatesStatus === 'failed'
+                        ? 'Could not load templates — close and reopen to retry'
+                        : `No registered templates for ${currentPracticeAreaName || 'selected matter'} — try 300 Automations tab`}
                   </option>
                 )}
               </select>

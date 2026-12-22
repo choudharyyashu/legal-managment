@@ -51,7 +51,8 @@ export function TemplatesSettings() {
   const { matters } = useMatters();
 
   const [templates, setTemplates] = useState([]);
-  const [loading, setLoading] = useState(false);
+  // Start as loading so the first paint never claims "0 templates registered"
+  const [loading, setLoading] = useState(true);
   const [practiceAreaFilter, setPracticeAreaFilter] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [materializing, setMaterializing] = useState(false);
@@ -431,7 +432,7 @@ export function TemplatesSettings() {
           </span>
         </div>
         <span className="bg-emerald-200 text-emerald-900 font-bold px-2.5 py-0.5 rounded text-[10px]">
-          {templates.length} TEMPLATES REGISTERED
+          {loading && templates.length === 0 ? 'LOADING TEMPLATES…' : `${templates.length} TEMPLATES REGISTERED`}
         </span>
       </div>
 
@@ -488,7 +489,7 @@ export function TemplatesSettings() {
         </select>
       </div>
 
-      <DataTable columns={columns} data={templates} pageSize={10} loading={loading} />
+      <DataTable columns={columns} data={templates} pageSize={10} loading={loading} loadingMessage="Loading templates…" />
 
       {/* Add New Template Modal */}
       {isAddModalOpen && (

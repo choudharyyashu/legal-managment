@@ -45,6 +45,8 @@ export interface TrustTransactionListQuery {
   startDate?: string;
   endDate?: string;
   trustSubLedgerId?: string;
+  matterId?: string;
+  clientId?: string;
 }
 
 

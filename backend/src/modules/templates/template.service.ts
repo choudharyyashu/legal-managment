@@ -21,6 +21,7 @@ import {
 } from './template.types.js';
 import { DraftEngine } from '../documents/drafts/draft.engine.js';
 import { StorageService } from '../documents/storage/storage.service.js';
+import { globalTemplateWhereConditions } from './template-scope.js';
 
 const MAX_TEMPLATE_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
@@ -163,9 +164,7 @@ export class TemplateService {
       andConditions.push({
         OR: [
           { practiceAreaId: query.practiceAreaId },
-          { isSystemDefault: true },
-          { templateCode: '001' },
-          { category: 'Engagement' },
+          ...globalTemplateWhereConditions(),
         ],
       });
     }

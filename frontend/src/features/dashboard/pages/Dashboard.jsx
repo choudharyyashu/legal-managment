@@ -49,11 +49,14 @@ export function Dashboard() {
   const permissions = usePermissions();
   const { clients, intakes } = useClients();
   const { matters } = useMatters();
-  const { tasks, updateTaskStatus } = useTasks();
-  const { timeEntries, approveTimeEntry, rejectTimeEntry } = useTime();
+  const { tasks, updateTaskStatus, loading: tasksContextLoading } = useTasks();
+  const { timeEntries, approveTimeEntry, rejectTimeEntry, loading: timeContextLoading } = useTime();
   const { addToast } = useToast();
 
   const [dashboardMetrics, setDashboardMetrics] = useState(null);
+  // 'loading' until /reports/dashboard answers; cards show a placeholder instead of a misleading 0
+  const [metricsStatus, setMetricsStatus] = useState('loading');
+  const [eventsLoaded, setEventsLoaded] = useState(false);
   const [upcomingEvents, setUpcomingEvents] = useState([]);
   const [recentMessages, setRecentMessages] = useState([]);
   const [recentDocumentsCount, setRecentDocumentsCount] = useState(0);
@@ -69,12 +72,13 @@ export function Dashboard() {
     let isMounted = true;
     reportService.getDashboard()
       .then((data) => {
-        if (isMounted && data) {
-          setDashboardMetrics(data);
-        }
+        if (!isMounted) return;
+        if (data) setDashboardMetrics(data);
+        setMetricsStatus(data ? 'ready' : 'failed');
       })
       .catch((err) => {
         console.warn('Could not fetch aggregated report metrics:', err?.message);
+        if (isMounted) setMetricsStatus('failed');
       });
 
     communicationService.getCommunications({ limit: 4 })
@@ -94,6 +98,9 @@ export function Dashboard() {
       })
       .catch((err) => {
         console.warn('Could not fetch calendar events for dashboard:', err?.message);
+      })
+      .finally(() => {
+        if (isMounted) setEventsLoaded(true);
       });
 
     // Roles without documents:view (e.g. billing) get a 403 from this API, so skip the call for them
@@ -114,12 +121,21 @@ export function Dashboard() {
   }, []);
 
   // Derived metrics (live backend counts with fallback to context arrays)
-  const totalClientsCount = dashboardMetrics?.clients?.total !== undefined ? dashboardMetrics.clients.total : clients.length;
-  const activeMattersCount = dashboardMetrics?.matters?.active !== undefined ? dashboardMetrics.matters.active : matters.filter(m => m.status !== 'Concluded').length;
+  const LOADING = '…';
+  const metricsLoading = metricsStatus === 'loading';
+  const totalClientsCount = dashboardMetrics?.clients?.total !== undefined
+    ? dashboardMetrics.clients.total
+    : (metricsLoading ? LOADING : clients.length);
+  // Fallback uses the same definition as the backend metric (status === 'Active') so the number does not jump
+  const activeMattersCount = dashboardMetrics?.matters?.active !== undefined
+    ? dashboardMetrics.matters.active
+    : (metricsLoading ? LOADING : matters.filter(m => m.status === 'Active').length);
   const myTasks = tasks.filter(t => t.assignedToId === currentUser?.id || t.assignedToUserId === currentUser?.id);
-  const myPendingTasksCount = myTasks.filter(t => t.status !== 'Completed').length;
+  const tasksLoading = tasksContextLoading && tasks.length === 0;
+  const myPendingTasksCount = tasksLoading ? LOADING : myTasks.filter(t => t.status !== 'Completed').length;
   const teamTasks = tasks.filter(t => t.status !== 'Completed');
   const pendingApprovals = timeEntries.filter(t => t.status === 'Submitted');
+  const pendingApprovalsCount = timeContextLoading && timeEntries.length === 0 ? LOADING : pendingApprovals.length;
 
   // Compute live team workload strictly from actual tasks
   const teamMemberWorkload = React.useMemo(() => {
@@ -263,14 +279,14 @@ export function Dashboard() {
         <StatCard
           title="My Open Tasks"
           value={myPendingTasksCount}
-          subtitle={`${myTasks.length} assigned total`}
+          subtitle={tasksLoading ? 'Loading…' : `${myTasks.length} assigned total`}
           icon={CheckSquare}
           onClick={() => navigate('/tasks/mine')}
         />
 
         <StatCard
           title="Upcoming Deadlines"
-          value={upcomingEvents.length}
+          value={eventsLoaded ? upcomingEvents.length : LOADING}
           subtitle="Court hearings &amp; orders"
           icon={AlertTriangle}
           onClick={() => navigate('/deadlines')}
@@ -280,7 +296,7 @@ export function Dashboard() {
         {permissions.canApproveTime ? (
           <StatCard
             title="Pending Approvals"
-            value={pendingApprovals.length}
+            value={pendingApprovalsCount}
             subtitle="Needs partner signoff"
             icon={Clock}
             onClick={() => navigate('/time/approvals')}

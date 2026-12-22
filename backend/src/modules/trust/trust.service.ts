@@ -502,9 +502,21 @@ export class TrustService {
     const page = Math.max(Number(query?.page || 1), 1);
     const skip = query?.offset !== undefined ? Number(query.offset) : (page - 1) * limit;
 
+    if (currentUser && query?.matterId) {
+      // Same access check as getLedgers: rejects matters the user may not see
+      await MatterService.getMatterByIdOrNumber(query.matterId, currentUser);
+    }
+
     const where: any = {};
     if (query?.trustSubLedgerId) {
       where.trustSubLedgerId = query.trustSubLedgerId;
+    }
+    // Scope to one matter / client so a matter's trust history never lists other clients' transactions
+    if (query?.matterId || query?.clientId) {
+      where.trustSubLedger = {
+        ...(query.matterId ? { matterId: query.matterId } : {}),
+        ...(query.clientId ? { clientId: query.clientId } : {}),
+      };
     }
 
     if (query?.month) {

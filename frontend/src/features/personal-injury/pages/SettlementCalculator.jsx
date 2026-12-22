@@ -73,7 +73,17 @@ export function SettlementCalculator() {
     }
   }, [activeMatter]);
 
+  // On a fresh page load the matters list is still empty, so the initial selection falls back to 'ALL'
+  // and the calculator showed $0. Once PI matters arrive, pick the active/first one unless the user chose 'ALL'.
+  const userChoseAllRef = React.useRef(false);
+  useEffect(() => {
+    if (activeCaseId !== 'ALL' || userChoseAllRef.current || cases.length === 0) return;
+    const preferred = cases.find((c) => c.id === activeMatter?.id) || cases[0];
+    setActiveCaseId(preferred.id);
+  }, [cases, activeCaseId, activeMatter?.id]);
+
   const handleCaseChange = (newCaseId) => {
+    userChoseAllRef.current = newCaseId === 'ALL';
     setActiveCaseId(newCaseId);
     if (newCaseId && newCaseId !== 'ALL') {
       setActiveMatter(newCaseId);

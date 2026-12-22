@@ -7,6 +7,8 @@ export function DataTable({
   pageSize = 10,
   onRowClick,
   emptyMessage = 'No records found matching your criteria.',
+  loading = false,
+  loadingMessage = 'Loading records…',
   className = '',
 }) {
   const [sortField, setSortField] = useState(null);
@@ -92,7 +94,8 @@ export function DataTable({
             {paginatedData.length === 0 ? (
               <tr>
                 <td colSpan={columns.length} className="px-4 py-8 text-center text-sm text-[#667085]">
-                  {emptyMessage}
+                  {/* While data is still loading, an empty table means "not yet", not "none" */}
+                  {loading ? loadingMessage : emptyMessage}
                 </td>
               </tr>
             ) : (

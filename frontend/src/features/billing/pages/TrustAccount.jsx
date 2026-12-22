@@ -34,9 +34,10 @@ export function TrustAccount() {
   const { clients, refreshClients } = useClients();
 
   const [ledgers, setLedgers] = useState([]);
-  const [loading, setLoading] = useState(false);
+  // Start in a loading state so the page never shows $0.00 / "No audit" before the API answers
+  const [loading, setLoading] = useState(true);
   const [latestRecon, setLatestRecon] = useState(null);
-  const [reconLoading, setReconLoading] = useState(false);
+  const [reconLoading, setReconLoading] = useState(true);
   const [reconError, setReconError] = useState(null);
 
   const loadLatestReconciliation = async () => {
@@ -116,7 +117,8 @@ export function TrustAccount() {
           balance: 0,
           escrowPurpose: 'General Retainer & Expert Deposition Reserve (IOLTA)',
           lastTransactionDate: 'Pending Deposit',
-          status: 'In Compliance',
+          status: 'No Ledger Yet',
+          isPlaceholder: true,
         });
       }
     });
@@ -138,6 +140,8 @@ export function TrustAccount() {
   }, [combinedLedgers, selectedLedgerId]);
 
   const totalTrustBalance = combinedLedgers.reduce((sum, item) => sum + item.balance, 0);
+  // Only sub-ledgers that exist in the trust database count as accounts; matters without one are shown as placeholders
+  const activeLedgerCount = combinedLedgers.filter((l) => !l.isPlaceholder).length;
 
   const handleDeposit = async (e) => {
     e.preventDefault();
@@ -253,14 +257,14 @@ export function TrustAccount() {
         <div className="bg-white p-4 rounded-lg border border-[#D9D6CF] shadow-sm">
           <span className="text-xs text-[#667085] uppercase font-bold block">Total Pooled IOLTA Balance</span>
           <span className="text-2xl font-bold text-[#06244B] mt-1 block">
-            {formatCurrency(totalTrustBalance)}
+            {loading && ledgers.length === 0 ? 'Loading…' : formatCurrency(totalTrustBalance)}
           </span>
           <span className="text-[11px] text-emerald-700 font-medium">Sum of client trust sub-ledger balances (database)</span>
         </div>
         <div className="bg-white p-4 rounded-lg border border-[#D9D6CF] shadow-sm">
           <span className="text-xs text-[#667085] uppercase font-bold block">Segregated Client Ledgers</span>
           <span className="text-2xl font-bold text-[#06244B] mt-1 block">
-            {combinedLedgers.length} Active Accounts
+            {loading && ledgers.length === 0 ? 'Loading…' : `${activeLedgerCount} Active Account${activeLedgerCount === 1 ? '' : 's'}`}
           </span>
           <span className="text-[11px] text-[#667085]">Zero commingling between client funds</span>
         </div>
@@ -302,10 +306,10 @@ export function TrustAccount() {
         <div className="bg-white p-4 rounded-lg border border-[#D9D6CF] shadow-sm">
           <span className="text-xs text-[#667085] uppercase font-bold block">Last Recorded Audit</span>
           <span className="text-lg font-bold text-[#06244B] mt-1 block">
-            {latestRecon?.reconciledAt ? new Date(latestRecon.reconciledAt).toLocaleDateString() : '—'}
+            {reconLoading ? 'Loading…' : latestRecon?.reconciledAt ? new Date(latestRecon.reconciledAt).toLocaleDateString() : '—'}
           </span>
           <span className="text-[11px] text-[#667085]">
-            {latestRecon?.auditedByName ? `Audited by ${latestRecon.auditedByName}` : 'No audit recorded yet'}
+            {reconLoading ? '' : latestRecon?.auditedByName ? `Audited by ${latestRecon.auditedByName}` : 'No audit recorded yet'}
           </span>
         </div>
       </div>
@@ -347,7 +351,7 @@ export function TrustAccount() {
                   <td className="p-3 text-[#202A35]">{item.escrowPurpose}</td>
                   <td className="p-3 text-[#667085]">{item.lastTransactionDate}</td>
                   <td className="p-3">
-                    <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded font-semibold text-[10px]">
+                    <span className={`px-2 py-0.5 rounded font-semibold text-[10px] border ${item.isPlaceholder ? 'bg-slate-50 text-[#667085] border-slate-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
                       {item.status}
                     </span>
                   </td>
