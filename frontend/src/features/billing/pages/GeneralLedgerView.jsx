@@ -12,16 +12,28 @@ export function GeneralLedgerView() {
   const { addToast } = useToast();
   const [searchQuery, setSearchQuery] = useState('');
   const [accountFilter, setAccountFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, limit: 50, total: 0, totalPages: 1 });
   const [journalEntries, setJournalEntries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const loadJournals = useCallback(async () => {
+  const loadJournals = useCallback(async (targetPage = page) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await ledgerService.getJournals();
+      const res = await ledgerService.getJournals({
+        page: targetPage,
+        limit: 50,
+        ...(accountFilter !== 'ALL' ? { accountNumber: accountFilter } : {}),
+        ...(searchQuery.trim() ? { search: searchQuery.trim() } : {}),
+      });
       const raw = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : (res?.journals || []));
+      if (res?.pagination) {
+        setPagination(res.pagination);
+      } else {
+        setPagination({ page: targetPage, limit: 50, total: raw.length, totalPages: 1 });
+      }
       setJournalEntries(
         raw.map((j) => {
           const rawEntries = j.entries || j.lines || [];
@@ -52,11 +64,11 @@ export function GeneralLedgerView() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page, accountFilter, searchQuery]);
 
   useEffect(() => {
-    loadJournals();
-  }, [loadJournals]);
+    loadJournals(page);
+  }, [loadJournals, page]);
 
   const filteredEntries = journalEntries.filter((entry) => {
     const matchesSearch =
@@ -181,7 +193,10 @@ export function GeneralLedgerView() {
         <div className="w-72">
           <SearchBar
             value={searchQuery}
-            onChange={setSearchQuery}
+            onChange={(val) => {
+              setPage(1);
+              setSearchQuery(val);
+            }}
             placeholder="Search journal #, ref, narrative, account..."
           />
         </div>
@@ -190,7 +205,10 @@ export function GeneralLedgerView() {
           <span className="text-xs font-semibold text-[#06244B]">Account Filter:</span>
           <select
             value={accountFilter}
-            onChange={(e) => setAccountFilter(e.target.value)}
+            onChange={(e) => {
+              setPage(1);
+              setAccountFilter(e.target.value);
+            }}
             className="text-xs p-1.5 rounded border border-[#D9D6CF] bg-white font-medium"
           >
             <option value="ALL">All Accounts</option>
@@ -272,7 +290,7 @@ export function GeneralLedgerView() {
             </tbody>
             <tfoot className="bg-[#F5F0E5]/60 font-bold border-t-2 border-[#D9D6CF]">
               <tr>
-                <td colSpan={4} className="p-3 text-right text-xs text-[#06244B] uppercase">Total Balanced Postings:</td>
+                <td colSpan={4} className="p-3 text-right text-xs text-[#06244B] uppercase">Total Balanced Postings (Page {pagination.page || page}):</td>
                 <td className="p-3 text-right font-bold text-blue-800">{formatCurrency(totalDebits)}</td>
                 <td className="p-3"></td>
                 <td className="p-3 text-right font-bold text-red-800">{formatCurrency(totalCredits)}</td>
@@ -281,6 +299,33 @@ export function GeneralLedgerView() {
             </tfoot>
           </table>
         </div>
+        {pagination.totalPages > 1 && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-[#D9D6CF] bg-[#FAF8F5] text-xs text-[#06244B]">
+            <span>
+              Page <strong>{pagination.page}</strong> of <strong>{pagination.totalPages}</strong> ({pagination.total} total journal entries)
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                size="xs"
+                variant="outline"
+                icon={ArrowLeft}
+                disabled={page <= 1 || loading}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                icon={ArrowRight}
+                disabled={page >= pagination.totalPages || loading}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

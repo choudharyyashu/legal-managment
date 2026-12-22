@@ -197,13 +197,20 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
 
   const handleGenerate = async () => {
     if (!selectedMatterId || !selectedTemplateId) return;
+    if (validationResult && validationResult.missingRequiredCount > 0) {
+      addToast(
+        `Cannot generate clean draft: ${validationResult.missingRequiredCount} required field(s) missing. Complete the linked record first.`,
+        'error'
+      );
+      return;
+    }
     setGenerating(true);
     try {
       const attorneyName = getAttorneyName();
       const res = await documentService.generateDraft({
         matterId: selectedMatterId,
         templateId: selectedTemplateId,
-        allowIncomplete: true,
+        allowIncomplete: false,
         customOverrides: {
           'Attorney.Name': attorneyName,
           'Attorney.name': attorneyName,

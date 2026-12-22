@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { ExpenseController } from './expense.controller.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
+import { guardMatterReference, guardRecordParam } from '../../middleware/matterAccess.js';
+import { prisma } from '../../config/database.js';
 import {
   createExpenseSchema,
   updateExpenseSchema,
@@ -11,6 +13,13 @@ import {
 export const expenseRouter = Router();
 
 expenseRouter.use(requireAuth, blockDemoFirmDataAccess);
+expenseRouter.use(guardMatterReference);
+expenseRouter.param(
+  'id',
+  guardRecordParam(async (id) =>
+    (await prisma.expense.findUnique({ where: { id }, select: { matterId: true } }))?.matterId
+  )
+);
 
 expenseRouter.get(
   '/',

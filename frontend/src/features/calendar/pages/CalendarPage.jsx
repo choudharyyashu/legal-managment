@@ -25,7 +25,7 @@ export function CalendarPage() {
   const { matters } = useMatters();
   const { addToast } = useToast();
 
-  const [currentDate, setCurrentDate] = useState(new Date(2026, 10, 1)); // November 2026
+  const [currentDate, setCurrentDate] = useState(() => new Date());
   const [viewMode, setViewMode] = useState('month'); // 'month', 'week', 'day', 'agenda'
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [events, setEvents] = useState([]);
@@ -39,7 +39,7 @@ export function CalendarPage() {
   const [eventTitle, setEventTitle] = useState('');
   const [eventMatterId, setEventMatterId] = useState('');
   const [eventType, setEventType] = useState('Hearing');
-  const [eventDate, setEventDate] = useState('2026-11-20');
+  const [eventDate, setEventDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [eventStartTime, setEventStartTime] = useState('09:00');
   const [eventEndTime, setEventEndTime] = useState('10:00');
   const [eventLocation, setEventLocation] = useState('Third Judicial District Court, Courtroom 3B');
@@ -140,10 +140,10 @@ export function CalendarPage() {
       setSelectedEvent(null);
       await loadEvents();
     } catch (err) {
-      // If it is mock or local only, remove from state
-      setEvents((prev) => prev.filter((e) => e.id !== id));
-      setSelectedEvent(null);
-      addToast('Event removed from local view.', 'info');
+      addToast(
+        err?.response?.data?.message || err?.message || 'Permission denied or failed to remove calendar event.',
+        'error'
+      );
     }
   };
 

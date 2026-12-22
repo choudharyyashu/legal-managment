@@ -1,27 +1,71 @@
-import React, { useState } from 'react';
-import { Calculator, CheckCircle2, AlertTriangle, Scale, DollarSign, Info } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Calculator, CheckCircle2, AlertTriangle, Scale, DollarSign, Info, Save } from 'lucide-react';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
-import { Select } from '../../../components/ui/Select';
 import { evaluateMeansTest, UTAH_MEDIAN_FAMILY_INCOME } from '../../../data/mockUtahMedianIncome';
 import { useToast } from '../../../components/ui/Toast';
+import { useMatters } from '../../../context/MatterContext';
+import { bankruptcyService } from '../../../services/bankruptcyService';
 
 export function MeansTestCalculator() {
+  const { matters } = useMatters();
+  const bankruptcyMatters = React.useMemo(
+    () => (matters || []).filter((m) => m.practiceAreaId === 'pa-bk' || m.practiceAreaName?.toLowerCase().includes('bankruptcy')),
+    [matters]
+  );
+  const [selectedMatterId, setSelectedMatterId] = useState('');
+  const activeMatterId = selectedMatterId || bankruptcyMatters[0]?.id || '';
   const [householdSize, setHouseholdSize] = useState(4);
   const [grossMonthlyIncome, setGrossMonthlyIncome] = useState(8500);
+  const [saving, setSaving] = useState(false);
   const { addToast } = useToast();
+
+  useEffect(() => {
+    if (!activeMatterId) return;
+    bankruptcyService.getBankruptcyCase(activeMatterId)
+      .then((bk) => {
+        if (bk) {
+          if (bk.householdSize) setHouseholdSize(Number(bk.householdSize));
+          if (bk.monthlyGrossIncome !== undefined && bk.monthlyGrossIncome !== null) {
+            setGrossMonthlyIncome(Number(bk.monthlyGrossIncome));
+          }
+        }
+      })
+      .catch(() => {});
+  }, [activeMatterId]);
 
   const result = evaluateMeansTest(Number(householdSize), Number(grossMonthlyIncome));
 
-  const handleSimulateCalculation = (e) => {
+  const handleSimulateCalculation = async (e) => {
     e.preventDefault();
-    addToast(
-      result.isBelowMedian
-        ? 'Debtor passes the Utah Median Test! Chapter 7 presumption of abuse does not arise.'
-        : 'Debtor is Above Utah Median. Form 122A-2 disposable income calculations required.',
-      result.isBelowMedian ? 'success' : 'warning'
-    );
+    if (!activeMatterId) {
+      addToast(
+        result.isBelowMedian
+          ? 'Calculated Below Utah Median (no bankruptcy matter selected to save).'
+          : 'Calculated Above Utah Median (no bankruptcy matter selected to save).',
+        result.isBelowMedian ? 'success' : 'warning'
+      );
+      return;
+    }
+    setSaving(true);
+    try {
+      await bankruptcyService.saveBankruptcyCase(activeMatterId, {
+        householdSize: Number(householdSize),
+        monthlyGrossIncome: Number(grossMonthlyIncome),
+        meansTestStatus: result.isBelowMedian ? 'Below Median (Pass)' : 'Above Median (Form 122A-2 Required)',
+      });
+      addToast(
+        result.isBelowMedian
+          ? 'Saved to Bankruptcy Case: Below Utah Median (Chapter 7 Eligible).'
+          : 'Saved to Bankruptcy Case: Above Utah Median (Form 122A-2 required).',
+        result.isBelowMedian ? 'success' : 'warning'
+      );
+    } catch (err) {
+      addToast(err?.message || 'Failed to save means test values to database.', 'error');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -59,6 +103,24 @@ export function MeansTestCalculator() {
           <form onSubmit={handleSimulateCalculation} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-[#202A35] uppercase mb-1">
+                Target Bankruptcy Matter (for Saving Result)
+              </label>
+              <select
+                value={activeMatterId}
+                onChange={(e) => setSelectedMatterId(e.target.value)}
+                className="w-full text-xs p-2.5 rounded border border-[#D9D6CF] focus:outline-none focus:border-[#06244B] bg-slate-50 font-medium"
+              >
+                {bankruptcyMatters.length === 0 ? (
+                  <option value="">Reference Only (No Bankruptcy Matter)</option>
+                ) : (
+                  bankruptcyMatters.map((m) => (
+                    <option key={m.id} value={m.id}>{m.matterNumber} — {m.title}</option>
+                  ))
+                )}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#202A35] uppercase mb-1">
                 Household Size (Debtor + Dependents)
               </label>
               <select
@@ -88,8 +150,8 @@ export function MeansTestCalculator() {
               </span>
             </div>
 
-            <Button type="submit" variant="primary" size="md" icon={Calculator} className="w-full">
-              Calculate Means-Test
+            <Button type="submit" variant="primary" size="md" icon={activeMatterId ? Save : Calculator} disabled={saving} className="w-full">
+              {saving ? 'Saving...' : activeMatterId ? 'Calculate & Save to Matter' : 'Calculate Reference Benchmark'}
             </Button>
           </form>
 

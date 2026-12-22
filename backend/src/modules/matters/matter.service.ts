@@ -381,10 +381,16 @@ export class MatterService {
    */
   static async createMatter(
     input: CreateMatterInput,
-    creatorContext: { userId: string; userName: string; userRole: string; ipAddress?: string; userAgent?: string }
+    creatorContext: { userId: string; userName: string; userRole: string; ipAddress?: string; userAgent?: string },
+    /**
+     * tx: write inside the caller's transaction. The caller must then run every function in afterCommit
+     * once it has committed. promoteMatterId: turn this placeholder into the real matter, keeping its drafts.
+     */
+    options: { tx?: any; promoteMatterId?: string; afterCommit?: Array<() => void> } = {}
   ): Promise<MatterResponse> {
+    const db: typeof prisma = options.tx ?? prisma;
     // 1. Verify Client existence & active state
-    const client = await prisma.client.findUnique({
+    const client = await db.client.findUnique({
       where: { id: input.clientId },
       select: { id: true, clientNumber: true, name: true, status: true },
     });
@@ -462,7 +468,7 @@ export class MatterService {
       try {
         const matterNumber = await this.generateMatterNumber(practiceArea.code);
 
-        newMatter = await prisma.$transaction(async (tx) => {
+        const write = async (tx: any) => {
           // Resolve initial workflow stage for the practice area if not explicitly supplied
           let initialStageId = input.currentStageId || null;
           if (!initialStageId) {
@@ -476,8 +482,7 @@ export class MatterService {
             }
           }
 
-          const m = await tx.matter.create({
-            data: {
+          const matterData = {
               matterNumber,
               clientId: client.id,
               title: input.title.trim(),
@@ -497,8 +502,10 @@ export class MatterService {
               judge: input.judge?.trim() || null,
               caseDocketNumber: input.caseDocketNumber?.trim() || null,
               description: serializedDescription,
-            },
-          });
+          };
+          const m = options.promoteMatterId
+            ? await tx.matter.update({ where: { id: options.promoteMatterId }, data: matterData })
+            : await tx.matter.create({ data: matterData });
 
           // If an initial stage is assigned, record initial stage history entry
           if (initialStageId) {
@@ -536,10 +543,10 @@ export class MatterService {
               },
             },
           });
-        }, {
-          maxWait: 15000,
-          timeout: 30000,
-        });
+        };
+        newMatter = options.tx
+          ? await write(options.tx)
+          : await prisma.$transaction(write, { maxWait: 15000, timeout: 30000 });
 
         break;
       } catch (err: any) {
@@ -572,6 +579,7 @@ export class MatterService {
       },
       ipAddress: creatorContext.ipAddress,
       userAgent: creatorContext.userAgent,
+      ...(options.tx ? { client: options.tx, throwOnError: true } : {}),
     });
 
     const eventContext = buildDomainEventContext({
@@ -581,6 +589,7 @@ export class MatterService {
       userAgent: creatorContext.userAgent,
     });
 
+    const emitOpened = () => {
     // Emit universal catalog matter-opened event (triggers CAT-010 + practice-specific opened docs)
     DocumentEventBus.emitAsync('catalog.matter_opened', { matterId: newMatter.id }, eventContext);
 
@@ -595,6 +604,9 @@ export class MatterService {
     if (paEvent) {
       DocumentEventBus.emitAsync(paEvent, { matterId: newMatter.id }, eventContext);
     }
+    };
+    if (options.tx) options.afterCommit?.push(emitOpened);
+    else emitOpened();
 
     return this.formatMatter(newMatter);
   }

@@ -9,34 +9,49 @@ export function AddCreditorModal({ isOpen, onClose, onAddCreditor }) {
   const [creditor, setCreditor] = useState('');
   const [address, setAddress] = useState('');
   const [accountNum, setAccountNum] = useState('');
-  const [claimAmount, setClaimAmount] = useState(2500);
+  const [claimAmount, setClaimAmount] = useState('');
   const [priority, setPriority] = useState('Non-Priority General Unsecured');
-  const [natureOfDebt, setNatureOfDebt] = useState('Consumer Credit Card Balance');
+  const [natureOfDebt, setNatureOfDebt] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const { addToast } = useToast();
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!creditor.trim() || !address.trim()) {
       addToast('Please enter creditor name and full notice address.', 'error');
       return;
     }
 
+    const cleanAcct = accountNum ? `****-${accountNum}` : '****-0000';
     const newCreditor = {
       id: `ef-${Date.now()}`,
       creditor: creditor.trim(),
+      creditorName: creditor.trim(),
       address: address.trim(),
-      accountNum: accountNum ? `****-${accountNum}` : '****-0000',
-      claimAmount: Number(claimAmount),
+      accountNum: cleanAcct,
+      accountNumber: cleanAcct,
+      claimAmount: Number(claimAmount) || 0,
       priority,
-      natureOfDebt,
+      claimType: priority,
+      natureOfDebt: natureOfDebt.trim() || 'General Unsecured Claim',
       disputed: false,
     };
 
-    if (onAddCreditor) onAddCreditor(newCreditor);
-    addToast(`Creditor "${creditor}" added to bankruptcy schedules & matrix.`, 'success');
-    onClose();
-    setCreditor('');
-    setAddress('');
+    setSubmitting(true);
+    try {
+      if (onAddCreditor) await onAddCreditor(newCreditor);
+      addToast(`Creditor "${creditor}" saved to bankruptcy schedules & matrix.`, 'success');
+      onClose();
+      setCreditor('');
+      setAddress('');
+      setAccountNum('');
+      setClaimAmount('');
+      setNatureOfDebt('');
+    } catch (err) {
+      addToast(err?.message || 'Failed to save creditor claim to database.', 'error');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (

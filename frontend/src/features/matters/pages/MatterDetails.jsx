@@ -449,9 +449,19 @@ export function MatterDetails() {
     }
     const nextState = !isLitigationActive;
     try {
-      await updateMatter(matter.id, {
+      const updated = await updateMatter(matter.id, {
         isLitigationContested: nextState,
       });
+      if (updated?.isLitigationContested !== nextState) {
+        addToast(
+          'Litigation contested flag could not be persisted because backend Matter schema/API does not yet store isLitigationContested (backend update required). Opening Litigation Workspace view only.',
+          'warning'
+        );
+        if (nextState) {
+          setIsLitigationWorkspaceOpen(true);
+        }
+        return;
+      }
       if (!nextState) {
         setIsLitigationWorkspaceOpen(false);
         if (searchParams.get('workspace') === 'litigation') {

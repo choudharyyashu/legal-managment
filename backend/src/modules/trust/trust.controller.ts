@@ -66,6 +66,22 @@ export class TrustController {
     }
   }
 
+  static async reverseTransaction(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await TrustService.reverseTransaction(req.params.id, req.body, req.user!, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.status(201).json({
+        success: true,
+        message: `Trust transaction reversed: $${result.transaction.amount.toFixed(2)}.`,
+        data: result,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async getTransactions(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const result = await TrustService.getTransactions(req.query as any, req.user!);

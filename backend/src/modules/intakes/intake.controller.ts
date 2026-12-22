@@ -5,7 +5,7 @@ import { AuthenticatedRequest } from '../auth/auth.types.js';
 export class IntakeController {
   static async getIntakes(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = await IntakeService.getIntakes(req.query as any);
+      const result = await IntakeService.getIntakes(req.query as any, req.user!);
       res.status(200).json({
         success: true,
         data: result.intakes,

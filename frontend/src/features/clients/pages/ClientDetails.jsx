@@ -234,7 +234,7 @@ export function ClientDetails() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 flex-shrink-0">
-            {permissions.canCreateClient && (
+            {permissions.canEditClient && (
               <Button
                 variant="outline"
                 size="sm"
@@ -254,7 +254,7 @@ export function ClientDetails() {
               Engagement Letter
             </Button>
 
-            {permissions.canEditClient && client.portalAccessEnabled && (
+            {permissions.canEditClient && (
               <Button
                 variant="outline"
                 size="sm"
@@ -265,7 +265,7 @@ export function ClientDetails() {
                   setIsPortalCredModalOpen(true);
                 }}
               >
-                Portal Access
+                {client.portalAccessEnabled ? 'Portal Access' : 'Enable Portal'}
               </Button>
             )}
 

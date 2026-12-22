@@ -1,4 +1,6 @@
 import { prisma } from '../../config/database.js';
+import { screenedMatterConditions } from '../../middleware/matterAccess.js';
+import { AuthenticatedUser } from '../auth/auth.types.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { CreateTaskInput, UpdateTaskInput, UpdateTaskStatusInput } from './task.validation.js';
@@ -55,13 +57,13 @@ export class TaskService {
     };
   }
 
-  static async getTasks(query: TaskListQuery): Promise<{ tasks: TaskResponse[]; pagination: any }> {
+  static async getTasks(query: TaskListQuery, currentUser: AuthenticatedUser): Promise<{ tasks: TaskResponse[]; pagination: any }> {
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(100, Math.max(1, query.limit || 20));
     const skip = (page - 1) * limit;
 
     const where: any = {};
-    const andFilters: any[] = [];
+    const andFilters: any[] = await screenedMatterConditions(currentUser);
     if (query.matterId) where.matterId = query.matterId;
     if (query.restrictToUserId) {
       andFilters.push({

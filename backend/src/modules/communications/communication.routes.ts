@@ -6,6 +6,8 @@
 import { Router } from 'express';
 import { requireAuth, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
+import { guardMatterReference, guardRecord } from '../../middleware/matterAccess.js';
+import { prisma } from '../../config/database.js';
 import { CommunicationController } from './communication.controller.js';
 import { createCommunicationSchema, ingestCommunicationSchema } from './communication.validation.js';
 
@@ -17,6 +19,7 @@ communicationRouter.post('/webhooks/twilio/voice', CommunicationController.twili
 communicationRouter.post('/webhooks/twilio/status', CommunicationController.twilioStatusWebhook);
 
 communicationRouter.use(requireAuth, blockDemoFirmDataAccess);
+communicationRouter.use(guardMatterReference);
 
 // 1. Core communication retrieval & creation
 communicationRouter.get(
@@ -54,6 +57,9 @@ communicationRouter.post(
 // 4. Attorney review & billing time tracking
 communicationRouter.post(
   '/:id/review-billing',
+  guardRecord(async (id) =>
+    (await prisma.communication.findUnique({ where: { id }, select: { matterId: true } }))?.matterId
+  ),
   requireAnyPermission(['communications:manage', 'invoices:create', 'matters:edit', 'time:log']),
   CommunicationController.reviewAndRecordBilling
 );

@@ -13,6 +13,7 @@ export const submitReconciliationSchema = z.object({
   depositsInTransit: z.number().nonnegative().default(0),
   outstandingChecks: z.number().nonnegative().default(0),
   auditCertificatePdfUrl: z.string().url().optional(),
+  correctionReason: z.string().trim().min(10).max(500).optional(),
 });
 
 export type SubmitReconciliationInput = z.infer<typeof submitReconciliationSchema>;

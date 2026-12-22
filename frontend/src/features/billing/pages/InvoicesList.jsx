@@ -22,6 +22,7 @@ import { useClients } from '../../../context/ClientContext';
 import { useMatters } from '../../../context/MatterContext';
 import { useBranding } from '../../../context/BrandingContext';
 import { useToast } from '../../../components/ui/Toast';
+import { billingService } from '../../../services/billingService';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { DataTable } from '../../../components/ui/DataTable';
 import { StatusBadge } from '../../../components/shared/StatusBadge';
@@ -48,6 +49,25 @@ export function InvoicesList() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [isPrintPreviewOpen, setIsPrintPreviewOpen] = useState(false);
+
+  const handleOpenPrintPreview = async (row) => {
+    setSelectedInvoice(row);
+    setIsPrintPreviewOpen(true);
+    try {
+      const full = await billingService.getInvoiceById(row.id);
+      if (full) {
+        setSelectedInvoice((prev) => ({
+          ...(prev || row),
+          ...full,
+          clientName: full.client?.name || row.clientName,
+          matterTitle: full.matter?.title || row.matterTitle || row.matterName,
+          lineItems: full.lineItems || [],
+        }));
+      }
+    } catch {
+      // Keep summary invoice data if detail fetch is unavailable
+    }
+  };
   const [isSettlementOpen, setIsSettlementOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [paymentAmount, setPaymentAmount] = useState('');
@@ -294,10 +314,7 @@ export function InvoicesList() {
       render: (val, row) => (
         <div>
           <span
-            onClick={() => {
-              setSelectedInvoice(row);
-              setIsPrintPreviewOpen(true);
-            }}
+            onClick={() => handleOpenPrintPreview(row)}
             className="font-serif font-bold text-sm text-[#06244B] hover:text-[#A4432B] block cursor-pointer"
           >
             {val}
@@ -353,10 +370,7 @@ export function InvoicesList() {
       render: (val, row) => (
         <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
           <button
-            onClick={() => {
-              setSelectedInvoice(row);
-              setIsPrintPreviewOpen(true);
-            }}
+            onClick={() => handleOpenPrintPreview(row)}
             className="p-1.5 rounded text-[#06244B] hover:bg-[#F5F0E5]"
             title="Invoice Preview & Print"
           >
@@ -724,14 +738,19 @@ export function InvoicesList() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#D9D6CF]/50">
-                    {selectedInvoice.lineItems?.map((item) => (
-                      <tr key={item.id}>
-                        <td className="py-2 px-3 text-[#202A35]">{item.description}</td>
-                        <td className="py-2 px-3 text-right text-[#667085]">{item.hours ? formatHours(item.hours) : '—'}</td>
-                        <td className="py-2 px-3 text-right text-[#667085]">{item.rate ? `$${item.rate}/hr` : '—'}</td>
-                        <td className="py-2 px-3 text-right font-semibold text-[#06244B]">{formatCurrency(item.amount)}</td>
-                      </tr>
-                    ))}
+                    {selectedInvoice.lineItems?.map((item) => {
+                      const qty = item.quantity ?? item.hours;
+                      const rate = item.unitRate ?? item.rate;
+                      const total = item.totalPrice ?? item.amount ?? 0;
+                      return (
+                        <tr key={item.id}>
+                          <td className="py-2 px-3 text-[#202A35]">{item.description}</td>
+                          <td className="py-2 px-3 text-right text-[#667085]">{qty !== undefined && qty !== null ? Number(qty).toFixed(2) : '—'}</td>
+                          <td className="py-2 px-3 text-right text-[#667085]">{rate !== undefined && rate !== null ? `$${Number(rate).toFixed(2)}/hr` : '—'}</td>
+                          <td className="py-2 px-3 text-right font-semibold text-[#06244B]">{formatCurrency(total)}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

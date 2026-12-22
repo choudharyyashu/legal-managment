@@ -5,6 +5,7 @@
 
 import crypto from 'crypto';
 import { prisma } from '../../config/database.js';
+import { screenedMatterConditions } from '../../middleware/matterAccess.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
@@ -34,7 +35,7 @@ export class CommunicationService {
     filters: { matterId?: string; clientId?: string; type?: string; searchQuery?: string },
     currentUser: AuthenticatedUser
   ) {
-    const where: any = {};
+    const where: any = { AND: await screenedMatterConditions(currentUser, { nullable: true }) };
     if (filters.matterId) where.matterId = filters.matterId;
     if (filters.clientId) where.clientId = filters.clientId;
     if (filters.type && filters.type !== 'ALL') where.type = filters.type;

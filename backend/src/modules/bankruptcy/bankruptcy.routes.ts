@@ -6,11 +6,13 @@
 import { Router } from 'express';
 import { BankruptcyController } from './bankruptcy.controller.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
+import { guardMatterParam } from '../../middleware/matterAccess.js';
 
 export const bankruptcyRouter = Router();
 
 // Enforce authentication
 bankruptcyRouter.use(requireAuth, blockDemoFirmDataAccess);
+bankruptcyRouter.param('matterId', guardMatterParam);
 
 bankruptcyRouter.get('/matter/:matterId', requirePermission('matters:view'), BankruptcyController.getBankruptcyCase);
 bankruptcyRouter.post('/matter/:matterId', requirePermission('matters:edit'), BankruptcyController.saveBankruptcyCase);

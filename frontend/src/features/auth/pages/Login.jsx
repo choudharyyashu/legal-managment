@@ -21,13 +21,6 @@ import { authService } from '../../../services/authService';
 import { useToast } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
 
-// Optional isolated demo roles (never rendered in production, never exposes Super Admin or hardcoded passwords)
-const IS_DEMO_LOGIN_ENABLED = import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true';
-const DEMO_ROLES_NON_ADMIN = [
-  { id: 'demo-attorney', role: 'attorney', label: 'Attorney Demo', name: 'Demo Counsel', title: 'Litigation Demo', email: 'demo.attorney@hb-legal.test', color: 'border-blue-300 bg-blue-50/70 text-blue-900 hover:bg-blue-100/70' },
-  { id: 'demo-paralegal', role: 'paralegal', label: 'Paralegal Demo', name: 'Demo Paralegal', title: 'Staff Demo', email: 'demo.paralegal@hb-legal.test', color: 'border-emerald-300 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100/70' },
-];
-
 export function Login() {
   const navigate = useNavigate();
   const { login } = useAuth();
@@ -116,12 +109,6 @@ export function Login() {
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const handleSelectDemoEmail = (userEmail) => {
-    setEmail(userEmail);
-    setPassword('');
-    addToast(`Selected isolated demo email (${userEmail}). Enter your demo password to sign in.`, 'info');
   };
 
   return (
@@ -328,39 +315,6 @@ export function Login() {
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
-
-            {/* Isolated Non-Admin Demo Quick Select (Disabled in Production Builds) */}
-            {IS_DEMO_LOGIN_ENABLED && (
-              <div className="pt-3 border-t border-slate-200 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-[#475467] uppercase tracking-wider">
-                    Isolated Demo Environment:
-                  </span>
-                  <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
-                    Read-Safe Non-Admin Roles
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-1.5">
-                  {DEMO_ROLES_NON_ADMIN.map((u) => (
-                    <button
-                      key={u.id}
-                      type="button"
-                      onClick={() => handleSelectDemoEmail(u.email)}
-                      title={`Prefill demo email for ${u.name} (${u.title})`}
-                      className={`p-2 rounded-lg border text-left transition-all cursor-pointer shadow-2xs ${u.color}`}
-                    >
-                      <span className="text-[9px] font-mono font-bold uppercase tracking-wider block truncate opacity-80">
-                        {u.label}
-                      </span>
-                      <p className="font-bold text-[11px] text-[#101828] truncate mt-0.5">
-                        {u.name}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
         </div>
 

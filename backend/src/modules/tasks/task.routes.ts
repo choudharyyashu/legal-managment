@@ -3,6 +3,8 @@ import { TaskController } from './task.controller.js';
 import { PersonalInjuryController } from '../personal-injury/pi.controller.js';
 import { requireAuth, requirePermission, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
+import { guardMatterReference, guardRecordParam } from '../../middleware/matterAccess.js';
+import { prisma } from '../../config/database.js';
 import {
   createTaskSchema,
   updateTaskSchema,
@@ -13,6 +15,13 @@ import {
 export const taskRouter = Router();
 
 taskRouter.use(requireAuth, blockDemoFirmDataAccess);
+taskRouter.use(guardMatterReference);
+taskRouter.param(
+  'id',
+  guardRecordParam(async (id) =>
+    (await prisma.task.findFirst({ where: { OR: [{ id }, { taskCode: id }] }, select: { matterId: true } }))?.matterId
+  )
+);
 
 taskRouter.get(
   '/',

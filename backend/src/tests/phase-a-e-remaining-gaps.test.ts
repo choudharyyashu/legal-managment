@@ -204,7 +204,7 @@ async function run() {
           { userId: activeUser.id, userRole: activeUser.role }
         );
 
-        const list = await TimeService.getSuggestedBilling();
+        const list = await TimeService.getSuggestedBilling(activeUser as any);
         const found = list.find((item) => item.id === created.id);
         assert.ok(found, 'Created suggested billing item should be returned');
         assert.equal(found.reviewStatus, 'Reviewed');

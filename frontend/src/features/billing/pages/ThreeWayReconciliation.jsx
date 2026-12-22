@@ -22,6 +22,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { reconciliationService } from '../../../services/reconciliationService';
+import { useBranding } from '../../../context/BrandingContext';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
@@ -31,8 +32,27 @@ import { formatDate } from '../../../utils/formatDate';
 
 export function ThreeWayReconciliation() {
   const { addToast } = useToast();
+  const { branding } = useBranding();
+
+  const formatPeriodLabel = (monthStr) => {
+    if (!monthStr || !/^\d{4}-\d{2}$/.test(monthStr)) return monthStr || '';
+    const [yr, mo] = monthStr.split('-').map(Number);
+    return new Date(yr, mo - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  };
+
+  const recentPeriods = React.useMemo(() => {
+    const opts = [];
+    const now = new Date();
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      opts.push({ value: val, label: formatPeriodLabel(val) });
+    }
+    return opts;
+  }, []);
 
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [ledgerTotalCount, setLedgerTotalCount] = useState(0);
   const [activeTab, setActiveTab] = useState('ledgers'); // 'ledgers' | 'transactions' | 'history'
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [isReconciling, setIsReconciling] = useState(false);
@@ -95,7 +115,10 @@ export function ThreeWayReconciliation() {
     trustService
       .getLedgers({ limit: 100 })
       .then((res) => {
-        if (Array.isArray(res?.ledgers)) setClientLedgers(res.ledgers);
+        if (Array.isArray(res?.ledgers)) {
+          setClientLedgers(res.ledgers);
+          setLedgerTotalCount(Number(res?.pagination?.total || res.ledgers.length));
+        }
       })
       .catch((err) => {
         console.warn('Could not load client ledgers:', err?.message);
@@ -278,11 +301,11 @@ export function ThreeWayReconciliation() {
 
   // Direct Formal 3-Way Reconciliation Compliance File Generator (Utah RPC 1.15)
   const handleDownloadComplianceReport = (monthStr = selectedMonth) => {
-    const periodName = monthStr === '2026-11' ? 'November 2026' : monthStr === '2026-10' ? 'October 2026' : monthStr === '2026-09' ? 'September 2026' : monthStr;
+    const periodName = formatPeriodLabel(monthStr);
     const auditTimestamp = new Date().toISOString().split('T')[0];
 
     const csvLines = [
-      `"Firm Trust Account — Three-Way Reconciliation Worksheet"`,
+      `"${(branding?.firmName || 'Firm').replace(/"/g, '""')} — Three-Way Reconciliation Worksheet"`,
       `"IOLTA CLIENT TRUST ACCOUNT MONTHLY THREE-WAY RECONCILIATION WORKSHEET"`,
       `"Reference Policy:","Trust Account Three-Way Reconciliation Controls"`,
       `"Audit Period:","${periodName}"`,
@@ -293,7 +316,7 @@ export function ThreeWayReconciliation() {
       `"=========================================================================================="`,
       `"PILLAR 1: BANK STATEMENT RECONCILIATION (ADJUSTED CASH BALANCE)"`,
       `"Line Item Description","Accounting Ledger Source","Amount ($)"`,
-      `"Bank Statement Ending Balance","Chase Bank IOLTA #4402 (Period Ending Statement)","${bankStatementBalance !== null ? bankStatementBalance.toFixed(2) : 'N/A'}"`,
+      `"Bank Statement Ending Balance","Pooled IOLTA Bank Account (Period Ending Statement)","${bankStatementBalance !== null ? bankStatementBalance.toFixed(2) : 'N/A'}"`,
       `"Add: Deposits in Transit (Uncleared Client Retainers)","Wire & ACH Transfers within Clearance Window","${effectiveDepositsInTransit !== null ? '+' + Number(effectiveDepositsInTransit).toFixed(2) : 'N/A'}"`,
       `"Less: Outstanding Checks & Disbursals","Uncleared Payee Disbursal Drafts","${effectiveOutstandingChecks !== null ? '-' + Number(effectiveOutstandingChecks).toFixed(2) : 'N/A'}"`,
       `"ADJUSTED BANK BALANCE (PILLAR 1 TOTAL)","Net Available Liquid Fiduciary Cash","${adjustedBankBalance !== null ? adjustedBankBalance.toFixed(2) : 'N/A'}"`,
@@ -306,7 +329,7 @@ export function ThreeWayReconciliation() {
       `"PILLAR 3: ITEMIZATION OF INDIVIDUAL CLIENT TRUST SUB-LEDGERS"`,
       `"Client ID","Client Entity / Full Name","Matter Docket #","Matter Caption","Last Audited","Trust Balance ($)"`,
       ...clientLedgers.map(l => 
-        `"${l.clientId}","${l.clientName.replace(/"/g, '""')}","${l.matterNumber}","${l.matterTitle.replace(/"/g, '""')}","${l.lastAudit}","${l.balance.toFixed(2)}"`
+        `"${l.clientId}","${l.clientName.replace(/"/g, '""')}","${l.matterNumber}","${l.matterTitle.replace(/"/g, '""')}","${l.lastAuditDate || l.lastAudit || '—'}","${l.balance.toFixed(2)}"`
       ),
       `"TOTAL INDIVIDUAL CLIENT SUB-LEDGER BALANCES (PILLAR 3 TOTAL)","","","","","${totalClientLedgersBalance.toFixed(2)}"`,
       `""`,
@@ -335,7 +358,7 @@ export function ThreeWayReconciliation() {
 
   // Direct Formal 3-Way Reconciliation Printable Audit Report & Certificate Generator (Utah RPC 1.15)
   const handlePrintAuditReport = (monthStr = selectedMonth) => {
-    const periodName = monthStr === '2026-11' ? 'November 2026' : monthStr === '2026-10' ? 'October 2026' : monthStr === '2026-09' ? 'September 2026' : monthStr;
+    const periodName = formatPeriodLabel(monthStr);
     const auditTimestamp = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 
     const printWindow = window.open('', '_blank', 'width=850,height=950');
@@ -376,8 +399,8 @@ export function ThreeWayReconciliation() {
         </head>
         <body>
           <div class="header">
-            <div class="firm-name">HEUGLY &amp; BLUDWORTH, LLC</div>
-            <div class="firm-sub">Attorneys at Law • 222 S. Main Street, Suite 500 • Salt Lake City, Utah 84101</div>
+            <div class="firm-name">${branding?.firmName || 'Heugly & Bludworth, PLLC'}</div>
+            <div class="firm-sub">${branding?.address || 'Attorneys at Law'}</div>
             <div class="cert-title">Three-Way Trust Reconciliation Summary (Draft Review Record)</div>
             <div class="rule-cite">Internal Reconciliation Comparison Worksheet — Subject to Counsel &amp; Trust Accountant Verification</div>
           </div>
@@ -385,7 +408,7 @@ export function ThreeWayReconciliation() {
           <div class="meta-grid">
             <div>
               <strong>Reconciliation Period:</strong> ${periodName}<br>
-              <strong>Designated Depository:</strong> Chase Bank Pooled IOLTA Trust #****4402
+              <strong>Designated Depository:</strong> Pooled IOLTA Client Trust Account (#1020)
             </div>
             <div style="text-align: right;">
               <strong>Verification Date:</strong> ${auditTimestamp}<br>
@@ -505,14 +528,17 @@ export function ThreeWayReconciliation() {
           <div className="flex items-center gap-2">
             <select
               value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
+              onChange={(e) => {
+                setBankStatementBalance(null);
+                setDepositsInTransit(null);
+                setOutstandingChecks(null);
+                setSelectedMonth(e.target.value);
+              }}
               className="text-xs border border-[#D9D6CF] rounded p-2 bg-white text-[#06244B] font-semibold"
             >
-              <option value={selectedMonth}>Reconciliation Period: {selectedMonth}</option>
-              <option value="2026-12">Reconciliation Period: December 2026</option>
-              <option value="2026-11">Reconciliation Period: November 2026</option>
-              <option value="2026-10">Reconciliation Period: October 2026</option>
-              <option value="2026-09">Reconciliation Period: September 2026</option>
+              {recentPeriods.map((p) => (
+                <option key={p.value} value={p.value}>Reconciliation Period: {p.label}</option>
+              ))}
             </select>
 
             <Button
@@ -846,12 +872,19 @@ export function ThreeWayReconciliation() {
                             <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Fully Segregated
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 text-right text-[#667085]">{cl.lastAudit}</td>
+                        <td className="py-2.5 px-3 text-right text-[#667085]">
+                          {cl.lastAuditDate || cl.lastAudit ? formatDate(cl.lastAuditDate || cl.lastAudit, { short: true }) : '—'}
+                        </td>
                       </tr>
                     ))
                   )}
                 </tbody>
               </table>
+              {ledgerTotalCount > clientLedgers.length && (
+                <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2 mt-2">
+                  Showing {clientLedgers.length} of {ledgerTotalCount} client trust sub-ledgers; check trust sub-ledger totals against the full ledger before finalizing.
+                </p>
+              )}
             </div>
           </div>
         )}
@@ -992,15 +1025,15 @@ export function ThreeWayReconciliation() {
         <div className="space-y-4 text-xs">
           <div className="p-4 bg-slate-50 border border-[#D9D6CF] rounded font-mono text-[11px] space-y-2 text-[#202A35]">
             <div className="text-center pb-2 border-b border-[#D9D6CF]">
-              <p className="font-bold text-sm text-[#06244B]">HEUGLY &amp; BLUDWORTH, LLC</p>
+              <p className="font-bold text-sm text-[#06244B]">{branding?.firmName || 'Heugly & Bludworth, PLLC'}</p>
               <p className="text-[#667085]">IOLTA Client Trust Account Three-Way Reconciliation Worksheet</p>
               <p className="text-[#667085]">Reference: Utah Supreme Court Rules of Professional Conduct 1.15</p>
-              <p className="text-[#667085]">Audit Date: {new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })} | Period: {selectedMonth === '2026-11' ? 'November 2026' : selectedMonth === '2026-10' ? 'October 2026' : selectedMonth}</p>
+              <p className="text-[#667085]">Audit Date: {new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })} | Period: {formatPeriodLabel(selectedMonth)}</p>
             </div>
 
             <div className="pt-2 space-y-1">
               <p className="font-bold text-[#06244B]">1. ADJUSTED BANK BALANCE:</p>
-              <p className="pl-4">Chase Bank Pooled IOLTA Account (Ending Balance): {bankStatementBalance !== null ? `$${Number(bankStatementBalance).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'N/A'}</p>
+              <p className="pl-4">Pooled IOLTA Account (Ending Balance): {bankStatementBalance !== null ? `$${Number(bankStatementBalance).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'N/A'}</p>
               <p className="pl-4">Add: Deposits in Transit: {depositsInTransit !== null ? `+$${Number(depositsInTransit).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'N/A'}</p>
               <p className="pl-4">Less: Outstanding Checks: {outstandingChecks !== null ? `-$${Number(outstandingChecks).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'N/A'}</p>
               <p className="pl-4 font-bold text-emerald-800">Adjusted Bank Balance: {adjustedBankBalance !== null ? `$${Number(adjustedBankBalance).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'N/A'}</p>

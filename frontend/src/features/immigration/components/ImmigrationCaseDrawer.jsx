@@ -55,9 +55,9 @@ export function ImmigrationCaseDrawer({ isOpen, onClose, immigrationCase, onUpda
   };
 
   const exp = currentCase.expirations || {
-    eadExpiration: '2027-04-15',
-    advanceParoleExpiration: '2027-04-15',
-    passportExpiration: '2028-09-15',
+    eadExpiration: 'Not recorded',
+    advanceParoleExpiration: 'Not recorded',
+    passportExpiration: 'Not recorded',
     rfeDueDate: currentCase.rfeDueDate || null,
   };
 
@@ -132,10 +132,9 @@ export function ImmigrationCaseDrawer({ isOpen, onClose, immigrationCase, onUpda
                     <span className="bg-[#06244B] text-white px-1.5 py-0.5 rounded text-[10px]">U.S. Citizen / Sponsor</span>
                   </div>
                   <div className="space-y-1 text-xs">
-                    <div><strong>Legal Name:</strong> {currentCase.petitionerName}</div>
-                    <div><strong>Status:</strong> U.S. Citizen by Birth (Passport Verified)</div>
-                    <div><strong>Address:</strong> 742 South 1100 East, Salt Lake City, UT</div>
-                    <div><strong>Relationship:</strong> Qualifying Spouse</div>
+                    <div><strong>Legal Name:</strong> {currentCase.petitionerName || 'Not recorded'}</div>
+                    <div><strong>Address:</strong> {currentCase.currentAddress || 'Not recorded'}</div>
+                    <div><strong>Category:</strong> {currentCase.category || 'Not recorded'}</div>
                   </div>
                 </div>
 
@@ -145,27 +144,27 @@ export function ImmigrationCaseDrawer({ isOpen, onClose, immigrationCase, onUpda
                     <span className="bg-[#A4432B] text-white px-1.5 py-0.5 rounded text-[10px]">Applicant</span>
                   </div>
                   <div className="space-y-1 text-xs">
-                    <div><strong>Full Name:</strong> {currentCase.beneficiaryName}</div>
-                    <div><strong>Alien Number:</strong> {currentCase.alienNumber}</div>
-                    <div><strong>Country of Origin:</strong> Mexico</div>
-                    <div><strong>Current Class:</strong> B-2 Visitor for Pleasure</div>
+                    <div><strong>Full Name:</strong> {currentCase.beneficiaryName || 'Not recorded'}</div>
+                    <div><strong>Alien Number:</strong> {currentCase.alienNumber || 'Not recorded'}</div>
+                    <div><strong>Country of Citizenship:</strong> {currentCase.countryOfCitizenship || 'Not recorded'}</div>
+                    <div><strong>Class of Admission:</strong> {currentCase.classOfAdmission || 'Not recorded'}</div>
                   </div>
                 </div>
               </div>
 
               {/* Form I-864 Poverty Guideline Assessment */}
-              <div className="p-4 bg-emerald-50/70 border border-emerald-300 rounded-lg space-y-2">
+              <div className="p-4 bg-amber-50/70 border border-amber-300 rounded-lg space-y-2">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-bold text-sm text-emerald-950">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                    <span>Form I-864 Joint Sponsor Financial Safe Harbor (125% HHS Line)</span>
+                  <div className="flex items-center gap-2 font-bold text-sm text-amber-950">
+                    <AlertTriangle className="w-5 h-5 text-amber-600" />
+                    <span>Form I-864 Poverty Guideline Verification Checklist</span>
                   </div>
-                  <span className="bg-emerald-200 text-emerald-900 font-bold px-2 py-0.5 rounded text-[10px]">
-                    SUFFICIENT ✓
+                  <span className="bg-amber-200 text-amber-900 font-bold px-2 py-0.5 rounded text-[10px]">
+                    MANUAL VERIFICATION REQUIRED
                   </span>
                 </div>
-                <p className="text-emerald-950 text-xs">
-                  Evaluate household and any joint sponsor income against current USCIS Form I-864P poverty guidelines prior to filing.
+                <p className="text-amber-950 text-xs">
+                  Verify sponsor &amp; joint sponsor tax transcripts against current USCIS Form I-864P poverty guidelines prior to filing.
                 </p>
               </div>
             </div>

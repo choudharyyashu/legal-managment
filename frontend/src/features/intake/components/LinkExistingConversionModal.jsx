@@ -96,14 +96,14 @@ export function LinkExistingConversionModal({ isOpen, onClose, intake, onLinked 
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (submitting || isAlreadyLinked || !selectedClient?.id || !selectedMatterId || !confirmed) return;
+    if (submitting || isAlreadyLinked || !selectedClient?.id || !confirmed) return;
 
     setSubmitting(true);
     setErrorMessage('');
     try {
       const payload = {
         clientId: selectedClient.id,
-        matterId: selectedMatterId,
+        ...(selectedMatterId ? { matterId: selectedMatterId } : {}),
       };
       const updated = await linkIntakeConversion(intake.id, payload);
       addToast(
@@ -279,7 +279,7 @@ export function LinkExistingConversionModal({ isOpen, onClose, intake, onLinked 
         )}
 
         {/* Step 3: Explicit Confirmation */}
-        {selectedClient && selectedMatter && !isAlreadyLinked && (
+        {selectedClient && !isAlreadyLinked && (
           <label className="flex items-start gap-2 p-3 rounded border border-[#D9D6CF] bg-[#FAF7F2] cursor-pointer">
             <input
               type="checkbox"
@@ -292,11 +292,17 @@ export function LinkExistingConversionModal({ isOpen, onClose, intake, onLinked 
               Confirm linking Intake <strong>{intake.intakeNumber}</strong> to existing Client{' '}
               <strong>
                 {selectedClient.clientNumber} ({selectedClient.name})
-              </strong>{' '}
-              and Matter{' '}
-              <strong>
-                {selectedMatter.matterNumber} ({selectedMatter.title})
               </strong>
+              {selectedMatter ? (
+                <>
+                  {' '}and Matter{' '}
+                  <strong>
+                    {selectedMatter.matterNumber} ({selectedMatter.title})
+                  </strong>
+                </>
+              ) : (
+                ' (Client-only link — create a new matter later)'
+              )}
               .
             </span>
           </label>
@@ -311,7 +317,7 @@ export function LinkExistingConversionModal({ isOpen, onClose, intake, onLinked 
             size="sm"
             variant="primary"
             icon={Link2}
-            disabled={isAlreadyLinked || submitting || !selectedClient?.id || !selectedMatterId || !confirmed}
+            disabled={isAlreadyLinked || submitting || !selectedClient?.id || !confirmed}
           >
             {submitting ? 'Linking...' : 'Confirm Link'}
           </Button>

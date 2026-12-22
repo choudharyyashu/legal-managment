@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Send,
   Plus,
@@ -22,6 +22,7 @@ import { Input } from '../../../components/ui/Input';
 import { LitigationNavigationHeader } from '../components/LitigationNavigationHeader';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
+import { litigationService } from '../../../services/litigationService';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
 
 export function PleadingsService() {
@@ -41,10 +42,59 @@ export function PleadingsService() {
         status: m.status || 'Active',
       }));
   }, [matters]);
-  const [activeCase, setActiveCase] = useState(() => cases[0] || null);
+  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const activeCase = cases.find((c) => c.id === selectedCaseId) || cases[0] || null;
+  const setActiveCase = (next) => setSelectedCaseId(typeof next === 'function' ? (next(activeCase)?.id || '') : (next?.id || ''));
+  const [pleadings, setPleadings] = useState([]);
+  const [serviceRosterByCase, setServiceRosterByCase] = useState({});
+  const [isAddPleadingOpen, setIsAddPleadingOpen] = useState(false);
+  const [newPleadingTitle, setNewPleadingTitle] = useState('');
+  const [newPleadingType, setNewPleadingType] = useState('Complaint');
+  const [newFilingParty, setNewFilingParty] = useState('Plaintiff');
+  const [newFiledDate, setNewFiledDate] = useState(new Date().toISOString().split('T')[0]);
+  const [newEcfDocketNumber, setNewEcfDocketNumber] = useState('');
   const [isAddServiceOpen, setIsAddServiceOpen] = useState(false);
   const [isDefensiveIntakeOpen, setIsDefensiveIntakeOpen] = useState(false);
   const { addToast } = useToast();
+
+  const loadPleadings = React.useCallback(async (matterId) => {
+    if (!matterId) {
+      setPleadings([]);
+      return;
+    }
+    try {
+      const rows = await litigationService.getPleadings(matterId);
+      setPleadings(Array.isArray(rows) ? rows : []);
+    } catch {
+      setPleadings([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadPleadings(activeCase?.id);
+  }, [activeCase?.id, loadPleadings]);
+
+  const handleAddPleading = async (e) => {
+    e.preventDefault();
+    if (!activeCase?.id || !newPleadingTitle.trim()) return;
+    try {
+      await litigationService.createPleading(activeCase.id, {
+        title: newPleadingTitle.trim(),
+        pleadingType: newPleadingType,
+        filingParty: newFilingParty,
+        filedDate: newFiledDate || undefined,
+        ecfDocketNumber: newEcfDocketNumber.trim() || undefined,
+        status: 'Filed',
+      });
+      await loadPleadings(activeCase.id);
+      addToast('Pleading saved to court docket.', 'success');
+      setIsAddPleadingOpen(false);
+      setNewPleadingTitle('');
+      setNewEcfDocketNumber('');
+    } catch (err) {
+      addToast(err?.message || 'Failed to save pleading.', 'error');
+    }
+  };
 
   // Add Party Service state
   const [newPartyName, setNewPartyName] = useState('');
@@ -85,12 +135,15 @@ export function PleadingsService() {
       status: 'Service Complete & Verified'
     };
 
-    setActiveCase(prev => ({
-      ...prev,
-      serviceRoster: [...(prev.serviceRoster || []), newRosterItem]
-    }));
+    const targetId = activeCase?.id;
+    if (targetId) {
+      setServiceRosterByCase((prev) => ({
+        ...prev,
+        [targetId]: [...(prev[targetId] || []), newRosterItem],
+      }));
+    }
 
-    addToast(`Proof of service recorded for ${newPartyName}! Answer due ${answerDate}.`, 'success');
+    addToast(`Service entry added to session view only (Answer due ${answerDate}; backend party-service persistence pending from Claude).`, 'warning');
     setIsAddServiceOpen(false);
     setNewPartyName('');
     setNewRegisteredAgent('');
@@ -111,6 +164,19 @@ export function PleadingsService() {
     );
     setIsDefensiveIntakeOpen(false);
   };
+
+  if (!activeCase) {
+    return (
+      <div className="space-y-6">
+        <LitigationNavigationHeader activeCase={null} cases={cases} onSelectCase={setActiveCase} />
+        <div className="bg-white rounded-xl border border-[#D9D6CF] p-8 text-center text-sm text-[#667085]">
+          No Civil Litigation or contested matters found in database.
+        </div>
+      </div>
+    );
+  }
+
+  const currentServiceRoster = serviceRosterByCase[activeCase.id] || [];
 
   return (
     <div className="space-y-6">
@@ -178,7 +244,7 @@ export function PleadingsService() {
             Defendant Service Ledger &amp; Return of Service Tracker
           </h3>
           <span className="text-xs font-mono font-bold text-[#A4432B]">
-            {activeCase.serviceRoster?.length || 0} Named Parties
+            {currentServiceRoster.length} Named Parties (Session Only — Backend Endpoint Pending)
           </span>
         </div>
 
@@ -196,7 +262,11 @@ export function PleadingsService() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#D9D6CF] text-[#202A35]">
-              {(activeCase.serviceRoster || []).map((srv) => (
+              {currentServiceRoster.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-6 text-center text-[#667085]">No party service records logged yet.</td>
+                </tr>
+              ) : currentServiceRoster.map((srv) => (
                 <tr key={srv.id} className="hover:bg-slate-50">
                   <td className="p-3 align-top">
                     <span className="font-bold text-[#06244B] block">{srv.partyName}</span>
@@ -239,40 +309,86 @@ export function PleadingsService() {
         <div className="flex items-center justify-between border-b border-[#D9D6CF] pb-2">
           <h4 className="font-serif font-bold text-sm text-[#06244B] flex items-center gap-2">
             <FileText className="w-4 h-4 text-[#A4432B]" />
-            Operative Pleadings &amp; GreenFiling ECF Court Docket Status
+            Operative Pleadings &amp; ECF Court Docket ({pleadings.length})
           </h4>
-          <span className="text-xs text-[#667085]">Utah Courts GreenFiling E-Filing System</span>
+          <Button size="sm" variant="outline" icon={Plus} onClick={() => setIsAddPleadingOpen(true)}>
+            Add Pleading
+          </Button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          <div className="p-3 bg-slate-50 rounded border border-[#D9D6CF] space-y-1">
-            <div className="flex justify-between items-center">
-              <span className="font-bold text-[#06244B]">Verified Complaint</span>
-              <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded">Accepted</span>
+          {pleadings.length === 0 ? (
+            <div className="md:col-span-3 p-6 text-center text-[#667085] border border-dashed border-[#D9D6CF] rounded">
+              No pleadings filed on this litigation docket yet.
             </div>
-            <p className="text-[11px] text-[#667085]">Filed Nov 24, 2025 • Assigned Judge: Hon. Laura Scott</p>
-            <span className="text-[10px] font-mono text-slate-500 block">Receipt: UT-SLC-2025-90144</span>
-          </div>
-
-          <div className="p-3 bg-slate-50 rounded border border-[#D9D6CF] space-y-1">
-            <div className="flex justify-between items-center">
-              <span className="font-bold text-[#06244B]">Summons Issued (2 Defendants)</span>
-              <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded">Issued</span>
+          ) : pleadings.map((pl) => (
+            <div key={pl.id} className="p-3 bg-slate-50 rounded border border-[#D9D6CF] space-y-1">
+              <div className="flex justify-between items-center gap-2">
+                <span className="font-bold text-[#06244B] truncate">{pl.title}</span>
+                <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded shrink-0">
+                  {pl.status || 'Filed'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#667085]">
+                {pl.pleadingType} • By {pl.filingParty || 'Counsel'} {pl.filedDate ? `on ${String(pl.filedDate).split('T')[0]}` : ''}
+              </p>
+              <span className="text-[10px] font-mono text-slate-500 block">
+                {pl.ecfDocketNumber ? `ECF #${pl.ecfDocketNumber}` : 'Docket # pending'}
+              </span>
             </div>
-            <p className="text-[11px] text-[#667085]">Issued Dec 01, 2025 by Clerk of Court</p>
-            <span className="text-[10px] font-mono text-slate-500 block">120-Day Service Window Satisfied</span>
-          </div>
-
-          <div className="p-3 bg-slate-50 rounded border border-[#D9D6CF] space-y-1">
-            <div className="flex justify-between items-center">
-              <span className="font-bold text-[#06244B]">Answer &amp; Counterclaim</span>
-              <span className="text-[10px] font-bold bg-blue-100 text-blue-800 px-1.5 py-0.2 rounded">Filed</span>
-            </div>
-            <p className="text-[11px] text-[#667085]">Defendant Answer &amp; Counterclaim filed (sample docket entry)</p>
-            <span className="text-[10px] font-mono text-slate-500 block">Reply to Counterclaim Served</span>
-          </div>
+          ))}
         </div>
       </div>
+
+      {isAddPleadingOpen && (
+        <Modal
+          isOpen={isAddPleadingOpen}
+          onClose={() => setIsAddPleadingOpen(false)}
+          title="Add Operative Pleading"
+          subtitle={`Docket: ${activeCase.caseNumber}`}
+          maxWidth="max-w-md"
+        >
+          <form onSubmit={handleAddPleading} className="space-y-3 text-xs">
+            <Input
+              label="Pleading Title *"
+              value={newPleadingTitle}
+              onChange={(e) => setNewPleadingTitle(e.target.value)}
+              placeholder="e.g. Verified Complaint"
+              required
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                label="Pleading Type"
+                value={newPleadingType}
+                onChange={(e) => setNewPleadingType(e.target.value)}
+              />
+              <Input
+                label="Filing Party"
+                value={newFilingParty}
+                onChange={(e) => setNewFilingParty(e.target.value)}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                label="Filed Date"
+                type="date"
+                value={newFiledDate}
+                onChange={(e) => setNewFiledDate(e.target.value)}
+              />
+              <Input
+                label="ECF Docket #"
+                value={newEcfDocketNumber}
+                onChange={(e) => setNewEcfDocketNumber(e.target.value)}
+                placeholder="Optional"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
+              <Button size="sm" variant="outline" type="button" onClick={() => setIsAddPleadingOpen(false)}>Cancel</Button>
+              <Button size="sm" variant="primary" type="submit" className="bg-[#06244B] hover:bg-[#083366]">Save Pleading</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
 
       {/* Record Service Modal */}
       {isAddServiceOpen && (

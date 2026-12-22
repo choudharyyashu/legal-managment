@@ -1,8 +1,11 @@
 import { prisma } from '../../config/database.js';
+import { screenedMatterConditions } from '../../middleware/matterAccess.js';
+import { AuthenticatedUser } from '../auth/auth.types.js';
 import { Prisma } from '@prisma/client';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { LedgerService } from '../ledger/ledger.service.js';
+import { TRUST_JOURNAL_SOURCE } from '../trust/trust.service.js';
 import { CreateInvoiceInput, UpdateInvoiceStatusInput, RecordPaymentInput } from './billing.validation.js';
 import { InvoiceResponse, InvoiceListQuery, PaymentRecordResponse } from './billing.types.js';
 import { DocumentEventBus, buildDomainEventContext } from '../documents/events/event-bus.js';
@@ -87,12 +90,12 @@ export class BillingService {
     };
   }
 
-  static async getInvoices(query: InvoiceListQuery): Promise<{ invoices: InvoiceResponse[]; pagination: any }> {
+  static async getInvoices(query: InvoiceListQuery, currentUser: AuthenticatedUser): Promise<{ invoices: InvoiceResponse[]; pagination: any }> {
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(100, Math.max(1, query.limit || 20));
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    const where: any = { AND: await screenedMatterConditions(currentUser) };
     if (query.clientId) where.clientId = query.clientId;
     if (query.matterId) where.matterId = query.matterId;
     if (query.status) where.status = query.status;
@@ -296,7 +299,7 @@ export class BillingService {
           }
 
           // Status check
-          if (exp.status === 'Billed' || exp.status === 'Invoiced') {
+          if (exp.status === 'Billed' || exp.status === 'Invoiced' || exp.status === 'Reimbursed') {
             throw AppError.conflict(
               `Expense '${exp.expenseCode || exp.id}' has already been billed.`,
               'EXPENSE_ALREADY_BILLED'
@@ -699,7 +702,7 @@ export class BillingService {
         });
 
         // Record Trust Transaction
-        await tx.trustTransaction.create({
+        const trustTx = await tx.trustTransaction.create({
           data: {
             trustSubLedgerId: subLedger.id,
             transactionType: 'Disbursement',
@@ -748,7 +751,8 @@ export class BillingService {
             ],
           },
           { userId: context.userId },
-          tx
+          tx,
+          { sourceType: TRUST_JOURNAL_SOURCE, sourceId: trustTx.id }
         );
       } else {
         // Direct non-trust operating receipt (Check, Credit Card, ACH, Cash)
@@ -887,8 +891,9 @@ export class BillingService {
     };
   }
 
-  static async getPayments(): Promise<PaymentRecordResponse[]> {
+  static async getPayments(currentUser: AuthenticatedUser): Promise<PaymentRecordResponse[]> {
     const payments = await prisma.paymentRecord.findMany({
+      where: { invoice: { AND: await screenedMatterConditions(currentUser) } },
       orderBy: { receivedDate: 'desc' },
       include: {
         invoice: { select: { id: true, invoiceNumber: true } },

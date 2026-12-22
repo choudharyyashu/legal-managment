@@ -1,6 +1,7 @@
 import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { logger } from '../../utils/logger.js';
 import { MatterService } from '../matters/matter.service.js';
 
 export const RELATED_PARTY_ROLE_LABELS: Record<string, string> = {
@@ -40,7 +41,8 @@ export interface ConflictMatchEvidence {
 
 export interface ConflictCategoryStatus {
   category: string;
-  status: 'searched' | 'skipped_unmigrated' | 'unavailable';
+  /** 'truncated' = more records matched the first filter than were read, so the search is not complete. */
+  status: 'searched' | 'skipped_unmigrated' | 'unavailable' | 'truncated';
   scannedCount: number;
 }
 
@@ -49,6 +51,9 @@ export interface ConflictScanResult {
   queriedTerms: string[];
   searchedCategories: ConflictCategoryStatus[];
   hasConflicts: boolean;
+  /** False when a source could not be read in full. "No matches" then proves nothing. */
+  scanComplete: boolean;
+  incompleteCategories: string[];
 }
 
 const STOP_WORDS = new Set([
@@ -66,6 +71,9 @@ const STOP_WORDS = new Set([
   'unknown',
   'pending',
   'tbd',
+  'none known',
+  'not known',
+  'not applicable',
 ]);
 
 export function canonicalizeRoleLabel(roleId: string, providedLabel?: string): string {
@@ -92,24 +100,76 @@ export function stripPiMetadataBlock(text: string | null | undefined): {
   cleanSummary: string;
   piData: Record<string, any> | null;
 } {
-  const raw = String(text || '');
-  const match = raw.match(/\[PI_INTAKE_DATA:(\{[\s\S]*\})\]\s*$/);
-  if (!match) {
-    return { cleanSummary: raw.trim(), piData: null };
+  let raw = String(text || '');
+  let piData: Record<string, any> | null = null;
+
+  for (let start = raw.indexOf(PI_TAG); start !== -1; start = raw.indexOf(PI_TAG)) {
+    const end = findPiBlockEnd(raw, start + PI_TAG.length);
+    if (end) {
+      try {
+        const parsed = JSON.parse(raw.slice(end.jsonStart, end.jsonEnd));
+        if (parsed && typeof parsed === 'object') piData = parsed;
+      } catch {
+        // Damaged block: removed below so it is never shown as text.
+      }
+    }
+    // The form always writes the block last, so a damaged one runs to the end of the text.
+    raw = `${raw.slice(0, start)}${end ? raw.slice(end.blockEnd) : ''}`;
   }
-  const cleanSummary = raw.replace(match[0], '').trim();
-  try {
-    const parsed = JSON.parse(match[1]);
-    return { cleanSummary, piData: parsed && typeof parsed === 'object' ? parsed : null };
-  } catch {
-    return { cleanSummary, piData: null };
+  return { cleanSummary: raw.trim(), piData };
+}
+
+const PI_TAG = '[PI_INTAKE_DATA:';
+
+/** Walks the JSON object (so a ']' or '}' typed inside an answer does not end it early). */
+function findPiBlockEnd(
+  text: string,
+  from: number
+): { jsonStart: number; jsonEnd: number; blockEnd: number } | null {
+  let i = from;
+  while (/\s/.test(text[i] || '')) i++;
+  if (text[i] !== '{') return null;
+  const jsonStart = i;
+  let depth = 0;
+  let inString = false;
+  for (; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (ch === '\\') i++;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      depth++;
+    } else if (ch === '}' && --depth === 0) {
+      const jsonEnd = i + 1;
+      let j = jsonEnd;
+      while (/\s/.test(text[j] || '')) j++;
+      return text[j] === ']' ? { jsonStart, jsonEnd, blockEnd: j + 1 } : null;
+    }
   }
+  return null;
+}
+
+const NAME_SUFFIX = /,\s*(inc|llc|l\.l\.c|llp|lp|corp|co|ltd|pc|p\.c|pllc|plc|jr|sr|ii|iii|iv|esq|md|m\.d)\b(\.?)/gi;
+
+/** Splits a typed list of parties without cutting "Pioneer Logistics, Inc." into two names. */
+export function splitPartyNames(raw: string | null | undefined): string[] {
+  return String(raw || '')
+    .replace(/\bn\/a\b/gi, ' ')
+    .replace(NAME_SUFFIX, ' $1$2')
+    .split(/[,;\n/|]+/)
+    .map((piece) => piece.trim())
+    .filter((piece) => {
+      const name = piece.replace(/\([^)]*\)/g, ' ').trim();
+      return name.length >= 2 && !STOP_WORDS.has(name.toLowerCase().replace(/\.$/, ''));
+    });
 }
 
 export function parsePartyTokens(raw: string | null | undefined): string[] {
   if (!raw) return [];
-  const pieces = String(raw)
-    .split(/[,;\n/|]+|\bvs\.?\b|\bv\.?\b/i)
+  const pieces = splitPartyNames(raw)
+    .flatMap((piece) => piece.split(/\bvs\.?(?=\s)|\bv\.?(?=\s)/i))
     .map((s) => s.trim())
     .filter(Boolean);
 
@@ -126,8 +186,34 @@ export function parsePartyTokens(raw: string | null | undefined): string[] {
   return Array.from(tokens);
 }
 
+/** Digits of a phone number, without an extension or the leading US country code. */
 function digitsOnly(val: string | null | undefined): string {
-  return String(val || '').replace(/\D+/g, '');
+  const digits = String(val || '')
+    .replace(/(?:ext\.?|extension|x)\s*\d+\s*$/i, '')
+    .replace(/\D+/g, '');
+  return digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
+}
+
+const SCAN_PAGE = 500;
+const SCAN_MAX_ROWS = 20000;
+
+/** Reads every candidate row in pages; marks the result when the ceiling is reached. */
+function readAllRows(delegate: any): any {
+  if (!delegate?.findMany) return delegate;
+  return {
+    findMany: async (args: any) => {
+      const rows: any[] & { truncated?: boolean } = [];
+      for (let skip = 0; ; skip += SCAN_PAGE) {
+        const page = await delegate.findMany({ ...args, orderBy: { id: 'asc' }, skip, take: SCAN_PAGE });
+        rows.push(...page);
+        if (page.length < SCAN_PAGE) return rows;
+        if (rows.length >= SCAN_MAX_ROWS) {
+          rows.truncated = true;
+          return rows;
+        }
+      }
+    },
+  };
 }
 
 function buildSearchTerms(input: {
@@ -223,6 +309,9 @@ export class RelatedPartyService {
     excludeIntakeId?: string;
     excludeClientId?: string;
     excludeMatterId?: string;
+    /** The intake's own client and matter records, which would otherwise match themselves. */
+    ownClientIds?: string[];
+    ownMatterIds?: string[];
   }): Promise<ConflictScanResult> {
     const terms = buildSearchTerms({
       rawQuery: options.rawQuery,
@@ -241,6 +330,8 @@ export class RelatedPartyService {
         queriedTerms: [],
         searchedCategories: [],
         hasConflicts: false,
+        scanComplete: false,
+        incompleteCategories: [],
       };
     }
 
@@ -248,7 +339,12 @@ export class RelatedPartyService {
     const seenKeys = new Set<string>();
     const searchedCategories: ConflictCategoryStatus[] = [];
 
+    const ownClients = new Set(options.ownClientIds || []);
+    const ownMatters = new Set(options.ownMatterIds || []);
+
     const addMatch = (m: ConflictMatchEvidence) => {
+      if (m.entityType === 'Client' && ownClients.has(m.recordId)) return;
+      if (m.entityType !== 'Client' && m.matterId && ownMatters.has(m.matterId)) return;
       const key = `${m.entityType}:${m.recordId}:${m.matchedField}:${m.matchedValue.toLowerCase()}`;
       if (!seenKeys.has(key)) {
         seenKeys.add(key);
@@ -300,10 +396,15 @@ export class RelatedPartyService {
       try {
         const rows = await queryFn();
         return {
-          category: { category, status: 'searched', scannedCount: rows.length },
+          category: {
+            category,
+            status: (rows as any).truncated ? 'truncated' : 'searched',
+            scannedCount: rows.length,
+          },
           found: extractFn(rows),
         };
       } catch (err) {
+        logger.error(`Conflict search could not read ${category}`, { error: String(err) });
         return {
           category: {
             category,
@@ -315,13 +416,13 @@ export class RelatedPartyService {
       }
     };
 
-    const clientDelegate = (prisma as any).client;
-    const matterDelegate = (prisma as any).matter;
-    const intakeDelegate = (prisma as any).intake;
-    const rpDelegate = (prisma as any).relatedParty;
-    const piPartyDelegate = (prisma as any).incidentParty;
-    const immPartyDelegate = (prisma as any).immigrationParty;
-    const bkCredDelegate = (prisma as any).bankruptcyCreditor;
+    const clientDelegate = readAllRows((prisma as any).client);
+    const matterDelegate = readAllRows((prisma as any).matter);
+    const intakeDelegate = readAllRows((prisma as any).intake);
+    const rpDelegate = readAllRows((prisma as any).relatedParty);
+    const piPartyDelegate = readAllRows((prisma as any).incidentParty);
+    const immPartyDelegate = readAllRows((prisma as any).immigrationParty);
+    const bkCredDelegate = readAllRows((prisma as any).bankruptcyCreditor);
 
     // Scan all 7 entity sources concurrently to avoid compounding network latency
     const categoryResults = await Promise.all([
@@ -346,7 +447,6 @@ export class RelatedPartyService {
               status: true,
               notes: true,
             },
-            take: 500,
           });
         },
         (clients) => {
@@ -398,7 +498,6 @@ export class RelatedPartyService {
               clientId: true,
               status: true,
             },
-            take: 500,
           });
         },
         (matters) => {
@@ -453,7 +552,6 @@ export class RelatedPartyService {
               adverseParties: true,
               conflictStatus: true,
             },
-            take: 500,
           });
         },
         (intakes) => {
@@ -511,7 +609,6 @@ export class RelatedPartyService {
               clientId: true,
               intakeId: true,
             },
-            take: 500,
           });
         },
         (relatedParties) => {
@@ -564,7 +661,6 @@ export class RelatedPartyService {
               insuranceCarrier: true,
               incident: { select: { matterId: true } },
             },
-            take: 500,
           });
         },
         (piParties) => {
@@ -610,7 +706,6 @@ export class RelatedPartyService {
               phone: true,
               immigrationCase: { select: { matterId: true } },
             },
-            take: 500,
           });
         },
         (immParties) => {
@@ -654,7 +749,6 @@ export class RelatedPartyService {
               claimType: true,
               bankruptcyCase: { select: { matterId: true } },
             },
-            take: 500,
           });
         },
         (creditors) => {
@@ -683,11 +777,14 @@ export class RelatedPartyService {
       for (const m of res.found) addMatch(m);
     }
 
+    const notRead = searchedCategories.filter((c) => c.status === 'unavailable' || c.status === 'truncated');
     return {
       matches,
       queriedTerms,
       searchedCategories,
       hasConflicts: matches.length > 0,
+      scanComplete: notRead.length === 0,
+      incompleteCategories: notRead.map((c) => c.category),
     };
   }
 
@@ -1072,8 +1169,9 @@ export class RelatedPartyService {
     clientId: string;
     matterId: string;
     userId: string;
+    tx?: any;
   }): Promise<void> {
-    const delegate = (prisma as any).relatedParty;
+    const delegate = ((params.tx ?? prisma) as any).relatedParty;
     if (!delegate?.create || !delegate?.findMany) return;
 
     try {
@@ -1086,14 +1184,18 @@ export class RelatedPartyService {
         notes?: string;
         firmName?: string;
         contactPerson?: string;
+        email?: string;
+        phone?: string;
       }> = [];
 
       const { piData } = stripPiMetadataBlock(params.intake.matterSummary);
 
-      const rawAdverse = String(params.intake.adverseParties || '');
-      for (const rawPiece of rawAdverse.split(/[,;\n/|]+/)) {
+      const typedParties = [
+        ...splitPartyNames(params.intake.adverseParties),
+        ...splitPartyNames(piData?.opposingParties),
+      ];
+      for (const rawPiece of typedParties) {
         const cleaned = rawPiece.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
-        if (!cleaned || STOP_WORDS.has(cleaned.toLowerCase())) continue;
         const lowerFull = rawPiece.toLowerCase();
         const isInsurer = lowerFull.includes('insur') || lowerFull.includes('adjuster') || lowerFull.includes('geico') || lowerFull.includes('state farm') || lowerFull.includes('progressive') || lowerFull.includes('allstate') || lowerFull.includes('travelers');
         candidates.push({
@@ -1104,11 +1206,16 @@ export class RelatedPartyService {
         });
       }
 
-      if (piData?.atFaultInsurer) {
-        candidates.push({
-          name: String(piData.atFaultInsurer).trim(),
+      // The intake form stores the carrier as insuranceCompany; atFaultInsurer is the older key.
+      const insurer = String(piData?.insuranceCompany || piData?.atFaultInsurer || '').trim();
+      if (insurer) {
+        candidates.unshift({
+          name: insurer,
           roleId: 'insurer',
           roleLabel: RELATED_PARTY_ROLE_LABELS.insurer,
+          contactPerson: String(piData?.adjusterName || '').trim() || undefined,
+          phone: String(piData?.adjusterPhone || '').trim() || undefined,
+          email: String(piData?.adjusterEmail || '').trim() || undefined,
           notes: `At-fault liability insurer imported from PI intake ${params.intake.intakeNumber || params.intake.id}`,
         });
       }
@@ -1124,13 +1231,17 @@ export class RelatedPartyService {
             name: item.name,
             roleId: item.roleId,
             roleLabel: item.roleLabel,
+            contactPerson: item.contactPerson || null,
+            phone: item.phone || null,
+            email: item.email || null,
             notes: item.notes || null,
             createdByUserId: params.userId,
           },
         });
       }
-    } catch {
-      // Non-blocking if table hasn't been migrated yet
+    } catch (err) {
+      // Only a missing table may be skipped; any other failure must reach the caller.
+      if (!isMissingTableError(err, 'related_parties')) throw err;
     }
   }
 }

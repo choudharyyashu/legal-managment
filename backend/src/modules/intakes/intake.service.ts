@@ -1,6 +1,9 @@
 import { prisma } from '../../config/database.js';
+import { screenedMatterConditions } from '../../middleware/matterAccess.js';
+import { AuthenticatedUser } from '../auth/auth.types.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { logger } from '../../utils/logger.js';
 import {
   CreateIntakeInput,
   UpdateIntakeInput,
@@ -70,12 +73,14 @@ export class IntakeService {
     };
   }
 
-  static async getIntakes(query: IntakeListQuery): Promise<{ intakes: IntakeResponse[]; pagination: any }> {
+  static async getIntakes(query: IntakeListQuery, currentUser: AuthenticatedUser): Promise<{ intakes: IntakeResponse[]; pagination: any }> {
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(100, Math.max(1, query.limit || 20));
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    const where: any = {
+      AND: await screenedMatterConditions(currentUser, { field: 'convertedMatterId', nullable: true }),
+    };
     if (query.conflictStatus) where.conflictStatus = query.conflictStatus;
     if (query.practiceAreaId) {
       where.practiceAreaId = normalizePracticeAreaId(query.practiceAreaId) || query.practiceAreaId;
@@ -229,10 +234,22 @@ export class IntakeService {
   ): Promise<IntakeResponse> {
     const existing = await this.getIntakeByIdOrNumber(id);
 
-    // If prospectiveClient or adverseParties changed, invalidate previous conflict clearance (Utah RPC 1.7 stale check)
-    const partiesChanged =
-      (input.prospectiveClient && input.prospectiveClient.trim() !== existing.prospectiveClient.trim()) ||
-      (input.adverseParties && input.adverseParties.trim() !== existing.adverseParties.trim());
+    // Everything the conflict search looks for. A change to any of it makes the old clearance stale (Utah RPC 1.7).
+    const searched = (i: {
+      prospectiveClient?: string | null;
+      contactPerson?: string | null;
+      email?: string | null;
+      phone?: string | null;
+      adverseParties?: string | null;
+      matterSummary?: string | null;
+    }) => {
+      const pi = stripPiMetadataBlock(i.matterSummary).piData;
+      return [i.prospectiveClient, i.contactPerson, i.email, String(i.phone || '').replace(/\D+/g, ''), i.adverseParties, pi?.opposingParties, pi?.insuredName]
+        .map((v) => String(v || '').trim().toLowerCase())
+        .join('\u0000');
+    };
+    const given = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined));
+    const partiesChanged = searched(existing) !== searched({ ...existing, ...given });
 
     const canonicalPracticeAreaId =
       input.practiceAreaId !== undefined
@@ -242,7 +259,14 @@ export class IntakeService {
     const updated = await prisma.intake.update({
       where: { id: existing.id },
       data: {
-        ...input,
+        prospectiveClient: input.prospectiveClient,
+        contactPerson: input.contactPerson,
+        email: input.email,
+        phone: input.phone,
+        adverseParties: input.adverseParties,
+        matterSummary: input.matterSummary,
+        disputeAmount: input.disputeAmount,
+        jurisdictionVenue: input.jurisdictionVenue,
         ...(canonicalPracticeAreaId !== undefined ? { practiceAreaId: canonicalPracticeAreaId } : {}),
         ...(partiesChanged ? { conflictStatus: 'Not Started', reviewedByUserId: null, reviewedAt: null } : {}),
       },
@@ -260,10 +284,20 @@ export class IntakeService {
       action: 'INTAKE_UPDATED',
       resourceType: 'INTAKE',
       resourceId: updated.id,
-      details: { intakeNumber: updated.intakeNumber },
+      details: { intakeNumber: updated.intakeNumber, conflictClearanceReset: partiesChanged },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
     });
+
+    // Parties added to an intake that already has a matter must reach that matter's related parties too.
+    if (partiesChanged && updated.convertedMatterId && updated.convertedClientId) {
+      await RelatedPartyService.seedFromIntakeConversion({
+        intake: updated,
+        clientId: updated.convertedClientId,
+        matterId: updated.convertedMatterId,
+        userId: context.userId,
+      });
+    }
 
     return this.formatResponse(updated);
   }
@@ -277,10 +311,44 @@ export class IntakeService {
     queriedTerms: string[];
     searchedCategories: any[];
     conflictStatus: string;
+    scanComplete: boolean;
+    incompleteCategories: string[];
   }> {
-    const intake = await prisma.intake.findUnique({ where: { id: intakeId } });
+    const intake = await prisma.intake.findFirst({ where: { OR: [{ id: intakeId }, { intakeNumber: intakeId }] } });
     if (!intake) throw AppError.notFound('Intake record not found.');
     return this.executeConflictScan(intake, context);
+  }
+
+  /** One search definition, so the scan, the log view and the clearance check always look for the same things. */
+  private static async scanForIntake(intake: any) {
+    const { piData } = stripPiMetadataBlock(intake.matterSummary);
+    const own = await this.findPlaceholders(prisma, intake.intakeNumber);
+    return RelatedPartyService.scanConflicts({
+      names: [
+        intake.prospectiveClient,
+        intake.contactPerson,
+        intake.adverseParties,
+        piData?.opposingParties,
+        piData?.insuredName,
+      ],
+      emails: [intake.email],
+      phones: [intake.phone],
+      excludeIntakeId: intake.id,
+      ownClientIds: [intake.convertedClientId, own.client?.id].filter(Boolean),
+      ownMatterIds: [intake.convertedMatterId, own.matter?.id].filter(Boolean),
+    });
+  }
+
+  /** The stand-in client and matter that intake drafts are attached to before conversion. */
+  private static async findPlaceholders(db: any, intakeNumber: string): Promise<{ client: any; matter: any }> {
+    const [client, matter] = await Promise.all([
+      db.client.findFirst({ where: { clientNumber: `CLT-INT-${intakeNumber}` } }),
+      db.matter.findFirst({ where: { matterNumber: `INTAKE-${intakeNumber}` } }),
+    ]);
+    return {
+      client: client?.clientNumber === `CLT-INT-${intakeNumber}` ? client : null,
+      matter: matter?.matterNumber === `INTAKE-${intakeNumber}` ? matter : null,
+    };
   }
 
   private static async executeConflictScan(
@@ -292,13 +360,10 @@ export class IntakeService {
     queriedTerms: string[];
     searchedCategories: any[];
     conflictStatus: string;
+    scanComplete: boolean;
+    incompleteCategories: string[];
   }> {
-    const scan = await RelatedPartyService.scanConflicts({
-      names: [intake.prospectiveClient, intake.contactPerson, intake.adverseParties],
-      emails: [intake.email],
-      phones: [intake.phone],
-      excludeIntakeId: intake.id,
-    });
+    const scan = await this.scanForIntake(intake);
 
     const matches = scan.matches.map((m) => ({
       ...m,
@@ -308,7 +373,9 @@ export class IntakeService {
     }));
 
     // Automated search NEVER claims human clearance/completion without explicit attorney review
-    const newStatus = scan.hasConflicts ? 'Conflict Identified' : 'In Review';
+    // A converted intake keeps the review its conversion relied on; a later search only adds to the log.
+    const alreadyConverted = Boolean(intake.convertedMatterId || intake.convertedClientId);
+    const newStatus = alreadyConverted ? intake.conflictStatus : scan.hasConflicts ? 'Conflict Identified' : 'In Review';
 
     const searchLogDelegate = (prisma as any).conflictSearchLog;
     const persistSearchLogs = async () => {
@@ -340,9 +407,10 @@ export class IntakeService {
     };
 
     const needsIntakeStatusUpdate =
-      intake.conflictStatus !== newStatus ||
+      !alreadyConverted &&
+      (intake.conflictStatus !== newStatus ||
       intake.reviewedByUserId != null ||
-      intake.reviewedAt != null;
+      intake.reviewedAt != null);
 
     await Promise.all([
       persistSearchLogs(),
@@ -367,6 +435,8 @@ export class IntakeService {
           queriedTerms: scan.queriedTerms,
           matchCount: matches.length,
           searchedCategories: scan.searchedCategories,
+          scanComplete: scan.scanComplete,
+          incompleteCategories: scan.incompleteCategories,
           resultingStatus: newStatus,
         },
         ipAddress: context.ipAddress,
@@ -383,6 +453,8 @@ export class IntakeService {
         queriedTerms: scan.queriedTerms,
         conflictStatus: newStatus,
         hasConflicts: scan.hasConflicts,
+        scanComplete: scan.scanComplete,
+        incompleteCategories: scan.incompleteCategories,
         matches,
         searchedByUserId: context.userId,
       },
@@ -399,6 +471,8 @@ export class IntakeService {
       queriedTerms: scan.queriedTerms,
       searchedCategories: scan.searchedCategories,
       conflictStatus: newStatus,
+      scanComplete: scan.scanComplete,
+      incompleteCategories: scan.incompleteCategories,
     };
   }
 
@@ -428,12 +502,7 @@ export class IntakeService {
         .catch(() => []),
       skipScan
         ? Promise.resolve(null)
-        : RelatedPartyService.scanConflicts({
-            names: [intake.prospectiveClient, intake.contactPerson, intake.adverseParties],
-            emails: [intake.email],
-            phones: [intake.phone],
-            excludeIntakeId: intake.id,
-          }),
+        : this.scanForIntake(intake),
     ]);
 
     return {
@@ -463,6 +532,8 @@ export class IntakeService {
             })),
             queriedTerms: currentScan.queriedTerms,
             searchedCategories: currentScan.searchedCategories,
+            scanComplete: currentScan.scanComplete,
+            incompleteCategories: currentScan.incompleteCategories,
           }
         : {}),
     };
@@ -477,7 +548,6 @@ export class IntakeService {
       where: {
         OR: [{ id }, { intakeNumber: id }],
       },
-      select: { id: true },
     });
     if (!existing) {
       throw AppError.notFound(`Intake record '${id}' not found.`, 'INTAKE_NOT_FOUND');
@@ -489,6 +559,19 @@ export class IntakeService {
       NOT_SEARCHED: 'Not Started',
     };
     const resolvedStatus = statusMap[input.status] || input.status;
+
+    // The decision is recorded against the signed-in user, who must be a real, active account.
+    const reviewer = await prisma.user.findUnique({
+      where: { id: context.userId },
+      select: { id: true, status: true },
+    });
+    if (!reviewer || reviewer.status !== 'Active') {
+      throw AppError.forbidden('Only an active staff account can record a conflict decision.', 'REVIEWER_NOT_ACTIVE');
+    }
+
+    if (this.isConflictClearedForConversion(resolvedStatus)) {
+      await this.assertSearchSupportsClearance(existing, context);
+    }
 
     const [updated] = await Promise.all([
       prisma.intake.update({
@@ -521,75 +604,164 @@ export class IntakeService {
     return this.formatResponse(updated);
   }
 
+  /**
+   * A clearance is only worth something if every source was read and the reviewer has seen every match.
+   * So the search runs again here: an unreadable source, or a match not shown before, stops the clearance.
+   */
+  private static async assertSearchSupportsClearance(
+    intake: any,
+    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ): Promise<void> {
+    const scan = await this.scanForIntake(intake);
+    if (!scan.scanComplete) {
+      throw new AppError(
+        `The conflict search could not read: ${scan.incompleteCategories.join(', ')}. Run the search again before clearing this intake.`,
+        409,
+        'CONFLICT_SCAN_INCOMPLETE',
+        { incompleteCategories: scan.incompleteCategories }
+      );
+    }
+    if (!scan.matches.length) return;
+    const shown = await prisma.conflictSearchLog.findMany({
+      where: { intakeId: intake.id },
+      select: { matchedEntityType: true, matchedRecordId: true },
+    });
+    const seen = new Set(shown.map((l) => `${l.matchedEntityType}:${l.matchedRecordId}`));
+    const unseen = scan.matches.filter((m) => !seen.has(`${m.entityType}:${m.recordId}`));
+    if (unseen.length) {
+      await this.executeConflictScan(intake, context);
+      throw new AppError(
+        `${unseen.length} possible match(es) have appeared since the last search. Review them, then record your decision again.`,
+        409,
+        'CONFLICT_REVIEW_OUTDATED',
+        { matches: unseen.map((m) => ({ entityType: m.entityType, recordId: m.recordId, displayName: m.displayName, matchedField: m.matchedField })) }
+      );
+    }
+  }
+
   private static isConflictClearedForConversion(status: string): boolean {
     return ['Cleared', 'Waiver Obtained', 'Review Completed', 'REVIEW_COMPLETED'].includes(status);
+  }
+
+  private static readonly CONVERTED_INCLUDE = {
+    practiceArea: true,
+    reviewedByUser: true,
+    convertedClient: { select: { id: true, clientNumber: true, name: true } },
+    convertedMatter: { select: { id: true, matterNumber: true, title: true } },
+  };
+
+  /** Holds the intake for the rest of the transaction, so two conversions cannot run on it together. */
+  private static async lockIntake(tx: any, id: string): Promise<any> {
+    await tx.$queryRaw`SELECT id FROM intakes WHERE id = ${id} FOR UPDATE`;
+    return tx.intake.findUnique({ where: { id } });
+  }
+
+  private static assertCleared(intake: any, action: string): void {
+    if (!this.isConflictClearedForConversion(intake.conflictStatus)) {
+      throw AppError.badRequest(
+        `Cannot ${action}: Conflict status is '${intake.conflictStatus}'. Conflict review must be completed (Cleared, Review Completed, or Waiver Obtained) first.`,
+        'CONFLICT_NOT_CLEARED'
+      );
+    }
+  }
+
+  /** Finds or creates the client for a locked intake. Every write uses the caller's transaction. */
+  private static async provisionClient(
+    tx: any,
+    intake: any,
+    input: { clientType: ConvertToIntakeClientInput['clientType']; assignedAttorneyId?: string },
+    context: { userId: string; userName?: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ): Promise<{ client: any; reusedExistingClient: boolean; possibleDuplicates: any[] }> {
+    const { cleanSummary } = stripPiMetadataBlock(intake.matterSummary);
+    const marker = `Converted from Intake ${intake.intakeNumber}.`;
+
+    // An earlier conversion that stopped half way left its client behind, unlinked.
+    const leftover = await tx.client.findFirst({ where: { notes: { contains: marker } } });
+    if (leftover) return { client: leftover, reusedExistingClient: true, possibleDuplicates: [] };
+
+    const placeholder = (await this.findPlaceholders(tx, intake.intakeNumber)).client;
+
+    // Same name, email and phone is the same person coming back. A partial match is reported, never merged.
+    const digits = (v: unknown) => String(v || '').replace(/\D+/g, '').slice(-10);
+    const sameEmail = (
+      await tx.client.findMany({
+        where: { email: intake.email.trim().toLowerCase(), status: 'Active' },
+        select: { id: true, clientNumber: true, name: true, email: true, phone: true },
+        orderBy: { createdAt: 'asc' },
+      })
+    ).filter((c: any) => c.id !== placeholder?.id && !String(c.clientNumber).startsWith('CLT-INT-'));
+    const same = sameEmail.find(
+      (c: any) =>
+        c.name.trim().toLowerCase() === intake.prospectiveClient.trim().toLowerCase() &&
+        digits(c.phone) === digits(intake.phone)
+    );
+    if (same) return { client: same, reusedExistingClient: true, possibleDuplicates: [] };
+
+    const actor = await tx.user.findUnique({ where: { id: context.userId }, select: { role: true } });
+    const client = await ClientService.createClient(
+      {
+        name: intake.prospectiveClient,
+        type: input.clientType,
+        primaryContact: intake.contactPerson || undefined,
+        email: intake.email,
+        phone: intake.phone,
+        assignedAttorneyId:
+          input.assignedAttorneyId ||
+          (['attorney', 'super_admin'].includes(actor?.role) ? context.userId : undefined),
+        status: 'Active',
+        portalAccessEnabled: false,
+        notes: `${marker}${cleanSummary ? ` Summary: ${cleanSummary}` : ''}`,
+      },
+      {
+        userId: context.userId,
+        userName: context.userName || 'Legal Staff',
+        userRole: context.userRole,
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+      },
+      { tx, promoteClientId: placeholder?.id }
+    );
+    return {
+      client,
+      reusedExistingClient: false,
+      possibleDuplicates: sameEmail.map((c: any) => ({ id: c.id, clientNumber: c.clientNumber, name: c.name, matchedOn: 'email' })),
+    };
   }
 
   static async convertToClient(
     id: string,
     input: ConvertToIntakeClientInput,
     context: { userId: string; userName?: string; userRole: string; ipAddress?: string; userAgent?: string }
-  ): Promise<{ client: any; intake: IntakeResponse }> {
-    const intake = await this.getIntakeByIdOrNumber(id);
+  ): Promise<{ client: any; intake: IntakeResponse; reusedExistingClient: boolean; possibleDuplicates: any[] }> {
+    const { id: intakeId } = await this.getIntakeByIdOrNumber(id);
 
-    if (intake.convertedToClient && intake.convertedClientId) {
-      throw AppError.conflict('Intake has already been converted to a client.', 'ALREADY_CONVERTED');
-    }
-
-    if (!this.isConflictClearedForConversion(intake.conflictStatus)) {
-      throw AppError.badRequest(
-        `Cannot onboard client: Conflict status is '${intake.conflictStatus}'. Conflict review must be completed (Cleared, Review Completed, or Waiver Obtained) before client creation.`,
-        'CONFLICT_NOT_CLEARED'
-      );
-    }
-
-    const { cleanSummary } = stripPiMetadataBlock(intake.matterSummary);
-
-    // Deduplication & idempotency check: verify if a client was already provisioned for this intake
-    let client: any = await prisma.client.findFirst({
-      where: {
-        notes: { contains: `Converted from Intake ${intake.intakeNumber}` },
-      },
-    });
-
-    if (!client) {
-      // Provision new client record using ClientService
-      client = await ClientService.createClient(
-        {
-          name: intake.prospectiveClient,
-          type: input.clientType,
-          primaryContact: intake.contactPerson || undefined,
-          email: intake.email,
-          phone: intake.phone,
-          assignedAttorneyId: input.assignedAttorneyId || context.userId,
-          status: 'Active',
-          portalAccessEnabled: false,
-          notes: `Converted from Intake ${intake.intakeNumber}.${cleanSummary ? ` Summary: ${cleanSummary}` : ''}`,
-        },
-        {
-          userId: context.userId,
-          userName: context.userName || 'Legal Staff',
-          userRole: context.userRole,
-          ipAddress: context.ipAddress,
-          userAgent: context.userAgent,
+    return prisma.$transaction(
+      async (tx: any) => {
+        const intake = await this.lockIntake(tx, intakeId);
+        if (intake.convertedToClient && intake.convertedClientId) {
+          throw AppError.conflict('Intake has already been converted to a client.', 'ALREADY_CONVERTED');
         }
-      );
-    }
+        this.assertCleared(intake, 'onboard client');
 
-    const updatedIntake = await prisma.intake.update({
-      where: { id: intake.id },
-      data: {
-        convertedToClient: true,
-        convertedClientId: client.id,
+        const provisioned = await this.provisionClient(tx, intake, input, context);
+        const updatedIntake = await tx.intake.update({
+          where: { id: intake.id },
+          data: { convertedToClient: true, convertedClientId: provisioned.client.id },
+          include: this.CONVERTED_INCLUDE,
+        });
+        await this.auditClientConversion(tx, intake, provisioned, context);
+        return { ...provisioned, intake: this.formatResponse(updatedIntake) };
       },
-      include: {
-        practiceArea: true,
-        reviewedByUser: true,
-        convertedClient: { select: { id: true, clientNumber: true, name: true } },
-        convertedMatter: { select: { id: true, matterNumber: true, title: true } },
-      },
-    });
+      { maxWait: 15000, timeout: 30000 }
+    );
+  }
 
+  private static async auditClientConversion(
+    tx: any,
+    intake: any,
+    provisioned: { client: any; reusedExistingClient: boolean },
+    context: { userId: string; userName?: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ): Promise<void> {
     await createAuditLog({
       userId: context.userId,
       userName: context.userName || 'Legal Staff',
@@ -599,133 +771,243 @@ export class IntakeService {
       resourceId: intake.id,
       details: {
         intakeNumber: intake.intakeNumber,
-        clientId: client.id,
-        clientNumber: client.clientNumber,
-        clientName: client.name,
+        clientId: provisioned.client.id,
+        clientNumber: provisioned.client.clientNumber,
+        clientName: provisioned.client.name,
+        reusedExistingClient: provisioned.reusedExistingClient,
       },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
+      client: tx,
+      throwOnError: true,
     });
-
-    return { client, intake: this.formatResponse(updatedIntake) };
   }
 
+  /**
+   * Opens the matter for an intake. Client, matter, related parties, incident and the intake's own link
+   * are one transaction: either all of them exist afterwards or none do. Drafting starts after the commit.
+   */
   static async convertToMatter(
     id: string,
     input: ConvertToIntakeMatterInput,
     context: { userId: string; userName?: string; userRole: string; ipAddress?: string; userAgent?: string }
-  ): Promise<{ matter: any; intake: IntakeResponse }> {
-    const intake = await this.getIntakeByIdOrNumber(id);
+  ): Promise<{ matter: any; intake: IntakeResponse; warnings: Array<{ code: string; message: string }> }> {
+    const { id: intakeId } = await this.getIntakeByIdOrNumber(id);
+    const { PersonalInjuryService } = await import('../personal-injury/pi.service.js');
+    const afterCommit: Array<() => void> = [];
+    const warnings: Array<{ code: string; message: string }> = [];
 
-    if (intake.convertedMatterId) {
-      throw AppError.conflict(
-        `Intake '${intake.intakeNumber}' has already been converted to a matter.`,
-        'ALREADY_CONVERTED'
-      );
-    }
+    const done = await prisma.$transaction(
+      async (tx: any) => {
+        const intake = await this.lockIntake(tx, intakeId);
+        if (intake.convertedMatterId) {
+          throw AppError.conflict(
+            `Intake '${intake.intakeNumber}' has already been converted to a matter.`,
+            'ALREADY_CONVERTED'
+          );
+        }
+        this.assertCleared(intake, 'open matter');
+        if (input.clientId && intake.convertedClientId && input.clientId !== intake.convertedClientId) {
+          throw AppError.conflict(
+            'This intake was already converted to a different client. Open the matter under that client.',
+            'INTAKE_CLIENT_CONFLICT'
+          );
+        }
 
-    if (!this.isConflictClearedForConversion(intake.conflictStatus)) {
-      throw AppError.badRequest(
-        `Cannot open matter: Conflict status is '${intake.conflictStatus}'. Conflict review must be completed before matter creation.`,
-        'CONFLICT_NOT_CLEARED'
-      );
-    }
+        const { cleanSummary, piData } = stripPiMetadataBlock(intake.matterSummary);
+        const practiceAreaId =
+          normalizePracticeAreaId(input.practiceAreaId) || normalizePracticeAreaId(intake.practiceAreaId) || 'pa-civ';
+        const isPI = practiceAreaId === 'pa-pi';
 
-    let clientId = input.clientId || intake.convertedClientId;
-    if (!clientId) {
-      // Auto-create or resolve client first if needed
-      const clientRes = await this.convertToClient(id, { clientType: 'Individual' }, context);
-      clientId = clientRes.client.id;
-    }
+        if (input.statuteOfLimitations) {
+          const deadline = Date.parse(input.statuteOfLimitations);
+          const accident = isPI && piData?.accidentDate ? Date.parse(piData.accidentDate) : NaN;
+          if (!Number.isNaN(accident) && deadline <= accident) {
+            throw AppError.badRequest(
+              'The statute of limitations date must be after the accident date.',
+              'INVALID_STATUTE_OF_LIMITATIONS'
+            );
+          }
+          if (deadline < Date.now()) {
+            warnings.push({
+              code: 'STATUTE_OF_LIMITATIONS_PASSED',
+              message: 'The statute of limitations date entered has already passed. An attorney must confirm it.',
+            });
+          }
+        } else if (['pa-pi', 'pa-civ'].includes(practiceAreaId)) {
+          warnings.push({
+            code: 'STATUTE_OF_LIMITATIONS_MISSING',
+            message: 'No statute of limitations date was entered. An attorney must set it on the matter.',
+          });
+        }
 
-    const resolvedPracticeAreaId =
-      normalizePracticeAreaId(input.practiceAreaId) ||
-      normalizePracticeAreaId(intake.practiceAreaId) ||
-      'pa-civ';
+        let clientId: string | null = input.clientId || intake.convertedClientId;
+        if (!clientId) {
+          const provisioned = await this.provisionClient(
+            tx,
+            intake,
+            { clientType: 'Individual', assignedAttorneyId: input.responsibleAttorneyId },
+            context
+          );
+          clientId = provisioned.client.id as string;
+          await this.auditClientConversion(tx, intake, provisioned, context);
+          for (const dup of provisioned.possibleDuplicates) {
+            warnings.push({
+              code: 'POSSIBLE_DUPLICATE_CLIENT',
+              message: `Client ${dup.clientNumber} (${dup.name}) has the same email address.`,
+            });
+          }
+        }
 
-    const { cleanSummary } = stripPiMetadataBlock(intake.matterSummary);
-    const defaultTitle =
-      intake.adverseParties && intake.adverseParties.toLowerCase() !== 'none'
-        ? `${intake.prospectiveClient} v. ${intake.adverseParties}`.slice(0, 250)
-        : `${intake.prospectiveClient} - Legal Matter`;
+        const hasAdverse = intake.adverseParties && !['none', 'n/a'].includes(intake.adverseParties.trim().toLowerCase());
+        const title =
+          input.title?.trim() ||
+          (hasAdverse
+            ? `${intake.prospectiveClient} v. ${intake.adverseParties}`.slice(0, 250)
+            : `${intake.prospectiveClient} - Legal Matter`);
 
-    const targetTitle = input.title?.trim() || defaultTitle;
+        // Only a matter left behind by this intake's own interrupted conversion is picked up again.
+        // Another matter that merely has the same title is a different case and is never adopted.
+        const owner = await tx.client.findUnique({ where: { id: clientId } });
+        const cameFromThisIntake = String(owner?.notes || '').includes(`Converted from Intake ${intake.intakeNumber}.`);
+        const leftover = cameFromThisIntake
+          ? await tx.matter.findFirst({ where: { clientId, title, createdAt: { gte: intake.createdAt } } })
+          : null;
+        const leftoverTaken = leftover
+          ? await tx.intake.findFirst({ where: { convertedMatterId: leftover.id }, select: { id: true } })
+          : null;
 
-    // Deduplication & idempotency check: verify if matter was already opened for this client with matching title
-    let matter: any = await prisma.matter.findFirst({
-      where: {
-        clientId: clientId as string,
-        title: targetTitle,
-      },
-    });
+        const placeholders = await this.findPlaceholders(tx, intake.intakeNumber);
+        const matter =
+          leftover && !leftoverTaken && leftover.id !== placeholders.matter?.id
+            ? leftover
+            : await MatterService.createMatter(
+                {
+                  title,
+                  clientId,
+                  practiceAreaId,
+                  responsibleAttorneyId: input.responsibleAttorneyId,
+                  assignedStaffId: input.assignedStaffId || undefined,
+                  billingType: input.billingType,
+                  hourlyRate: input.hourlyRate ?? undefined,
+                  flatFeeAmount: input.flatFeeAmount ?? undefined,
+                  contingencyPercentage: input.contingencyPercentage ?? undefined,
+                  budget: input.budget ?? Number(intake.disputeAmount || 0),
+                  status: input.status || 'Active',
+                  openDate: input.openDate || undefined,
+                  statuteOfLimitations: input.statuteOfLimitations || undefined,
+                  nextCourtDate: input.nextCourtDate || undefined,
+                  courtName: input.courtName !== undefined ? input.courtName : intake.jurisdictionVenue,
+                  judge: input.judge ?? undefined,
+                  caseDocketNumber: input.caseDocketNumber ?? undefined,
+                  assignedStaffRole: 'paralegal',
+                  isEthicalWallEnabled: input.isEthicalWallEnabled ?? false,
+                  ethicalWallExcludedRole: input.ethicalWallExcludedRole ?? undefined,
+                  description: stripPiMetadataBlock(input.description).cleanSummary || cleanSummary,
+                },
+                {
+                  userId: context.userId,
+                  userName: context.userName || 'Legal Staff',
+                  userRole: context.userRole,
+                  ipAddress: context.ipAddress,
+                  userAgent: context.userAgent,
+                },
+                { tx, afterCommit, promoteMatterId: placeholders.matter?.id }
+              );
 
-    if (!matter) {
-      matter = await MatterService.createMatter(
-        {
-          title: targetTitle,
-          clientId: clientId as string,
-          practiceAreaId: resolvedPracticeAreaId,
-          responsibleAttorneyId: input.responsibleAttorneyId,
-          assignedStaffId: input.assignedStaffId || undefined,
-          billingType: input.billingType,
-          hourlyRate: input.hourlyRate ?? undefined,
-          flatFeeAmount: input.flatFeeAmount ?? undefined,
-          contingencyPercentage: input.contingencyPercentage ?? undefined,
-          budget: input.budget ?? Number(intake.disputeAmount || 0),
-          status: input.status || 'Active',
-          openDate: input.openDate,
-          statuteOfLimitations: input.statuteOfLimitations ?? undefined,
-          nextCourtDate: input.nextCourtDate ?? undefined,
-          courtName: input.courtName !== undefined ? input.courtName : intake.jurisdictionVenue,
-          judge: input.judge ?? undefined,
-          caseDocketNumber: input.caseDocketNumber ?? undefined,
-          assignedStaffRole: 'paralegal',
-          isEthicalWallEnabled: input.isEthicalWallEnabled ?? false,
-          ethicalWallExcludedRole: input.ethicalWallExcludedRole ?? undefined,
-          description: input.description?.trim() || cleanSummary || intake.matterSummary,
-        },
-        {
+        // The placeholder matter's drafts now belong to the chosen client; its stand-in client is retired.
+        if (placeholders.matter && placeholders.matter.id === matter.id && placeholders.matter.clientId !== clientId) {
+          const from = { matterId: matter.id, clientId: placeholders.matter.clientId };
+          await tx.documentDraft.updateMany({ where: from, data: { clientId } });
+          await tx.document.updateMany({ where: from, data: { clientId } });
+        }
+        if (placeholders.client && placeholders.client.id !== clientId) {
+          await tx.client.update({
+            where: { id: placeholders.client.id },
+            data: { status: 'Inactive', notes: `Intake placeholder for ${intake.intakeNumber}. Replaced by ${owner?.clientNumber || clientId}.` },
+          });
+        }
+
+        const updatedIntake = await tx.intake.update({
+          where: { id: intake.id },
+          data: { convertedToClient: true, convertedClientId: clientId, convertedMatterId: matter.id },
+          include: this.CONVERTED_INCLUDE,
+        });
+
+        await RelatedPartyService.seedFromIntakeConversion({
+          intake,
+          clientId,
+          matterId: matter.id,
+          userId: context.userId,
+          tx,
+        });
+
+        let incidentInput: any = null;
+        let policy: any = null;
+        if (isPI && piData) {
+          const accidentDate = piData.accidentDate && !Number.isNaN(Date.parse(piData.accidentDate)) ? piData.accidentDate : undefined;
+          if (piData.accidentDate && !accidentDate) {
+            warnings.push({
+              code: 'ACCIDENT_DATE_UNREADABLE',
+              message: `The accident date '${piData.accidentDate}' could not be read. Enter it on the matter's incident page.`,
+            });
+          }
+          incidentInput = {
+            incidentDate: accidentDate,
+            accidentType: piData.accidentType || undefined,
+            incidentLocation: piData.accidentLocation || undefined,
+            description: piData.incidentDescription || cleanSummary || undefined,
+            notes: piData.additionalNotes || undefined,
+            insurancePolicy: piData.insuranceCompany
+              ? {
+                  coverageType: 'Liability',
+                  insuranceCompany: piData.insuranceCompany,
+                  insuredName: piData.insuredName || undefined,
+                  claimNumber: piData.claimNumber || undefined,
+                  policyNumber: piData.policyNumber || undefined,
+                  adjusterName: piData.adjusterName || undefined,
+                  adjusterPhone: piData.adjusterPhone || undefined,
+                  adjusterEmail: piData.adjusterEmail || undefined,
+                  status: 'Active',
+                }
+              : undefined,
+          };
+          policy = (await PersonalInjuryService.writeIncident(tx, matter.id, incidentInput)).policy;
+        } else if (isPI && String(intake.matterSummary).includes('[PI_INTAKE_DATA:')) {
+          warnings.push({
+            code: 'PI_QUESTIONNAIRE_UNREADABLE',
+            message: 'The injury questionnaire on this intake is damaged and was not copied. Enter the incident on the matter.',
+          });
+        }
+
+        await createAuditLog({
           userId: context.userId,
           userName: context.userName || 'Legal Staff',
           userRole: context.userRole,
+          action: 'INTAKE_CONVERTED_TO_MATTER',
+          resourceType: 'INTAKE',
+          resourceId: intake.id,
+          details: {
+            intakeNumber: intake.intakeNumber,
+            clientId,
+            matterId: matter.id,
+            matterNumber: matter.matterNumber,
+            matterTitle: matter.title,
+            warnings: warnings.map((w) => w.code),
+          },
           ipAddress: context.ipAddress,
           userAgent: context.userAgent,
-        }
-      );
-    }
+          client: tx,
+          throwOnError: true,
+        });
 
-    const updatedIntake = await prisma.intake.update({
-      where: { id: intake.id },
-      data: {
-        convertedToClient: true,
-        convertedClientId: clientId as string,
-        convertedMatterId: matter.id,
+        return { intake, updatedIntake, matter, clientId, practiceAreaId, incidentInput, policy };
       },
-      include: {
-        practiceArea: true,
-        reviewedByUser: true,
-        convertedClient: { select: { id: true, clientNumber: true, name: true } },
-        convertedMatter: { select: { id: true, matterNumber: true, title: true } },
-      },
-    });
+      { maxWait: 15000, timeout: 45000 }
+    );
 
-    await createAuditLog({
-      userId: context.userId,
-      userName: context.userName || 'Legal Staff',
-      userRole: context.userRole,
-      action: 'INTAKE_CONVERTED_TO_MATTER',
-      resourceType: 'INTAKE',
-      resourceId: intake.id,
-      details: {
-        intakeNumber: intake.intakeNumber,
-        clientId: clientId as string,
-        matterId: matter.id,
-        matterNumber: matter.matterNumber,
-        matterTitle: matter.title,
-      },
-      ipAddress: context.ipAddress,
-      userAgent: context.userAgent,
-    });
+    const { intake, matter } = done;
+    afterCommit.forEach((run) => run());
 
     // Emit MATTER_CREATED_FROM_INTAKE event for CAT-010 auto-drafting
     DocumentEventBus.emitAsync(
@@ -736,9 +1018,9 @@ export class IntakeService {
         matterId: matter.id,
         matterNumber: matter.matterNumber,
         matterTitle: matter.title,
-        clientId: clientId as string,
+        clientId: done.clientId,
         clientName: intake.prospectiveClient,
-        practiceAreaId: resolvedPracticeAreaId,
+        practiceAreaId: done.practiceAreaId,
         responsibleAttorneyId: input.responsibleAttorneyId,
       },
       {
@@ -748,62 +1030,25 @@ export class IntakeService {
       }
     );
 
-    // Persist adverse parties / insurers into related_parties table when migrated (non-blocking)
-    await RelatedPartyService.seedFromIntakeConversion({
-      intake,
-      clientId: clientId as string,
-      matterId: matter.id,
-      userId: context.userId,
-    });
-
-    // If Personal Injury, automatically extract structured intake data and save incident + trigger Document 096 Auto-Draft
-    const isPI = resolvedPracticeAreaId === 'pa-pi';
-    if (isPI && intake.matterSummary.includes('[PI_INTAKE_DATA:')) {
+    if (done.incidentInput) {
       try {
-        const match = intake.matterSummary.match(/\[PI_INTAKE_DATA:\s*([\s\S]*?)\]/);
-        if (match && match[1]) {
-          const piData = JSON.parse(match[1]);
-          const { PersonalInjuryService } = await import('../personal-injury/pi.service.js');
-          await PersonalInjuryService.saveIncident(
-            matter.id,
-            {
-              incidentDate: piData.accidentDate || undefined,
-              accidentType: piData.accidentType || undefined,
-              incidentLocation: piData.accidentLocation || undefined,
-              description: piData.incidentDescription || cleanSummary || intake.matterSummary,
-              notes: piData.additionalNotes || undefined,
-              insurancePolicy: piData.insuranceCompany
-                ? {
-                    coverageType: 'Liability',
-                    insuranceCompany: piData.insuranceCompany,
-                    insuredName: piData.insuredName || undefined,
-                    claimNumber: piData.claimNumber || undefined,
-                    policyNumber: piData.policyNumber || undefined,
-                    adjusterName: piData.adjusterName || undefined,
-                    adjusterPhone: piData.adjusterPhone || undefined,
-                    adjusterEmail: piData.adjusterEmail || undefined,
-                    status: 'Active',
-                  }
-                : undefined,
-            },
-            {
-              id: context.userId,
-              name: context.userName || 'Responsible Attorney',
-              email: (context as any).userEmail || '',
-              role: context.userRole,
-            } as any,
-            {
-              ipAddress: context.ipAddress,
-              userAgent: context.userAgent,
-            }
-          );
-        }
+        await PersonalInjuryService.draftFromIncident(
+          matter.id,
+          done.incidentInput,
+          done.policy,
+          { id: context.userId, name: context.userName || 'Responsible Attorney', email: '', role: context.userRole } as any,
+          { ipAddress: context.ipAddress, userAgent: context.userAgent }
+        );
       } catch (err: any) {
-        console.warn('[IntakeService] Non-fatal error while triggering PI incident auto-draft on conversion:', err?.message);
+        logger.error('Incident draft failed after intake conversion', { matterId: matter.id, error: String(err?.message || err) });
+        warnings.push({
+          code: 'INCIDENT_DRAFT_FAILED',
+          message: 'The matter and incident were saved, but the insurer notice draft was not created. Save the incident again to retry.',
+        });
       }
     }
 
-    return { matter, intake: this.formatResponse(updatedIntake) };
+    return { matter, intake: this.formatResponse(done.updatedIntake), warnings };
   }
 
   static async bookConsultation(

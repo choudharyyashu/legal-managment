@@ -41,8 +41,12 @@ export function UtahExemptionsTool() {
           </span>
         </div>
         <span className="bg-[#06244B] text-white font-medium px-2 py-0.5 rounded text-[10px]">
-          UTAH CODE § 78B-5
+          REFERENCE CALCULATOR • UTAH CODE § 78B-5
         </span>
+      </div>
+
+      <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-2 text-xs text-amber-900">
+        <strong>Reference Worksheet:</strong> Evaluates statutory equity exposure locally. To persist an exempt asset to a debtor&apos;s case file, add it under <strong>Bankruptcy Schedules Ledger &rarr; Schedule A/B</strong>.
       </div>
 
       <PageHeader

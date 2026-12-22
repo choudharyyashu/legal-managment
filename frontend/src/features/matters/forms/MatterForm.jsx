@@ -50,17 +50,7 @@ export function MatterForm({ initialData = null, defaultClientId = null, initial
 
   const initialDescription = initialData?.description || getCleanMatterSummary(initialIntake?.matterSummary) || '';
 
-  // In Utah, general personal injury statute of limitations is 4 years from the accident date (Utah Code § 78B-2-307)
-  let calculatedSOL = initialData?.statuteOfLimitations || '';
-  if (!calculatedSOL && intakePiData.accidentDate) {
-    try {
-      const accDate = new Date(intakePiData.accidentDate);
-      if (!isNaN(accDate.getTime())) {
-        accDate.setFullYear(accDate.getFullYear() + 4);
-        calculatedSOL = accDate.toISOString().split('T')[0];
-      }
-    } catch {}
-  }
+  const calculatedSOL = initialData?.statuteOfLimitations || '';
 
   const isPI = initialPracticeAreaId === 'pa-pi';
   const initialBillingType = initialData?.billingType || (isPI ? 'Contingency' : (
@@ -374,7 +364,6 @@ export function MatterForm({ initialData = null, defaultClientId = null, initial
             value={formData.status}
             onChange={(e) => setFormData({ ...formData, status: e.target.value })}
             options={[
-              { value: 'Intake', label: 'Intake (Pending Conversion)' },
               { value: 'Active', label: 'Active (Pre-Trial / Active)' },
               { value: 'In Discovery', label: 'In Discovery' },
               { value: 'Trial Prep', label: 'Trial Preparation' },

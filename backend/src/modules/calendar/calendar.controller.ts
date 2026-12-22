@@ -5,7 +5,7 @@ import { AuthenticatedRequest } from '../auth/auth.types.js';
 export class CalendarController {
   static async getEvents(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const events = await CalendarService.getEvents(req.query as any);
+      const events = await CalendarService.getEvents(req.query as any, req.user!);
       res.status(200).json({
         success: true,
         data: events,

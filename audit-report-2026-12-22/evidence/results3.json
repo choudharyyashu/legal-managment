@@ -1,0 +1,147 @@
+[
+ {
+  "id": "F01.create.pa-pi",
+  "ok": true,
+  "msg": "201 26-PI-0107 stage=ws-pi-1"
+ },
+ {
+  "id": "F01.create.pa-bk",
+  "ok": true,
+  "msg": "201 26-BK-0104 stage=ws-bk-1"
+ },
+ {
+  "id": "F01.create.pa-imm",
+  "ok": true,
+  "msg": "201 26-IMM-0103 stage=ws-imm-1"
+ },
+ {
+  "id": "F01.create.pa-fam",
+  "ok": true,
+  "msg": "201 26-FAM-0104 stage=ws-fam-1"
+ },
+ {
+  "id": "F01.create.pa-civ",
+  "ok": true,
+  "msg": "201 26-CIV-0104 stage=ws-civ-1"
+ },
+ {
+  "id": "F01.create.pa-prob",
+  "ok": true,
+  "msg": "201 26-PROB-0105 stage=ws-prob-1"
+ },
+ {
+  "id": "F01.create.pa-app",
+  "ok": true,
+  "msg": "201 26-APP-0103 stage=ws-app-1"
+ },
+ {
+  "id": "F01.create.pa-crim",
+  "ok": true,
+  "msg": "201 26-CRIM-0103 stage=ws-crim-1"
+ },
+ {
+  "id": "F01.create.pa-evict",
+  "ok": true,
+  "msg": "201 26-EVICT-0103 stage=ws-evict-1"
+ },
+ {
+  "id": "F01.api.probate",
+  "ok": true,
+  "msg": "save 200; read 200; matched decedentName,status"
+ },
+ {
+  "id": "F01.api.appeals",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,appellateCourt,status"
+ },
+ {
+  "id": "F01.api.criminal",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,status"
+ },
+ {
+  "id": "F01.api.evictions",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,status"
+ },
+ {
+  "id": "F01.api.family-law",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,status"
+ },
+ {
+  "id": "F01.api.immigration",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,visaCategory"
+ },
+ {
+  "id": "F01.api.bankruptcy",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,chapter"
+ },
+ {
+  "id": "F01.api.litigation",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,courtName"
+ },
+ {
+  "id": "F09.enable",
+  "ok": true,
+  "msg": "enable via staff API: 200"
+ },
+ {
+  "id": "F09.login",
+  "ok": true,
+  "msg": "both clients log in"
+ },
+ {
+  "id": "F09.list",
+  "ok": true,
+  "msg": "B sees 0 matters, none of A"
+ },
+ {
+  "id": "F09.isolate",
+  "ok": true,
+  "msg": "B reads A matter: 403 CROSS_CLIENT_ACCESS_DENIED Cross-client access denied. You are not authorized to view or access this legal matter."
+ },
+ {
+  "id": "F09.isolate/documents",
+  "ok": true,
+  "msg": "B reads A matter/documents: 403 CROSS_CLIENT_ACCESS_DENIED Cross-client access denied. You are not authorized to view or access this legal matter."
+ },
+ {
+  "id": "F09.isolate/messages",
+  "ok": true,
+  "msg": "B reads A matter/messages: 403 CROSS_CLIENT_ACCESS_DENIED Cross-client access denied. You are not authorized to view or access this legal matter."
+ },
+ {
+  "id": "F09.upload",
+  "ok": true,
+  "msg": "201"
+ },
+ {
+  "id": "F09.download",
+  "ok": true,
+  "msg": "A downloads own: 200 application/pdf"
+ },
+ {
+  "id": "F09.dl.isolate",
+  "ok": true,
+  "msg": "B downloads A file: 403 CROSS_CLIENT_ACCESS_DENIED Cross-client access denied. You are not authorized to view or access this legal matter."
+ },
+ {
+  "id": "F09.staffapi",
+  "ok": true,
+  "msg": "client token on staff API: 403 STAFF_ROLE_REQUIRED Client portal tokens cannot access firm staff routes."
+ },
+ {
+  "id": "F09.stafftoken",
+  "ok": true,
+  "msg": "staff token on portal: 403 CLIENT_ROLE_REQUIRED Access denied. Staff credentials cannot be used on client portal routes."
+ },
+ {
+  "id": "F09.notify",
+  "ok": true,
+  "msg": "notifications 66 -> 67"
+ }
+]

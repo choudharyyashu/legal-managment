@@ -1,4 +1,6 @@
 import { prisma } from '../../config/database.js';
+import { screenedMatterConditions } from '../../middleware/matterAccess.js';
+import { AuthenticatedUser } from '../auth/auth.types.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { CreateExpenseInput, UpdateExpenseInput } from './expense.validation.js';
@@ -39,12 +41,12 @@ export class ExpenseService {
     };
   }
 
-  static async getExpenses(query: ExpenseListQuery): Promise<{ expenses: ExpenseResponse[]; pagination: any }> {
+  static async getExpenses(query: ExpenseListQuery, currentUser: AuthenticatedUser): Promise<{ expenses: ExpenseResponse[]; pagination: any }> {
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(100, Math.max(1, query.limit || 50));
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    const where: any = { AND: await screenedMatterConditions(currentUser) };
     if (query.matterId) where.matterId = query.matterId;
     if (query.incurredByUserId) where.incurredByUserId = query.incurredByUserId;
     if (query.status) where.status = query.status;
@@ -146,7 +148,7 @@ export class ExpenseService {
   ): Promise<ExpenseResponse> {
     const existing = await this.getExpenseById(id);
 
-    if (existing.status === 'Billed') {
+    if (existing.status === 'Billed' || existing.status === 'Reimbursed') {
       throw AppError.badRequest('Billed expenses cannot be modified.', 'EXPENSE_LOCKED');
     }
 
@@ -182,7 +184,7 @@ export class ExpenseService {
   ): Promise<void> {
     const existing = await this.getExpenseById(id);
 
-    if (existing.status === 'Billed') {
+    if (existing.status === 'Billed' || existing.status === 'Reimbursed') {
       throw AppError.badRequest('Billed expenses cannot be deleted.', 'EXPENSE_LOCKED');
     }
 

@@ -360,10 +360,9 @@ export function ConflictSearchModal({
                     <input
                       type="text"
                       required
-                      value={reviewer}
-                      onChange={(e) => setReviewer(e.target.value)}
-                      placeholder="Enter reviewing attorney name"
-                      className="w-full text-xs p-2 bg-white border border-[#D9D6CF] rounded text-[#202A35]"
+                      readOnly
+                      value={reviewer || currentUser?.name || 'Authorized Reviewer'}
+                      className="w-full text-xs p-2 bg-slate-100 border border-[#D9D6CF] rounded text-[#475467] cursor-not-allowed"
                     />
                   </div>
 

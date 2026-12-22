@@ -15,7 +15,7 @@ import {
   ShieldCheck,
   Upload,
 } from 'lucide-react';
-import { apiClient } from '../../services/apiClient';
+import { portalService } from '../../services/portalService';
 
 export function ClientPortalDashboard() {
   const navigate = useNavigate();
@@ -43,31 +43,24 @@ export function ClientPortalDashboard() {
   const [uploadFile, setUploadFile] = useState(null);
   const [uploading, setUploading] = useState(false);
 
-  const apiBase = apiClient.getBaseUrl().replace(/\/+$/, '');
-  const token = localStorage.getItem('clientPortalToken');
+  const token = portalService.getToken();
 
   const handleSessionExpired = useCallback(() => {
-    localStorage.removeItem('clientPortalToken');
-    localStorage.removeItem('clientPortalUser');
+    portalService.clearSession();
+    setUser(null);
+    setMatters([]);
+    setSelectedMatter(null);
+    setMatterDetail(null);
+    setDocuments([]);
+    setMessages([]);
+    setInvoices([]);
+    setPayments([]);
     navigate('/portal/login');
   }, [navigate]);
 
   const portalFetch = useCallback(
-    async (path, options = {}) => {
-      const res = await fetch(`${apiBase}${path}`, {
-        ...options,
-        headers: {
-          ...(options.headers || {}),
-          Authorization: `Bearer ${token}`,
-        },
-      });
-      if (res.status === 401) {
-        handleSessionExpired();
-        throw new Error('Session expired. Please sign in again.');
-      }
-      return res;
-    },
-    [apiBase, token, handleSessionExpired]
+    async (path, options = {}) => portalService.fetch(path, options, handleSessionExpired),
+    [handleSessionExpired]
   );
 
   const showNotice = (msg) => {
@@ -78,16 +71,12 @@ export function ClientPortalDashboard() {
 
   const fetchBranding = useCallback(async () => {
     try {
-      const res = await fetch(`${apiBase}/portal/branding`);
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data?.success && data?.data) {
-        setBranding(data.data);
-      }
+      const data = await portalService.getBranding();
+      if (data) setBranding(data);
     } catch {
       // Branding fetch failure is non-fatal
     }
-  }, [apiBase]);
+  }, []);
 
   const fetchMatters = useCallback(async () => {
     try {
@@ -191,6 +180,9 @@ export function ClientPortalDashboard() {
 
   useEffect(() => {
     if (selectedMatter?.id) {
+      setMatterDetail(null);
+      setDocuments([]);
+      setMessages([]);
       fetchMatterDetail(selectedMatter.id);
       fetchDocuments(selectedMatter.id);
       fetchMessages(selectedMatter.id);
@@ -348,12 +340,7 @@ export function ClientPortalDashboard() {
   };
 
   const handleLogout = async () => {
-    try {
-      await fetch(`${apiBase}/portal/auth/logout`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-    } catch {}
+    await portalService.logout();
     handleSessionExpired();
   };
 

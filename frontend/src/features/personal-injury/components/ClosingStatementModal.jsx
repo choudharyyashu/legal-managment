@@ -17,6 +17,7 @@ export function ClosingStatementModal({
   matterId = null,
   matterNumber = '',
   settlementVersionNumber = null,
+  hasUnsavedChanges = false,
 }) {
   const { addToast } = useToast();
   const { currentUser } = useAuth();
@@ -68,6 +69,12 @@ export function ClosingStatementModal({
   const handleGenerate = async (templateCode) => {
     if (!matterId) {
       addToast('Select a specific PI matter before generating a document.', 'warning');
+      return;
+    }
+    if (hasUnsavedChanges) {
+      const msg = 'You have unsaved settlement calculation edits. Click "Save to Database" first so the generated DOCX/PDF matches your preview.';
+      setModalError(msg);
+      addToast(msg, 'warning');
       return;
     }
     setBusyAction(`gen-${templateCode}`);

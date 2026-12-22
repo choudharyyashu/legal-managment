@@ -3,6 +3,7 @@ import fsSync from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { prisma } from '../../../config/database.js';
+import { screenedMatterConditions } from '../../../middleware/matterAccess.js';
 import { AppError } from '../../../errors/AppError.js';
 import { createAuditLog } from '../../../utils/auditLogger.js';
 import { logger } from '../../../utils/logger.js';
@@ -680,17 +681,8 @@ export class DraftService {
       ];
     }
 
-    // Apply Ethical Wall matter filtering for non-super_admins
-    if (currentUser.role !== 'super_admin') {
-      where.matter = {
-        OR: [
-          { description: { not: { contains: '[ETHICAL_WALL:ENABLED' } } },
-          { description: null },
-          { responsibleAttorneyId: currentUser.id },
-          { staffAssignments: { some: { userId: currentUser.id } } },
-        ],
-      };
-    }
+    // Ethical wall: same rule as single-draft access, including the excluded-role case
+    where.AND = await screenedMatterConditions(currentUser);
 
     const [total, records] = await Promise.all([
       prisma.documentDraft.count({ where }),

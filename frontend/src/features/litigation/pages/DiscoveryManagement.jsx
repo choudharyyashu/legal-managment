@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Search,
   Plus,
@@ -34,6 +34,7 @@ export function DiscoveryManagement() {
       .map((m) => ({
         id: m.id,
         caseNumber: m.matterNumber,
+        matterNumber: m.matterNumber,
         caseTitle: m.title,
         courtName: m.courtName || '',
         judge: m.judge || '',
@@ -43,68 +44,119 @@ export function DiscoveryManagement() {
         status: m.status || 'Active',
       }));
   }, [matters]);
-  const [activeCase, setActiveCase] = useState(() => cases[0] || null);
-  const [activeTab, setActiveTab] = useState('written'); // 'written', 'privilege', 'subpoenas', 'depositions', 'bates'
+  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const activeCase = cases.find((c) => c.id === selectedCaseId) || cases[0] || null;
+  const setActiveCase = (next) => setSelectedCaseId(typeof next === 'function' ? (next(activeCase)?.id || '') : (next?.id || ''));
+  const [dbDiscovery, setDbDiscovery] = useState([]);
+  const [activeTab, setActiveTab] = useState('written'); // 'written', 'privilege', 'subpoenas', 'depositions'
   const [isPrivilegeModalOpen, setIsPrivilegeModalOpen] = useState(false);
   const [isBatesModalOpen, setIsBatesModalOpen] = useState(false);
   const { addToast } = useToast();
 
+  const loadDiscovery = React.useCallback(async (matterId) => {
+    if (!matterId) {
+      setDbDiscovery([]);
+      return;
+    }
+    try {
+      const rows = await litigationService.getDiscovery(matterId);
+      setDbDiscovery(Array.isArray(rows) ? rows : []);
+    } catch {
+      setDbDiscovery([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadDiscovery(activeCase?.id);
+  }, [activeCase?.id, loadDiscovery]);
+
+  const writtenDiscovery = React.useMemo(
+    () => dbDiscovery.filter((d) => d.category !== 'Privilege Log').map((d) => ({
+      id: d.id,
+      title: d.title,
+      type: d.category || 'Discovery Request',
+      propoundingParty: d.propoundingParty || '—',
+      respondingParty: d.respondingParty || '—',
+      servedDate: d.servedDate ? String(d.servedDate).split('T')[0] : '—',
+      dueDate: d.dueDate ? String(d.dueDate).split('T')[0] : '—',
+      respondedRequests: d.status === 'Completed' ? 1 : 0,
+      totalRequests: 1,
+      objectedRequests: 0,
+      notes: d.notes || '—',
+      status: d.status || 'Pending',
+    })),
+    [dbDiscovery]
+  );
+
+  const privilegeLog = React.useMemo(
+    () => dbDiscovery.filter((d) => d.category === 'Privilege Log').map((d) => ({
+      id: d.id,
+      batesNum: d.notes?.split(' - ')[0] || d.id.slice(0, 8),
+      docDate: d.dueDate ? String(d.dueDate).split('T')[0] : '—',
+      author: d.propoundingParty || '—',
+      recipients: d.respondingParty || '—',
+      subject: d.title,
+      privilegeBasis: d.notes || 'Attorney-Client / Work Product',
+      redactionType: d.status || 'Logged',
+    })),
+    [dbDiscovery]
+  );
+
   // Bates Stamping Form state
-  const [batesPrefix, setBatesPrefix] = useState('WML-');
+  const [batesPrefix, setBatesPrefix] = useState('DOC-');
   const [batesStart, setBatesStart] = useState('000001');
-  const [batesEnd, setBatesEnd] = useState('004192');
-  const [batesVolume, setBatesVolume] = useState('Vol 01 (Commercial Freight Documents)');
+  const [batesEnd, setBatesEnd] = useState('000100');
+  const [batesVolume, setBatesVolume] = useState('Production Vol 01');
 
   // New Privilege Log entry state
-  const [privBates, setPrivBates] = useState('WML-PRIV-0003');
-  const [privDate, setPrivDate] = useState('2025-11-25');
+  const [privBates, setPrivBates] = useState('PRIV-0001');
+  const [privDate, setPrivDate] = useState(new Date().toISOString().split('T')[0]);
   const [privAuthor, setPrivAuthor] = useState('');
   const [privRecipients, setPrivRecipients] = useState('');
-  const [privSubject, setPrivSubject] = useState('Confidential Legal Strategy Memo re Trade Secret Injunction');
+  const [privSubject, setPrivSubject] = useState('');
   const [privBasis, setPrivBasis] = useState('Attorney-Client Communication (Utah R. Evid. 504)');
   const [privRedaction, setPrivRedaction] = useState('Withheld in Entirety');
 
   const handleAddPrivilegeEntry = async (e) => {
     e.preventDefault();
-    const newEntry = {
-      batesNum: privBates,
-      docDate: privDate,
-      author: privAuthor,
-      recipients: privRecipients,
-      subject: privSubject,
-      privilegeBasis: privBasis,
-      redactionType: privRedaction
-    };
-
-    if (activeCase?.id) {
-      try {
-        await litigationService.createDiscovery(activeCase.id, {
-          title: privSubject,
-          category: 'Privilege Log',
-          propoundingParty: privAuthor,
-          respondingParty: privRecipients,
-          dueDate: privDate || new Date().toISOString().split('T')[0],
-          notes: `${privBates} - ${privBasis} (${privRedaction})`,
-        });
-      } catch (err) {
-        console.warn('Could not persist discovery item to API:', err?.message);
-      }
+    if (!activeCase?.id) {
+      addToast('Select a litigation matter first.', 'error');
+      return;
     }
-
-    setActiveCase(prev => ({
-      ...prev,
-      privilegeLog: [newEntry, ...(prev?.privilegeLog || [])]
-    }));
-
-    addToast(`Document ${privBates} added to Utah RPC 1.6 Privilege Log!`, 'success');
-    setIsPrivilegeModalOpen(false);
+    try {
+      await litigationService.createDiscovery(activeCase.id, {
+        title: privSubject,
+        category: 'Privilege Log',
+        propoundingParty: privAuthor || undefined,
+        respondingParty: privRecipients || undefined,
+        dueDate: privDate || undefined,
+        status: privRedaction,
+        notes: `${privBates} - ${privBasis} (${privRedaction})`,
+      });
+      await loadDiscovery(activeCase.id);
+      addToast(`Document ${privBates} saved to Utah RPC 1.6 Privilege Log.`, 'success');
+      setIsPrivilegeModalOpen(false);
+    } catch (err) {
+      addToast(err?.message || 'Failed to save privilege log entry.', 'error');
+    }
   };
 
   const handleApplyBates = (e) => {
     e.preventDefault();
-    addToast(`Bates sequence applied: ${batesPrefix}${batesStart} through ${batesPrefix}${batesEnd} (4,192 pages)!`, 'success');
+    addToast('Backend Bates stamping generator is pending server-side PDF/production implementation (Claude API).', 'error');
     setIsBatesModalOpen(false);
   };
+
+  if (!activeCase) {
+    return (
+      <div className="space-y-6">
+        <LitigationNavigationHeader activeCase={null} cases={cases} onSelectCase={setActiveCase} />
+        <div className="bg-white rounded-xl border border-[#D9D6CF] p-8 text-center text-sm text-[#667085]">
+          No Civil Litigation or contested matters found in database.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -147,10 +199,10 @@ export function DiscoveryManagement() {
       {/* Discovery Sub-Tabs */}
       <div className="flex items-center gap-2 border-b border-[#D9D6CF] pb-2 text-xs">
         {[
-          { id: 'written', label: '1. Written Discovery (URCP 33/34)', count: activeCase.writtenDiscovery?.length || 0 },
-          { id: 'privilege', label: '2. Utah RPC 1.6 Privilege Log', count: activeCase.privilegeLog?.length || 0 },
-          { id: 'subpoenas', label: '3. Subpoenas Duces Tecum (URCP 45)', count: activeCase.subpoenas?.length || 0 },
-          { id: 'depositions', label: '4. Depositions & Experts (URCP 26)', count: activeCase.depositions?.length || 0 },
+          { id: 'written', label: '1. Written Discovery (URCP 33/34)', count: writtenDiscovery.length },
+          { id: 'privilege', label: '2. Utah RPC 1.6 Privilege Log', count: privilegeLog.length },
+          { id: 'subpoenas', label: '3. Subpoenas Duces Tecum (URCP 45)', count: 0 },
+          { id: 'depositions', label: '4. Depositions & Experts (URCP 26)', count: 0 },
         ].map(tab => (
           <button
             key={tab.id}
@@ -196,7 +248,11 @@ export function DiscoveryManagement() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#D9D6CF] text-[#202A35]">
-                {(activeCase.writtenDiscovery || []).map((disc) => (
+                {writtenDiscovery.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="p-6 text-center text-[#667085]">No written discovery items recorded for this matter yet.</td>
+                  </tr>
+                ) : writtenDiscovery.map((disc) => (
                   <tr key={disc.id} className="hover:bg-slate-50">
                     <td className="p-3 align-top">
                       <span className="font-bold text-[#06244B] block">{disc.title}</span>
@@ -264,7 +320,7 @@ export function DiscoveryManagement() {
                 variant="primary"
                 icon={Download}
                 onClick={() => {
-                  const rows = (activeCase?.privilegeLog || []).map((r) => [
+                  const rows = privilegeLog.map((r) => [
                     r.batesNum || '',
                     r.docDate || '',
                     r.author || '',
@@ -307,8 +363,12 @@ export function DiscoveryManagement() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#D9D6CF] text-[#202A35]">
-                {(activeCase.privilegeLog || []).map((p) => (
-                  <tr key={p.batesNum} className="hover:bg-slate-50">
+                {privilegeLog.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="p-6 text-center text-[#667085]">No privilege log entries recorded for this matter yet.</td>
+                  </tr>
+                ) : privilegeLog.map((p) => (
+                  <tr key={p.id || p.batesNum} className="hover:bg-slate-50">
                     <td className="p-3 font-mono font-bold text-[#A4432B]">{p.batesNum}</td>
                     <td className="p-3 font-mono">{p.docDate}</td>
                     <td className="p-3 font-medium">{p.author}</td>
@@ -381,7 +441,7 @@ export function DiscoveryManagement() {
               Depositions &amp; Retained Experts Schedule (URCP 26(a)(4))
             </h3>
             <span className="text-xs font-mono font-bold text-[#06244B]">
-              Citadel Court Reporting Retained
+              Backend Subpoena &amp; Deposition Endpoints Pending
             </span>
           </div>
 

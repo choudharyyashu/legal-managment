@@ -724,9 +724,15 @@ export function IntakeList() {
                 <PIIntakeQuestionnaire
                   piData={piData}
                   onChange={(newPiData) => {
+                    const prevOpp = piData.opposingParties || '';
                     setPiData(newPiData);
-                    if (newPiData.opposingParties && !formData.adverseParties) {
-                      setFormData((prev) => ({ ...prev, adverseParties: newPiData.opposingParties }));
+                    if (newPiData.opposingParties !== prevOpp) {
+                      setFormData((prev) => {
+                        if (!prev.adverseParties || prev.adverseParties === prevOpp) {
+                          return { ...prev, adverseParties: newPiData.opposingParties };
+                        }
+                        return prev;
+                      });
                     }
                   }}
                 />

@@ -5,7 +5,7 @@ import { AuthenticatedRequest } from '../auth/auth.types.js';
 export class BillingController {
   static async getInvoices(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = await BillingService.getInvoices(req.query as any);
+      const result = await BillingService.getInvoices(req.query as any, req.user!);
       res.status(200).json({
         success: true,
         data: result.invoices,
@@ -87,7 +87,7 @@ export class BillingController {
 
   static async getPayments(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const payments = await BillingService.getPayments();
+      const payments = await BillingService.getPayments(req.user!);
       res.status(200).json({
         success: true,
         data: payments,

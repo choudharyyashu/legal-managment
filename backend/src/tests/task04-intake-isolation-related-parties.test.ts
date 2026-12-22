@@ -154,6 +154,7 @@ function createInMemoryPrismaMock() {
 
   const mock = {
     $transaction: async (fn: any) => fn(mock),
+    $queryRaw: async () => [],
     workflowStage: {
       findFirst: async () => null,
       findMany: async () => [],

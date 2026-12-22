@@ -91,18 +91,17 @@ export function InsuranceManagement() {
   });
 
   const handleSavePolicy = async (savedRecord) => {
+    if (selectedPolicy?.id) {
+      addToast('Updating existing insurance policies requires a backend PATCH endpoint (pending from Claude).', 'warning');
+      return;
+    }
     try {
+      let created = savedRecord;
       if (savedRecord.matterId) {
-        await piService.createInsurance(savedRecord.matterId, savedRecord);
+        const res = await piService.createInsurance(savedRecord.matterId, savedRecord);
+        if (res) created = res;
       }
-      setPolicies((prev) => {
-        const exists = prev.some((p) => p.id === savedRecord.id);
-        if (exists) {
-          return prev.map((p) => (p.id === savedRecord.id ? savedRecord : p));
-        } else {
-          return [savedRecord, ...prev];
-        }
-      });
+      setPolicies((prev) => [created, ...prev]);
       addToast('Insurance policy coverage saved to database successfully.', 'success');
     } catch (err) {
       addToast(err?.message || 'Failed to save insurance policy.', 'error');

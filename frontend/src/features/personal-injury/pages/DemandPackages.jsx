@@ -95,19 +95,16 @@ export function DemandPackages() {
   });
 
   const handleSaveDemand = async (savedRecord) => {
+    if (selectedDemand?.id) {
+      addToast('Updating existing demand packages requires a backend PATCH endpoint (pending from Claude). Create a new demand version instead.', 'warning');
+      return;
+    }
     try {
       let created = null;
       if (savedRecord.matterId) {
         created = await piService.createDemand(savedRecord.matterId, savedRecord);
       }
-      setDemandPackages((prev) => {
-        const exists = prev.some((d) => d.id === savedRecord.id);
-        if (exists) {
-          return prev.map((d) => (d.id === savedRecord.id ? savedRecord : d));
-        } else {
-          return [savedRecord, ...prev];
-        }
-      });
+      setDemandPackages((prev) => [created || savedRecord, ...prev]);
       addToast('Demand package saved to database successfully.', 'success');
 
       // Auto-Draft Event Trigger: Template 140 Settlement Demand Package

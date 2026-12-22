@@ -24,11 +24,23 @@ import { useAuth } from '../../../hooks/useAuth';
 export function BankReconciliationModal({
   isOpen,
   onClose,
-  initialPeriod = '2026-10',
+  initialPeriod = new Date().toISOString().slice(0, 7),
   onReconciliationComplete,
 }) {
   const { addToast } = useToast();
   const { user } = useAuth();
+
+  const recentPeriods = React.useMemo(() => {
+    const opts = [];
+    const now = new Date();
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const label = d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      opts.push({ value: val, label: `${label} (${val})` });
+    }
+    return opts;
+  }, []);
 
   const [period, setPeriod] = useState(initialPeriod);
   const [loading, setLoading] = useState(false);
@@ -66,6 +78,18 @@ export function BankReconciliationModal({
         if (data) {
           setGl1010BookBalance(Number(data.gl1010BookBalance) || 0);
           setGlDataAvailable(Boolean(data.glDataAvailable));
+          if (customOpening === undefined && data.statementOpeningBalance !== undefined && data.statementOpeningBalance !== null) {
+            setOpeningBalance(String(data.statementOpeningBalance));
+          }
+          if (customEnding === undefined && data.statementEndingBalance !== undefined && data.statementEndingBalance !== null) {
+            setStatementEndingBalance(String(data.statementEndingBalance));
+          }
+          if (customAdj === undefined && data.bookAdjustments !== undefined && data.bookAdjustments !== null) {
+            setBookAdjustments(String(data.bookAdjustments));
+          }
+          if (data.certificationNotes) {
+            setCertificationNotes(data.certificationNotes);
+          }
 
           if (Array.isArray(data.items)) {
             setStatementItems(data.items);
@@ -172,10 +196,9 @@ export function BankReconciliationModal({
               disabled={loading}
               className="bg-white border border-[#D9D6CF] rounded px-2 py-1 font-bold text-xs text-[#06244B]"
             >
-              <option value="2026-11">November 2026 (2026-11)</option>
-              <option value="2026-10">October 2026 (2026-10)</option>
-              <option value="2026-09">September 2026 (2026-09)</option>
-              <option value="2026-08">August 2026 (2026-08)</option>
+              {recentPeriods.map((p) => (
+                <option key={p.value} value={p.value}>{p.label}</option>
+              ))}
             </select>
           </div>
 
@@ -185,13 +208,13 @@ export function BankReconciliationModal({
           </div>
         </div>
 
-        {/* Database Support Requirement Alert (Requirement 7) */}
+        {/* Operating Bank Reconciliation Banner */}
         <div className="p-3 bg-blue-50 border border-blue-200 rounded text-blue-950 text-xs flex items-start gap-2.5">
           <AlertCircle className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
           <div className="space-y-1">
             <p className="font-bold text-[#06244B]">Operating Bank Reconciliation Verification Engine</p>
             <p className="text-[11px] text-blue-900">
-              Live mathematical calculation, General Ledger Account 1010 book balance integration, period cutoff filtering, and clearance auditing are active. Final permanent certification is disabled pending database schema migration of the dedicated <code>OperatingBankReconciliation</code> model.
+              Live mathematical calculation, General Ledger Account 1010 book balance integration, period cutoff filtering, draft saving, and final certification are active.
             </p>
           </div>
         </div>
@@ -417,7 +440,7 @@ export function BankReconciliationModal({
                     statementOpeningBalance: Number(openingBalance || 0),
                     statementEndingBalance: Number(statementEndingBalance || 0),
                     bookAdjustments: Number(bookAdjustments || 0),
-                    notes: certificationNotes,
+                    certificationNotes: certificationNotes || undefined,
                     clearedItemIds: statementItems.filter((i) => i.cleared).map((i) => i.id),
                   });
                   addToast('Operating reconciliation draft saved.', 'success');
@@ -441,8 +464,7 @@ export function BankReconciliationModal({
                     statementOpeningBalance: Number(openingBalance || 0),
                     statementEndingBalance: Number(statementEndingBalance || 0),
                     bookAdjustments: Number(bookAdjustments || 0),
-                    notes: certificationNotes,
-                    certifiedByName: user?.name || 'Authorized Partner',
+                    certificationNotes: certificationNotes || undefined,
                     clearedItemIds: statementItems.filter((i) => i.cleared).map((i) => i.id),
                   });
                   addToast(`Operating reconciliation finalized for ${period}.`, 'success');

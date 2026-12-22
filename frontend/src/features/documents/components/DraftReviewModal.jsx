@@ -60,11 +60,11 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
 
   const userRole = (currentUser?.role || '').toLowerCase();
   const canApprove =
-    currentUser?.permissions?.includes('documents:approve') ||
-    ['attorney', 'partner', 'supervisor', 'super_admin', 'admin'].includes(userRole);
+    userRole === 'super_admin' ||
+    Boolean(currentUser?.permissions?.includes('documents:approve'));
   const canSend =
-    currentUser?.permissions?.includes('documents:send') ||
-    ['attorney', 'partner', 'supervisor', 'super_admin', 'admin'].includes(userRole);
+    userRole === 'super_admin' ||
+    Boolean(currentUser?.permissions?.includes('documents:send'));
 
   const handleApprove = async () => {
     setLoadingAction(true);
@@ -530,7 +530,7 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
                             <button
                               type="button"
                               onClick={() => {
-                                const target = flag.navigationUrl || '/personal-injury/insurance';
+                                const target = flag.sourceRecordNavigationUrl || flag.navigationUrl || '/personal-injury/insurance';
                                 onClose?.();
                                 navigate(target);
                               }}
@@ -543,9 +543,15 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
                               onClick={async () => {
                                 try {
                                   await documentService.createFollowUpTask({
-                                    draftId: draft.id,
-                                    sourceEntity: flag.sourceEntity || 'Insurance',
-                                    sourceField: flag.sourceField || 'insuredName',
+                                    matterId: draft.matterId,
+                                    missingField: {
+                                      placeholderTag: typeof flag === 'string' ? flag : (flag.placeholderTag || flag.field || 'MissingField'),
+                                      sourceEntity: flag.sourceEntity || 'Matter',
+                                      sourceField: flag.sourceField || flag.field || 'unknown',
+                                      description: flag.description,
+                                    },
+                                    title: flag.suggestedTaskTitle,
+                                    description: flag.suggestedTaskDescription,
                                   });
                                   addToast('Follow-up task created for missing field.', 'success');
                                 } catch (err) {

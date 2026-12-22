@@ -181,6 +181,7 @@ export function FilingPackageAssemblerModal({
       await immigrationService.saveImmigrationCase(matterId, {
         visaCategory: formData.category || immigrationCase.category,
         beneficiaryName: formData.beneficiaryName || undefined,
+        beneficiaryDob: formData.dob || undefined,
         alienRegistrationNum: formData.alienNumber || undefined,
         countryOfCitizenship: formData.countryOfCitizenship || undefined,
         classOfAdmission: formData.classOfAdmission || undefined,

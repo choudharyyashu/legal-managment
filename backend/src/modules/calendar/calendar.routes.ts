@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { CalendarController } from './calendar.controller.js';
 import { requireAuth, requirePermission, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
+import { guardMatterReference, guardRecordParam } from '../../middleware/matterAccess.js';
+import { prisma } from '../../config/database.js';
 import {
   createCalendarEventSchema,
   updateCalendarEventSchema,
@@ -11,6 +13,13 @@ import {
 export const calendarRouter = Router();
 
 calendarRouter.use(requireAuth, blockDemoFirmDataAccess);
+calendarRouter.use(guardMatterReference);
+calendarRouter.param(
+  'id',
+  guardRecordParam(async (id) =>
+    (await prisma.calendarEvent.findUnique({ where: { id }, select: { matterId: true } }))?.matterId
+  )
+);
 
 calendarRouter.get(
   '/events',

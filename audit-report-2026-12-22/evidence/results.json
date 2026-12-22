@@ -1,0 +1,452 @@
+[
+ {
+  "id": "F01.create.pa-pi",
+  "ok": true,
+  "msg": "201 26-PI-0101 stage=ws-pi-1"
+ },
+ {
+  "id": "F01.create.pa-bk",
+  "ok": true,
+  "msg": "201 26-BK-0101 stage=ws-bk-1"
+ },
+ {
+  "id": "F01.create.pa-imm",
+  "ok": true,
+  "msg": "201 26-IMM-0101 stage=ws-imm-1"
+ },
+ {
+  "id": "F01.create.pa-fam",
+  "ok": true,
+  "msg": "201 26-FAM-0101 stage=ws-fam-1"
+ },
+ {
+  "id": "F01.create.pa-civ",
+  "ok": true,
+  "msg": "201 26-CIV-0101 stage=ws-civ-1"
+ },
+ {
+  "id": "F01.create.pa-prob",
+  "ok": true,
+  "msg": "201 26-PROB-0101 stage=ws-prob-1"
+ },
+ {
+  "id": "F01.create.pa-app",
+  "ok": true,
+  "msg": "201 26-APP-0101 stage=ws-app-1"
+ },
+ {
+  "id": "F01.create.pa-crim",
+  "ok": true,
+  "msg": "201 26-CRIM-0101 stage=ws-crim-1"
+ },
+ {
+  "id": "F01.create.pa-evict",
+  "ok": true,
+  "msg": "201 26-EVICT-0101 stage=ws-evict-1"
+ },
+ {
+  "id": "F01.api.probate",
+  "ok": true,
+  "msg": "save 200; read 200; matched decedentName,status"
+ },
+ {
+  "id": "F01.api.appeals",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,appellateCourt,status"
+ },
+ {
+  "id": "F01.api.criminal",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,status"
+ },
+ {
+  "id": "F01.api.evictions",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,status"
+ },
+ {
+  "id": "F01.api.family-law",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,status"
+ },
+ {
+  "id": "F01.api.immigration",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,visaCategory"
+ },
+ {
+  "id": "F01.api.bankruptcy",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,chapter"
+ },
+ {
+  "id": "F01.api.litigation",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,courtName"
+ },
+ {
+  "id": "F02.stages",
+  "ok": true,
+  "msg": "1:Appointment of Fiduciary | 2:Statutory Notices to Heirs & Creditors | 3:Creditor Claims Evaluation | 4:Estate Inventory & Appraisal | 5:Estate Accounting & Tax Clearance | 6:Distribution to Beneficiaries | 7:Closing & Discharge of Fiduciary"
+ },
+ {
+  "id": "F02.next",
+  "ok": true,
+  "msg": "1->2 http 200, stored=ws-prob-2"
+ },
+ {
+  "id": "F02.history",
+  "ok": false,
+  "msg": "history rows before 1, after move 1"
+ },
+ {
+  "id": "F02.gate",
+  "ok": false,
+  "msg": "2->7 skipping all required items: http 200"
+ },
+ {
+  "id": "F02.crossarea",
+  "ok": false,
+  "msg": "probate matter -> criminal stage: http 200"
+ },
+ {
+  "id": "F02.role",
+  "ok": true,
+  "msg": "billing role moves stage: 403 INSUFFICIENT_PERMISSIONS Access denied: Missing required permission [matters:edit]"
+ },
+ {
+  "id": "SEC.wall.matter",
+  "ok": true,
+  "msg": "screened paralegal GET matter: 403 ETHICAL_WALL_RESTRICTION Access denied: You are screened from this matter under firm ethical boundaries (Utah RPC 1.10)."
+ },
+ {
+  "id": "SEC.wall.probate",
+  "ok": false,
+  "msg": "http 200 DATA RETURNED"
+ },
+ {
+  "id": "SEC.wall.beneficiaries",
+  "ok": true,
+  "msg": "http 200"
+ },
+ {
+  "id": "SEC.wall.checklist",
+  "ok": true,
+  "msg": "http 404"
+ },
+ {
+  "id": "SEC.wall.expenses",
+  "ok": false,
+  "msg": "http 200 DATA RETURNED"
+ },
+ {
+  "id": "SEC.wall.trust",
+  "ok": true,
+  "msg": "http 403"
+ },
+ {
+  "id": "SEC.wall.documents",
+  "ok": true,
+  "msg": "http 403"
+ },
+ {
+  "id": "SEC.wall.tasks",
+  "ok": false,
+  "msg": "http 200 DATA RETURNED"
+ },
+ {
+  "id": "SEC.wall.communications",
+  "ok": true,
+  "msg": "http 200"
+ },
+ {
+  "id": "SEC.wall.write",
+  "ok": true,
+  "msg": "screened paralegal WRITE probate: http 403"
+ },
+ {
+  "id": "F03.save1",
+  "ok": true,
+  "msg": "http 201 "
+ },
+ {
+  "id": "F03.A",
+  "ok": true,
+  "msg": "stored net 60000"
+ },
+ {
+  "id": "F03.stmt1",
+  "ok": true,
+  "msg": "587eba62-23be-44b6-b989-b54dc1b0143a"
+ },
+ {
+  "id": "F03.B",
+  "ok": true,
+  "msg": "after lien-only change stored net 60500 (versions 2)"
+ },
+ {
+  "id": "F03.stmt2",
+  "ok": true,
+  "msg": "25a2cc2e-39a1-4a20-90a7-df44b37a8055"
+ },
+ {
+  "id": "F03.draftNoGL",
+  "ok": true,
+  "msg": "draft calculation posted no journals"
+ },
+ {
+  "id": "F03.servercheck",
+  "ok": false,
+  "msg": "API accepts settlement ignoring posted $3,000 costs and $6,500 lien: http 201, net 70000"
+ },
+ {
+  "id": "F06.role",
+  "ok": true,
+  "msg": "paralegal execute: 403 INSUFFICIENT_PERMISSIONS Access denied: Missing at least one required permission from [payments:record, invoices:manage]"
+ },
+ {
+  "id": "F06.execute",
+  "ok": true,
+  "msg": "http 201; D:100000, D:30000, D:3000, D:6500, D:60500"
+ },
+ {
+  "id": "F06.idempotent",
+  "ok": true,
+  "msg": "same version executed twice"
+ },
+ {
+  "id": "F06.secondversion",
+  "ok": true,
+  "msg": "executing older version v1 after v4: http 400 LIEN_REGISTER_MISMATCH Settlement medical liens ($7000.00) do not match payable lien-register records ($0.00)., trust rows 5->5"
+ },
+ {
+  "id": "F06.deposit",
+  "ok": true,
+  "msg": "201"
+ },
+ {
+  "id": "F06.dupe",
+  "ok": false,
+  "msg": "same reference/amount posted twice: http 201"
+ },
+ {
+  "id": "F06.crossclient",
+  "ok": true,
+  "msg": "B has $0, A has funds, pay $100 from B: 400 INSUFFICIENT_TRUST_FUNDS Insufficient trust funds: Ledger balance is $0.00, cannot disburse $100.00. Utah RPC 1.15 strictly prohibits negative client trust"
+ },
+ {
+  "id": "F06.race",
+  "ok": true,
+  "msg": "3 parallel $1,500 withdrawals on $2,000: 201,400,400"
+ },
+ {
+  "id": "F06.dual",
+  "ok": null,
+  "msg": "billing user alone deposited and withdrew, no second approver asked"
+ },
+ {
+  "id": "F06.recon.match",
+  "ok": true,
+  "msg": "bank 500 GL 500 clients 500 balanced=true"
+ },
+ {
+  "id": "F06.recon.mismatch",
+  "ok": true,
+  "msg": "bank 550 GL 500 clients 500 balanced=false"
+ },
+ {
+  "id": "F06.recon.reject",
+  "ok": true,
+  "msg": "certify unbalanced: 404 ROUTE_NOT_FOUND Route 'POST /api/v1/reconciliation/submit' not found"
+ },
+ {
+  "id": "F06.gl",
+  "ok": true,
+  "msg": "debits 238000 credits 238000"
+ },
+ {
+  "id": "F06.audit",
+  "ok": false,
+  "msg": "0 trust audit rows"
+ },
+ {
+  "id": "F04.gate",
+  "ok": true,
+  "msg": "convert before clearance: 404 ROUTE_NOT_FOUND Route 'POST /api/v1/intakes/ec674d98-16a2-46bf-a8db-2fc9b673da41/convert-to-client' not found"
+ },
+ {
+  "id": "F04.clear",
+  "ok": true,
+  "msg": "200"
+ },
+ {
+  "id": "F04.convert",
+  "ok": false,
+  "msg": "first 404 ROUTE_NOT_FOUND Route 'POST /api/v1/intakes/ec674d98-16a2-46bf-a8db-2fc9b673da41/convert-to-client' not found, repeat 404 ROUTE_NOT_FOUND Route 'POST /api/v1/intakes/ec674d98-16a2-46bf-a8db-2fc9b673da41/convert-to-client' not found"
+ },
+ {
+  "id": "F04.matter",
+  "ok": false,
+  "msg": "404 ROUTE_NOT_FOUND Route 'POST /api/v1/intakes/ec674d98-16a2-46bf-a8db-2fc9b673da41/convert-to-matter' not found; summary kept=true; link={\"convertedToClient\":false,\"convertedClientId\":null,\"convertedMatterId\":null}"
+ },
+ {
+  "id": "F04.dupclient",
+  "ok": true,
+  "msg": "client rows for one intake: before convert 1, after 1; matters 1: INTAKE-INT-26-0001 Audit Intake TEST - Intake Inquiry"
+ },
+ {
+  "id": "F09.cred",
+  "ok": false,
+  "msg": "500 PORTAL_VAULT_DECRYPTION_FAILED Unable to decrypt client portal credential vault: Unsupported state or unable to authenticate data"
+ },
+ {
+  "id": "F09.cred",
+  "ok": false,
+  "msg": "500 PORTAL_VAULT_DECRYPTION_FAILED Unable to decrypt client portal credential vault: Unsupported state or unable to authenticate data"
+ },
+ {
+  "id": "F09.login",
+  "ok": false,
+  "msg": "both clients log in"
+ },
+ {
+  "id": "F09.list",
+  "ok": true,
+  "msg": "B sees ? matters, none of A"
+ },
+ {
+  "id": "F09.isolate",
+  "ok": false,
+  "msg": "B reads A matter: 401 PORTAL_TOKEN_MISSING Client portal session missing or expired. Please sign in."
+ },
+ {
+  "id": "F09.isolate/documents",
+  "ok": false,
+  "msg": "B reads A matter/documents: 401 PORTAL_TOKEN_MISSING Client portal session missing or expired. Please sign in."
+ },
+ {
+  "id": "F09.isolate/messages",
+  "ok": false,
+  "msg": "B reads A matter/messages: 401 PORTAL_TOKEN_MISSING Client portal session missing or expired. Please sign in."
+ },
+ {
+  "id": "F09",
+  "ok": false,
+  "msg": "EXCEPTION Cannot read properties of undefined (reading 'count')"
+ },
+ {
+  "id": "F05.CAT-001",
+  "ok": true,
+  "msg": "docx 1680 pdf 2967 missing=[]"
+ },
+ {
+  "id": "F05.CAT-002",
+  "ok": true,
+  "msg": "docx 1697 pdf 3018 missing=[]"
+ },
+ {
+  "id": "F05.CAT-003",
+  "ok": true,
+  "msg": "docx 1690 pdf 2982 missing=[]"
+ },
+ {
+  "id": "F05.CAT-010",
+  "ok": true,
+  "msg": "docx 1701 pdf 3017 missing=[]"
+ },
+ {
+  "id": "F05.CAT-096",
+  "ok": true,
+  "msg": "docx 1784 pdf 3137 missing=[]"
+ },
+ {
+  "id": "F05.CAT-112",
+  "ok": true,
+  "msg": "docx 1775 pdf 3140 missing=[]"
+ },
+ {
+  "id": "F05.CAT-113",
+  "ok": true,
+  "msg": "docx 1769 pdf 3118 missing=[]"
+ },
+ {
+  "id": "F05.CAT-116",
+  "ok": true,
+  "msg": "docx 1786 pdf 3159 missing=[]"
+ },
+ {
+  "id": "F05.CAT-130",
+  "ok": true,
+  "msg": "docx 1768 pdf 3124 missing=[]"
+ },
+ {
+  "id": "F05.CAT-140",
+  "ok": true,
+  "msg": "docx 1780 pdf 3156 missing=[]"
+ },
+ {
+  "id": "F05.CAT-145",
+  "ok": true,
+  "msg": "docx 1793 pdf 3194 missing=[]"
+ },
+ {
+  "id": "F05.CAT-146",
+  "ok": true,
+  "msg": "docx 1792 pdf 3182 missing=[]"
+ },
+ {
+  "id": "F05.CAT-180",
+  "ok": true,
+  "msg": "docx 1629 pdf 2931 missing=[]"
+ },
+ {
+  "id": "F05.CAT-220",
+  "ok": true,
+  "msg": "docx 1629 pdf 2899 missing=[]"
+ },
+ {
+  "id": "F05.CAT-250",
+  "ok": true,
+  "msg": "docx 1650 pdf 2953 missing=[]"
+ },
+ {
+  "id": "F05.CAT-300",
+  "ok": true,
+  "msg": "docx 1675 pdf 2999 missing=[]"
+ },
+ {
+  "id": "F05.block",
+  "ok": false,
+  "msg": "approve letter with claim number missing: 200  "
+ },
+ {
+  "id": "F05.regen",
+  "ok": true,
+  "msg": "status undefined"
+ },
+ {
+  "id": "F05.approve",
+  "ok": false,
+  "msg": "400 DRAFT_ALREADY_APPROVED Draft 'DFT-26-0018' has already been approved."
+ },
+ {
+  "id": "F05.open.docx",
+  "ok": true,
+  "msg": "1689 bytes"
+ },
+ {
+  "id": "F05.open.pdf",
+  "ok": true,
+  "msg": "2955 bytes"
+ },
+ {
+  "id": "F07.status",
+  "ok": null,
+  "msg": "cosmolex=NOT_CONFIGURED, m365=NOT_CONFIGURED, onedrive=NOT_CONFIGURED, dropbox=NOT_CONFIGURED, docusign=NOT_CONFIGURED, lawpay=NOT_CONFIGURED, twilio=NOT_CONFIGURED, judicialink=NOT_CONFIGURED, timing=NOT_CONFIGURED"
+ },
+ {
+  "id": "F08.iphone",
+  "ok": false,
+  "msg": "iPhone channel ingest: 422 VALIDATION_FAILED Request validation failed [{\"path\":\"channel\",\"message\":\"channel must be one of PHONE_CALL, SMS, OUTLOOK_EMAIL, or VOIP (IPHONE_SYNC is not supported).\",\"code\":\"invalid_enum_value\"},{\"pat"
+ }
+]

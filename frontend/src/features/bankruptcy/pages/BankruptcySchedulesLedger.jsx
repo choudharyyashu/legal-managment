@@ -4,62 +4,102 @@ import { PageHeader } from '../../../components/shared/PageHeader';
 import { DataTable } from '../../../components/ui/DataTable';
 import { Button } from '../../../components/ui/Button';
 import { useMatters } from '../../../context/MatterContext';
+import { useToast } from '../../../components/ui/Toast';
 import { AddCreditorModal } from '../components/AddCreditorModal';
 import { AmendedSchedulesModal } from '../components/AmendedSchedulesModal';
+import { Modal } from '../../../components/ui/Modal';
+import { Input } from '../../../components/ui/Input';
 import { bankruptcyService } from '../../../services/bankruptcyService';
 
 export function BankruptcySchedulesLedger() {
   const { matters } = useMatters();
+  const { addToast } = useToast();
   const bankruptcyMatters = (matters || []).filter(
     (m) => m.practiceAreaId === 'pa-bk' || m.practiceAreaName?.toLowerCase().includes('bankruptcy')
   );
-  const [selectedCaseId, setSelectedCaseId] = useState(() => bankruptcyMatters[0]?.id || '');
+  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const activeMatterId = selectedCaseId || bankruptcyMatters[0]?.id || '';
   const [activeTab, setActiveTab] = useState('AB'); // 'AB', 'D', 'EF', 'IJ'
   const [schedulesMap, setSchedulesMap] = useState({});
   const [isAddCreditorOpen, setIsAddCreditorOpen] = useState(false);
+  const [isAddAssetOpen, setIsAddAssetOpen] = useState(false);
+  const [assetDesc, setAssetDesc] = useState('');
+  const [assetVal, setAssetVal] = useState('');
+  const [assetExempt, setAssetExempt] = useState('');
+  const [assetLaw, setAssetLaw] = useState('Utah Code § 78B-5-505');
   const [isAmendModalOpen, setIsAmendModalOpen] = useState(false);
 
-  useEffect(() => {
-    if (!selectedCaseId) return;
-    bankruptcyService.getBankruptcyCase(selectedCaseId)
-      .then(bkCase => {
-        if (bkCase) {
-          const scheduleAB = (bkCase.schedules || []).filter(s => s.scheduleCode === 'A/B').map(s => ({
-            id: s.id,
-            propertyType: s.description,
-            description: s.description,
-            value: Number(s.valueAmount),
-            exemptionClaimed: Number(s.exemptAmount || 0),
-            statutoryBasis: s.statutoryExemptionLaw || 'Utah Code 78B-5-505',
-          }));
-          const scheduleEF = (bkCase.creditors || []).map(c => ({
+  const loadBankruptcySchedules = React.useCallback(async (matterId) => {
+    if (!matterId) return;
+    try {
+      const bkCase = await bankruptcyService.getBankruptcyCase(matterId);
+      if (bkCase) {
+        const scheduleAB = (bkCase.schedules || []).filter(s => s.scheduleCode === 'A/B').map(s => ({
+          id: s.id,
+          category: s.scheduleCode || 'A/B',
+          description: s.description,
+          value: Number(s.valueAmount || 0),
+          exemptAmount: Number(s.exemptAmount || 0),
+          law: s.statutoryExemptionLaw || 'Utah Code § 78B-5-505',
+        }));
+        const allCreditors = Array.isArray(bkCase.creditors) ? bkCase.creditors : [];
+        const scheduleD = allCreditors
+          .filter(c => String(c.claimType || '').toLowerCase().includes('secured') && !String(c.claimType || '').toLowerCase().includes('unsecured'))
+          .map(c => {
+            const total = Number(c.claimAmount || 0);
+            const colVal = Number(c.collateralValue || total);
+            const securedPortion = Math.min(total, colVal);
+            return {
+              id: c.id,
+              creditor: c.creditorName,
+              address: [c.address, c.city, c.state, c.zip].filter(Boolean).join(', ') || 'On file',
+              collateral: c.collateralDescription || 'Secured Collateral',
+              accountNum: c.accountNumber || '—',
+              claimAmount: total,
+              securedPortion,
+              unsecuredPortion: Math.max(0, total - securedPortion),
+            };
+          });
+        const scheduleEF = allCreditors
+          .filter(c => !String(c.claimType || '').toLowerCase().includes('secured') || String(c.claimType || '').toLowerCase().includes('unsecured'))
+          .map(c => ({
             id: c.id,
-            creditorName: c.creditorName,
-            accountNumber: c.accountNumber || '—',
-            claimType: c.claimType,
-            claimAmount: Number(c.claimAmount),
+            priority: c.claimType || 'Non-Priority General Unsecured',
+            creditor: c.creditorName,
+            address: [c.address, c.city, c.state, c.zip].filter(Boolean).join(', ') || 'On file',
+            accountNum: c.accountNumber || '—',
+            natureOfDebt: c.collateralDescription || (c.isNoticeOnly ? 'Notice Only' : 'Scheduled Claim'),
+            claimAmount: Number(c.claimAmount || 0),
             isNoticeOnly: c.isNoticeOnly,
           }));
-          setSchedulesMap(prev => ({
-            ...prev,
-            [selectedCaseId]: {
-              scheduleAB,
-              scheduleD: [],
-              scheduleEF,
-              scheduleIJ: [],
-            }
-          }));
-        }
-      })
-      .catch(() => {});
-  }, [selectedCaseId]);
+        setSchedulesMap(prev => ({
+          ...prev,
+          [matterId]: {
+            scheduleAB,
+            scheduleD,
+            scheduleEF,
+            scheduleIJ: [],
+          }
+        }));
+      }
+    } catch {
+      // Leave empty map if no bankruptcy profile exists yet
+    }
+  }, []);
 
-  const caseData = bankruptcyMatters.find(c => c.id === selectedCaseId) || bankruptcyMatters[0] || null;
+  useEffect(() => {
+    if (activeMatterId) {
+      if (!selectedCaseId) setSelectedCaseId(activeMatterId);
+      loadBankruptcySchedules(activeMatterId);
+    }
+  }, [activeMatterId, selectedCaseId, loadBankruptcySchedules]);
+
+  const caseData = bankruptcyMatters.find(c => c.id === activeMatterId) || bankruptcyMatters[0] || null;
   // Schedules I/J (income/expenses) are not returned by the API yet; default every figure to 0
   // so the cash-flow card and the I/J tab render instead of crashing on undefined.
   const EMPTY_SCHEDULE_I = { monthlyGrossWages: 0, payrollDeductionTax: 0, payrollDeductionInsurance: 0, payrollDeduction401k: 0, netMonthlyTakeHomePay: 0 };
   const EMPTY_SCHEDULE_J = { rentOrMortgage: 0, utilitiesElectricGas: 0, foodAndGroceries: 0, transportationGasMaintenance: 0, autoInsurance: 0, totalMonthlyLivingExpenses: 0, netMonthlyDisposableIncome: 0 };
-  const loadedSchedules = schedulesMap[selectedCaseId] || {};
+  const loadedSchedules = schedulesMap[activeMatterId] || {};
   const schedules = {
     scheduleAB: loadedSchedules.scheduleAB || [],
     scheduleD: loadedSchedules.scheduleD || [],
@@ -70,28 +110,41 @@ export function BankruptcySchedulesLedger() {
   };
 
   const handleAddCreditor = async (newCreditor) => {
-    if (selectedCaseId) {
-      try {
-        await bankruptcyService.createCreditor(selectedCaseId, {
-          creditorName: newCreditor.creditorName,
-          claimType: newCreditor.claimType || 'Unsecured Nonpriority',
-          claimAmount: Number(newCreditor.claimAmount) || 0,
-          accountNumber: newCreditor.accountNumber,
-        });
-      } catch (err) {
-        console.warn('Could not persist creditor to API:', err?.message);
-      }
+    if (!activeMatterId) {
+      addToast('Select a bankruptcy matter before adding creditors.', 'error');
+      throw new Error('No bankruptcy matter selected');
     }
-    setSchedulesMap(prev => {
-      const current = prev[selectedCaseId] || { scheduleAB: [], scheduleD: [], scheduleEF: [], scheduleIJ: [] };
-      return {
-        ...prev,
-        [selectedCaseId]: {
-          ...current,
-          scheduleEF: [newCreditor, ...(current.scheduleEF || [])],
-        },
-      };
+    await bankruptcyService.createCreditor(activeMatterId, {
+      creditorName: newCreditor.creditorName || newCreditor.creditor,
+      claimType: newCreditor.claimType || newCreditor.priority || 'Non-Priority General Unsecured',
+      claimAmount: Number(newCreditor.claimAmount) || 0,
+      accountNumber: newCreditor.accountNumber || newCreditor.accountNum || undefined,
+      address: newCreditor.address || undefined,
+      collateralDescription: newCreditor.natureOfDebt || undefined,
     });
+    await loadBankruptcySchedules(activeMatterId);
+  };
+
+  const handleAddScheduleAsset = async (e) => {
+    e.preventDefault();
+    if (!activeMatterId || !assetDesc.trim()) return;
+    try {
+      await bankruptcyService.createScheduleItem(activeMatterId, {
+        scheduleCode: 'A/B',
+        description: assetDesc.trim(),
+        valueAmount: Number(assetVal) || 0,
+        exemptAmount: Number(assetExempt) || 0,
+        statutoryExemptionLaw: assetLaw.trim() || 'Utah Code § 78B-5-505',
+      });
+      await loadBankruptcySchedules(activeMatterId);
+      addToast('Schedule A/B asset/exemption saved to database.', 'success');
+      setIsAddAssetOpen(false);
+      setAssetDesc('');
+      setAssetVal('');
+      setAssetExempt('');
+    } catch (err) {
+      addToast(err?.message || 'Failed to save Schedule A/B asset.', 'error');
+    }
   };
 
   return (
@@ -211,7 +264,12 @@ export function BankruptcySchedulesLedger() {
       {/* Tab Panels */}
       {activeTab === 'AB' && (
         <div className="bg-white rounded-lg border border-[#D9D6CF] p-4 space-y-3">
-          <h4 className="font-bold text-sm text-[#06244B]">Schedule A/B: Real Property &amp; Personal Assets Inventory</h4>
+          <div className="flex items-center justify-between">
+            <h4 className="font-bold text-sm text-[#06244B]">Schedule A/B: Real Property &amp; Personal Assets Inventory</h4>
+            <Button size="sm" variant="primary" icon={Plus} onClick={() => setIsAddAssetOpen(true)} disabled={!activeMatterId}>
+              Add Asset / Exemption
+            </Button>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left min-w-[560px]">
               <thead className="bg-[#F5F0E5] text-[#06244B] font-bold">
@@ -318,7 +376,11 @@ export function BankruptcySchedulesLedger() {
       )}
 
       {activeTab === 'IJ' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-4">
+          <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 text-xs text-amber-900">
+            <strong>Backend Contract Pending:</strong> Line-item Schedules I &amp; J (income/living budget breakdown) do not yet have dedicated persistence endpoints in the Bankruptcy API. Aggregate household income is tracked in the Means Test &amp; Case Drawer.
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="bg-white rounded-lg border border-[#D9D6CF] p-4 space-y-3">
             <h4 className="font-bold text-sm text-[#06244B] border-b border-[#D9D6CF] pb-2">Schedule I: Debtor Monthly Income</h4>
             <div className="space-y-2 text-xs">
@@ -375,6 +437,25 @@ export function BankruptcySchedulesLedger() {
             </div>
           </div>
         </div>
+        </div>
+      )}
+
+      {/* Add Schedule A/B Asset Modal */}
+      {isAddAssetOpen && (
+        <Modal isOpen={isAddAssetOpen} onClose={() => setIsAddAssetOpen(false)} title="Add Schedule A/B Asset & Exemption" maxWidth="max-w-md">
+          <form onSubmit={handleAddScheduleAsset} className="space-y-3 text-xs">
+            <Input label="Asset Description *" value={assetDesc} onChange={(e) => setAssetDesc(e.target.value)} placeholder="e.g. Primary Residence / Checking Account" required />
+            <div className="grid grid-cols-2 gap-3">
+              <Input label="Fair Market Value ($) *" type="number" step="0.01" value={assetVal} onChange={(e) => setAssetVal(e.target.value)} required />
+              <Input label="Exempt Amount ($)" type="number" step="0.01" value={assetExempt} onChange={(e) => setAssetExempt(e.target.value)} />
+            </div>
+            <Input label="Statutory Exemption Citation" value={assetLaw} onChange={(e) => setAssetLaw(e.target.value)} />
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button size="sm" variant="outline" type="button" onClick={() => setIsAddAssetOpen(false)}>Cancel</Button>
+              <Button size="sm" variant="primary" type="submit">Save Asset</Button>
+            </div>
+          </form>
+        </Modal>
       )}
 
       {/* Add Creditor Modal */}
@@ -388,6 +469,8 @@ export function BankruptcySchedulesLedger() {
       <AmendedSchedulesModal
         isOpen={isAmendModalOpen}
         onClose={() => setIsAmendModalOpen(false)}
+        matterId={activeMatterId}
+        onSaved={() => loadBankruptcySchedules(activeMatterId)}
         caseNumber={caseData?.caseNumber || caseData?.matterNumber || ''}
         debtorName={caseData?.debtorName || caseData?.title || ''}
       />

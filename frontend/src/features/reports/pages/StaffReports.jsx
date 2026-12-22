@@ -26,7 +26,7 @@ export function StaffReports() {
       name: user.name,
       title: user.title,
       department: user.department,
-      hourlyRate: user.rate,
+      hourlyRate: Number(user.billingRate ?? user.rate ?? 0),
       totalHours,
       totalBillable,
       totalFees,
@@ -69,7 +69,7 @@ export function StaffReports() {
     },
     {
       key: 'progress',
-      label: 'Monthly Target Progress',
+      label: 'Reference Target Progress (160h/140h)',
       align: 'right',
       render: (val, row) => (
         <div className="w-32 ml-auto text-right">

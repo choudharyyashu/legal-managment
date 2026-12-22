@@ -31,42 +31,80 @@ export function CourtScheduling() {
         caseNumber: m.matterNumber,
         caseTitle: m.title,
         courtName: m.courtName || '',
-        judge: m.judge || '',
+        judge: m.judge || 'Judge Unassigned',
         trialDate: m.nextCourtDate ? new Date(m.nextCourtDate).toISOString().split('T')[0] : '',
         tier: m.courtName ? 'District Court' : 'Pre-Trial',
         leadAttorney: m.responsibleAttorneyName || '',
         status: m.status || 'Active',
       }));
   }, [matters]);
-  const [activeCase, setActiveCase] = useState(() => cases[0] || null);
+  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const activeCase = cases.find((c) => c.id === selectedCaseId) || cases[0] || null;
+  const setActiveCase = (next) => setSelectedCaseId(typeof next === 'function' ? (next(activeCase)?.id || '') : (next?.id || ''));
   const [isRecalcModalOpen, setIsRecalcModalOpen] = useState(false);
-  const [newTrialDate, setNewTrialDate] = useState('2026-11-17');
+  const [isAddHearingOpen, setIsAddHearingOpen] = useState(false);
+  const [newHearingType, setNewHearingType] = useState('Pre-Trial Conference');
+  const [newHearingDate, setNewHearingDate] = useState('');
+  const [newCourtroom, setNewCourtroom] = useState('');
+  const [newJudgeName, setNewJudgeName] = useState('');
+  const [newHearingNotes, setNewHearingNotes] = useState('');
+  const [newTrialDate, setNewTrialDate] = useState('');
   const [recalcReason, setRecalcReason] = useState('Stipulated Amended Scheduling Order Granted');
   const { addToast } = useToast();
 
   const [deadlines, setDeadlines] = useState([]);
 
-  useEffect(() => {
-    const targetMatterId = activeCase?.id || cases[0]?.id;
-    if (!targetMatterId) {
+  const loadHearings = React.useCallback(async (matterId) => {
+    if (!matterId) {
       setDeadlines([]);
       return;
     }
-    litigationService
-      .getHearings(targetMatterId)
-      .then((hearings) => {
-        const mapped = (Array.isArray(hearings) ? hearings : []).map((h) => ({
-          id: h.id,
-          event: h.hearingTitle || h.title || 'Court Hearing / Deadline',
-          currentDate: h.hearingDate ? String(h.hearingDate).split('T')[0] : '',
-          rule: h.courtroom || h.ruleReference || 'Court Order',
-          type: h.hearingType || 'Court Hearing Setting',
-          status: h.status || 'Scheduled',
-        }));
-        setDeadlines(mapped);
-      })
-      .catch(() => setDeadlines([]));
-  }, [activeCase?.id, cases]);
+    try {
+      const hearings = await litigationService.getHearings(matterId);
+      const mapped = (Array.isArray(hearings) ? hearings : []).map((h) => ({
+        id: h.id,
+        event: h.notes || h.hearingType || 'Court Hearing / Milestone',
+        currentDate: h.hearingDate ? String(h.hearingDate).split('T')[0] : '',
+        rule: h.courtroom ? `Courtroom: ${h.courtroom}` : (h.judgeName || 'Court Order'),
+        type: h.hearingType || 'Court Hearing Setting',
+        status: h.status || 'Scheduled',
+      }));
+      setDeadlines(mapped);
+    } catch {
+      setDeadlines([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadHearings(activeCase?.id);
+  }, [activeCase?.id, loadHearings]);
+
+  const handleAddHearing = async (e) => {
+    e.preventDefault();
+    if (!activeCase?.id || !newHearingType.trim() || !newHearingDate) {
+      addToast('Select a matter, hearing type, and hearing date.', 'error');
+      return;
+    }
+    try {
+      await litigationService.createHearing(activeCase.id, {
+        hearingType: newHearingType.trim(),
+        hearingDate: newHearingDate,
+        courtroom: newCourtroom.trim() || undefined,
+        judgeName: newJudgeName.trim() || undefined,
+        status: 'Scheduled',
+        notes: newHearingNotes.trim() || newHearingType.trim(),
+      });
+      await loadHearings(activeCase.id);
+      setIsAddHearingOpen(false);
+      setNewHearingDate('');
+      setNewCourtroom('');
+      setNewJudgeName('');
+      setNewHearingNotes('');
+      addToast('Court hearing added to docket.', 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to save court hearing.', 'error');
+    }
+  };
 
   const computeShiftedDeadlines = (trialDateStr) => {
     if (!trialDateStr) return [];
@@ -114,13 +152,30 @@ export function CourtScheduling() {
         trialDate: newTrialDate,
         notes: recalcReason,
       });
-      setDeadlines(shifted);
+      await litigationService.createHearing(activeCase.id, {
+        hearingType: 'Trial Setting (Rule 6 Anchor)',
+        hearingDate: newTrialDate,
+        status: 'Scheduled',
+        notes: `Rule 6 Trial Setting: ${recalcReason}`,
+      });
+      await loadHearings(activeCase.id);
       setIsRecalcModalOpen(false);
-      addToast(`Utah URCP Rule 6 recalculation saved for ${newTrialDate}.`, 'success');
+      addToast(`Trial date ${newTrialDate} saved to litigation case & hearings. Dependent dates shown below are Rule 6 calculations.`, 'success');
     } catch (err) {
       addToast(err?.message || 'Failed to persist updated trial date to database.', 'error');
     }
   };
+
+  if (!activeCase) {
+    return (
+      <div className="space-y-6">
+        <LitigationNavigationHeader activeCase={null} cases={cases} onSelectCase={setActiveCase} />
+        <div className="bg-white rounded-xl border border-[#D9D6CF] p-8 text-center text-sm text-[#667085]">
+          No Civil Litigation or contested matters found in database.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -140,10 +195,21 @@ export function CourtScheduling() {
         actions={
           <div className="flex items-center gap-2">
             <Button
+              variant="outline"
+              size="sm"
+              icon={Calendar}
+              onClick={() => setIsAddHearingOpen(true)}
+            >
+              Add Court Hearing
+            </Button>
+            <Button
               variant="primary"
               size="sm"
               icon={RotateCcw}
-              onClick={() => setIsRecalcModalOpen(true)}
+              onClick={() => {
+                setNewTrialDate(activeCase.trialDate || new Date(Date.now() + 180 * 86400000).toISOString().split('T')[0]);
+                setIsRecalcModalOpen(true);
+              }}
               className="bg-[#A4432B] hover:bg-[#8B3824]"
             >
               Recalculate Rule Deadlines
@@ -173,7 +239,7 @@ export function CourtScheduling() {
             </h3>
           </div>
           <span className="text-xs font-mono font-bold text-[#A4432B]">
-            Hon. Laura Scott Presiding
+            {activeCase.judge}
           </span>
         </div>
 
@@ -277,10 +343,61 @@ export function CourtScheduling() {
                 onClick={handleApplyRecalculation}
                 className="bg-emerald-700 hover:bg-emerald-800"
               >
-                Accept &amp; Apply Recalculation
+                Save Trial Anchor &amp; Hearing
               </Button>
             </div>
           </div>
+        </Modal>
+      )}
+
+      {isAddHearingOpen && (
+        <Modal
+          isOpen={isAddHearingOpen}
+          onClose={() => setIsAddHearingOpen(false)}
+          title="Add Court Hearing / Scheduling Event"
+          subtitle={`Docket: ${activeCase.caseNumber}`}
+          maxWidth="max-w-md"
+        >
+          <form onSubmit={handleAddHearing} className="space-y-3 text-xs">
+            <Input
+              label="Hearing Type *"
+              value={newHearingType}
+              onChange={(e) => setNewHearingType(e.target.value)}
+              placeholder="e.g. Status Conference, Motion Hearing"
+              required
+            />
+            <Input
+              label="Hearing Date *"
+              type="date"
+              value={newHearingDate}
+              onChange={(e) => setNewHearingDate(e.target.value)}
+              required
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                label="Courtroom"
+                value={newCourtroom}
+                onChange={(e) => setNewCourtroom(e.target.value)}
+                placeholder="e.g. Dept W36"
+              />
+              <Input
+                label="Presiding Judge"
+                value={newJudgeName}
+                onChange={(e) => setNewJudgeName(e.target.value)}
+                placeholder="Optional"
+              />
+            </div>
+            <Input
+              label="Notes / Event Description"
+              value={newHearingNotes}
+              onChange={(e) => setNewHearingNotes(e.target.value)}
+              placeholder="Optional description"
+            />
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
+              <Button size="sm" variant="outline" type="button" onClick={() => setIsAddHearingOpen(false)}>Cancel</Button>
+              <Button size="sm" variant="primary" type="submit" className="bg-[#06244B] hover:bg-[#083366]">Save Hearing</Button>
+            </div>
+          </form>
         </Modal>
       )}
     </div>

@@ -51,6 +51,9 @@ export function SettlementCalculator() {
 
   const [newExpenseDesc, setNewExpenseDesc] = useState('');
   const [newExpenseAmt, setNewExpenseAmt] = useState('');
+  const [newLienHolder, setNewLienHolder] = useState('');
+  const [newLienOriginal, setNewLienOriginal] = useState('');
+  const [newLienPayoff, setNewLienPayoff] = useState('');
   const [newOtherDesc, setNewOtherDesc] = useState('');
   const [newOtherAmt, setNewOtherAmt] = useState('');
 
@@ -60,6 +63,7 @@ export function SettlementCalculator() {
   const [activeSettlementVersionNumber, setActiveSettlementVersionNumber] = useState(null);
   const [activeSettlementVersionId, setActiveSettlementVersionId] = useState(null);
   const [executedRecord, setExecutedRecord] = useState(null);
+  const [savedSignature, setSavedSignature] = useState('');
 
   // Sync activeCaseId when global activeMatter changes
   useEffect(() => {
@@ -210,6 +214,25 @@ export function SettlementCalculator() {
 
           const savedOther = Number(latestVersion.otherDeductions ?? 0) + Number(latestVersion.totalClientAdvances ?? 0);
           setOtherDeductions(savedOther > 0 ? [{ description: 'Saved Other Deductions', amount: savedOther }] : []);
+          const loadedGross = savedGross > 0 ? savedGross : (Number(selected?.budget) || 0);
+          const loadedCalc = calculateSettlement({
+            grossRecovery: loadedGross,
+            feeRate: savedPct,
+            feeRateOption: isExact ? 'exact' : 'standard',
+            caseExpenses: mappedExpenses.length > 0 ? mappedExpenses : (Number(latestVersion.totalLitigationCosts ?? 0) > 0 ? [{ amount: Number(latestVersion.totalLitigationCosts) }] : []),
+            medicalLiens: mappedLiens.length > 0 ? mappedLiens : (Number(latestVersion.totalMedicalLiens ?? 0) > 0 ? [{ amount: Number(latestVersion.totalMedicalLiens) }] : []),
+            otherDeductions: savedOther > 0 ? [{ amount: savedOther }] : [],
+          });
+          setSavedSignature(JSON.stringify({
+            activeCaseId,
+            gross: loadedCalc.numericGross,
+            fee: loadedCalc.contingencyFeeAmount,
+            expenses: loadedCalc.totalCaseExpenses,
+            liens: loadedCalc.totalMedicalLiens,
+            other: loadedCalc.totalOtherDeductions,
+          }));
+        } else {
+          setSavedSignature('');
         }
       })
       .catch(() => {
@@ -305,9 +328,76 @@ export function SettlementCalculator() {
     setOtherDeductions(prev => prev.filter((_, i) => i !== index));
   };
 
-  const handleRemoveLien = (index) => {
+  const handleRemoveLien = async (index) => {
+    const target = medicalLiens[index];
+    if (target?.id && !String(target.id).startsWith('saved-') && activeCaseId && activeCaseId !== 'ALL') {
+      try {
+        await piService.updateLien(activeCaseId, target.id, { status: 'EXCLUDED' });
+        addToast(`Lien "${target.holder}" excluded in Lien Register.`, 'info');
+      } catch (err) {
+        addToast(err?.response?.data?.message || err?.message || 'Could not exclude lien in Lien Register.', 'error');
+        return;
+      }
+    }
     setMedicalLiens(prev => prev.filter((_, i) => i !== index));
   };
+
+  const handleAddLien = async (e) => {
+    e.preventDefault();
+    const holder = newLienHolder.trim();
+    const payoffAmt = Number(newLienPayoff);
+    const origAmt = Number(newLienOriginal || newLienPayoff);
+    if (!holder || !Number.isFinite(payoffAmt) || payoffAmt < 0) return;
+
+    if (activeCaseId && activeCaseId !== 'ALL') {
+      try {
+        const created = await piService.createLien(activeCaseId, {
+          lienholderName: holder,
+          assertedAmount: origAmt,
+          verifiedAmount: origAmt,
+          negotiatedAmount: payoffAmt,
+          finalPayoffAmount: payoffAmt,
+          status: 'Written Payoff Confirmed',
+        });
+        setMedicalLiens((prev) => [
+          ...prev,
+          {
+            id: created?.id,
+            holder: created?.lienholderName || holder,
+            originalAmount: Number(created?.assertedAmount ?? origAmt),
+            negotiatedAmount: Number(created?.finalPayoffAmount ?? created?.negotiatedAmount ?? payoffAmt),
+            amount: Number(created?.finalPayoffAmount ?? created?.negotiatedAmount ?? payoffAmt),
+            status: created?.status || 'Written Payoff Confirmed',
+          },
+        ]);
+        setNewLienHolder('');
+        setNewLienOriginal('');
+        setNewLienPayoff('');
+        addToast('Lien saved to Lien Register and settlement calculation.', 'success');
+      } catch (err) {
+        addToast(err?.response?.data?.message || err?.message || 'Failed to save lien to Lien Register.', 'error');
+      }
+      return;
+    }
+
+    setMedicalLiens((prev) => [
+      ...prev,
+      { id: `lien-${Date.now()}`, holder, originalAmount: origAmt, negotiatedAmount: payoffAmt, amount: payoffAmt, status: 'MODEL' },
+    ]);
+    setNewLienHolder('');
+    setNewLienOriginal('');
+    setNewLienPayoff('');
+  };
+
+  const currentSignature = JSON.stringify({
+    activeCaseId,
+    gross: numericGross,
+    fee: contingencyFeeAmount,
+    expenses: totalCaseExpenses,
+    liens: totalMedicalLiens,
+    other: totalOtherDeductions,
+  });
+  const hasUnsavedChanges = Boolean(activeCaseId && activeCaseId !== 'ALL' && savedSignature !== currentSignature);
 
   const activeCase = cases.find(c => c.id === activeCaseId) || cases[0];
 
@@ -355,6 +445,7 @@ export function SettlementCalculator() {
           setActiveSettlementVersionId(savedVersionObj.id);
           setExecutedRecord(savedVersionObj.executionRecord || null);
         }
+        setSavedSignature(currentSignature);
         addToast('Settlement disbursement calculation saved to database.', 'success');
       } else {
         addToast('Please select a specific matter to save this settlement.', 'warning');
@@ -756,6 +847,41 @@ export function SettlementCalculator() {
             )}
           </div>
 
+          {/* Quick Add Lien Form */}
+          <form onSubmit={handleAddLien} className="pt-3 border-t border-[#D9D6CF] space-y-2">
+            <span className="text-[11px] font-bold text-[#06244B] uppercase tracking-wider block">
+              + Add Negotiated Healthcare Lien
+            </span>
+            <input
+              type="text"
+              placeholder="Lienholder (e.g. IHC / Optum)..."
+              value={newLienHolder}
+              onChange={(e) => setNewLienHolder(e.target.value)}
+              className="w-full text-xs p-1.5 rounded border border-[#D9D6CF]"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="number"
+                step="0.01"
+                placeholder="Original ($)..."
+                value={newLienOriginal}
+                onChange={(e) => setNewLienOriginal(e.target.value)}
+                className="text-xs p-1.5 rounded border border-[#D9D6CF]"
+              />
+              <input
+                type="number"
+                step="0.01"
+                placeholder="Payoff ($)..."
+                value={newLienPayoff}
+                onChange={(e) => setNewLienPayoff(e.target.value)}
+                className="text-xs p-1.5 rounded border border-[#D9D6CF]"
+              />
+            </div>
+            <Button size="sm" variant="outline" type="submit" className="w-full text-xs py-1">
+              Add Lien to Register
+            </Button>
+          </form>
+
           {/* Quick Add Other Deduction Form */}
           <form onSubmit={handleAddOtherDeduction} className="pt-3 border-t border-[#D9D6CF] space-y-2">
             <span className="text-[11px] font-bold text-[#06244B] uppercase tracking-wider block">
@@ -793,6 +919,7 @@ export function SettlementCalculator() {
         matterId={activeCaseId && activeCaseId !== 'ALL' ? activeCaseId : null}
         matterNumber={activeCase?.matterNumber || ''}
         settlementVersionNumber={activeSettlementVersionNumber}
+        hasUnsavedChanges={hasUnsavedChanges}
       />
     </div>
   );

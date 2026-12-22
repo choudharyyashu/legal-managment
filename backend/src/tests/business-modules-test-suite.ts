@@ -476,6 +476,7 @@ async function runBusinessModulesTestSuite() {
           amount: 1000.0,
           sourceReference: 'TRANS-EARNED-FEE',
           purpose: 'Earned fee disbursement to operating account.',
+          confirmNotInvoiced: true,
         }),
       });
       const disbData = (await disbRes.json()) as any;
@@ -525,10 +526,10 @@ async function runBusinessModulesTestSuite() {
         headers,
         body: JSON.stringify({
           transactionDate: new Date().toISOString().split('T')[0],
-          memo: 'Deposit retainer receipt and credit client trust liability ($4,000 net)',
+          memo: 'Operating expense paid from operating cash',
           entries: [
-            { accountNumber: 1010, debit: 4000.0, credit: 0.0, matterId: createdMatterId },
-            { accountNumber: 2100, debit: 0.0, credit: 4000.0, matterId: createdMatterId },
+            { accountNumber: 5000, debit: 4000.0, credit: 0.0, matterId: createdMatterId },
+            { accountNumber: 1010, debit: 0.0, credit: 4000.0, matterId: createdMatterId },
           ],
         }),
       });

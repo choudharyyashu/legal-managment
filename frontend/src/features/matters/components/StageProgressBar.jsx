@@ -88,24 +88,77 @@ export function StageProgressBar({ matter, onStageAdvance }) {
 
   const [isAdvanceModalOpen, setIsAdvanceModalOpen] = useState(false);
   const [completedRequirements, setCompletedRequirements] = useState({});
+  const [togglingReq, setTogglingReq] = useState(null);
+  const [checklistSyncError, setChecklistSyncError] = useState('');
 
   useEffect(() => {
-    const initial = {};
-    if (currentStage?.requiredFields) {
-      currentStage.requiredFields.forEach((req, idx) => {
-        initial[req] = idx === 0 || idx === 1;
-      });
+    let active = true;
+    setChecklistSyncError('');
+    if (!matter?.id || !currentStage?.id) {
+      setCompletedRequirements({});
+      return;
     }
-    setCompletedRequirements(initial);
-  }, [currentStage?.id]);
+    workflowService
+      .getMatterChecklistProgress(matter.id)
+      .then((progress) => {
+        if (!active) return;
+        const stageEntry = (progress?.stages || []).find(
+          (st) => st.stageId === currentStage.id || st.stageName?.toLowerCase() === currentStage.name?.toLowerCase()
+        );
+        const verifiedList = Array.isArray(stageEntry?.verifiedGatekeepers) ? stageEntry.verifiedGatekeepers : [];
+        const synced = {};
+        (currentStage.requiredFields || []).forEach((req) => {
+          synced[req] = verifiedList.includes(req);
+        });
+        setCompletedRequirements(synced);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setCompletedRequirements({});
+        setChecklistSyncError(err?.message || 'Could not load persisted stage gatekeeper checklist.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [matter?.id, currentStage?.id, currentStage?.name]);
 
-  const allRequirementsMet = currentStage?.requiredFields?.every(req => completedRequirements[req]) ?? true;
+  const allRequirementsMet = currentStage?.requiredFields?.every((req) => completedRequirements[req]) ?? true;
 
-  const handleToggleRequirement = (req) => {
-    setCompletedRequirements(prev => ({ ...prev, [req]: !prev[req] }));
+  const handleToggleRequirement = async (req) => {
+    const nextVal = !completedRequirements[req];
+    if (!matter?.id || !currentStage?.id) return;
+    setTogglingReq(req);
+    setChecklistSyncError('');
+    try {
+      const updated = await workflowService.toggleMatterChecklist(matter.id, {
+        stageId: currentStage.id,
+        itemText: req,
+        completed: nextVal,
+      });
+      const stageEntry = (updated?.stages || []).find(
+        (st) => st.stageId === currentStage.id || st.stageName?.toLowerCase() === currentStage.name?.toLowerCase()
+      );
+      const verifiedList = Array.isArray(stageEntry?.verifiedGatekeepers) ? stageEntry.verifiedGatekeepers : null;
+      if (verifiedList) {
+        const synced = {};
+        (currentStage.requiredFields || []).forEach((r) => {
+          synced[r] = verifiedList.includes(r);
+        });
+        setCompletedRequirements(synced);
+      } else {
+        setCompletedRequirements((prev) => ({ ...prev, [req]: nextVal }));
+      }
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Failed to persist checklist gatekeeper update.';
+      setChecklistSyncError(msg);
+      addToast(msg, 'error');
+    } finally {
+      setTogglingReq(null);
+    }
   };
 
-  const resolveMatterStatusForStage = (stageName) => {
+  const resolveMatterStatusForStage = (stageName, targetIdx) => {
+    if (targetIdx === stages.length - 1) return 'Concluded';
     const lower = String(stageName || '').toLowerCase();
     if (lower.includes('trial')) return 'Trial Prep';
     if (lower.includes('discovery')) return 'In Discovery';
@@ -117,7 +170,7 @@ export function StageProgressBar({ matter, onStageAdvance }) {
     setAdvancing(true);
 
     try {
-      const nextStatus = resolveMatterStatusForStage(nextStage.name);
+      const nextStatus = resolveMatterStatusForStage(nextStage.name, currentStageIndex + 1);
 
       // 1. Persist valid Matter Status + currentStageId in database
       await updateMatterStatus(matter.id, nextStatus, nextStage.id);
@@ -228,7 +281,7 @@ export function StageProgressBar({ matter, onStageAdvance }) {
       </div>
 
       {/* Horizontal Chevron Pipeline Stepper */}
-      <div className={`grid grid-cols-2 sm:grid-cols-3 ${stages.length > 5 ? 'lg:grid-cols-6' : (stages.length === 5 ? 'lg:grid-cols-5' : 'lg:grid-cols-4')} gap-1.5 pt-1`}>
+      <div className={`grid grid-cols-2 sm:grid-cols-3 ${stages.length >= 7 ? 'lg:grid-cols-7' : (stages.length > 5 ? 'lg:grid-cols-6' : (stages.length === 5 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'))} gap-1.5 pt-1`}>
         {stages.map((stage, idx) => {
           const isCompleted = idx < currentStageIndex;
           const isCurrent = idx === currentStageIndex;
@@ -289,6 +342,11 @@ export function StageProgressBar({ matter, onStageAdvance }) {
               <span className="text-[11px] font-bold text-[#06244B] uppercase tracking-wider block">
                 Required Pre-requisites Checklist:
               </span>
+              {checklistSyncError && (
+                <div className="p-2 rounded border border-red-200 bg-red-50 text-[11px] text-red-800">
+                  {checklistSyncError}
+                </div>
+              )}
 
               {currentStage.requiredFields.map((req) => (
                 <label
@@ -298,6 +356,7 @@ export function StageProgressBar({ matter, onStageAdvance }) {
                   <input
                     type="checkbox"
                     checked={!!completedRequirements[req]}
+                    disabled={togglingReq === req}
                     onChange={() => handleToggleRequirement(req)}
                     className="w-4 h-4 mt-0.5 rounded text-[#A4432B] focus:ring-[#A4432B] border-[#D9D6CF]"
                   />
@@ -305,7 +364,9 @@ export function StageProgressBar({ matter, onStageAdvance }) {
                     <span className={`font-semibold block ${completedRequirements[req] ? 'line-through text-[#667085]' : 'text-[#06244B]'}`}>
                       {req}
                     </span>
-                    <span className="text-[10px] text-[#667085]">Verified by responsible attorney or senior paralegal</span>
+                    <span className="text-[10px] text-[#667085]">
+                      {togglingReq === req ? 'Saving verification to stage history...' : 'Persisted to matter stage checklist on toggle'}
+                    </span>
                   </div>
                 </label>
               ))}

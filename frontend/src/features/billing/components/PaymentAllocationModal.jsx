@@ -8,8 +8,9 @@ import { useTime } from '../../../context/TimeContext';
 
 export function PaymentAllocationModal({ isOpen, onClose, clientId = '' }) {
   const { addToast } = useToast();
-  const { invoices: contextInvoices } = useTime();
+  const { invoices: contextInvoices, recordPayment } = useTime();
   const [totalPayment, setTotalPayment] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
 
   // Derive unique clients that have open invoices
   const availableClients = Array.from(
@@ -47,6 +48,7 @@ export function PaymentAllocationModal({ isOpen, onClose, clientId = '' }) {
 
     setInvoices(
       open.map((inv) => ({
+        rawId: inv.id,
         id: inv.invoiceNumber || inv.id,
         clientId: inv.clientId || inv.client?.id,
         client: inv.clientName || inv.client?.name || 'Client',
@@ -67,8 +69,9 @@ export function PaymentAllocationModal({ isOpen, onClose, clientId = '' }) {
     );
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     if (remainingUnallocated < -0.01) {
       addToast('Allocated total exceeds the total received payment amount.', 'error');
       return;
@@ -97,11 +100,29 @@ export function PaymentAllocationModal({ isOpen, onClose, clientId = '' }) {
     const clientObj = availableClients.find((c) => c.id === selectedClientId);
     const clientDisplay = clientObj?.name || 'the selected client';
 
-    addToast(
-      `Payment of ${formatCurrency(totalPayment)} allocated across ${activeAllocations.length} invoice(s) for ${clientDisplay}.`,
-      'success'
-    );
-    onClose();
+    setSubmitting(true);
+    try {
+      for (const alloc of activeAllocations) {
+        const amt = Number(((Number(alloc.allocatedFees) || 0) + (Number(alloc.allocatedCosts) || 0)).toFixed(2));
+        if (amt > 0) {
+          await recordPayment(
+            alloc.rawId,
+            amt,
+            'Allocation',
+            `ALLOC-${Date.now().toString().slice(-5)}`
+          );
+        }
+      }
+      addToast(
+        `Payment of ${formatCurrency(allocatedTotal)} posted across ${activeAllocations.length} invoice(s) for ${clientDisplay}.`,
+        'success'
+      );
+      onClose();
+    } catch (err) {
+      addToast(err?.message || 'Failed to record allocated payment.', 'error');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -235,11 +256,11 @@ export function PaymentAllocationModal({ isOpen, onClose, clientId = '' }) {
         </div>
 
         <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
-          <Button size="sm" variant="outline" type="button" onClick={onClose}>
+          <Button size="sm" variant="outline" type="button" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>
-          <Button size="sm" variant="primary" type="submit" icon={CheckCircle2}>
-            Confirm Allocation
+          <Button size="sm" variant="primary" type="submit" icon={CheckCircle2} disabled={submitting}>
+            {submitting ? 'Posting...' : 'Confirm Allocation'}
           </Button>
         </div>
       </form>

@@ -6,11 +6,13 @@
 import { Router } from 'express';
 import { ImmigrationController } from './immigration.controller.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
+import { guardMatterParam } from '../../middleware/matterAccess.js';
 
 export const immigrationRouter = Router();
 
 // Enforce authentication
 immigrationRouter.use(requireAuth, blockDemoFirmDataAccess);
+immigrationRouter.param('matterId', guardMatterParam);
 
 immigrationRouter.get('/matter/:matterId', requirePermission('matters:view'), ImmigrationController.getImmigrationCase);
 immigrationRouter.post('/matter/:matterId', requirePermission('matters:edit'), ImmigrationController.saveImmigrationCase);

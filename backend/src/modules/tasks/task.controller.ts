@@ -16,7 +16,7 @@ export class TaskController {
       const result = await TaskService.getTasks({
         ...(req.query as any),
         restrictToUserId,
-      });
+      }, req.user!);
       res.status(200).json({
         success: true,
         data: result.tasks,

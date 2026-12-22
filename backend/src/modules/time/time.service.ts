@@ -1,5 +1,7 @@
 import crypto from 'crypto';
 import { prisma } from '../../config/database.js';
+import { screenedMatterConditions } from '../../middleware/matterAccess.js';
+import { AuthenticatedUser } from '../auth/auth.types.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import {
@@ -63,12 +65,12 @@ export class TimeService {
     };
   }
 
-  static async getTimeEntries(query: TimeEntryListQuery): Promise<{ entries: TimeEntryResponse[]; pagination: any }> {
+  static async getTimeEntries(query: TimeEntryListQuery, currentUser: AuthenticatedUser): Promise<{ entries: TimeEntryResponse[]; pagination: any }> {
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(100, Math.max(1, query.limit || 50));
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    const where: any = { AND: await screenedMatterConditions(currentUser) };
     if (query.matterId) where.matterId = query.matterId;
     if (query.userId) where.userId = query.userId;
     if (query.status) where.status = query.status;
@@ -259,9 +261,13 @@ export class TimeService {
     return this.formatResponse(updated);
   }
 
-  static async getSuggestedBilling(): Promise<SuggestedBillingResponse[]> {
+  static async getSuggestedBilling(currentUser: AuthenticatedUser): Promise<SuggestedBillingResponse[]> {
     const items = await prisma.suggestedBillingCapture.findMany({
-      where: { isConverted: false, isDismissed: false },
+      where: {
+        isConverted: false,
+        isDismissed: false,
+        AND: await screenedMatterConditions(currentUser, { nullable: true }),
+      },
       orderBy: { date: 'desc' },
       include: { matter: { select: { id: true, matterNumber: true } } },
     });
@@ -772,7 +778,7 @@ export class TimeService {
 
   static async getReviewFlags(
     query: ReviewFlagQueryInput,
-    context: { userId: string; userRole: string }
+    currentUser: AuthenticatedUser
   ): Promise<ReviewFlagsResponse> {
     const targetDate = query.date || this.getMountainTimeDate();
 
@@ -780,7 +786,7 @@ export class TimeService {
     const entries = await prisma.timeEntry.findMany({
       where: {
         date: new Date(targetDate),
-        ...(query.slotId ? {} : {}),
+        AND: await screenedMatterConditions(currentUser),
       },
       include: {
         matter: { select: { id: true, matterNumber: true, title: true } },

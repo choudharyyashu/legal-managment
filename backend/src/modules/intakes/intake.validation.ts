@@ -44,6 +44,15 @@ export const convertToIntakeClientSchema = z.object({
   clientType: z.enum(['Organization', 'Individual', 'Trust / Estate', 'Government / Public']).default('Individual'),
 });
 
+/** Blank means "not given"; anything else must be a real date. */
+const optionalDate = z
+  .string()
+  .trim()
+  .transform((v) => v || undefined)
+  .refine((v) => v === undefined || !Number.isNaN(Date.parse(v)), 'Must be a valid date.')
+  .optional()
+  .nullable();
+
 export const convertToIntakeMatterSchema = z.object({
   clientId: z.string().uuid().optional(),
   responsibleAttorneyId: z.string().uuid(),
@@ -56,15 +65,21 @@ export const convertToIntakeMatterSchema = z.object({
   flatFeeAmount: z.coerce.number().positive().optional().nullable(),
   contingencyPercentage: z.coerce.number().positive().max(100).optional().nullable(),
   budget: z.coerce.number().min(0).optional(),
-  openDate: z.string().optional(),
-  statuteOfLimitations: z.string().optional().nullable(),
-  nextCourtDate: z.string().optional().nullable(),
+  openDate: optionalDate,
+  statuteOfLimitations: optionalDate,
+  nextCourtDate: optionalDate,
   courtName: z.string().trim().max(255).optional().nullable(),
   judge: z.string().trim().max(150).optional().nullable(),
   caseDocketNumber: z.string().trim().max(100).optional().nullable(),
   description: z.string().trim().optional().nullable(),
   isEthicalWallEnabled: z.boolean().optional(),
   ethicalWallExcludedRole: z.string().trim().max(100).optional().nullable(),
+}).superRefine((data, ctx) => {
+  const needed = { Hourly: 'hourlyRate', 'Flat Fee': 'flatFeeAmount', Contingency: 'contingencyPercentage' } as const;
+  const field = needed[data.billingType];
+  if (data[field] == null) {
+    ctx.addIssue({ code: 'custom', path: [field], message: `${data.billingType} billing requires ${field}.` });
+  }
 });
 
 export const linkConversionSchema = z.object({

@@ -20,6 +20,7 @@ async function runTests() {
   const origCount = prisma.task.count;
   const origFindFirst = prisma.task.findFirst;
   const origUpdate = prisma.task.update;
+  const origMatterFindMany = prisma.matter.findMany;
 
   let capturedWhere: any = null;
   const seededTasks = [
@@ -66,6 +67,8 @@ async function runTests() {
   ];
 
   try {
+    // No ethical-wall matters in this scenario (task lists look them up to hide them)
+    (prisma.matter as any).findMany = async () => [];
     (prisma.task as any).count = async ({ where }: any) => {
       capturedWhere = where;
       return 1;
@@ -249,6 +252,7 @@ async function runTests() {
     (prisma.task as any).count = origCount;
     (prisma.task as any).findFirst = origFindFirst;
     (prisma.task as any).update = origUpdate;
+    (prisma.matter as any).findMany = origMatterFindMany;
   }
 }
 

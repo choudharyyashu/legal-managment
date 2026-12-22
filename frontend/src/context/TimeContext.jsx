@@ -18,6 +18,7 @@ export function TimeProvider({ children }) {
 
   const canViewInvoices =
     currentUser?.role === 'super_admin' ||
+    Boolean(currentUser?.permissions?.includes('billing:view')) ||
     currentUser?.role === 'billing' ||
     currentUser?.role === 'supervisor';
 

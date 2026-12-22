@@ -1,5 +1,4 @@
 import { apiClient, tokenStorage } from './apiClient';
-import { createLegalDocumentPdf } from '../utils/pdfGenerator';
 
 async function downloadBinary(url, fallbackFilename) {
   const token = tokenStorage.get();
@@ -242,47 +241,12 @@ export const documentService = {
     return res?.data;
   },
 
-  async downloadDraft(id, format = 'docx', draftDetails = null) {
+  async downloadDraft(id, format = 'docx') {
     const baseUrl = apiClient.getBaseUrl().replace(/\/+$/, '');
     const ext = format.toLowerCase();
-    try {
-      return await downloadBinary(
-        `${baseUrl}/documents/drafts/${id}/download?format=${ext}`,
-        `draft-${id}.${ext}`
-      );
-    } catch (e) {
-      console.warn('Backend draft download error:', e);
-      if (ext !== 'pdf') throw e;
-    }
-
-    // Client-side PDF fallback only if backend unreachable
-    const title = draftDetails?.title || draftDetails?.template?.templateName || 'Legal Document Draft';
-    const client = draftDetails?.client?.name || draftDetails?.clientName || 'Client Records';
-    const matter = draftDetails?.matter?.title || draftDetails?.matter?.matterNumber || draftDetails?.matterTitle || 'Legal Matter Records';
-    const attorney =
-      draftDetails?.matter?.responsibleAttorneyName ||
-      draftDetails?.responsibleAttorney?.name ||
-      'Assigned Counsel';
-    const code = draftDetails?.draftCode || `DFT-${String(id).slice(0, 8)}`;
-
-    const pdfBlob = createLegalDocumentPdf({
-      title,
-      draftCode: code,
-      client,
-      matter,
-      attorney,
-      date: new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
-    });
-
-    const filename = `${code}_${title.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
-    const blobUrl = window.URL.createObjectURL(pdfBlob);
-    const a = document.createElement('a');
-    a.href = blobUrl;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    window.URL.revokeObjectURL(blobUrl);
-    document.body.removeChild(a);
-    return true;
+    return await downloadBinary(
+      `${baseUrl}/documents/drafts/${id}/download?format=${ext}`,
+      `draft-${id}.${ext}`
+    );
   },
 };

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Home,
   AlertTriangle,
@@ -12,90 +12,186 @@ import {
   FileText,
   Key,
   ShieldCheck,
-  Building
+  Building,
+  Edit,
+  Save
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../components/ui/Toast';
 import { useMatters } from '../../../../context/MatterContext';
 import { specialtyService } from '../../../../services/specialtyService';
 
+const formatDateInput = (val) => (val ? String(val).split('T')[0] : '');
+
 export function EvictionsWorkspace() {
   const navigate = useNavigate();
   const { addToast } = useToast();
   const { matters } = useMatters();
   const [dbCase, setDbCase] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [caseForm, setCaseForm] = useState({
+    propertyAddress: '',
+    unitNumber: '',
+    tenantName: '',
+    landlordName: '',
+    leaseStartDate: '',
+    monthlyRent: '',
+    outstandingBalance: '',
+    noticeType: '3-Day Pay or Quit',
+    noticeServedDate: '',
+    summonsIssuedDate: '',
+    occupancyHearingDate: '',
+    writOfRestitutionDate: '',
+    status: 'Notice Period',
+    notes: '',
+  });
+
   const evictionMatters = React.useMemo(
     () => (matters || []).filter((m) => m.practiceAreaName?.toLowerCase().includes('eviction') || m.practiceAreaName?.toLowerCase().includes('detainer')),
     [matters]
   );
-  const [selectedCaseId, setSelectedCaseId] = useState(() => evictionMatters[0]?.id || '');
+  const [selectedCaseId, setSelectedCaseId] = useState('');
   const [activeTab, setActiveTab] = useState('notices');
+  const [balanceInput, setBalanceInput] = useState('');
 
   useEffect(() => {
-    const targetId = selectedCaseId || evictionMatters[0]?.id;
+    if (!selectedCaseId && evictionMatters.length > 0) {
+      setSelectedCaseId(evictionMatters[0].id);
+    }
+  }, [evictionMatters, selectedCaseId]);
+
+  const effectiveMatterId = selectedCaseId || evictionMatters[0]?.id || '';
+
+  const loadEvictionsData = useCallback(async (targetId) => {
     if (!targetId) {
       setDbCase(null);
       return;
     }
-    specialtyService
-      .getEvictionsCase(targetId)
-      .then((data) => setDbCase(data || null))
-      .catch(() => setDbCase(null));
-  }, [selectedCaseId, evictionMatters]);
+    setLoading(true);
+    setLoadError('');
+    try {
+      const data = await specialtyService.getEvictionsCase(targetId);
+      setDbCase(data || null);
+    } catch (err) {
+      setLoadError(err?.response?.data?.message || err?.message || 'Failed to load eviction case record.');
+      setDbCase(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (effectiveMatterId) {
+      loadEvictionsData(effectiveMatterId);
+    }
+  }, [effectiveMatterId, loadEvictionsData]);
 
   const cases = React.useMemo(() => {
     return evictionMatters.map((m) => {
       const record = dbCase && dbCase.matterId === m.id ? dbCase : null;
-      const delinquentRent = Number(record?.delinquentRent || 0);
-      const lateFeesOwed = Number(record?.lateFeesOwed || 0);
+      const monthlyRent = Number(record?.monthlyRent || 0);
+      const outstandingBalance = Number(record?.outstandingBalance || 0);
       return {
         id: m.id,
         caseNumber: m.matterNumber,
         propertyAddress: record?.propertyAddress || m.title,
-        court: m.courtName || 'District Court',
-        representationRole: 'Landlord Representation',
-        leaseType: record?.leaseType || 'Residential Lease',
-        securityDeposit: Number(record?.securityDeposit || 0),
+        unitNumber: record?.unitNumber || '',
         tenantNames: record?.tenantName || 'Not recorded',
-        delinquentRent,
-        lateFeesOwed,
-        totalClaimAmount: delinquentRent + lateFeesOwed,
-        threeDayNoticeDate: record?.noticeServedDate ? String(record.noticeServedDate).split('T')[0] : 'Not served',
-        threeDayExpiryDate: record?.noticeExpiryDate ? String(record.noticeExpiryDate).split('T')[0] : 'N/A',
-        noticeServiceType: record?.noticeType || 'Pending Service',
-        statutoryNotice: {
-          type: record?.noticeType || 'Pending Service',
-          serviceMethod: record?.serviceMethod || 'Not served',
-          cureDeadline: record?.noticeExpiryDate ? String(record.noticeExpiryDate).split('T')[0] : 'N/A',
-          cureStatus: record?.noticeServedDate ? `Served ${String(record.noticeServedDate).split('T')[0]}` : 'Pending Service',
-        },
-        courtAction: {
-          occupancyHearingDate: m.nextCourtDate ? String(m.nextCourtDate).split('T')[0] : 'Not scheduled',
-          occupancyOutcome: record?.status || 'Pending',
-        },
-        sheriffEnforcement: {
-          propertyStorageStatus: record?.storageNotes || 'No sheriff restitution or personal property storage record logged yet.',
-        },
-        trebleDamagesCalculator: {
-          unlawfulDetainerDays: Number(record?.unlawfulDetainerDays || 0),
-          dailyRentRate: Number(record?.dailyRentRate || 0),
-          statutoryAttorneyFees: Number(record?.statutoryAttorneyFees || 0),
-          courtCosts: Number(record?.courtCosts || 0),
-        },
+        landlordName: record?.landlordName || m.clientName || 'Landlord',
+        leaseStartDate: formatDateInput(record?.leaseStartDate) || 'Not recorded',
+        monthlyRent,
+        outstandingBalance,
+        noticeType: record?.noticeType || 'Pending Notice',
+        noticeServedDate: formatDateInput(record?.noticeServedDate) || 'Not served',
+        summonsIssuedDate: formatDateInput(record?.summonsIssuedDate) || 'Not issued',
+        occupancyHearingDate: formatDateInput(record?.occupancyHearingDate) || formatDateInput(m.nextCourtDate) || 'Not scheduled',
+        writOfRestitutionDate: formatDateInput(record?.writOfRestitutionDate) || 'Not issued',
+        status: record?.status || 'Notice Period',
+        notes: record?.notes || '',
       };
     });
   }, [evictionMatters, dbCase]);
 
-  const activeCase = cases.find(c => c.id === selectedCaseId) || cases[0] || null;
-
-  // Treble damages interactive state
+  const activeCase = cases.find((c) => c.id === effectiveMatterId) || cases[0] || null;
   const [unlawfulDays, setUnlawfulDays] = useState(0);
   useEffect(() => {
-    setUnlawfulDays(activeCase?.trebleDamagesCalculator?.unlawfulDetainerDays || 0);
-  }, [activeCase?.id, activeCase?.trebleDamagesCalculator?.unlawfulDetainerDays]);
-  const dailyRate = activeCase?.trebleDamagesCalculator?.dailyRentRate || 0;
-  const computedTrebledDamages = Math.round(unlawfulDays * dailyRate * 3);
-  const totalJudgment = computedTrebledDamages + (activeCase?.delinquentRent || 0) + (activeCase?.lateFeesOwed || 0) + (activeCase?.trebleDamagesCalculator?.statutoryAttorneyFees || 0) + (activeCase?.trebleDamagesCalculator?.courtCosts || 0);
+    setUnlawfulDays(0);
+    setBalanceInput(activeCase ? String(activeCase.outstandingBalance) : '0');
+  }, [activeCase?.id, activeCase?.outstandingBalance]);
+
+  const dailyRate = activeCase ? activeCase.monthlyRent / 30 : 0;
+  const computedTrebledDamages = Math.round(unlawfulDays * dailyRate * 3 * 100) / 100;
+  const totalClaimProjected = computedTrebledDamages + (activeCase?.outstandingBalance || 0);
+
+  const openEditModal = () => {
+    if (!activeCase) return;
+    setCaseForm({
+      propertyAddress: dbCase?.propertyAddress || activeCase.propertyAddress || '',
+      unitNumber: dbCase?.unitNumber || '',
+      tenantName: dbCase?.tenantName || '',
+      landlordName: dbCase?.landlordName || activeCase.landlordName || '',
+      leaseStartDate: formatDateInput(dbCase?.leaseStartDate),
+      monthlyRent: dbCase?.monthlyRent !== undefined && dbCase?.monthlyRent !== null ? String(dbCase.monthlyRent) : '0',
+      outstandingBalance: dbCase?.outstandingBalance !== undefined && dbCase?.outstandingBalance !== null ? String(dbCase.outstandingBalance) : '0',
+      noticeType: dbCase?.noticeType || '3-Day Pay or Quit',
+      noticeServedDate: formatDateInput(dbCase?.noticeServedDate),
+      summonsIssuedDate: formatDateInput(dbCase?.summonsIssuedDate),
+      occupancyHearingDate: formatDateInput(dbCase?.occupancyHearingDate),
+      writOfRestitutionDate: formatDateInput(dbCase?.writOfRestitutionDate),
+      status: dbCase?.status || 'Notice Period',
+      notes: dbCase?.notes || '',
+    });
+    setShowEditModal(true);
+  };
+
+  const handleSaveEvictionCase = async (e) => {
+    e.preventDefault();
+    if (!activeCase?.id || saving) return;
+    setSaving(true);
+    try {
+      await specialtyService.saveEvictionsCase(activeCase.id, {
+        ...caseForm,
+        monthlyRent: caseForm.monthlyRent !== '' ? Number(caseForm.monthlyRent) : 0,
+        outstandingBalance: caseForm.outstandingBalance !== '' ? Number(caseForm.outstandingBalance) : 0,
+        leaseStartDate: caseForm.leaseStartDate || null,
+        noticeServedDate: caseForm.noticeServedDate || null,
+        summonsIssuedDate: caseForm.summonsIssuedDate || null,
+        occupancyHearingDate: caseForm.occupancyHearingDate || null,
+        writOfRestitutionDate: caseForm.writOfRestitutionDate || null,
+      });
+      await loadEvictionsData(activeCase.id);
+      setShowEditModal(false);
+      addToast('Eviction case & notice record saved to database.', 'success');
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || 'Failed to save eviction case.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveBalanceLedger = async () => {
+    if (!activeCase?.id || saving) return;
+    const bal = parseFloat(balanceInput);
+    if (!Number.isFinite(bal) || bal < 0) {
+      addToast('Enter a valid non-negative outstanding balance.', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      await specialtyService.saveEvictionsCase(activeCase.id, {
+        outstandingBalance: bal,
+      });
+      await loadEvictionsData(activeCase.id);
+      addToast('Outstanding balance persisted to database.', 'success');
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || 'Failed to update balance.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   if (!activeCase) {
     return (
@@ -113,7 +209,6 @@ export function EvictionsWorkspace() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Header */}
       <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -127,21 +222,17 @@ export function EvictionsWorkspace() {
                 </span>
                 <span className="text-xs font-mono text-[#667085] whitespace-nowrap">{activeCase.caseNumber}</span>
               </div>
-              <h1 className="text-2xl font-serif font-bold text-[#06244B] leading-tight">{activeCase.propertyAddress}</h1>
-              <p className="text-xs text-[#475467] mt-0.5">{activeCase.representationRole} • Tenant: {activeCase.tenantNames}</p>
+              <h1 className="text-2xl font-serif font-bold text-[#06244B] leading-tight">
+                {activeCase.propertyAddress}{activeCase.unitNumber ? ` (${activeCase.unitNumber})` : ''}
+              </h1>
+              <p className="text-xs text-[#475467] mt-0.5">Landlord: {activeCase.landlordName} • Tenant: {activeCase.tenantNames}</p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <select
-              value={selectedCaseId}
-              onChange={(e) => {
-                setSelectedCaseId(e.target.value);
-                const nextCase = cases.find(c => c.id === e.target.value);
-                if (nextCase) {
-                  setUnlawfulDays(nextCase.trebleDamagesCalculator.unlawfulDetainerDays);
-                }
-              }}
+              value={effectiveMatterId}
+              onChange={(e) => setSelectedCaseId(e.target.value)}
               className="max-w-full sm:max-w-[260px] px-3 py-2 text-sm border border-[#D0D5DD] rounded-lg bg-[#F9FAFB] text-[#1D2939] focus:outline-none focus:ring-2 focus:ring-[#06244B]"
             >
               {cases.map((c) => (
@@ -149,39 +240,48 @@ export function EvictionsWorkspace() {
               ))}
             </select>
             <button
+              onClick={openEditModal}
+              className="inline-flex items-center gap-2 px-3 py-2 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors whitespace-nowrap shrink-0"
+            >
+              <Edit className="w-3.5 h-3.5" />
+              Edit Eviction Record
+            </button>
+            <button
               onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-2 px-3 py-2 border border-[#D0D5DD] rounded-lg text-xs font-semibold text-[#344054] hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-4 h-4 text-[#A4432B]" />
-              Open Matter Documents
+              Matter File
             </button>
           </div>
         </div>
 
-        {/* Financial & Tenancy Overview */}
+        {loading && <p className="mt-3 text-xs text-[#667085] italic">Loading eviction record from database...</p>}
+        {loadError && <div className="mt-3 p-2.5 rounded border border-red-200 bg-red-50 text-xs text-red-800">{loadError}</div>}
+
         <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 pt-4 border-t border-[#F2F4F7]">
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
-            <p className="text-[11px] font-semibold text-[#667085] uppercase">Lease & Monthly Rent</p>
-            <p className="text-xs font-bold text-[#101828] mt-0.5">{activeCase.leaseType}</p>
-            <p className="text-[11px] text-[#475467] font-medium mt-1">Deposit: ${activeCase.securityDeposit.toLocaleString()} (in Trust)</p>
+            <p className="text-[11px] font-semibold text-[#667085] uppercase">Monthly Rent &amp; Lease</p>
+            <p className="text-xs font-bold text-[#101828] mt-0.5">${activeCase.monthlyRent.toLocaleString(undefined, { minimumFractionDigits: 2 })} / mo</p>
+            <p className="text-[11px] text-[#475467] font-medium mt-1">Lease Start: {activeCase.leaseStartDate}</p>
           </div>
 
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
-            <p className="text-[11px] font-semibold text-[#667085] uppercase">Delinquent Rent & Fees</p>
-            <p className="text-xs font-bold text-rose-700 mt-0.5">${activeCase.totalClaimAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
-            <p className="text-[11px] text-[#667085] font-medium mt-1">Late Fees: ${activeCase.lateFeesOwed.toFixed(2)}</p>
+            <p className="text-[11px] font-semibold text-[#667085] uppercase">Outstanding Rent Balance</p>
+            <p className="text-xs font-bold text-rose-700 mt-0.5">${activeCase.outstandingBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
+            <p className="text-[11px] text-[#667085] font-medium mt-1">Daily Rent Basis: ${dailyRate.toFixed(2)}/day</p>
           </div>
 
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
-            <p className="text-[11px] font-semibold text-[#667085] uppercase">Statutory Notice Status</p>
-            <p className="text-xs font-bold text-[#101828] mt-0.5 truncate">{(activeCase.statutoryNotice?.type || activeCase.noticeServiceType || 'Pending Service').split('(')[0]}</p>
-            <p className="text-[11px] text-[#A4432B] font-medium mt-1">{activeCase.statutoryNotice?.cureStatus || activeCase.threeDayExpiryDate || 'Pending'}</p>
+            <p className="text-[11px] font-semibold text-[#667085] uppercase">Statutory Notice</p>
+            <p className="text-xs font-bold text-[#101828] mt-0.5 truncate">{activeCase.noticeType}</p>
+            <p className="text-[11px] text-[#A4432B] font-medium mt-1">Served: {activeCase.noticeServedDate}</p>
           </div>
 
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
-            <p className="text-[11px] font-semibold text-[#667085] uppercase">Sheriff Restitution Status</p>
-            <p className="text-xs font-bold text-[#101828] mt-0.5 truncate">{activeCase.courtAction?.occupancyOutcome || 'Pending'}</p>
-            <p className="text-[11px] text-emerald-700 font-medium mt-1">Lockout Complete / Stored</p>
+            <p className="text-[11px] font-semibold text-[#667085] uppercase">Proceeding &amp; Writ Status</p>
+            <p className="text-xs font-bold text-[#101828] mt-0.5 truncate">{activeCase.status}</p>
+            <p className="text-[11px] text-[#667085] font-medium mt-1">Writ: {activeCase.writOfRestitutionDate}</p>
           </div>
         </div>
       </div>
@@ -192,137 +292,175 @@ export function EvictionsWorkspace() {
           onClick={() => setActiveTab('notices')}
           className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'notices' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
         >
-          Utah Statutory Notice & Service
-        </button>
-        <button
-          onClick={() => setActiveTab('court')}
-          className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'court' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
-        >
-          Unlawful Detainer Court Action
+          Statutory Notice &amp; Court Dates
         </button>
         <button
           onClick={() => setActiveTab('treble')}
           className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'treble' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
         >
-          Treble Damages Calculator (§ 78B-6-811)
-        </button>
-        <button
-          onClick={() => setActiveTab('sheriff')}
-          className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'sheriff' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
-        >
-          Sheriff Restitution & Storage
+          Balance Ledger &amp; Treble Estimator
         </button>
       </div>
 
-      {/* Tab 1: Notices */}
       {activeTab === 'notices' && (
         <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm space-y-4">
-          <h2 className="text-lg font-bold text-[#06244B]">Utah Statutory Pre-Lawsuit Notice Requirements</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <h2 className="text-lg font-bold text-[#06244B]">Notice, Summons, Occupancy &amp; Writ Timeline</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
             <div className="p-4 border border-[#EAECF0] rounded-xl bg-[#F8F9FC]">
-              <span className="text-xs text-[#667085] uppercase font-semibold">Notice Type</span>
-              <p className="text-sm font-bold text-[#101828] mt-1">{activeCase.statutoryNotice?.type || activeCase.noticeServiceType || 'Pending Service'}</p>
+              <span className="text-xs text-[#667085] uppercase font-semibold">Notice Served</span>
+              <p className="text-sm font-bold text-[#101828] mt-1">{activeCase.noticeServedDate}</p>
             </div>
             <div className="p-4 border border-[#EAECF0] rounded-xl bg-[#F8F9FC]">
-              <span className="text-xs text-[#667085] uppercase font-semibold">Service Method</span>
-              <p className="text-sm font-bold text-[#101828] mt-1">{activeCase.statutoryNotice?.serviceMethod || 'Not served'}</p>
+              <span className="text-xs text-[#667085] uppercase font-semibold">Summons Issued</span>
+              <p className="text-sm font-bold text-[#101828] mt-1">{activeCase.summonsIssuedDate}</p>
             </div>
             <div className="p-4 border border-[#EAECF0] rounded-xl bg-[#F8F9FC]">
-              <span className="text-xs text-[#667085] uppercase font-semibold">Cure Deadline</span>
-              <p className="text-sm font-bold text-rose-700 mt-1">{activeCase.statutoryNotice?.cureDeadline || activeCase.threeDayExpiryDate || 'N/A'}</p>
+              <span className="text-xs text-[#667085] uppercase font-semibold">Occupancy Hearing</span>
+              <p className="text-sm font-bold text-[#101828] mt-1">{activeCase.occupancyHearingDate}</p>
+            </div>
+            <div className="p-4 border border-[#EAECF0] rounded-xl bg-[#F8F9FC]">
+              <span className="text-xs text-[#667085] uppercase font-semibold">Writ of Restitution</span>
+              <p className="text-sm font-bold text-[#06244B] mt-1">{activeCase.writOfRestitutionDate}</p>
             </div>
           </div>
+          {activeCase.notes && (
+            <div className="p-4 border border-[#EAECF0] rounded-xl bg-slate-50 text-xs text-[#344054]">
+              <strong>Case Notes:</strong> {activeCase.notes}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Tab 2: Court Action */}
-      {activeTab === 'court' && (
-        <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm space-y-4">
-          <h2 className="text-lg font-bold text-[#06244B]">Expedited Unlawful Detainer Proceedings</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 border border-[#EAECF0] rounded-xl bg-[#F8F9FC] space-y-1">
-              <span className="text-xs text-[#667085] font-semibold uppercase">Occupancy Hearing Scheduled</span>
-              <p className="text-sm font-bold text-[#101828]">{activeCase.courtAction?.occupancyHearingDate || 'Not scheduled'}</p>
-            </div>
-            <div className="p-4 border border-[#EAECF0] rounded-xl bg-[#F8F9FC] space-y-1">
-              <span className="text-xs text-[#667085] font-semibold uppercase">Court Restitution Order</span>
-              <p className="text-sm font-bold text-emerald-700">{activeCase.courtAction?.occupancyOutcome || 'Pending'}</p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Tab 3: Treble Damages */}
       {activeTab === 'treble' && (
         <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-bold text-[#06244B]">Statutory Treble Damages Calculator (Utah Code § 78B-6-811)</h2>
-              <p className="text-xs text-[#667085]">Utah law mandates treble (3x) rent damages for every day the tenant remains in unlawful possession after notice expiration.</p>
+              <h2 className="text-lg font-bold text-[#06244B]">Rent Balance Ledger &amp; Treble Damages Reference (§ 78B-6-811)</h2>
+              <p className="text-xs text-[#667085]">Update persisted outstanding arrears directly in database or model unlawful detainer days.</p>
             </div>
             <button
-              onClick={() => navigate(`/matters/${activeCase.id}`)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors shrink-0"
+              type="button"
+              onClick={handleSaveBalanceLedger}
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] disabled:opacity-50"
             >
-              <Download className="w-4 h-4 text-[#A4432B]" />
-              Open Matter for Judgment Docs
+              <Save className="w-4 h-4" />
+              {saving ? 'Saving...' : 'Save Outstanding Balance'}
             </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 p-4 bg-[#F8F9FC] border border-[#EAECF0] rounded-xl">
             <div>
-              <label className="text-xs font-semibold text-[#344054]">Unlawful Detainer Days (After Notice Expiration)</label>
+              <label className="text-xs font-semibold text-[#344054]">Persisted Outstanding Balance ($)</label>
               <input
                 type="number"
-                value={unlawfulDays}
-                onChange={(e) => setUnlawfulDays(parseInt(e.target.value) || 0)}
+                step="0.01"
+                value={balanceInput}
+                onChange={(e) => setBalanceInput(e.target.value)}
                 className="w-full mt-1 p-2.5 border border-[#D0D5DD] rounded-lg text-sm font-mono font-bold text-[#101828]"
               />
-              <span className="text-[11px] text-[#667085] mt-1 block">Daily Rate: ${dailyRate.toFixed(2)} / day</span>
             </div>
-
             <div>
-              <label className="text-xs font-semibold text-[#344054]">Statutory Multiplier</label>
+              <label className="text-xs font-semibold text-[#344054]">Unlawful Detainer Days (Model Only)</label>
               <input
-                type="text"
-                disabled
-                value="Up to 3x (Statutory claim subject to court determination)"
-                className="w-full mt-1 p-2.5 border border-[#D0D5DD] rounded-lg text-sm font-mono bg-slate-100 text-[#475467]"
+                type="number"
+                min="0"
+                value={unlawfulDays}
+                onChange={(e) => setUnlawfulDays(parseInt(e.target.value, 10) || 0)}
+                className="w-full mt-1 p-2.5 border border-[#D0D5DD] rounded-lg text-sm font-mono font-bold text-[#101828]"
               />
-              <span className="text-[11px] text-[#667085] mt-1 block">Non-discretionary under Utah law</span>
+              <span className="text-[11px] text-[#667085] mt-1 block">Daily Rate (${activeCase.monthlyRent}/30): ${dailyRate.toFixed(2)}</span>
             </div>
-
             <div>
-              <label className="text-xs font-semibold text-[#344054]">Trebled Unlawful Rent Amount</label>
+              <label className="text-xs font-semibold text-[#344054]">Projected Total (Balance + 3x Days)</label>
               <div className="w-full mt-1 p-2.5 border border-emerald-300 rounded-lg text-sm font-mono font-bold text-emerald-800 bg-emerald-50">
-                ${computedTrebledDamages.toLocaleString()}
+                ${totalClaimProjected.toLocaleString(undefined, { minimumFractionDigits: 2 })}
               </div>
-              <span className="text-[11px] text-[#667085] mt-1 block">{unlawfulDays} days × ${dailyRate.toFixed(2)} × 3</span>
+              <span className="text-[11px] text-[#667085] mt-1 block">Includes ${computedTrebledDamages.toFixed(2)} modeled 3x damages</span>
             </div>
-          </div>
-
-          <div className="p-5 bg-[#06244B] text-white rounded-xl flex flex-col md:flex-row items-center justify-between gap-4">
-            <div>
-              <span className="text-xs uppercase tracking-wider text-slate-300 font-mono">Total Civil Judgment Projected</span>
-              <p className="text-2xl font-bold font-serif mt-1">${totalJudgment.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
-              <p className="text-xs text-slate-300 mt-0.5">Includes delinquent rent (${activeCase.delinquentRent}), trebled damages (${computedTrebledDamages}), statutory attorney fees (${activeCase.trebleDamagesCalculator.statutoryAttorneyFees}), & court filing fees.</p>
-            </div>
-            <span className="text-xs bg-emerald-500/20 text-emerald-300 px-3 py-1 rounded-full border border-emerald-400 font-mono">
-              Ready for Clerk Entry
-            </span>
           </div>
         </div>
       )}
 
-      {/* Tab 4: Sheriff */}
-      {activeTab === 'sheriff' && (
-        <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm space-y-4">
-          <h2 className="text-lg font-bold text-[#06244B]">County Sheriff Restitution & Personal Property Storage</h2>
-          <div className="p-4 border border-[#EAECF0] rounded-xl bg-[#F8F9FC] space-y-2">
-            <span className="text-xs font-bold text-[#06244B] uppercase">Utah Code § 78B-6-816 Storage Protocol</span>
-            <p className="text-xs text-[#475467] leading-relaxed">
-              {activeCase.sheriffEnforcement.propertyStorageStatus}
-            </p>
+      {showEditModal && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <h3 className="text-lg font-bold text-[#06244B]">Edit Eviction &amp; Statutory Notice Record</h3>
+            <form onSubmit={handleSaveEvictionCase} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-[#344054]">Property Address</label>
+                  <input type="text" value={caseForm.propertyAddress} onChange={(e) => setCaseForm({ ...caseForm, propertyAddress: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Unit #</label>
+                  <input type="text" value={caseForm.unitNumber} onChange={(e) => setCaseForm({ ...caseForm, unitNumber: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Tenant Name</label>
+                  <input type="text" value={caseForm.tenantName} onChange={(e) => setCaseForm({ ...caseForm, tenantName: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Landlord Name</label>
+                  <input type="text" value={caseForm.landlordName} onChange={(e) => setCaseForm({ ...caseForm, landlordName: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Monthly Rent ($)</label>
+                  <input type="number" step="0.01" value={caseForm.monthlyRent} onChange={(e) => setCaseForm({ ...caseForm, monthlyRent: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Outstanding Balance ($)</label>
+                  <input type="number" step="0.01" value={caseForm.outstandingBalance} onChange={(e) => setCaseForm({ ...caseForm, outstandingBalance: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Notice Type</label>
+                  <select value={caseForm.noticeType} onChange={(e) => setCaseForm({ ...caseForm, noticeType: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg">
+                    <option value="3-Day Pay or Quit">3-Day Pay or Quit</option>
+                    <option value="3-Day Comply or Quit">3-Day Comply or Quit</option>
+                    <option value="15-Day No-Cause Notice">15-Day No-Cause Notice</option>
+                    <option value="3-Day Nuisance Notice">3-Day Nuisance Notice</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Status</label>
+                  <select value={caseForm.status} onChange={(e) => setCaseForm({ ...caseForm, status: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg">
+                    <option value="Notice Period">Notice Period</option>
+                    <option value="Complaint Filed">Complaint Filed</option>
+                    <option value="Occupancy Hearing">Occupancy Hearing</option>
+                    <option value="Writ Issued">Writ Issued</option>
+                    <option value="Closed / Satisfied">Closed / Satisfied</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Lease Start Date</label>
+                  <input type="date" value={caseForm.leaseStartDate} onChange={(e) => setCaseForm({ ...caseForm, leaseStartDate: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Notice Served Date</label>
+                  <input type="date" value={caseForm.noticeServedDate} onChange={(e) => setCaseForm({ ...caseForm, noticeServedDate: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Summons Issued Date</label>
+                  <input type="date" value={caseForm.summonsIssuedDate} onChange={(e) => setCaseForm({ ...caseForm, summonsIssuedDate: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Occupancy Hearing Date</label>
+                  <input type="date" value={caseForm.occupancyHearingDate} onChange={(e) => setCaseForm({ ...caseForm, occupancyHearingDate: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Writ of Restitution Date</label>
+                  <input type="date" value={caseForm.writOfRestitutionDate} onChange={(e) => setCaseForm({ ...caseForm, writOfRestitutionDate: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                </div>
+              </div>
+              <div>
+                <label className="font-semibold text-[#344054]">Storage / Closure Notes</label>
+                <textarea rows={2} value={caseForm.notes} onChange={(e) => setCaseForm({ ...caseForm, notes: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#EAECF0]">
+                <button type="button" onClick={() => setShowEditModal(false)} className="px-3 py-1.5 border border-[#D0D5DD] rounded-lg font-semibold">Cancel</button>
+                <button type="submit" disabled={saving} className="px-4 py-1.5 bg-[#06244B] text-white rounded-lg font-semibold disabled:opacity-50">{saving ? 'Saving...' : 'Save Eviction Record'}</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

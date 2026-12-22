@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   FolderOpen,
   Download,
@@ -28,6 +29,7 @@ import { formatCurrency, formatHours } from '../../../utils/formatCurrency';
 import { formatDate } from '../../../utils/formatDate';
 
 export function MatterReports() {
+  const navigate = useNavigate();
   const { matters } = useMatters();
   const { tasks } = useTasks();
   const { addToast } = useToast();
@@ -455,10 +457,10 @@ export function MatterReports() {
                         <Button
                           size="xs"
                           variant="primary"
-                          icon={Send}
-                          onClick={() => addToast(`Supervisor Escalation Notice dispatched to ${m.leadAttorney} for matter ${m.matterNumber}!`, 'success')}
+                          icon={Eye}
+                          onClick={() => navigate(`/matters/${m.id}`)}
                         >
-                          Escalate to Partner
+                          Review Matter
                         </Button>
                       </td>
                     </tr>
@@ -512,10 +514,10 @@ export function MatterReports() {
                         <Button
                           size="xs"
                           variant="outline"
-                          icon={Send}
-                          onClick={() => addToast(`Document upload request dispatched to ${d.clientName} via secure portal.`, 'success')}
+                          icon={FileText}
+                          onClick={() => navigate(`/matters/${String(d.id).replace(/^md-/, '')}`)}
                         >
-                          Request from Client
+                          Open Matter Docs
                         </Button>
                       </td>
                     </tr>
@@ -572,7 +574,7 @@ export function MatterReports() {
                           size="xs"
                           variant="outline"
                           icon={Calendar}
-                          onClick={() => addToast(`Calendar notification synced for ${cd.deadlineTitle}.`, 'info')}
+                          onClick={() => navigate('/calendar')}
                         >
                           View on Docket
                         </Button>
@@ -625,9 +627,9 @@ export function MatterReports() {
                         <Button
                           size="xs"
                           variant="outline"
-                          onClick={() => addToast(`Reassignment request sent for task: ${t.title}.`, 'info')}
+                          onClick={() => navigate('/tasks')}
                         >
-                          Reassign Task
+                          Manage in Tasks
                         </Button>
                       </td>
                     </tr>

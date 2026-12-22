@@ -27,12 +27,12 @@ export const COMPLIANCE_REQUIREMENTS_DATA = [
     category: 'Client & Matter Management',
     title: 'Consolidated 360° Client Profile & Clio Parity',
     status: 'Fully Compliant',
-    route: '/clients/cli-001',
+    route: '/clients',
     routeLabel: '/clients/:id',
     techDetails: 'Interactive tabbed profile featuring Invoices & AR Aging, IOLTA Trust sub-ledger with anti-commingling safeguards, and consolidated Communications timeline (Emails, Calls, Portal).',
     citations: 'Utah RPC 1.15 (Safekeeping Property) • Utah RPC 1.4 (Client Communication)',
     cosmolexStrategy: 'Standalone sub-ledger and transaction ledger embedded directly in ClientDetails; zero CosmoLex sync required.',
-    testSteps: 'Go to Clients > Click "Eleanor Vance" > Check "Invoices & Billing", "IOLTA Trust Ledger", and "Communications & Calls" tabs.'
+    testSteps: 'Go to Clients > Open any client profile > Check "Invoices & Billing", "IOLTA Trust Ledger", and "Communications & Calls" tabs.'
   },
   {
     reqNum: 'Req 2',
@@ -438,7 +438,7 @@ export function ComplianceMatrix() {
 
         <div className="pt-3 border-t border-slate-200 flex flex-wrap justify-between items-end text-xs font-sans text-[#667085]">
           <div>
-            <div><strong>Architecture:</strong> React + Node.js / Express + PostgreSQL (Prisma)</div>
+            <div><strong>Architecture:</strong> React + Node.js / Express + MySQL (Prisma)</div>
           </div>
           <div className="text-right">
             <div className="font-mono font-bold text-[#06244B]">Draft Technical Documentation — Requires Legal Review</div>

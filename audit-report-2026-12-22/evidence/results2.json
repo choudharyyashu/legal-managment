@@ -1,0 +1,247 @@
+[
+ {
+  "id": "F01.create.pa-pi",
+  "ok": true,
+  "msg": "201 26-PI-0104 stage=ws-pi-1"
+ },
+ {
+  "id": "F01.create.pa-bk",
+  "ok": true,
+  "msg": "201 26-BK-0103 stage=ws-bk-1"
+ },
+ {
+  "id": "F01.create.pa-imm",
+  "ok": true,
+  "msg": "201 26-IMM-0102 stage=ws-imm-1"
+ },
+ {
+  "id": "F01.create.pa-fam",
+  "ok": true,
+  "msg": "201 26-FAM-0102 stage=ws-fam-1"
+ },
+ {
+  "id": "F01.create.pa-civ",
+  "ok": true,
+  "msg": "201 26-CIV-0103 stage=ws-civ-1"
+ },
+ {
+  "id": "F01.create.pa-prob",
+  "ok": true,
+  "msg": "201 26-PROB-0103 stage=ws-prob-1"
+ },
+ {
+  "id": "F01.create.pa-app",
+  "ok": true,
+  "msg": "201 26-APP-0102 stage=ws-app-1"
+ },
+ {
+  "id": "F01.create.pa-crim",
+  "ok": true,
+  "msg": "201 26-CRIM-0102 stage=ws-crim-1"
+ },
+ {
+  "id": "F01.create.pa-evict",
+  "ok": true,
+  "msg": "201 26-EVICT-0102 stage=ws-evict-1"
+ },
+ {
+  "id": "F01.api.probate",
+  "ok": true,
+  "msg": "save 200; read 200; matched decedentName,status"
+ },
+ {
+  "id": "F01.api.appeals",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,appellateCourt,status"
+ },
+ {
+  "id": "F01.api.criminal",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,status"
+ },
+ {
+  "id": "F01.api.evictions",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,status"
+ },
+ {
+  "id": "F01.api.family-law",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,status"
+ },
+ {
+  "id": "F01.api.immigration",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,visaCategory"
+ },
+ {
+  "id": "F01.api.bankruptcy",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,chapter"
+ },
+ {
+  "id": "F01.api.litigation",
+  "ok": true,
+  "msg": "save 200; read 200; matched notes,courtName"
+ },
+ {
+  "id": "F04.gate",
+  "ok": true,
+  "msg": "convert before clearance: 400 CONFLICT_NOT_CLEARED Cannot onboard client: Conflict status is 'Conflict Identified'. Conflict review must be completed (Cleared, Review Completed, or "
+ },
+ {
+  "id": "F04.clear",
+  "ok": true,
+  "msg": "200"
+ },
+ {
+  "id": "F04.convert",
+  "ok": true,
+  "msg": "first 201, repeat 409 ALREADY_CONVERTED Intake has already been converted to a client."
+ },
+ {
+  "id": "F04.matter",
+  "ok": true,
+  "msg": "201; summary kept=true; link={\"convertedToClient\":true,\"convertedClientId\":\"39a31928-748d-4bee-b807-768e41617386\",\"convertedMatterId\":\"e2d4b101-d408-482e-9dde-2ea509c4c45d\"}"
+ },
+ {
+  "id": "F04.dupclient",
+  "ok": false,
+  "msg": "client rows for one intake: before convert 1, after 2; matters 2: 26-FAM-0103 Audit Intake Three TEST v. Zed Other TEST | INTAKE-INT-26-0002 Audit Intake Three TEST - Intake Inquiry"
+ },
+ {
+  "id": "F05b.auto",
+  "ok": true,
+  "msg": "auto draft DFT-26-0068 status=Draft flags=[]"
+ },
+ {
+  "id": "F05b.block",
+  "ok": false,
+  "msg": "approve with claim missing: 200  "
+ },
+ {
+  "id": "F05b.regen",
+  "ok": true,
+  "msg": "{\"previousDraftId\":\"caff8524-23dc-4344-aa0f-1fbe6ecfb8b7\",\"previousDraftCode\":\"DFT-26-0068\",\"candidateDraftId\":\"1a52e2dd-92d5-4f8b-88f0-54355673adaf\",\"candidateDraftCode\":\"DFT-26-0069\",\"comparison\":{\"previousDraftId\":\"caff8524-23dc-4344-aa0f-1fbe6ecfb8b7\",\"pre"
+ },
+ {
+  "id": "F05b.accept",
+  "ok": true,
+  "msg": "candidate accepted"
+ },
+ {
+  "id": "F05b.approve",
+  "ok": true,
+  "msg": "approved"
+ },
+ {
+  "id": "F05b.docx",
+  "ok": true,
+  "msg": "1721 bytes"
+ },
+ {
+  "id": "F05b.pdf",
+  "ok": true,
+  "msg": "3020 bytes"
+ },
+ {
+  "id": "F05b.onmatter",
+  "ok": true,
+  "msg": "approved letter listed under matter"
+ },
+ {
+  "id": "F06.twoversions",
+  "ok": false,
+  "msg": "executing v1 then v2 of one settlement: 201 ; 201; gross deposits 2000+1000"
+ },
+ {
+  "id": "F06.recon.reject",
+  "ok": true,
+  "msg": "certify unbalanced: 400 RECONCILIATION_UNBALANCED Cannot certify unbalanced three-way trust reconciliation (variance $499.00). Reconcile all three pillars before submitting."
+ },
+ {
+  "id": "F06.recon.certify",
+  "ok": true,
+  "msg": "certify balanced 500: 201"
+ },
+ {
+  "id": "F06.audit",
+  "ok": true,
+  "msg": "3 IOLTA audit rows"
+ },
+ {
+  "id": "SEC.wall.checklist",
+  "ok": false,
+  "msg": "screened paralegal: http 200"
+ },
+ {
+  "id": "SEC.wall.intakes",
+  "ok": null,
+  "msg": "screened paralegal: http 200"
+ },
+ {
+  "id": "SEC.wall.clients",
+  "ok": null,
+  "msg": "screened paralegal: http 200"
+ },
+ {
+  "id": "SEC.wall.checklistwrite",
+  "ok": false,
+  "msg": "screened paralegal toggles checklist: 422 VALIDATION_FAILED Request validation failed"
+ },
+ {
+  "id": "F09.login",
+  "ok": false,
+  "msg": "both clients log in"
+ },
+ {
+  "id": "F09.list",
+  "ok": true,
+  "msg": "B sees ? matters, none of A"
+ },
+ {
+  "id": "F09.isolate",
+  "ok": false,
+  "msg": "B reads A matter: 401 PORTAL_TOKEN_MISSING Client portal session missing or expired. Please sign in."
+ },
+ {
+  "id": "F09.isolate/documents",
+  "ok": false,
+  "msg": "B reads A matter/documents: 401 PORTAL_TOKEN_MISSING Client portal session missing or expired. Please sign in."
+ },
+ {
+  "id": "F09.isolate/messages",
+  "ok": false,
+  "msg": "B reads A matter/messages: 401 PORTAL_TOKEN_MISSING Client portal session missing or expired. Please sign in."
+ },
+ {
+  "id": "F09.upload",
+  "ok": false,
+  "msg": "401 PORTAL_TOKEN_MISSING Client portal session missing or expired. Please sign in."
+ },
+ {
+  "id": "F09.download",
+  "ok": false,
+  "msg": "A downloads own: 401 application/json; charset=utf-8"
+ },
+ {
+  "id": "F09.dl.isolate",
+  "ok": true,
+  "msg": "B downloads A file: 401 PORTAL_TOKEN_MISSING Client portal session missing or expired. Please sign in."
+ },
+ {
+  "id": "F09.staffapi",
+  "ok": true,
+  "msg": "client token on staff API: 401 TOKEN_MISSING Authentication token missing. Please sign in."
+ },
+ {
+  "id": "F09.stafftoken",
+  "ok": true,
+  "msg": "staff token on portal: 403 CLIENT_ROLE_REQUIRED Access denied. Staff credentials cannot be used on client portal routes."
+ },
+ {
+  "id": "F09.notify",
+  "ok": false,
+  "msg": "staff review tasks 51 -> 51"
+ }
+]

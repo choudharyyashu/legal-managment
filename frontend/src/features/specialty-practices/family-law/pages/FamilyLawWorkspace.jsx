@@ -1,18 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import {
   Heart,
-  Users,
   DollarSign,
-  Calculator,
   Calendar,
   ShieldAlert,
   FileCheck,
   Plus,
   Download,
-  AlertCircle,
-  Home,
-  CheckCircle,
-  Clock
+  Edit3,
+  Save,
+  X
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../components/ui/Toast';
@@ -25,6 +22,32 @@ export function FamilyLawWorkspace() {
   const { matters } = useMatters();
   const [dbCase, setDbCase] = useState(null);
   const [dbOrders, setDbOrders] = useState([]);
+  const [loadingCase, setLoadingCase] = useState(false);
+  const [savingCase, setSavingCase] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [showOrderModal, setShowOrderModal] = useState(false);
+  const [caseForm, setCaseForm] = useState({
+    caseType: 'Divorce / Dissolution',
+    courtDocketNumber: '',
+    marriageDate: '',
+    separationDate: '',
+    hasMinorChildren: false,
+    custodyArrangement: '',
+    monthlyChildSupport: 0,
+    monthlyAlimony: 0,
+    status: 'Active',
+    mediationDate: '',
+    notes: '',
+  });
+  const [orderForm, setOrderForm] = useState({
+    orderTitle: '',
+    orderType: 'Temporary Order',
+    entryDate: '',
+    effectiveDate: '',
+    signedByJudge: '',
+    status: 'Entered',
+    summaryTerms: '',
+  });
   const familyMatters = React.useMemo(
     () => (matters || []).filter((m) => m.practiceAreaName?.toLowerCase().includes('family') || m.practiceAreaName?.toLowerCase().includes('divorce')),
     [matters]
@@ -32,47 +55,55 @@ export function FamilyLawWorkspace() {
   const [selectedCaseId, setSelectedCaseId] = useState(() => familyMatters[0]?.id || '');
   const [activeTab, setActiveTab] = useState('property');
 
-  useEffect(() => {
-    const targetId = selectedCaseId || familyMatters[0]?.id;
+  const loadFamilyData = React.useCallback(async (targetId) => {
     if (!targetId) {
       setDbCase(null);
       setDbOrders([]);
       return;
     }
-    Promise.all([
-      specialtyService.getFamilyLawCase(targetId).catch(() => null),
-      specialtyService.getFamilyLawOrders(targetId).catch(() => []),
-    ]).then(([caseRes, ordersRes]) => {
+    setLoadingCase(true);
+    try {
+      const [caseRes, ordersRes] = await Promise.all([
+        specialtyService.getFamilyLawCase(targetId).catch(() => null),
+        specialtyService.getFamilyLawOrders(targetId).catch(() => []),
+      ]);
       setDbCase(caseRes || null);
       setDbOrders(Array.isArray(ordersRes) ? ordersRes : []);
-    });
-  }, [selectedCaseId, familyMatters]);
+    } finally {
+      setLoadingCase(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const targetId = selectedCaseId || familyMatters[0]?.id;
+    if (targetId && !selectedCaseId) setSelectedCaseId(targetId);
+    loadFamilyData(targetId);
+  }, [selectedCaseId, familyMatters, loadFamilyData]);
 
   const cases = React.useMemo(() => {
     return familyMatters.map((m) => {
       const record = dbCase && dbCase.matterId === m.id ? dbCase : null;
       return {
         id: m.id,
-        caseNumber: m.matterNumber,
+        caseNumber: record?.courtDocketNumber || m.matterNumber,
+        courtDocketNumber: record?.courtDocketNumber || '',
+        caseType: record?.caseType || 'Family Law',
         caseTitle: m.title,
         court: m.courtName || 'District Court - Family Division',
         judge: m.judge || 'Not assigned',
-        petitioner: record?.petitionerName || m.clientName || 'Petitioner',
-        respondent: record?.respondentName || 'Respondent',
-        petitionerGrossIncome: Number(record?.petitionerMonthlyIncome || 0),
-        respondentGrossIncome: Number(record?.respondentMonthlyIncome || 0),
+        marriageDate: record?.marriageDate ? String(record.marriageDate).split('T')[0] : '',
+        separationDate: record?.separationDate ? String(record.separationDate).split('T')[0] : '',
+        mediationDate: record?.mediationDate ? String(record.mediationDate).split('T')[0] : '',
+        hasMinorChildren: Boolean(record?.hasMinorChildren),
         custodyArrangement: record?.custodyArrangement || 'Not recorded',
-        childrenCount: Number(record?.minorChildrenCount || 0),
-        monthlyChildSupport: Number(record?.childSupportAmount || 0),
-        monthlyAlimony: Number(record?.alimonyAmount || 0),
-        mandatoryDisclosuresStatus: record?.financialDeclarationStatus || 'Not recorded',
-        safetyOrders: {
-          hasProtectiveOrder: Boolean(record?.hasProtectiveOrder),
-          stipulationDetails: record?.safetyNotes || 'None recorded',
-        },
-        qdroStatus: dbOrders.length > 0 ? `${dbOrders.length} court order(s) recorded` : 'No QDRO / court orders recorded yet',
+        monthlyChildSupport: Number(record?.monthlyChildSupport || 0),
+        monthlyAlimony: Number(record?.monthlyAlimony || 0),
+        status: record?.status || m.status || 'Active',
+        notes: record?.notes || '',
+        petitionerGrossIncome: 0,
+        respondentGrossIncome: 0,
+        qdroStatus: dbOrders.length > 0 ? `${dbOrders.length} court order(s) recorded` : 'No court orders / QDROs recorded yet',
         propertySchedule: [],
-        maritalProperty: [],
         qdroAccounts: dbOrders,
       };
     });
@@ -81,18 +112,105 @@ export function FamilyLawWorkspace() {
   const activeCase = cases.find(c => c.id === selectedCaseId) || cases[0] || null;
   const [petitionerIncome, setPetitionerIncome] = useState(0);
   const [respondentIncome, setRespondentIncome] = useState(0);
-  useEffect(() => {
-    setPetitionerIncome(activeCase?.petitionerGrossIncome || 0);
-    setRespondentIncome(activeCase?.respondentGrossIncome || 0);
-  }, [activeCase?.id, activeCase?.petitionerGrossIncome, activeCase?.respondentGrossIncome]);
   const [petitionerOvernights, setPetitionerOvernights] = useState(183);
 
-  // Recalculate Utah support dynamically
+  const openEditModal = () => {
+    if (!activeCase) return;
+    setCaseForm({
+      caseType: activeCase.caseType || 'Divorce / Dissolution',
+      courtDocketNumber: activeCase.courtDocketNumber || '',
+      marriageDate: activeCase.marriageDate || '',
+      separationDate: activeCase.separationDate || '',
+      hasMinorChildren: Boolean(activeCase.hasMinorChildren),
+      custodyArrangement: activeCase.custodyArrangement === 'Not recorded' ? '' : activeCase.custodyArrangement,
+      monthlyChildSupport: activeCase.monthlyChildSupport || 0,
+      monthlyAlimony: activeCase.monthlyAlimony || 0,
+      status: activeCase.status || 'Active',
+      mediationDate: activeCase.mediationDate || '',
+      notes: activeCase.notes || '',
+    });
+    setShowEditModal(true);
+  };
+
+  const handleSaveCase = async (e) => {
+    e.preventDefault();
+    if (!activeCase) return;
+    setSavingCase(true);
+    try {
+      const saved = await specialtyService.saveFamilyLawCase(activeCase.id, {
+        ...caseForm,
+        monthlyChildSupport: Number(caseForm.monthlyChildSupport) || 0,
+        monthlyAlimony: Number(caseForm.monthlyAlimony) || 0,
+        marriageDate: caseForm.marriageDate || null,
+        separationDate: caseForm.separationDate || null,
+        mediationDate: caseForm.mediationDate || null,
+      });
+      setDbCase(saved);
+      setShowEditModal(false);
+      addToast('Family law case details saved.', 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to save family law case details.', 'error');
+    } finally {
+      setSavingCase(false);
+    }
+  };
+
+  const handleSaveSupportToCase = async () => {
+    if (!activeCase) return;
+    setSavingCase(true);
+    try {
+      const saved = await specialtyService.saveFamilyLawCase(activeCase.id, {
+        caseType: activeCase.caseType || 'Divorce / Dissolution',
+        courtDocketNumber: activeCase.courtDocketNumber || null,
+        hasMinorChildren: activeCase.hasMinorChildren,
+        custodyArrangement: activeCase.custodyArrangement === 'Not recorded' ? null : activeCase.custodyArrangement,
+        monthlyChildSupport: estimatedChildSupport,
+        monthlyAlimony: activeCase.monthlyAlimony || 0,
+        status: activeCase.status || 'Active',
+      });
+      setDbCase(saved);
+      addToast('Calculated monthly child support saved to case record.', 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to save support figure to case.', 'error');
+    } finally {
+      setSavingCase(false);
+    }
+  };
+
+  const handleCreateOrder = async (e) => {
+    e.preventDefault();
+    if (!activeCase || !orderForm.orderTitle.trim()) return;
+    setSavingCase(true);
+    try {
+      const created = await specialtyService.createFamilyLawOrder(activeCase.id, {
+        ...orderForm,
+        entryDate: orderForm.entryDate || null,
+        effectiveDate: orderForm.effectiveDate || null,
+      });
+      setDbOrders((prev) => [...prev, created]);
+      setShowOrderModal(false);
+      setOrderForm({
+        orderTitle: '',
+        orderType: 'Temporary Order',
+        entryDate: '',
+        effectiveDate: '',
+        signedByJudge: '',
+        status: 'Entered',
+        summaryTerms: '',
+      });
+      addToast('Court order saved to matter record.', 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to save court order.', 'error');
+    } finally {
+      setSavingCase(false);
+    }
+  };
+
+  // Recalculate Utah support dynamically (reference worksheet)
   const totalIncome = petitionerIncome + respondentIncome;
   const petitionerShare = totalIncome > 0 ? (petitionerIncome / totalIncome) : 0.5;
   const respondentShare = totalIncome > 0 ? (respondentIncome / totalIncome) : 0.5;
-  // Utah statutory base support heuristic for 2 children
-  const baseTableAmount = Math.max(800, totalIncome * 0.14);
+  const baseTableAmount = totalIncome > 0 ? Math.max(800, totalIncome * 0.14) : 0;
   const estimatedChildSupport = Math.round(baseTableAmount * respondentShare * (petitionerOvernights / 365));
 
   if (!activeCase) {
@@ -133,20 +251,20 @@ export function FamilyLawWorkspace() {
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <select
               value={selectedCaseId}
-              onChange={(e) => {
-                setSelectedCaseId(e.target.value);
-                const nextCase = cases.find(c => c.id === e.target.value);
-                if (nextCase) {
-                  setPetitionerIncome(nextCase.petitionerGrossIncome);
-                  setRespondentIncome(nextCase.respondentGrossIncome);
-                }
-              }}
+              onChange={(e) => setSelectedCaseId(e.target.value)}
               className="max-w-full sm:max-w-[260px] px-3 py-2 text-sm border border-[#D0D5DD] rounded-lg bg-[#F9FAFB] text-[#1D2939] focus:outline-none focus:ring-2 focus:ring-[#06244B]"
             >
               {cases.map((c) => (
                 <option key={c.id} value={c.id}>{c.caseNumber} - {c.caseTitle}</option>
               ))}
             </select>
+            <button
+              onClick={openEditModal}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors whitespace-nowrap shrink-0"
+            >
+              <Edit3 className="w-4 h-4 text-[#A4432B]" />
+              Edit Case Details
+            </button>
             <button
               onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-2 px-3 py-2 border border-[#D0D5DD] rounded-lg text-xs font-semibold text-[#344054] hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
@@ -160,31 +278,38 @@ export function FamilyLawWorkspace() {
         {/* Domestic Summary Metrics */}
         <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 pt-4 border-t border-[#F2F4F7]">
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
-            <p className="text-[11px] font-semibold text-[#667085] uppercase">Custody Arrangement</p>
+            <p className="text-[11px] font-semibold text-[#667085] uppercase">Custody &amp; Minor Children</p>
             <p className="text-xs font-bold text-[#101828] mt-0.5">{activeCase.custodyArrangement}</p>
             <p className="text-[11px] text-[#A4432B] font-medium mt-1">
-              Children: {Array.isArray(activeCase.children) ? (activeCase.children.map(c => `${c.name} (${c.age})`).join(', ') || 'None') : `${activeCase.childrenCount ?? 0} Minor(s)`}
+              Minor Children: {activeCase.hasMinorChildren ? 'Yes' : 'No / Not indicated'}
             </p>
           </div>
 
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
-            <p className="text-[11px] font-semibold text-[#667085] uppercase">Child & Spousal Support</p>
-            <p className="text-xs font-bold text-[#101828] mt-0.5">${activeCase.monthlyChildSupport}/mo Child Support</p>
-            <p className="text-[11px] text-[#475467] font-medium mt-1">Alimony: ${activeCase.monthlyAlimony}/mo</p>
+            <p className="text-[11px] font-semibold text-[#667085] uppercase">Child &amp; Spousal Support</p>
+            <p className="text-xs font-bold text-[#101828] mt-0.5">${activeCase.monthlyChildSupport.toLocaleString()}/mo Child Support</p>
+            <p className="text-[11px] text-[#475467] font-medium mt-1">Alimony: ${activeCase.monthlyAlimony.toLocaleString()}/mo</p>
           </div>
 
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
-            <p className="text-[11px] font-semibold text-[#667085] uppercase">Financial Disclosures (Rule 26.1)</p>
-            <p className="text-xs font-bold text-emerald-700 mt-0.5">{activeCase.mandatoryDisclosuresStatus}</p>
-            <p className="text-[11px] text-[#667085] font-medium mt-1">Paystubs & 2 Yrs Tax Returns Exchanged</p>
+            <p className="text-[11px] font-semibold text-[#667085] uppercase">Case Type &amp; Status</p>
+            <p className="text-xs font-bold text-emerald-700 mt-0.5">{activeCase.caseType} ({activeCase.status})</p>
+            <p className="text-[11px] text-[#667085] font-medium mt-1">
+              {activeCase.mediationDate ? `Mediation: ${activeCase.mediationDate}` : 'Mediation date not set'}
+            </p>
           </div>
 
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
-            <p className="text-[11px] font-semibold text-[#667085] uppercase">Safety & Injunctions</p>
-            <p className="text-xs font-bold text-[#101828] mt-0.5">{activeCase.safetyOrders?.hasProtectiveOrder ? '⚠️ Protective Order Active' : 'Civil Injunction Active'}</p>
-            <p className="text-[11px] text-[#667085] font-medium mt-1 truncate">{activeCase.safetyOrders?.stipulationDetails || 'None recorded'}</p>
+            <p className="text-[11px] font-semibold text-[#667085] uppercase">Key Dates &amp; Orders</p>
+            <p className="text-xs font-bold text-[#101828] mt-0.5">{dbOrders.length} Recorded Court Order(s)</p>
+            <p className="text-[11px] text-[#667085] font-medium mt-1 truncate">
+              {activeCase.marriageDate ? `Marriage: ${activeCase.marriageDate}` : 'Marriage/separation dates not set'}
+            </p>
           </div>
         </div>
+        {loadingCase && (
+          <p className="text-xs text-[#667085] mt-3">Loading saved family law case data...</p>
+        )}
       </div>
 
       {/* Tabs */}
@@ -230,6 +355,10 @@ export function FamilyLawWorkspace() {
               <Plus className="w-4 h-4 text-[#A4432B]" />
               Open Matter Record
             </button>
+          </div>
+
+          <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 text-xs text-amber-900">
+            <strong>Backend Contract Pending:</strong> Structured property &amp; debt schedule persistence requires dedicated Family Law asset-division endpoints. Use <strong>Edit Case Details</strong> above for saved case notes/terms or Matter Documents for Rule 26.1 schedules.
           </div>
 
           <div className="bg-white border border-[#E4E7EC] rounded-xl overflow-hidden shadow-sm overflow-x-auto">
@@ -279,15 +408,25 @@ export function FamilyLawWorkspace() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold text-[#06244B]">Utah Statutory Child Support Worksheet Model</h2>
-              <p className="text-xs text-[#667085]">Based on statutory tables under Utah Code § 78B-12-205 with overnight allocation credit.</p>
+              <p className="text-xs text-[#667085]">Reference worksheet estimate. Click Save Monthly Support to persist the figure to the FamilyLawCase record.</p>
             </div>
-            <button
-              onClick={() => navigate(`/matters/${activeCase.id}`)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors shrink-0"
-            >
-              <Download className="w-4 h-4 text-[#A4432B]" />
-              Open Matter for Worksheet Docs
-            </button>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <button
+                onClick={handleSaveSupportToCase}
+                disabled={savingCase}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors disabled:opacity-60"
+              >
+                <Save className="w-4 h-4 text-[#A4432B]" />
+                {savingCase ? 'Saving...' : 'Save Support to Case'}
+              </button>
+              <button
+                onClick={() => navigate(`/matters/${activeCase.id}`)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#D0D5DD] rounded-lg text-xs font-semibold text-[#344054] hover:bg-slate-50 transition-colors"
+              >
+                <Download className="w-4 h-4 text-[#A4432B]" />
+                Open Matter Docs
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 p-4 bg-[#F8F9FC] border border-[#EAECF0] rounded-xl">
@@ -375,18 +514,179 @@ export function FamilyLawWorkspace() {
           </div>
 
           <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-lg font-bold text-[#06244B]">Qualified Domestic Relations Order (QDRO) Status</h2>
+                <h2 className="text-lg font-bold text-[#06244B]">Court Orders &amp; QDRO Decree Tracker ({dbOrders.length})</h2>
                 <p className="text-xs text-[#667085]">{activeCase.qdroStatus}</p>
               </div>
-              <button
-                onClick={() => navigate(`/matters/${activeCase.id}`)}
-                className="px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors"
-              >
-                Open Matter Orders &amp; Docs
-              </button>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setShowOrderModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors"
+                >
+                  <Plus className="w-4 h-4 text-[#A4432B]" />
+                  Add Court Order
+                </button>
+                <button
+                  onClick={() => navigate(`/matters/${activeCase.id}`)}
+                  className="px-3 py-1.5 border border-[#D0D5DD] rounded-lg text-xs font-semibold text-[#344054] hover:bg-slate-50 transition-colors"
+                >
+                  Open Matter Orders &amp; Docs
+                </button>
+              </div>
             </div>
+
+            {dbOrders.length === 0 ? (
+              <p className="text-xs text-[#667085] py-4 text-center border border-dashed border-[#EAECF0] rounded-lg">
+                No domestic relations court orders recorded yet. Click &ldquo;Add Court Order&rdquo; to persist an order.
+              </p>
+            ) : (
+              <div className="overflow-x-auto border border-[#EAECF0] rounded-lg">
+                <table className="w-full text-left text-xs text-[#344054]">
+                  <thead className="bg-[#F8F9FC] text-[#475467] font-semibold uppercase text-[10px]">
+                    <tr>
+                      <th className="py-2.5 px-4">Order Title</th>
+                      <th className="py-2.5 px-4">Type</th>
+                      <th className="py-2.5 px-4">Entry Date</th>
+                      <th className="py-2.5 px-4">Judge</th>
+                      <th className="py-2.5 px-4">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F2F4F7]">
+                    {dbOrders.map((o) => (
+                      <tr key={o.id}>
+                        <td className="py-2.5 px-4 font-semibold text-[#101828]">
+                          <div>{o.orderTitle}</div>
+                          {o.summaryTerms && <div className="text-[11px] font-normal text-[#667085]">{o.summaryTerms}</div>}
+                        </td>
+                        <td className="py-2.5 px-4">{o.orderType}</td>
+                        <td className="py-2.5 px-4 font-mono">{o.entryDate ? String(o.entryDate).split('T')[0] : '—'}</td>
+                        <td className="py-2.5 px-4">{o.signedByJudge || '—'}</td>
+                        <td className="py-2.5 px-4">
+                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
+                            {o.status || 'Entered'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {showEditModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl max-w-lg w-full p-6 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="text-lg font-bold text-[#06244B]">Edit Family Law Case</h3>
+              <button onClick={() => setShowEditModal(false)} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
+            </div>
+            <form onSubmit={handleSaveCase} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-[#344054]">Case Type</label>
+                  <input type="text" value={caseForm.caseType} onChange={(e) => setCaseForm({ ...caseForm, caseType: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" required />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Court Docket Number</label>
+                  <input type="text" value={caseForm.courtDocketNumber} onChange={(e) => setCaseForm({ ...caseForm, courtDocketNumber: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Marriage Date</label>
+                  <input type="date" value={caseForm.marriageDate} onChange={(e) => setCaseForm({ ...caseForm, marriageDate: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Separation Date</label>
+                  <input type="date" value={caseForm.separationDate} onChange={(e) => setCaseForm({ ...caseForm, separationDate: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Monthly Child Support ($)</label>
+                  <input type="number" step="0.01" value={caseForm.monthlyChildSupport} onChange={(e) => setCaseForm({ ...caseForm, monthlyChildSupport: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Monthly Alimony ($)</label>
+                  <input type="number" step="0.01" value={caseForm.monthlyAlimony} onChange={(e) => setCaseForm({ ...caseForm, monthlyAlimony: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Mediation Date</label>
+                  <input type="date" value={caseForm.mediationDate} onChange={(e) => setCaseForm({ ...caseForm, mediationDate: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Status</label>
+                  <input type="text" value={caseForm.status} onChange={(e) => setCaseForm({ ...caseForm, status: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+              </div>
+              <div>
+                <label className="font-semibold text-[#344054]">Custody Arrangement</label>
+                <input type="text" value={caseForm.custodyArrangement} onChange={(e) => setCaseForm({ ...caseForm, custodyArrangement: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+              </div>
+              <label className="flex items-center gap-2 font-semibold text-[#344054]">
+                <input type="checkbox" checked={caseForm.hasMinorChildren} onChange={(e) => setCaseForm({ ...caseForm, hasMinorChildren: e.target.checked })} />
+                Has Minor Children
+              </label>
+              <div>
+                <label className="font-semibold text-[#344054]">Notes</label>
+                <textarea rows={3} value={caseForm.notes} onChange={(e) => setCaseForm({ ...caseForm, notes: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowEditModal(false)} className="px-3 py-2 border rounded-lg font-semibold">Cancel</button>
+                <button type="submit" disabled={savingCase} className="px-4 py-2 bg-[#06244B] text-white rounded-lg font-semibold disabled:opacity-60">
+                  {savingCase ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showOrderModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="text-lg font-bold text-[#06244B]">Add Domestic Relations Court Order</h3>
+              <button onClick={() => setShowOrderModal(false)} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
+            </div>
+            <form onSubmit={handleCreateOrder} className="space-y-3 text-xs">
+              <div>
+                <label className="font-semibold text-[#344054]">Order Title *</label>
+                <input type="text" required value={orderForm.orderTitle} onChange={(e) => setOrderForm({ ...orderForm, orderTitle: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" placeholder="e.g., Stipulated Temporary Custody Order" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-[#344054]">Order Type</label>
+                  <input type="text" value={orderForm.orderType} onChange={(e) => setOrderForm({ ...orderForm, orderType: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Status</label>
+                  <input type="text" value={orderForm.status} onChange={(e) => setOrderForm({ ...orderForm, status: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Entry Date</label>
+                  <input type="date" value={orderForm.entryDate} onChange={(e) => setOrderForm({ ...orderForm, entryDate: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Effective Date</label>
+                  <input type="date" value={orderForm.effectiveDate} onChange={(e) => setOrderForm({ ...orderForm, effectiveDate: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+              </div>
+              <div>
+                <label className="font-semibold text-[#344054]">Signed By Judge</label>
+                <input type="text" value={orderForm.signedByJudge} onChange={(e) => setOrderForm({ ...orderForm, signedByJudge: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+              </div>
+              <div>
+                <label className="font-semibold text-[#344054]">Summary Terms</label>
+                <textarea rows={2} value={orderForm.summaryTerms} onChange={(e) => setOrderForm({ ...orderForm, summaryTerms: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowOrderModal(false)} className="px-3 py-2 border rounded-lg font-semibold">Cancel</button>
+                <button type="submit" disabled={savingCase} className="px-4 py-2 bg-[#06244B] text-white rounded-lg font-semibold disabled:opacity-60">
+                  {savingCase ? 'Saving...' : 'Save Order'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -12,6 +12,8 @@ export interface ReconciliationStatusResponse {
    * Consumers MUST check glDataAvailable before treating this as a real balance.
    */
   glTrustLiabilityBalance: number;
+  /** Net balance of account 1020 (IOLTA Trust Bank). Must equal glTrustLiabilityBalance. */
+  glTrustBankBalance: number;
   /**
    * True when at least one GeneralLedgerEntry for trust accounts (2100/1020) was found and used to
    * calculate glTrustLiabilityBalance. False means the GL has no entries for trust accounts

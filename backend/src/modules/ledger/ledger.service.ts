@@ -5,7 +5,57 @@ import { createAuditLog } from '../../utils/auditLogger.js';
 import { CreateJournalInput, CreateAccountInput, ChartOfAccountQueryInput } from './ledger.validation.js';
 import { ChartOfAccountResponse, GeneralLedgerJournalResponse, TrialBalanceResponse, JournalQueryInput } from './ledger.types.js';
 
+/** Trust control accounts: 1020 IOLTA Trust Bank, 2100 Client Trust Liability. */
+export const TRUST_CONTROL_ACCOUNTS = [1020, 2100];
+const OPERATING_CASH_ACCOUNT = 1010;
+
+export interface JournalSource {
+  sourceType: string;
+  sourceId: string;
+}
+
 export class LedgerService {
+  /**
+   * Rejects postings dated inside a closed accounting period.
+   * Trust accounts: a month is closed once its three-way reconciliation was certified after the month ended.
+   * Operating cash: a month is closed once its bank reconciliation was certified.
+   */
+  static async assertPeriodOpen(transactionDate: string, accountNumbers: number[], tx: any = prisma): Promise<void> {
+    const month = transactionDate.slice(0, 7);
+    const [year, monthNum] = month.split('-').map(Number);
+
+    if (accountNumbers.some((n) => TRUST_CONTROL_ACCOUNTS.includes(n)) && tx.threeWayReconciliation?.findUnique) {
+      const certified = await tx.threeWayReconciliation.findUnique({
+        where: { reconciliationMonth: month },
+        select: { isBalanced: true, reconciledAt: true },
+      });
+      const monthEnd = new Date(Date.UTC(year, monthNum, 1));
+      if (certified?.isBalanced && certified.reconciledAt >= monthEnd) {
+        throw AppError.conflict(
+          `Trust accounting for ${month} is closed: its three-way reconciliation is certified. Post the entry, or a correction, in an open month.`,
+          'ACCOUNTING_PERIOD_CLOSED'
+        );
+      }
+    }
+
+    if (accountNumbers.includes(OPERATING_CASH_ACCOUNT) && tx.operatingBankReconciliation?.findFirst) {
+      const certified = await tx.operatingBankReconciliation.findFirst({
+        where: {
+          accountNumber: OPERATING_CASH_ACCOUNT,
+          status: 'Certified',
+          statementDate: { gte: new Date(Date.UTC(year, monthNum - 1, 1)), lt: new Date(Date.UTC(year, monthNum, 1)) },
+        },
+        select: { id: true },
+      });
+      if (certified) {
+        throw AppError.conflict(
+          `Operating account 1010 is closed for ${month}: its bank reconciliation is certified. Post the entry, or a correction, in an open month.`,
+          'ACCOUNTING_PERIOD_CLOSED'
+        );
+      }
+    }
+  }
+
   private static async generateJournalNumber(client: any = prisma, offset: number = 0): Promise<string> {
     const year = new Date().getFullYear().toString().slice(-2);
     const prefix = `GLJ-${year}-`;
@@ -288,14 +338,19 @@ export class LedgerService {
   static async executePostJournal(
     input: CreateJournalInput,
     context: { userId: string; userRole?: string; ipAddress?: string; userAgent?: string },
-    tx: any = prisma
+    tx: any = prisma,
+    source?: JournalSource
   ): Promise<any> {
     // 1. Validate all referenced accounts exist in Chart of Accounts (single batched query)
     const uniqueAccountNumbers = Array.from(new Set(input.entries.map((e) => e.accountNumber)));
     const existingAccounts = await tx.chartOfAccount.findMany({
       where: { accountNumber: { in: uniqueAccountNumbers } },
-      select: { accountNumber: true },
+      select: { accountNumber: true, isActive: true },
     });
+    const inactive = existingAccounts.find((a: any) => a.isActive === false);
+    if (inactive) {
+      throw AppError.badRequest(`Chart of account #${inactive.accountNumber} is inactive.`, 'INACTIVE_ACCOUNT');
+    }
     const foundSet = new Set(existingAccounts.map((a: any) => a.accountNumber));
     for (const accNum of uniqueAccountNumbers) {
       if (!foundSet.has(accNum)) {
@@ -313,6 +368,8 @@ export class LedgerService {
       );
     }
 
+    await this.assertPeriodOpen(input.transactionDate, uniqueAccountNumbers, tx);
+
     // 3. Generate journal number and insert journal record with lines (retry on P2002 collision)
     let lastErr: any = null;
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -327,6 +384,7 @@ export class LedgerService {
             transactionDate: new Date(input.transactionDate),
             memo: input.memo,
             createdByUserId: context.userId,
+            ...(source ? { sourceType: source.sourceType, sourceId: source.sourceId } : {}),
             entries: {
               create: input.entries.map((e) => ({
                 accountNumber: e.accountNumber,
@@ -364,6 +422,16 @@ export class LedgerService {
     input: CreateJournalInput,
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<GeneralLedgerJournalResponse> {
+    // A manual journal moves the trust control accounts without moving any client's sub-ledger, so the two
+    // stop agreeing. Client money must go through the trust endpoints; only a documented adjustment may not.
+    const touchesTrust = input.entries.some((e) => TRUST_CONTROL_ACCOUNTS.includes(e.accountNumber));
+    if (touchesTrust && (context.userRole !== 'super_admin' || !input.trustAdjustmentReason)) {
+      throw AppError.badRequest(
+        'Accounts 1020 and 2100 hold client trust money. Use a trust deposit, disbursement or reversal. A direct adjustment needs a super admin and a written trustAdjustmentReason.',
+        'TRUST_JOURNAL_REQUIRES_TRUST_ENTRY'
+      );
+    }
+
     const created = await prisma.$transaction(
       (tx) => this.executePostJournal(input, context, tx),
       { maxWait: 10000, timeout: 20000 }
@@ -375,7 +443,7 @@ export class LedgerService {
       action: 'GENERAL_LEDGER_JOURNAL_POSTED',
       resourceType: 'ACCOUNTING',
       resourceId: created.id,
-      details: { journalNumber: created.journalNumber, memo: input.memo, entriesCount: input.entries.length },
+      details: { journalNumber: created.journalNumber, memo: input.memo, entriesCount: input.entries.length, ...(touchesTrust ? { trustAdjustmentReason: input.trustAdjustmentReason } : {}) },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
     });

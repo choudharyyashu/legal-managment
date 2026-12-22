@@ -6,11 +6,13 @@
 import { Router } from 'express';
 import { ProbateController } from './probate.controller.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
+import { guardMatterParam } from '../../middleware/matterAccess.js';
 
 export const probateRouter = Router();
 
 // Enforce authentication
 probateRouter.use(requireAuth, blockDemoFirmDataAccess);
+probateRouter.param('matterId', guardMatterParam);
 
 probateRouter.get('/matter/:matterId', requirePermission('matters:view'), ProbateController.getProbateCase);
 probateRouter.post('/matter/:matterId', requirePermission('matters:edit'), ProbateController.saveProbateCase);

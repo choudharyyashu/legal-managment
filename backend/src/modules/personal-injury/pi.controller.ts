@@ -385,6 +385,11 @@ export class PersonalInjuryController {
         ipAddress: req.ip,
         userAgent: req.get('user-agent'),
         lienAllocations,
+        clientApprovalDate: req.body?.clientApprovalDate,
+        clientApprovalEvidence: req.body?.clientApprovalEvidence,
+        signedClosingStatementDocId: req.body?.signedClosingStatementDocId,
+        clientAdvancePayee: req.body?.clientAdvancePayee,
+        otherDeductionsPayee: req.body?.otherDeductionsPayee,
       });
       res.status(201).json({ success: true, data });
     } catch (err) {

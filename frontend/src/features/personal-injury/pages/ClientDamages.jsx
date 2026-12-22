@@ -131,6 +131,10 @@ export function ClientDamages() {
   const totalInjuries = filteredDamages.reduce((sum, d) => sum + (d?.injuries?.length || 0), 0);
 
   const handleSaveDamage = async (savedRecord) => {
+    if (selectedDamage?.id) {
+      addToast('Updating existing damages records requires a backend PATCH endpoint (pending from Claude). Delete and recreate the record instead.', 'warning');
+      return;
+    }
     try {
       if (activeCaseId && activeCaseId !== 'ALL') {
         const payload = {
@@ -144,13 +148,7 @@ export function ClientDamages() {
         savedRecord = created ? { ...savedRecord, id: created.id } : savedRecord;
         addToast('New injury & economic damages profile saved to database.', 'success');
       }
-      setDamagesList((prev) => {
-        const exists = prev.some((d) => d.id === savedRecord.id);
-        if (exists) {
-          return prev.map((d) => (d.id === savedRecord.id ? savedRecord : d));
-        }
-        return [savedRecord, ...prev];
-      });
+      setDamagesList((prev) => [savedRecord, ...prev]);
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || 'Error saving damages record', 'error');
     }

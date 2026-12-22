@@ -6,11 +6,13 @@
 import { Router } from 'express';
 import { LitigationController } from './litigation.controller.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
+import { guardMatterParam } from '../../middleware/matterAccess.js';
 
 export const litigationRouter = Router();
 
 // Enforce authentication on all litigation endpoints
 litigationRouter.use(requireAuth, blockDemoFirmDataAccess);
+litigationRouter.param('matterId', guardMatterParam);
 
 // Case Overview & Record
 litigationRouter.get('/matter/:matterId', requirePermission('matters:view'), LitigationController.getLitigationCase);

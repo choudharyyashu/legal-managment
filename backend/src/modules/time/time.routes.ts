@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { TimeController } from './time.controller.js';
 import { requireAuth, requirePermission, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
+import { guardMatterReference, guardRecord } from '../../middleware/matterAccess.js';
+import { prisma } from '../../config/database.js';
 import {
   createTimeEntrySchema,
   updateTimeEntrySchema,
@@ -16,6 +18,14 @@ import {
 export const timeRouter = Router();
 
 timeRouter.use(requireAuth, blockDemoFirmDataAccess);
+timeRouter.use(guardMatterReference);
+
+const guardTimeEntry = guardRecord(async (id) =>
+  (await prisma.timeEntry.findUnique({ where: { id }, select: { matterId: true } }))?.matterId
+);
+const guardSuggestion = guardRecord(async (id) =>
+  (await prisma.suggestedBillingCapture.findUnique({ where: { id }, select: { matterId: true } }))?.matterId
+);
 
 timeRouter.get(
   '/entries',
@@ -26,6 +36,7 @@ timeRouter.get(
 
 timeRouter.get(
   '/entries/:id',
+  guardTimeEntry,
   requireAnyPermission(['time:log', 'time:review_own', 'time:review_team', 'billing:hours_view']),
   TimeController.getTimeEntryById
 );
@@ -39,6 +50,7 @@ timeRouter.post(
 
 timeRouter.put(
   '/entries/:id',
+  guardTimeEntry,
   requirePermission('time:log'),
   validateRequest({ body: updateTimeEntrySchema }),
   TimeController.updateTimeEntry
@@ -46,6 +58,7 @@ timeRouter.put(
 
 timeRouter.patch(
   '/entries/:id/approve',
+  guardTimeEntry,
   requirePermission('time:approve'),
   validateRequest({ body: approveTimeEntrySchema }),
   TimeController.approveTimeEntry
@@ -59,30 +72,35 @@ timeRouter.get(
 
 timeRouter.post(
   '/suggested-billing/:id/convert',
+  guardSuggestion,
   requirePermission('time:log'),
   TimeController.convertSuggestedBilling
 );
 
 timeRouter.patch(
   '/suggested-billing/:id/assign-matter',
+  guardSuggestion,
   requirePermission('time:log'),
   TimeController.assignMatterToSuggestedBilling
 );
 
 timeRouter.post(
   '/suggested-billing/:id/dismiss',
+  guardSuggestion,
   requirePermission('time:log'),
   TimeController.dismissSuggestedBilling
 );
 
 timeRouter.patch(
   '/suggested-billing/:id/review',
+  guardSuggestion,
   requireAnyPermission(['time:log', 'time:review_own', 'time:review_team', 'time:approve']),
   TimeController.markSuggestedBillingReviewed
 );
 
 timeRouter.delete(
   '/entries/:id',
+  guardTimeEntry,
   requirePermission('time:log'),
   TimeController.deleteTimeEntry
 );

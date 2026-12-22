@@ -32,8 +32,11 @@ export function CaseAssessment() {
         id: m.id,
         caseNumber: m.matterNumber,
         caseTitle: m.title,
+        matterType: m.practiceAreaName || 'Civil Litigation',
+        courtVenue: m.courtName || 'Court Venue Pending',
         courtName: m.courtName || '',
-        judge: m.judge || '',
+        judge: m.judge || 'Judge Unassigned',
+        role: m.billingType || 'Litigation Docket',
         trialDate: m.nextCourtDate ? new Date(m.nextCourtDate).toISOString().split('T')[0] : '',
         tier: m.courtName ? 'District Court' : 'Pre-Trial',
         leadAttorney: m.responsibleAttorneyName || '',
@@ -42,11 +45,30 @@ export function CaseAssessment() {
         litigationHolds: [],
       }));
   }, [matters]);
-  const [activeCase, setActiveCase] = useState(() => cases[0] || null);
-  // Matters load asynchronously, so activeCase can still be null on first render: fall back to the
-  // first litigation case, or an empty placeholder when there are none, and always have arrays.
-  const baseCase = activeCase || cases[0] || { caseTitle: 'No litigation matter selected' };
-  const currentCase = { ...baseCase, claims: baseCase.claims || [], litigationHolds: baseCase.litigationHolds || [] };
+  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const [sessionDraftsByCase, setSessionDraftsByCase] = useState({});
+  const selectedCase = cases.find((c) => c.id === selectedCaseId) || cases[0] || { caseTitle: 'No litigation matter selected', claims: [], litigationHolds: [] };
+  const activeCase = selectedCase;
+  const setActiveCase = (next) => {
+    if (typeof next === 'function') {
+      const targetId = selectedCase.id;
+      const updated = next({
+        ...selectedCase,
+        claims: sessionDraftsByCase[targetId]?.claims || [],
+        litigationHolds: sessionDraftsByCase[targetId]?.litigationHolds || [],
+      });
+      if (targetId) {
+        setSessionDraftsByCase((prev) => ({ ...prev, [targetId]: { claims: updated.claims || [], litigationHolds: updated.litigationHolds || [] } }));
+      }
+      return;
+    }
+    setSelectedCaseId(next?.id || '');
+  };
+  const currentCase = {
+    ...selectedCase,
+    claims: sessionDraftsByCase[selectedCase.id]?.claims || selectedCase.claims || [],
+    litigationHolds: sessionDraftsByCase[selectedCase.id]?.litigationHolds || selectedCase.litigationHolds || [],
+  };
   const [isAddIssueOpen, setIsAddIssueOpen] = useState(false);
   const [isHoldModalOpen, setIsHoldModalOpen] = useState(false);
   const { addToast } = useToast();
@@ -87,7 +109,7 @@ export function CaseAssessment() {
       return { ...base, claims: [newClaim, ...(base.claims || [])] };
     });
 
-    addToast(`Issue "${issueTitle}" added to Proof Matrix!`, 'success');
+    addToast(`Issue "${issueTitle}" added to session view only (backend Proof Matrix persistence endpoint pending from Claude).`, 'warning');
     setIsAddIssueOpen(false);
     setIssueTitle('');
     setIssueElements('');
@@ -120,7 +142,7 @@ export function CaseAssessment() {
       return { ...base, litigationHolds: [newHold, ...(base.litigationHolds || [])] };
     });
 
-    addToast(`Litigation Hold issued to ${holdRecipient}!`, 'success');
+    addToast(`Litigation Hold added to session view only (backend Litigation Hold persistence endpoint pending from Claude).`, 'warning');
     setIsHoldModalOpen(false);
     setHoldRecipient('');
     setHoldDepartment('');

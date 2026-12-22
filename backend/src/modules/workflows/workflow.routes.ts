@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { WorkflowController } from './workflow.controller.js';
 import { requireAuth, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
+import { guardRecord } from '../../middleware/matterAccess.js';
 import {
   stageQuerySchema,
   createStageSchema,
@@ -12,6 +13,8 @@ import {
 } from './workflow.validation.js';
 
 export const workflowRouter = Router();
+
+const guardMatter = guardRecord(async (id) => id);
 
 workflowRouter.use(requireAuth, blockDemoFirmDataAccess);
 
@@ -64,6 +67,7 @@ workflowRouter.post(
 // 7. Get individual matter checklist progress
 workflowRouter.get(
   '/matters/:id/checklist',
+  guardMatter,
   requireAnyPermission(['matters:view', 'checklists:view', 'tasks:view_own', 'tasks:view_team']),
   WorkflowController.getMatterChecklistProgress
 );
@@ -71,6 +75,7 @@ workflowRouter.get(
 // 8. Record/toggle matter checklist gatekeeper completion
 workflowRouter.post(
   '/matters/:id/checklist/toggle',
+  guardMatter,
   requireAnyPermission(['matters:edit', 'checklists:manage', 'tasks:edit']),
   validateRequest({ body: toggleMatterChecklistSchema }),
   WorkflowController.toggleMatterChecklist

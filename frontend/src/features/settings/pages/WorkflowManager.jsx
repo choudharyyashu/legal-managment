@@ -390,8 +390,8 @@ export function WorkflowManager() {
 
   const handleResetDefault = () => {
     setWorkflows(PRACTICE_AREA_WORKFLOWS);
-    setEnhancementsByArea(buildInitialWorkflowEnhancements(practiceAreaNames));
-    addToast('Workflow stages, branches, and rules reset to practice defaults.', 'info');
+    setEnhancementsByArea(createEmptyWorkflowEnhancements(practiceAreaNames));
+    addToast('Loaded canonical default stages locally. Click "Save Workflow Changes" to persist stage updates to database.', 'info');
   };
 
   return (
@@ -683,6 +683,16 @@ export function WorkflowManager() {
           </div>
         )}
       </div>
+      )}
+
+      {/* Non-persisted enhancement notice for Tabs 2–5 */}
+      {activeTab !== 'stages' && (
+        <div className="bg-amber-50 border border-amber-300 p-3 rounded-lg flex items-start gap-2 text-xs text-amber-900">
+          <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <span>
+            <strong>Backend Persistence Pending:</strong> Conditional Branches, Parallel Tasks, Escalation Rules, and Workflow Version Control do not yet have backend endpoints/database tables. Edits on these tabs are preview-only and will not persist on reload; only <strong>Stages &amp; Gatekeepers</strong> save to MySQL.
+          </span>
+        </div>
       )}
 
       {/* Tab 2: Conditional Branches */}

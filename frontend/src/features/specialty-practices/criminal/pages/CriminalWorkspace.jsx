@@ -1,18 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import {
   Shield,
-  AlertOctagon,
   FileText,
   Video,
-  Scale,
-  Calendar,
-  CheckCircle2,
-  Clock,
   Download,
   Plus,
-  Flame,
-  Radio,
-  FileCheck
+  FileCheck,
+  Edit3,
+  X
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../components/ui/Toast';
@@ -25,6 +20,32 @@ export function CriminalWorkspace() {
   const { matters } = useMatters();
   const [dbCase, setDbCase] = useState(null);
   const [dbCharges, setDbCharges] = useState([]);
+  const [loadingCase, setLoadingCase] = useState(false);
+  const [savingCase, setSavingCase] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [showChargeModal, setShowChargeModal] = useState(false);
+  const [caseForm, setCaseForm] = useState({
+    defendantName: '',
+    courtJurisdiction: '',
+    caseDocketNumber: '',
+    presidingJudge: '',
+    prosecutingAgency: '',
+    bailAmount: 0,
+    custodyStatus: 'Released on Bail',
+    arraignmentDate: '',
+    preliminaryHearingDate: '',
+    trialDate: '',
+    status: 'Pre-Trial',
+    notes: '',
+  });
+  const [chargeForm, setChargeForm] = useState({
+    countNumber: 1,
+    statuteCode: '',
+    chargeTitle: '',
+    severityClass: 'Third Degree Felony',
+    plea: 'Not Guilty',
+    disposition: '',
+  });
   const criminalMatters = React.useMemo(
     () => (matters || []).filter((m) => m.practiceAreaName?.toLowerCase().includes('criminal')),
     [matters]
@@ -32,63 +53,136 @@ export function CriminalWorkspace() {
   const [selectedCaseId, setSelectedCaseId] = useState(() => criminalMatters[0]?.id || '');
   const [activeTab, setActiveTab] = useState('charges');
 
-  useEffect(() => {
-    const targetId = selectedCaseId || criminalMatters[0]?.id;
+  const loadCriminalData = React.useCallback(async (targetId) => {
     if (!targetId) {
       setDbCase(null);
       setDbCharges([]);
       return;
     }
-    Promise.all([
-      specialtyService.getCriminalCase(targetId).catch(() => null),
-      specialtyService.getCriminalCharges(targetId).catch(() => []),
-    ]).then(([caseRes, chargesRes]) => {
+    setLoadingCase(true);
+    try {
+      const [caseRes, chargesRes] = await Promise.all([
+        specialtyService.getCriminalCase(targetId).catch(() => null),
+        specialtyService.getCriminalCharges(targetId).catch(() => []),
+      ]);
       setDbCase(caseRes || null);
       setDbCharges(Array.isArray(chargesRes) ? chargesRes : []);
-    });
-  }, [selectedCaseId, criminalMatters]);
+    } finally {
+      setLoadingCase(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const targetId = selectedCaseId || criminalMatters[0]?.id;
+    if (targetId && !selectedCaseId) setSelectedCaseId(targetId);
+    loadCriminalData(targetId);
+  }, [selectedCaseId, criminalMatters, loadCriminalData]);
 
   const cases = React.useMemo(() => {
     return criminalMatters.map((m) => {
       const record = dbCase && dbCase.matterId === m.id ? dbCase : null;
-      const mappedCounts = (Array.isArray(dbCharges) ? dbCharges : []).map((ch, idx) => ({
+      const chargesSource = record && Array.isArray(dbCharges) ? dbCharges : [];
+      const mappedCounts = chargesSource.map((ch, idx) => ({
+        id: ch.id,
         countNo: ch.countNumber ?? idx + 1,
         charge: ch.chargeTitle || 'Charge',
         statute: ch.statuteCode || 'Utah Code Ann.',
         degree: ch.severityClass || 'Pending Classification',
-        penalty: ch.disposition || 'See statutory range',
-        status: ch.plea || ch.disposition || 'Not Guilty',
+        penalty: ch.disposition || 'Pending disposition',
+        status: ch.plea || 'Not Guilty',
       }));
       return {
         id: m.id,
-        caseNumber: record?.courtCaseNumber || m.matterNumber,
+        caseNumber: record?.caseDocketNumber || m.matterNumber,
+        caseDocketNumber: record?.caseDocketNumber || '',
         defendant: record?.defendantName || m.clientName || 'Defendant',
-        court: m.courtName || 'District Court - Criminal Division',
-        judge: m.judge || 'Not assigned',
-        prosecutor: record?.prosecutorName || 'Not recorded',
-        bailStatus: record?.bailStatus || 'Not recorded',
-        custodyStatus: record?.bailStatus || 'Not recorded',
-        releaseConditions: record?.releaseConditions || 'Standard pretrial conditions',
-        speedyTrialDeadline: record?.speedyTrialDeadline
-          ? String(record.speedyTrialDeadline).split('T')[0]
-          : 'Not set',
+        court: record?.courtJurisdiction || m.courtName || 'District Court - Criminal Division',
+        judge: record?.presidingJudge || m.judge || 'Not assigned',
+        prosecutor: record?.prosecutingAgency || 'Not recorded',
+        bailAmount: Number(record?.bailAmount || 0),
+        custodyStatus: record?.custodyStatus || 'Not recorded',
+        arraignmentDate: record?.arraignmentDate ? String(record.arraignmentDate).split('T')[0] : '',
+        preliminaryHearingDate: record?.preliminaryHearingDate ? String(record.preliminaryHearingDate).split('T')[0] : '',
+        trialDate: record?.trialDate ? String(record.trialDate).split('T')[0] : '',
+        status: record?.status || m.status || 'Active',
+        notes: record?.notes || '',
         counts: mappedCounts,
         charges: mappedCounts,
         rule16Discovery: [],
         discovery: [],
-        pleaOffer: {
-          expirationDate: record?.pleaDeadline ? String(record.pleaDeadline).split('T')[0] : 'Not set',
-          offerSummary: record?.pleaOfferSummary || 'No plea offer currently recorded in database.',
-          mitigationPrepared: record?.mitigationSummary || 'No mitigation summary recorded yet.',
-          clientPosition: record?.clientPosition || 'Pending client consultation',
-        },
-        pleaMatrix: [],
-        expungementEligibility: record?.expungementNotes || 'Expungement eligibility depends on final case disposition under Utah Code § 77-40a.',
       };
     });
   }, [criminalMatters, dbCase, dbCharges]);
 
   const activeCase = cases.find(c => c.id === selectedCaseId) || cases[0] || null;
+
+  const openEditModal = () => {
+    if (!activeCase) return;
+    setCaseForm({
+      defendantName: activeCase.defendant || '',
+      courtJurisdiction: activeCase.court || '',
+      caseDocketNumber: activeCase.caseDocketNumber || '',
+      presidingJudge: activeCase.judge === 'Not assigned' ? '' : activeCase.judge,
+      prosecutingAgency: activeCase.prosecutor === 'Not recorded' ? '' : activeCase.prosecutor,
+      bailAmount: activeCase.bailAmount || 0,
+      custodyStatus: activeCase.custodyStatus === 'Not recorded' ? '' : activeCase.custodyStatus,
+      arraignmentDate: activeCase.arraignmentDate || '',
+      preliminaryHearingDate: activeCase.preliminaryHearingDate || '',
+      trialDate: activeCase.trialDate || '',
+      status: activeCase.status || 'Active',
+      notes: activeCase.notes || '',
+    });
+    setShowEditModal(true);
+  };
+
+  const handleSaveCase = async (e) => {
+    e.preventDefault();
+    if (!activeCase) return;
+    setSavingCase(true);
+    try {
+      const saved = await specialtyService.saveCriminalCase(activeCase.id, {
+        ...caseForm,
+        bailAmount: Number(caseForm.bailAmount) || 0,
+        arraignmentDate: caseForm.arraignmentDate || null,
+        preliminaryHearingDate: caseForm.preliminaryHearingDate || null,
+        trialDate: caseForm.trialDate || null,
+      });
+      setDbCase(saved);
+      setShowEditModal(false);
+      addToast('Criminal defense case saved.', 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to save criminal case.', 'error');
+    } finally {
+      setSavingCase(false);
+    }
+  };
+
+  const handleCreateCharge = async (e) => {
+    e.preventDefault();
+    if (!activeCase || !chargeForm.chargeTitle.trim()) return;
+    setSavingCase(true);
+    try {
+      const created = await specialtyService.createCriminalCharge(activeCase.id, {
+        ...chargeForm,
+        countNumber: Number(chargeForm.countNumber) || 1,
+      });
+      setDbCharges((prev) => [...prev, created]);
+      setShowChargeModal(false);
+      setChargeForm({
+        countNumber: dbCharges.length + 2,
+        statuteCode: '',
+        chargeTitle: '',
+        severityClass: 'Third Degree Felony',
+        plea: 'Not Guilty',
+        disposition: '',
+      });
+      addToast('Criminal charge added to docket.', 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to add criminal charge.', 'error');
+    } finally {
+      setSavingCase(false);
+    }
+  };
 
   if (!activeCase) {
     return (
@@ -136,6 +230,13 @@ export function CriminalWorkspace() {
               ))}
             </select>
             <button
+              onClick={openEditModal}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors whitespace-nowrap shrink-0"
+            >
+              <Edit3 className="w-4 h-4 text-[#A4432B]" />
+              Edit Case Details
+            </button>
+            <button
               onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-2 px-3 py-2 border border-[#D0D5DD] rounded-lg text-xs font-semibold text-[#344054] hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
             >
@@ -148,15 +249,21 @@ export function CriminalWorkspace() {
         {/* Pretrial Custody & Conditions Banner */}
         <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 pt-4 border-t border-[#F2F4F7]">
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
-            <p className="text-[11px] font-semibold text-[#667085] uppercase">Custody & Bail Status</p>
+            <p className="text-[11px] font-semibold text-[#667085] uppercase">Custody &amp; Bail</p>
             <p className="text-xs font-bold text-[#101828] mt-0.5">{activeCase.custodyStatus}</p>
-            <p className="text-[11px] text-emerald-600 font-medium mt-1">✓ Bond Active & Verified</p>
+            <p className="text-[11px] text-emerald-700 font-medium mt-1">
+              Bail Amount: ${activeCase.bailAmount.toLocaleString()}
+            </p>
           </div>
 
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
-            <p className="text-[11px] font-semibold text-[#667085] uppercase">Pretrial Release Conditions</p>
-            <p className="text-xs font-bold text-[#101828] mt-0.5 truncate">{activeCase.releaseConditions}</p>
-            <p className="text-[11px] text-[#A4432B] font-medium mt-1">GPS Monitor & UA Testing</p>
+            <p className="text-[11px] font-semibold text-[#667085] uppercase">Arraignment &amp; Prelim</p>
+            <p className="text-xs font-bold text-[#101828] mt-0.5">
+              {activeCase.arraignmentDate ? `Arraignment: ${activeCase.arraignmentDate}` : 'Arraignment not set'}
+            </p>
+            <p className="text-[11px] text-[#A4432B] font-medium mt-1">
+              {activeCase.preliminaryHearingDate ? `Prelim: ${activeCase.preliminaryHearingDate}` : 'Prelim hearing not set'}
+            </p>
           </div>
 
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
@@ -166,11 +273,16 @@ export function CriminalWorkspace() {
           </div>
 
           <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0]">
-            <p className="text-[11px] font-semibold text-[#667085] uppercase">Pending State Plea Offer</p>
-            <p className="text-xs font-bold text-amber-700 mt-0.5">Expires: {activeCase.pleaOffer?.expirationDate || 'Not set'}</p>
-            <p className="text-[11px] text-[#667085] font-medium mt-1">Action: Client Review Pending</p>
+            <p className="text-[11px] font-semibold text-[#667085] uppercase">Trial Date &amp; Status</p>
+            <p className="text-xs font-bold text-amber-700 mt-0.5">
+              {activeCase.trialDate ? `Trial: ${activeCase.trialDate}` : 'Trial date not set'}
+            </p>
+            <p className="text-[11px] text-[#667085] font-medium mt-1">Status: {activeCase.status}</p>
           </div>
         </div>
+        {loadingCase && (
+          <p className="text-xs text-[#667085] mt-3">Loading saved criminal case data...</p>
+        )}
       </div>
 
       {/* Tabs */}
@@ -209,13 +321,24 @@ export function CriminalWorkspace() {
               <h2 className="text-lg font-bold text-[#06244B]">State Information / Indictment Counts</h2>
               <p className="text-xs text-[#667085]">Statutory classification under Title 76 of the Utah Code Annotated.</p>
             </div>
-            <button
-              onClick={() => navigate(`/matters/${activeCase.id}`)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors shrink-0"
-            >
-              <Plus className="w-4 h-4 text-[#A4432B]" />
-              Open Matter Record
-            </button>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <button
+                onClick={() => {
+                  setChargeForm((f) => ({ ...f, countNumber: activeCase.counts.length + 1 }));
+                  setShowChargeModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors"
+              >
+                <Plus className="w-4 h-4 text-[#A4432B]" />
+                Add Charge Count
+              </button>
+              <button
+                onClick={() => navigate(`/matters/${activeCase.id}`)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#D0D5DD] rounded-lg text-xs font-semibold text-[#344054] hover:bg-slate-50 transition-colors"
+              >
+                Open Matter Record
+              </button>
+            </div>
           </div>
 
           <div className="bg-white border border-[#E4E7EC] rounded-xl overflow-hidden shadow-sm overflow-x-auto">
@@ -337,49 +460,30 @@ export function CriminalWorkspace() {
       {/* Tab 3: Plea Offer */}
       {activeTab === 'plea' && (
         <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm space-y-6">
-          <div className="flex justify-between items-center">
-            <div>
-              <h2 className="text-lg font-bold text-[#06244B]">State's Formal Plea Bargain Offer</h2>
-              <p className="text-xs text-[#667085]">Plea deadline tracked with client mitigation brief.</p>
-            </div>
-            <span className="text-xs font-mono font-bold bg-amber-50 text-amber-800 border border-amber-300 px-3 py-1 rounded-full">
-              ⏳ Deadline: {activeCase.pleaOffer.expirationDate}
-            </span>
+          <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 text-xs text-amber-900">
+            <strong>Backend Contract Pending:</strong> Dedicated plea-offer tracking columns/endpoints are not yet defined in CriminalCase schema. Record plea negotiations and mitigation notes in <strong>Edit Case Details</strong> Notes below.
           </div>
 
           <div className="p-4 bg-[#F8F9FC] border border-[#EAECF0] rounded-xl space-y-2">
-            <span className="text-xs font-semibold uppercase text-[#667085]">Offer Summary:</span>
-            <p className="text-sm font-semibold text-[#101828] leading-relaxed">
-              {activeCase.pleaOffer.offerSummary}
+            <span className="text-xs font-semibold uppercase text-[#667085]">Saved Case Notes &amp; Strategy:</span>
+            <p className="text-sm text-[#101828] leading-relaxed whitespace-pre-wrap">
+              {activeCase.notes || 'No criminal defense strategy or plea notes recorded yet.'}
             </p>
           </div>
 
-          <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
-            <span className="text-xs font-semibold uppercase text-emerald-800">Defense Mitigation Package:</span>
-            <p className="text-xs text-emerald-900 leading-relaxed">
-              {activeCase.pleaOffer.mitigationPrepared}
-            </p>
-          </div>
-
-          <div className="flex items-center justify-between pt-4 border-t border-[#EAECF0]">
-            <div>
-              <p className="text-xs font-bold text-[#101828]">Client Recommendation:</p>
-              <p className="text-xs text-[#667085]">{activeCase.pleaOffer.clientPosition}</p>
-            </div>
-            <div className="flex gap-2">
-              <button
-                onClick={() => navigate(`/matters/${activeCase.id}`)}
-                className="px-3 py-2 border border-[#D0D5DD] rounded-lg text-xs font-semibold text-[#344054] hover:bg-slate-50"
-              >
-                Open Matter Documents
-              </button>
-              <button
-                onClick={() => navigate(`/matters/${activeCase.id}`)}
-                className="px-4 py-2 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366]"
-              >
-                Draft Plea Docs in Matter
-              </button>
-            </div>
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#EAECF0]">
+            <button
+              onClick={() => navigate(`/matters/${activeCase.id}`)}
+              className="px-3 py-2 border border-[#D0D5DD] rounded-lg text-xs font-semibold text-[#344054] hover:bg-slate-50"
+            >
+              Open Matter Documents
+            </button>
+            <button
+              onClick={openEditModal}
+              className="px-4 py-2 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366]"
+            >
+              Update Case Notes
+            </button>
           </div>
         </div>
       )}
@@ -387,15 +491,131 @@ export function CriminalWorkspace() {
       {/* Tab 4: Expungement */}
       {activeTab === 'expungement' && (
         <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm space-y-4">
-          <h2 className="text-lg font-bold text-[#06244B]">Utah Clean Slate Act & Expungement Calculator</h2>
+          <h2 className="text-lg font-bold text-[#06244B]">Utah Clean Slate Act &amp; Expungement Reference</h2>
           <div className="p-4 bg-purple-50 border border-purple-200 rounded-xl space-y-2">
             <div className="flex items-center gap-2 text-purple-900 font-bold text-sm">
               <FileCheck className="w-5 h-5 text-purple-700" />
-              <span>Statutory Eligibility Forecast (Utah Code § 77-40a)</span>
+              <span>Statutory Eligibility Reference (Utah Code § 77-40a)</span>
             </div>
             <p className="text-xs text-purple-800 leading-relaxed">
-              {activeCase.expungementEligibility}
+              Eligibility depends on final case disposition of each count above ({activeCase.counts.length} recorded count(s)). Verify BCI certificate of eligibility once dispositions are finalized.
             </p>
+          </div>
+        </div>
+      )}
+
+      {showEditModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl max-w-lg w-full p-6 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="text-lg font-bold text-[#06244B]">Edit Criminal Defense Case</h3>
+              <button onClick={() => setShowEditModal(false)} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
+            </div>
+            <form onSubmit={handleSaveCase} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-[#344054]">Defendant Name *</label>
+                  <input type="text" required value={caseForm.defendantName} onChange={(e) => setCaseForm({ ...caseForm, defendantName: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Court Docket Number</label>
+                  <input type="text" value={caseForm.caseDocketNumber} onChange={(e) => setCaseForm({ ...caseForm, caseDocketNumber: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Court Jurisdiction</label>
+                  <input type="text" value={caseForm.courtJurisdiction} onChange={(e) => setCaseForm({ ...caseForm, courtJurisdiction: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Presiding Judge</label>
+                  <input type="text" value={caseForm.presidingJudge} onChange={(e) => setCaseForm({ ...caseForm, presidingJudge: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Prosecuting Agency</label>
+                  <input type="text" value={caseForm.prosecutingAgency} onChange={(e) => setCaseForm({ ...caseForm, prosecutingAgency: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Custody Status</label>
+                  <input type="text" value={caseForm.custodyStatus} onChange={(e) => setCaseForm({ ...caseForm, custodyStatus: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Bail Amount ($)</label>
+                  <input type="number" step="0.01" value={caseForm.bailAmount} onChange={(e) => setCaseForm({ ...caseForm, bailAmount: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Status</label>
+                  <input type="text" value={caseForm.status} onChange={(e) => setCaseForm({ ...caseForm, status: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Arraignment Date</label>
+                  <input type="date" value={caseForm.arraignmentDate} onChange={(e) => setCaseForm({ ...caseForm, arraignmentDate: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Prelim Hearing Date</label>
+                  <input type="date" value={caseForm.preliminaryHearingDate} onChange={(e) => setCaseForm({ ...caseForm, preliminaryHearingDate: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Trial Date</label>
+                  <input type="date" value={caseForm.trialDate} onChange={(e) => setCaseForm({ ...caseForm, trialDate: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+              </div>
+              <div>
+                <label className="font-semibold text-[#344054]">Notes &amp; Plea Strategy</label>
+                <textarea rows={3} value={caseForm.notes} onChange={(e) => setCaseForm({ ...caseForm, notes: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowEditModal(false)} className="px-3 py-2 border rounded-lg font-semibold">Cancel</button>
+                <button type="submit" disabled={savingCase} className="px-4 py-2 bg-[#06244B] text-white rounded-lg font-semibold disabled:opacity-60">
+                  {savingCase ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showChargeModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="text-lg font-bold text-[#06244B]">Add Criminal Charge Count</h3>
+              <button onClick={() => setShowChargeModal(false)} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
+            </div>
+            <form onSubmit={handleCreateCharge} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-[#344054]">Count # *</label>
+                  <input type="number" min={1} required value={chargeForm.countNumber} onChange={(e) => setChargeForm({ ...chargeForm, countNumber: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Statute Code *</label>
+                  <input type="text" required value={chargeForm.statuteCode} onChange={(e) => setChargeForm({ ...chargeForm, statuteCode: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" placeholder="Utah Code § 76-..." />
+                </div>
+              </div>
+              <div>
+                <label className="font-semibold text-[#344054]">Charge Title *</label>
+                <input type="text" required value={chargeForm.chargeTitle} onChange={(e) => setChargeForm({ ...chargeForm, chargeTitle: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-[#344054]">Severity Class *</label>
+                  <input type="text" required value={chargeForm.severityClass} onChange={(e) => setChargeForm({ ...chargeForm, severityClass: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Plea</label>
+                  <input type="text" value={chargeForm.plea} onChange={(e) => setChargeForm({ ...chargeForm, plea: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+              </div>
+              <div>
+                <label className="font-semibold text-[#344054]">Disposition / Range</label>
+                <input type="text" value={chargeForm.disposition} onChange={(e) => setChargeForm({ ...chargeForm, disposition: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowChargeModal(false)} className="px-3 py-2 border rounded-lg font-semibold">Cancel</button>
+                <button type="submit" disabled={savingCase} className="px-4 py-2 bg-[#06244B] text-white rounded-lg font-semibold disabled:opacity-60">
+                  {savingCase ? 'Saving...' : 'Add Charge'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

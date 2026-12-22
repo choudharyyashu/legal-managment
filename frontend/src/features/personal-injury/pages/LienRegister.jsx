@@ -260,7 +260,7 @@ export function LienRegister() {
               size="sm"
               variant="outline"
               icon={FileText}
-              onClick={() => navigate('/personal-injury/settlements')}
+              onClick={() => navigate('/personal-injury/settlement-calculator')}
             >
               Closing Statement
             </Button>

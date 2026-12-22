@@ -5,6 +5,7 @@ import { validateRequest } from '../../middleware/validate.js';
 import {
   createTrustDepositSchema,
   createTrustDisbursementSchema,
+  reverseTrustTransactionSchema,
   trustLedgerQuerySchema,
 } from './trust.validation.js';
 
@@ -37,6 +38,13 @@ trustRouter.post(
   requireAnyPermission(['invoices:manage', 'payments:record']),
   validateRequest({ body: createTrustDisbursementSchema }),
   TrustController.disburseFromTrust
+);
+
+trustRouter.post(
+  '/transactions/:id/reverse',
+  requirePermission('payments:record'),
+  validateRequest({ body: reverseTrustTransactionSchema }),
+  TrustController.reverseTransaction
 );
 
 trustRouter.get(

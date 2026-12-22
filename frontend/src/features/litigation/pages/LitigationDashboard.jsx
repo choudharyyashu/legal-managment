@@ -36,15 +36,20 @@ export function LitigationDashboard() {
         id: m.id,
         caseNumber: m.matterNumber,
         caseTitle: m.title,
+        matterType: m.practiceAreaName || 'Civil Litigation',
+        courtVenue: m.courtName || 'Court Venue Pending',
         courtName: m.courtName || '',
-        judge: m.judge || '',
-        trialDate: m.nextCourtDate ? new Date(m.nextCourtDate).toISOString().split('T')[0] : '',
+        judge: m.judge || 'Judge Unassigned',
+        trialDate: m.nextCourtDate ? new Date(m.nextCourtDate).toISOString().split('T')[0] : 'Not Set',
+        role: m.billingType || 'Litigation Docket',
         tier: m.courtName ? 'District Court' : 'Pre-Trial',
         leadAttorney: m.responsibleAttorneyName || '',
         status: m.status || 'Active',
       }));
   }, [matters]);
-  const [activeCase, setActiveCase] = useState(() => cases[0] || null);
+  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const activeCase = cases.find((c) => c.id === selectedCaseId) || cases[0] || null;
+  const setActiveCase = (next) => setSelectedCaseId(typeof next === 'function' ? (next(activeCase)?.id || '') : (next?.id || ''));
   const [searchQuery, setSearchQuery] = useState('');
   const { addToast } = useToast();
   const navigate = useNavigate();
@@ -195,7 +200,7 @@ export function LitigationDashboard() {
         const discoveryCount = cases.filter((c) => c.status === 'In Discovery').length;
         const trialPrepCount = cases.filter((c) => c.status === 'Trial Prep').length;
         const scheduledCases = [...cases]
-          .filter((c) => c.trialDate)
+          .filter((c) => c.trialDate && c.trialDate !== 'Not Set')
           .sort((a, b) => a.trialDate.localeCompare(b.trialDate));
         const nextTrialCase = scheduledCases[0] || null;
         return (

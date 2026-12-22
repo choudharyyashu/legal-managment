@@ -70,6 +70,19 @@ export function MedicalTreatment() {
     });
   };
 
+  const normalizeProvider = (p) => {
+    const firstReq = Array.isArray(p?.recordRequests) && p.recordRequests.length > 0 ? p.recordRequests[0] : null;
+    const authSigned = Boolean(firstReq?.authorizationSigned ?? p?.authorizationSigned);
+    return {
+      ...p,
+      requestId: firstReq?.id || p?.requestId || p?.id,
+      recordRequestId: firstReq?.id || p?.recordRequestId || p?.id,
+      recordsStatus: firstReq?.status || p?.recordsStatus || 'Drafted',
+      authorizationSigned: authSigned,
+      authorizations: authSigned ? 'Signed' : (p?.authorizations || ''),
+    };
+  };
+
   React.useEffect(() => {
     if (activeMatter?.id) {
       setActiveCaseId(activeMatter.id);
@@ -84,7 +97,7 @@ export function MedicalTreatment() {
         .then((res) => {
           if (isMounted) {
             const list = Array.isArray(res) ? res : (res?.providers || (res ? [res] : []));
-            setProviders(list);
+            setProviders(list.map(normalizeProvider));
           }
         })
         .catch((err) => {
@@ -125,21 +138,21 @@ export function MedicalTreatment() {
   const totalOutstanding = filteredProviders.reduce((sum, p) => sum + (p.bills?.outstandingBalance || 0), 0);
 
   const handleSaveProvider = async (savedRecord) => {
+    if (selectedProvider?.id) {
+      addToast('Updating existing medical provider records requires a backend PATCH endpoint (pending from Claude). Add a new provider instead.', 'warning');
+      return;
+    }
     try {
+      let created = savedRecord;
       if (savedRecord.matterId) {
-        await piService.addProvider(savedRecord.matterId, savedRecord);
+        const res = await piService.addProvider(savedRecord.matterId, savedRecord);
+        if (res) created = normalizeProvider({ ...savedRecord, ...res });
       }
-      setProviders((prev) => {
-        const exists = prev.some((p) => p.id === savedRecord.id);
-        if (exists) {
-          return prev.map((p) => (p.id === savedRecord.id ? savedRecord : p));
-        } else {
-          return [savedRecord, ...prev];
-        }
-      });
-      addToast('Medical provider & billing record saved to database.', 'success');
+      setProviders((prev) => [created, ...prev]);
+      addToast('Medical provider saved to database.', 'success');
     } catch (err) {
       addToast(err?.message || 'Failed to save medical provider.', 'error');
+      return;
     }
 
     // Event-Driven Auto Draft Triggers (Phase 4)

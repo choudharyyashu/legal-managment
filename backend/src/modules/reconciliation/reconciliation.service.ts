@@ -1,5 +1,7 @@
 import { prisma } from '../../config/database.js';
+import { Prisma } from '@prisma/client';
 import { AppError } from '../../errors/AppError.js';
+import { TRUST_JOURNAL_SOURCE, trustTransactionSign } from '../trust/trust.service.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import {
   SubmitReconciliationInput,
@@ -42,28 +44,40 @@ export class ReconciliationService {
       cutoffDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
     }
 
-    // 1. Calculate sum of all active client trust sub-ledgers as of cutoffDate (Pillar 3)
+    // 1. Sum of all client trust sub-ledgers as of cutoffDate (Pillar 3).
+    //    Start from today's balances and undo everything that happened after the cutoff. A transaction counts on
+    //    its journal's date when linked, otherwise on the day it was recorded, so both pillars use the same day.
     const subLedgers = await prisma.trustSubLedger.findMany({ select: { id: true, balance: true } });
-    let clientSubledgersTotalBalance = 0;
+    let subledgerTotal = subLedgers.reduce((sum, l) => sum.plus(l.balance), new Prisma.Decimal(0));
 
     if (cutoffDate && typeof (prisma.trustTransaction as any)?.findMany === 'function') {
-      const historicalTx = await prisma.trustTransaction.findMany({
-        where: { createdAt: { lte: cutoffDate } },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        select: { trustSubLedgerId: true, runningBalance: true },
-      });
-      if (historicalTx && historicalTx.length > 0) {
-        const latestByLedger = new Map<string, number>();
-        for (const t of historicalTx) {
-          latestByLedger.set(t.trustSubLedgerId, Number(t.runningBalance));
-        }
-        clientSubledgersTotalBalance = Array.from(latestByLedger.values()).reduce((sum, b) => sum + b, 0);
-      } else {
-        clientSubledgersTotalBalance = subLedgers.reduce((sum, l) => sum + Number(l.balance), 0);
+      const cutoff = cutoffDate;
+      const [recordedAfter, backdated, postdated] = await Promise.all([
+        prisma.trustTransaction.findMany({
+          where: { createdAt: { gt: cutoff } },
+          select: { id: true, transactionType: true, amount: true },
+        }),
+        prisma.generalLedgerJournal.findMany({
+          where: { sourceType: TRUST_JOURNAL_SOURCE, createdAt: { gt: cutoff }, transactionDate: { lte: cutoff } },
+          select: { sourceId: true },
+        }),
+        prisma.generalLedgerJournal.findMany({
+          where: { sourceType: TRUST_JOURNAL_SOURCE, createdAt: { lte: cutoff }, transactionDate: { gt: cutoff } },
+          select: { sourceId: true },
+        }),
+      ]);
+      const backdatedIds = new Set(backdated.map((j) => j.sourceId));
+      const postdatedTx = postdated.length
+        ? await prisma.trustTransaction.findMany({
+            where: { id: { in: postdated.map((j) => j.sourceId as string) } },
+            select: { id: true, transactionType: true, amount: true },
+          })
+        : [];
+      for (const t of [...recordedAfter.filter((r) => !backdatedIds.has(r.id)), ...postdatedTx]) {
+        subledgerTotal = subledgerTotal.minus(new Prisma.Decimal(t.amount).mul(trustTransactionSign(t.transactionType)));
       }
-    } else {
-      clientSubledgersTotalBalance = subLedgers.reduce((sum, l) => sum + Number(l.balance), 0);
     }
+    const clientSubledgersTotalBalance = Number(subledgerTotal.toFixed(2));
 
     // 2. Calculate GL Trust Liability Balance from Pillar 2 control accounts (Account 2100 Client Trust Liability, or Account 1020 IOLTA Trust Bank)
     //    We deliberately DO NOT query Operating Account 1010 to prevent commingling or operating expense contamination.
@@ -96,6 +110,15 @@ export class ReconciliationService {
       );
     }
 
+    // The trust bank asset (1020) must equal what the firm owes clients (2100).
+    const glTrustBankBalance = Number(
+      assetEntries.reduce((sum, e) => sum + (Number(e.debit) - Number(e.credit)), 0).toFixed(2)
+    );
+    const glAccountsAgree =
+      liabilityEntries.length === 0 ||
+      assetEntries.length === 0 ||
+      Math.abs(glTrustBankBalance - glTrustLiabilityBalance) < 0.01;
+
     // 3. Calculate adjusted bank balance (Pillar 1)
     const bankBalance = Number(query.bankStatementBalance || 0);
     const inTransit = Number(query.depositsInTransit || 0);
@@ -111,7 +134,7 @@ export class ReconciliationService {
     const bankMatchesClientLedger = Math.abs(reconciliationVariance) < 0.01;
     const bankMatchesGl = glDataAvailable && Math.abs(adjustedBankBalance - glTrustLiabilityBalance) < 0.01;
     const glMatchesClientLedger = glDataAvailable && Math.abs(glTrustLiabilityBalance - clientSubledgersTotalBalance) < 0.01;
-    const isBalanced = bankMatchesClientLedger && bankMatchesGl && glMatchesClientLedger;
+    const isBalanced = bankMatchesClientLedger && bankMatchesGl && glMatchesClientLedger && glAccountsAgree;
 
     return {
       reconciliationMonth: query.reconciliationMonth,
@@ -120,6 +143,7 @@ export class ReconciliationService {
       outstandingChecks: Number(outstanding.toFixed(2)),
       adjustedBankBalance,
       glTrustLiabilityBalance,
+      glTrustBankBalance,
       glDataAvailable,
       clientSubledgersTotalBalance: Number(clientSubledgersTotalBalance.toFixed(2)),
       reconciliationVariance,
@@ -143,8 +167,20 @@ export class ReconciliationService {
 
     if (!liveStatus.isBalanced) {
       throw AppError.badRequest(
-        `Cannot certify unbalanced three-way trust reconciliation (variance $${liveStatus.reconciliationVariance.toFixed(2)}). Reconcile all three pillars before submitting.`,
+        `Cannot certify unbalanced three-way trust reconciliation: adjusted bank $${liveStatus.adjustedBankBalance.toFixed(2)}, client ledgers $${liveStatus.clientSubledgersTotalBalance.toFixed(2)}, ledger 2100 $${liveStatus.glTrustLiabilityBalance.toFixed(2)}, ledger 1020 $${liveStatus.glTrustBankBalance.toFixed(2)}. All four must be equal.`,
         'RECONCILIATION_UNBALANCED'
+      );
+    }
+
+    const existing = await prisma.threeWayReconciliation.findUnique({
+      where: { reconciliationMonth: input.reconciliationMonth },
+    });
+    const [closeYear, closeMonth] = input.reconciliationMonth.split('-').map(Number);
+    const isClosed = Boolean(existing?.isBalanced && existing.reconciledAt >= new Date(Date.UTC(closeYear, closeMonth, 1)));
+    if (isClosed && (context.userRole !== 'super_admin' || !input.correctionReason)) {
+      throw AppError.conflict(
+        `Reconciliation for ${input.reconciliationMonth} is already certified and closed. Replacing it needs a super admin and a written correctionReason.`,
+        'RECONCILIATION_PERIOD_CLOSED'
       );
     }
 
@@ -191,6 +227,8 @@ export class ReconciliationService {
         reconciliationMonth: record.reconciliationMonth,
         isBalanced: record.isBalanced,
         variance: liveStatus.reconciliationVariance,
+        ...(input.correctionReason ? { correctionReason: input.correctionReason } : {}),
+        ...(existing ? { replacedRecord: { ...this.formatRecord(existing) } } : {}),
       },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,

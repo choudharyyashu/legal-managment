@@ -8,6 +8,8 @@ import multer from 'multer';
 import { IntegrationsController } from './integrations.controller.js';
 import { requireAuth, requireAnyPermission, blockDemoSensitiveMutation } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
+import { guardMatterParam, guardMatterReference, guardRecordParam } from '../../middleware/matterAccess.js';
+import { prisma } from '../../config/database.js';
 import { providerParamSchema, integrationCredentialsBodySchema } from './integrations.validation.js';
 
 export const integrationsRouter = Router();
@@ -22,6 +24,15 @@ integrationsRouter.get('/oauth/:provider/callback', IntegrationsController.handl
 
 // Authenticated Staff Routes
 integrationsRouter.use(requireAuth);
+integrationsRouter.use(guardMatterReference);
+integrationsRouter.param('matterId', guardMatterParam);
+integrationsRouter.param('matterNumber', guardMatterParam);
+integrationsRouter.param(
+  'eventId',
+  guardRecordParam(async (id) =>
+    (await prisma.calendarEvent.findUnique({ where: { id }, select: { matterId: true } }))?.matterId
+  )
+);
 
 integrationsRouter.get(
   '/status',
@@ -99,6 +110,7 @@ integrationsRouter.post(
   blockDemoSensitiveMutation,
   requireAnyPermission(['integrations:manage', 'documents:upload']),
   upload.single('file'),
+  guardMatterReference,
   IntegrationsController.syncSharePointDocument
 );
 
@@ -107,6 +119,7 @@ integrationsRouter.post(
   blockDemoSensitiveMutation,
   requireAnyPermission(['integrations:manage', 'documents:upload']),
   upload.single('file'),
+  guardMatterReference,
   IntegrationsController.uploadOneDrivePersonalDocument
 );
 
@@ -130,6 +143,7 @@ integrationsRouter.post(
   blockDemoSensitiveMutation,
   requireAnyPermission(['integrations:manage', 'documents:upload']),
   upload.single('file'),
+  guardMatterReference,
   IntegrationsController.syncDropboxDocument
 );
 
@@ -212,6 +226,7 @@ integrationsRouter.post(
   blockDemoSensitiveMutation,
   requireAnyPermission(['integrations:manage', 'documents:send']),
   upload.single('file'),
+  guardMatterReference,
   IntegrationsController.createDocuSignSandboxEnvelope
 );
 

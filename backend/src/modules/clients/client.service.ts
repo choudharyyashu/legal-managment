@@ -271,8 +271,11 @@ export class ClientService {
    */
   static async createClient(
     input: CreateClientInput,
-    creatorContext: { userId: string; userName: string; userRole: string; ipAddress?: string; userAgent?: string }
+    creatorContext: { userId: string; userName: string; userRole: string; ipAddress?: string; userAgent?: string },
+    /** tx: write inside the caller's transaction. promoteClientId: turn this placeholder into the real client. */
+    options: { tx?: any; promoteClientId?: string } = {}
   ): Promise<ClientResponse> {
+    const db: typeof prisma = options.tx ?? prisma;
     const resolvedType = input.type || input.clientType;
     if (!resolvedType) {
       throw AppError.badRequest('Client type is required.', 'CLIENT_TYPE_REQUIRED');
@@ -301,26 +304,27 @@ export class ClientService {
       try {
         const clientNumber = await this.generateClientNumber();
 
-        newClient = await prisma.client.create({
-          data: {
-            clientNumber,
-            name: input.name.trim(),
-            clientType: resolvedType,
-            primaryContact: input.primaryContact?.trim() || null,
-            email: input.email.trim().toLowerCase(),
-            phone: input.phone.trim(),
-            address: input.address?.trim() || null,
-            assignedAttorneyId: input.assignedAttorneyId || null,
-            status: input.status || 'Active',
-            notes: input.notes?.trim() || null,
-            portalAccessEnabled: input.portalAccessEnabled || false,
+        const data = {
+          clientNumber,
+          name: input.name.trim(),
+          clientType: resolvedType,
+          primaryContact: input.primaryContact?.trim() || null,
+          email: input.email.trim().toLowerCase(),
+          phone: input.phone.trim(),
+          address: input.address?.trim() || null,
+          assignedAttorneyId: input.assignedAttorneyId || null,
+          status: input.status || 'Active',
+          notes: input.notes?.trim() || null,
+          portalAccessEnabled: input.portalAccessEnabled || false,
+        };
+        const include = {
+          assignedAttorney: {
+            select: { id: true, name: true, title: true, role: true },
           },
-          include: {
-            assignedAttorney: {
-              select: { id: true, name: true, title: true, role: true },
-            },
-          },
-        });
+        };
+        newClient = options.promoteClientId
+          ? await db.client.update({ where: { id: options.promoteClientId }, data, include })
+          : await db.client.create({ data, include });
         break; // Successfully created
       } catch (err: any) {
         attempts++;
@@ -352,6 +356,7 @@ export class ClientService {
       },
       ipAddress: creatorContext.ipAddress,
       userAgent: creatorContext.userAgent,
+      ...(options.tx ? { client: options.tx, throwOnError: true } : {}),
     });
 
     return this.formatClient(newClient);

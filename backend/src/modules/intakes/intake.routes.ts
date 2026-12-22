@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { IntakeController } from './intake.controller.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
+import { guardMatterReference, guardRecordParam } from '../../middleware/matterAccess.js';
+import { prisma } from '../../config/database.js';
 import {
   createIntakeSchema,
   updateIntakeSchema,
@@ -15,6 +17,14 @@ import {
 export const intakeRouter = Router();
 
 intakeRouter.use(requireAuth, blockDemoFirmDataAccess);
+intakeRouter.use(guardMatterReference);
+intakeRouter.param(
+  'id',
+  guardRecordParam(async (id) =>
+    (await prisma.intake.findFirst({ where: { OR: [{ id }, { intakeNumber: id }] }, select: { convertedMatterId: true } }))
+      ?.convertedMatterId
+  )
+);
 
 intakeRouter.get(
   '/',

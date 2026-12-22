@@ -40,8 +40,12 @@ export function Chapter13PlanCalculator() {
           </span>
         </div>
         <span className="bg-[#06244B] text-white font-medium px-2 py-0.5 rounded text-[10px]">
-          UTAH D. CT.
+          REFERENCE MODEL • UTAH D. CT.
         </span>
+      </div>
+
+      <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-2 text-xs text-amber-900">
+        <strong>Reference Calculator:</strong> Chapter 13 plan amortization parameters are not yet persisted in the backend BankruptcyCase schema (endpoint pending from Claude).
       </div>
 
       <PageHeader

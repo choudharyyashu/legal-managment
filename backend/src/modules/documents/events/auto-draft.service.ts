@@ -2013,9 +2013,19 @@ export class AutoDraftService {
       }
 
       if (intake) {
+        return prisma.$transaction(async (tx: any) => {
+        // Conversion takes the same lock, so a placeholder is never made for an intake being converted.
+        if (typeof tx.$queryRaw === 'function') {
+          await tx.$queryRaw`SELECT id FROM intakes WHERE id = ${intake.id} FOR UPDATE`;
+          const converted = await tx.intake.findUnique({
+            where: { id: intake.id },
+            include: { convertedMatter: { include: { client: true, responsibleAttorney: true } } },
+          });
+          if (converted?.convertedMatter) return converted.convertedMatter;
+        }
         // Check if an intake-phase matter already exists for this intakeNumber
         const intakeMatterNumber = `INTAKE-${intake.intakeNumber}`;
-        const existingIntakeMatter = await prisma.matter.findFirst({
+        const existingIntakeMatter = await tx.matter.findFirst({
           where: { matterNumber: intakeMatterNumber },
           include: { client: true, responsibleAttorney: true },
         });
@@ -2025,14 +2035,14 @@ export class AutoDraftService {
         let client = intake.convertedClient;
         if (!client) {
           const clientNumber = `CLT-INT-${intake.intakeNumber}`;
-          client = await prisma.client.findFirst({ where: { clientNumber } });
+          client = await tx.client.findFirst({ where: { clientNumber } });
           if (!client) {
-            client = await prisma.client.create({
+            client = await tx.client.create({
               data: {
                 clientNumber,
                 name: intake.prospectiveClient || 'Prospective Client',
-                email: intake.email || `${intake.intakeNumber.toLowerCase()}@intake.test`,
-                phone: intake.phone || '(801) 555-0100',
+                email: intake.email,
+                phone: intake.phone,
                 clientType: 'Individual',
                 status: 'Active',
               },
@@ -2040,18 +2050,18 @@ export class AutoDraftService {
           }
         }
 
-        const activeAttorney = await prisma.user.findFirst({
+        const activeAttorney = await tx.user.findFirst({
           where: { role: { in: ['attorney', 'super_admin'] }, status: 'Active' },
           orderBy: { createdAt: 'asc' },
         });
 
         let newMatter: any;
         try {
-          newMatter = await prisma.matter.create({
+          newMatter = await tx.matter.create({
             data: {
               matterNumber: intakeMatterNumber,
               title: `${intake.prospectiveClient} - Intake Inquiry`,
-              clientId: client.id,
+              clientId: client!.id,
               practiceAreaId: intake.practiceAreaId || 'pa-civ',
               responsibleAttorneyId: activeAttorney?.id || user.id,
               billingType: 'Hourly',
@@ -2062,7 +2072,7 @@ export class AutoDraftService {
           });
         } catch (mErr: any) {
           if (mErr.code === 'P2002') {
-            newMatter = await prisma.matter.findFirst({
+            newMatter = await tx.matter.findFirst({
               where: { matterNumber: intakeMatterNumber },
               include: { client: true, responsibleAttorney: true },
             });
@@ -2072,6 +2082,7 @@ export class AutoDraftService {
         }
 
         return newMatter;
+        }, { maxWait: 15000, timeout: 30000 });
       }
     }
 

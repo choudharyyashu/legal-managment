@@ -24,6 +24,10 @@ export const specialtyService = {
     const res = await apiClient.get(`/criminal/matter/${matterId}/charges`);
     return Array.isArray(res?.data) ? res.data : [];
   },
+  async createCriminalCharge(matterId, data) {
+    const res = await apiClient.post(`/criminal/matter/${matterId}/charges`, data);
+    return res?.data;
+  },
 
   // Evictions
   async getEvictionsCase(matterId) {
@@ -47,5 +51,9 @@ export const specialtyService = {
   async getFamilyLawOrders(matterId) {
     const res = await apiClient.get(`/family-law/matter/${matterId}/orders`);
     return Array.isArray(res?.data) ? res.data : [];
+  },
+  async createFamilyLawOrder(matterId, data) {
+    const res = await apiClient.post(`/family-law/matter/${matterId}/orders`, data);
+    return res?.data;
   },
 };

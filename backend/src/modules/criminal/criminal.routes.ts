@@ -6,11 +6,13 @@
 import { Router } from 'express';
 import { CriminalController } from './criminal.controller.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
+import { guardMatterParam } from '../../middleware/matterAccess.js';
 
 export const criminalRouter = Router();
 
 // Enforce authentication
 criminalRouter.use(requireAuth, blockDemoFirmDataAccess);
+criminalRouter.param('matterId', guardMatterParam);
 
 criminalRouter.get('/matter/:matterId', requirePermission('matters:view'), CriminalController.getCriminalCase);
 criminalRouter.post('/matter/:matterId', requirePermission('matters:edit'), CriminalController.saveCriminalCase);

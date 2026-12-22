@@ -12,7 +12,7 @@ import {
   Scale,
   ShieldCheck,
 } from 'lucide-react';
-import { apiClient } from '../../services/apiClient';
+import { portalService } from '../../services/portalService';
 
 export function ClientLogin() {
   const navigate = useNavigate();
@@ -33,18 +33,11 @@ export function ClientLogin() {
   const [newAccessCode, setNewAccessCode] = useState('');
   const [branding, setBranding] = useState(null);
 
-  const apiBase = apiClient.getBaseUrl().replace(/\/+$/, '');
-
   useEffect(() => {
-    fetch(`${apiBase}/portal/branding`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((res) => {
-        if (res?.success && res?.data) {
-          setBranding(res.data);
-        }
-      })
-      .catch(() => {});
-  }, [apiBase]);
+    portalService.getBranding().then((data) => {
+      if (data) setBranding(data);
+    });
+  }, []);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -58,19 +51,9 @@ export function ClientLogin() {
 
     setLoading(true);
     try {
-      const res = await fetch(`${apiBase}/portal/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), accessCode: accessCode.trim() }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error?.message || data.message || 'Login failed. Please verify credentials.');
-      }
-
-      localStorage.setItem('clientPortalToken', data.data.token);
-      localStorage.setItem('clientPortalUser', JSON.stringify(data.data.client));
+      const data = await portalService.login(email.trim(), accessCode.trim());
+      localStorage.setItem('clientPortalToken', data.token);
+      localStorage.setItem('clientPortalUser', JSON.stringify(data.client));
       navigate('/portal/dashboard');
     } catch (err) {
       setError(err.message);
@@ -85,16 +68,8 @@ export function ClientLogin() {
     setNotice(null);
     setLoading(true);
     try {
-      const res = await fetch(`${apiBase}/portal/auth/forgot-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error?.message || 'Unable to submit reset request.');
-      }
-      setNotice(data.data?.message || 'Reset request recorded. Contact your legal team or use your reset token.');
+      const data = await portalService.forgotPassword(email.trim());
+      setNotice(data?.message || 'Reset request recorded. Contact your legal team or use your reset token.');
       setMode('reset');
     } catch (err) {
       setError(err.message);
@@ -109,15 +84,7 @@ export function ClientLogin() {
     setNotice(null);
     setLoading(true);
     try {
-      const res = await fetch(`${apiBase}/portal/auth/reset-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: resetToken.trim(), newAccessCode: newAccessCode.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error?.message || 'Failed to reset access code.');
-      }
+      await portalService.resetPassword(resetToken.trim(), newAccessCode.trim());
       setNotice('Portal password updated. You may now sign in.');
       setMode('login');
       setResetToken('');

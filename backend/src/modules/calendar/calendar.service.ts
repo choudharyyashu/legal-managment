@@ -1,4 +1,6 @@
 import { prisma } from '../../config/database.js';
+import { screenedMatterConditions } from '../../middleware/matterAccess.js';
+import { AuthenticatedUser } from '../auth/auth.types.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { CreateCalendarEventInput, UpdateCalendarEventInput } from './calendar.validation.js';
@@ -24,8 +26,8 @@ export class CalendarService {
     };
   }
 
-  static async getEvents(query: CalendarEventListQuery): Promise<CalendarEventResponse[]> {
-    const where: any = {};
+  static async getEvents(query: CalendarEventListQuery, currentUser: AuthenticatedUser): Promise<CalendarEventResponse[]> {
+    const where: any = { AND: await screenedMatterConditions(currentUser, { nullable: true }) };
     if (query.matterId) where.matterId = query.matterId;
     if (query.eventType) where.eventType = query.eventType;
     if (query.isCourtAppearance !== undefined) where.isCourtAppearance = query.isCourtAppearance;

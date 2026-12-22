@@ -29,7 +29,7 @@ export function resolveEligibleExpenseCents(expense: any): number {
   if (!expense) return 0;
   if (expense.status) {
     const s = String(expense.status).toUpperCase();
-    if (s === 'DRAFT' || s === 'VOID' || s === 'VOIDED' || s === 'REJECTED' || s === 'DELETED') {
+    if (s === 'DRAFT' || s === 'VOID' || s === 'VOIDED' || s === 'REJECTED' || s === 'DELETED' || s === 'REIMBURSED') {
       return 0;
     }
   }
@@ -37,14 +37,36 @@ export function resolveEligibleExpenseCents(expense: any): number {
   return toCents(amt);
 }
 
+/** Statuses for which a settlement pays nothing. */
+export const NON_PAYABLE_LIEN_STATUSES = [
+  'WAIVED',
+  'REJECTED',
+  'DISPUTED',
+  'VOID',
+  'UNAPPROVED',
+  'EXCLUDED',
+  'PAID',
+  'PAID & SATISFACTION RELEASED',
+];
+
+/**
+ * The one rule for what a lien costs a settlement: negotiated, then final payoff, then verified, then asserted.
+ * Used by the calculator, saving, payout and the lien register, so all four always agree.
+ */
 export function resolveApprovedLienCents(lien: any): number {
   if (!lien) return 0;
   if (lien.status) {
     const s = String(lien.status).toUpperCase();
-    if (s === 'WAIVED' || s === 'REJECTED' || s === 'DISPUTED' || s === 'VOID' || s === 'UNAPPROVED' || s === 'EXCLUDED') {
+    if (NON_PAYABLE_LIEN_STATUSES.includes(s)) {
       return 0;
     }
-    if ((s === 'NEGOTIATED' || s === 'SETTLED') && Number(lien.finalPayoffAmount ?? lien.negotiatedAmount) === 0) {
+    // Negotiated down to nothing: only when neither amount is set above zero.
+    if (
+      (s === 'NEGOTIATED' || s === 'SETTLED') &&
+      (lien.finalPayoffAmount ?? lien.negotiatedAmount) != null &&
+      !(Number(lien.finalPayoffAmount) > 0) &&
+      !(Number(lien.negotiatedAmount) > 0)
+    ) {
       return 0;
     }
   }
@@ -56,6 +78,12 @@ export function resolveApprovedLienCents(lien: any): number {
   }
   if (lien.amount !== undefined && lien.amount !== null) {
     return toCents(lien.amount);
+  }
+  if (Number(lien.verifiedAmount) > 0) {
+    return toCents(lien.verifiedAmount);
+  }
+  if (Number(lien.assertedAmount) > 0) {
+    return toCents(lien.assertedAmount);
   }
   if (lien.originalAmount !== undefined && lien.originalAmount !== null) {
     return toCents(lien.originalAmount);

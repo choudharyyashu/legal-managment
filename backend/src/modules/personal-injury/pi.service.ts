@@ -4,11 +4,19 @@
  */
 
 import { prisma } from '../../config/database.js';
+import { screenedMatterConditions } from '../../middleware/matterAccess.js';
 import { Prisma } from '@prisma/client';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { MatterService } from '../matters/matter.service.js';
 import { TrustService } from '../trust/trust.service.js';
+import { SettlementSafetyValidator } from './settlement-safety.js';
+import {
+  centsToDollars,
+  NON_PAYABLE_LIEN_STATUSES,
+  resolveApprovedLienCents,
+  resolveEligibleExpenseCents,
+} from './settlement-calculator.util.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { AutoDraftService } from '../documents/events/auto-draft.service.js';
 import { DocumentEventBus } from '../documents/events/event-bus.js';
@@ -73,16 +81,30 @@ export class PersonalInjuryService {
     context: { ipAddress?: string; userAgent?: string }
   ) {
     const matter = await MatterService.getMatterByIdOrNumber(matterId, currentUser);
+    const { incident, policy } = await prisma.$transaction((tx) => this.writeIncident(tx, matter.id, input));
+    const autoDraftResult = await this.draftFromIncident(matter.id, input, policy, currentUser, context);
 
+    return {
+      incident,
+      insurancePolicy: policy,
+      autoDraftResult,
+    };
+  }
+
+  /** Saves the incident and its policy on the given connection. Saving again updates; it never adds a second copy. */
+  static async writeIncident(db: any, matterId: string, input: IncidentInput): Promise<{ incident: any; policy: any }> {
+    if (input.incidentDate && Number.isNaN(Date.parse(input.incidentDate))) {
+      throw AppError.badRequest('Incident date is not a valid date.', 'INVALID_INCIDENT_DATE');
+    }
     // Upsert or create incident
-    let incident = await prisma.incident.findFirst({
-      where: { matterId: matter.id },
+    let incident = await db.incident.findFirst({
+      where: { matterId },
     });
 
     const incidentDateObj = input.incidentDate ? new Date(input.incidentDate) : null;
 
     if (incident) {
-      incident = await prisma.incident.update({
+      incident = await db.incident.update({
         where: { id: incident.id },
         data: {
           incidentDate: incidentDateObj,
@@ -100,9 +122,9 @@ export class PersonalInjuryService {
         },
       });
     } else {
-      incident = await prisma.incident.create({
+      incident = await db.incident.create({
         data: {
-          matterId: matter.id,
+          matterId,
           incidentDate: incidentDateObj,
           incidentTime: input.incidentTime || null,
           incidentLocation: input.incidentLocation || null,
@@ -123,29 +145,52 @@ export class PersonalInjuryService {
     let policy = null;
     if (input.insurancePolicy && input.insurancePolicy.insuranceCompany) {
       const polInput = input.insurancePolicy;
-      policy = await prisma.insurancePolicy.create({
-        data: {
-          matterId: matter.id,
-          incidentId: incident.id,
-          coverageType: polInput.coverageType || 'Liability',
-          insuranceCompany: polInput.insuranceCompany,
-          policyNumber: polInput.policyNumber || null,
-          claimNumber: polInput.claimNumber || null,
-          adjusterName: polInput.adjusterName || null,
-          adjusterPhone: polInput.adjusterPhone || null,
-          adjusterEmail: polInput.adjusterEmail || null,
-          adjusterFax: polInput.adjusterFax || null,
-          insuredName: polInput.insuredName || null,
-          policyLimits: polInput.policyLimits || null,
-          status: polInput.status || 'Active',
-        },
-      });
+      const policyData = {
+        incidentId: incident.id,
+        coverageType: polInput.coverageType || 'Liability',
+        insuranceCompany: polInput.insuranceCompany,
+        policyNumber: polInput.policyNumber || null,
+        claimNumber: polInput.claimNumber || null,
+        adjusterName: polInput.adjusterName || null,
+        adjusterPhone: polInput.adjusterPhone || null,
+        adjusterEmail: polInput.adjusterEmail || null,
+        adjusterFax: polInput.adjusterFax || null,
+        insuredName: polInput.insuredName || null,
+        policyLimits: polInput.policyLimits || null,
+        status: polInput.status || 'Active',
+      };
+      // Same carrier and coverage, and no different claim number: this is the policy already on file.
+      const onFile = (
+        await db.insurancePolicy.findMany({
+          where: { matterId, coverageType: policyData.coverageType, insuranceCompany: policyData.insuranceCompany },
+          orderBy: { createdAt: 'asc' },
+        })
+      ).find((p: any) => !p.claimNumber || !policyData.claimNumber || p.claimNumber === policyData.claimNumber);
+      policy = onFile
+        ? await db.insurancePolicy.update({
+            where: { id: onFile.id },
+            // A blank answer does not erase a detail already on file.
+            data: Object.fromEntries(Object.entries(policyData).filter(([, v]) => v !== null)),
+          })
+        : await db.insurancePolicy.create({ data: { matterId, ...policyData } });
     }
 
+    return { incident, policy };
+  }
+
+  /** Document 096 auto-draft from a saved incident. */
+  static async draftFromIncident(
+    matterId: string,
+    input: IncidentInput,
+    policy: any,
+    currentUser: AuthenticatedUser,
+    context: { ipAddress?: string; userAgent?: string }
+  ) {
+
     // Trigger Document 096 Auto-Draft synchronously (single trigger avoids async/sync race)
-    const autoDraftResult = await AutoDraftService.handleAccidentSaved(
+    return AutoDraftService.handleAccidentSaved(
       {
-        matterId: matter.id,
+        matterId,
         incidentDate: input.incidentDate || undefined,
         incidentTime: input.incidentTime || undefined,
         incidentLocation: input.incidentLocation || undefined,
@@ -169,12 +214,6 @@ export class PersonalInjuryService {
       currentUser,
       context
     );
-
-    return {
-      incident,
-      insurancePolicy: policy,
-      autoDraftResult,
-    };
   }
 
   /**
@@ -1060,7 +1099,7 @@ export class PersonalInjuryService {
         assertedAmount: new Prisma.Decimal(input.assertedAmount || input.originalLienAmount || 0),
         verifiedAmount: new Prisma.Decimal(input.verifiedAmount || input.verifiedLienAmount || 0),
         negotiatedAmount: new Prisma.Decimal(input.negotiatedAmount || 0),
-        finalPayoffAmount: new Prisma.Decimal(input.finalPayoffAmount || input.verifiedAmount || input.assertedAmount || 0),
+        finalPayoffAmount: new Prisma.Decimal(input.finalPayoffAmount || input.negotiatedAmount || input.verifiedAmount || input.assertedAmount || 0),
         status: input.status || input.confirmationStatus || 'ASSERTED',
         isERISAQualified: Boolean(input.isERISAQualified),
         notes: input.notes || null,
@@ -1145,7 +1184,7 @@ export class PersonalInjuryService {
         const allMatterLiens = await prisma.pILien.findMany({ where: { matterId: matter.id } });
         const payableLiens = allMatterLiens.filter((l: any) => {
           const s = String(l?.status || '').toUpperCase();
-          return !['REJECTED', 'DISPUTED', 'VOID', 'UNAPPROVED', 'EXCLUDED'].includes(s);
+          return !NON_PAYABLE_LIEN_STATUSES.includes(s);
         });
         const newLiensTotal = payableLiens.reduce(
           (sum: number, l: any) => sum + this.resolveLienApprovedPayoff(l),
@@ -1323,25 +1362,93 @@ export class PersonalInjuryService {
   }
 
   private static resolveLienApprovedPayoff(lien: any): number {
-    if (!lien) return 0;
-    if (lien.status) {
-      const s = String(lien.status).toUpperCase();
-      if (['WAIVED', 'REJECTED', 'DISPUTED', 'VOID', 'UNAPPROVED', 'EXCLUDED'].includes(s)) {
-        return 0;
+    return centsToDollars(resolveApprovedLienCents(lien));
+  }
+
+  /**
+   * Works out every settlement figure from the firm's own records: the fee from the rate, costs from the matter's
+   * expenses, liens from the lien register. Figures sent by the browser are only compared against these.
+   */
+  private static async computeSettlementFigures(matter: any, input: any, tx: Prisma.TransactionClient) {
+    const money = (value: any, label: string): Prisma.Decimal => {
+      let amount: Prisma.Decimal;
+      try {
+        amount = new Prisma.Decimal(value ?? 0);
+      } catch {
+        throw AppError.badRequest(`${label} is not a valid amount.`, 'INVALID_SETTLEMENT_AMOUNT');
       }
-      if ((s === 'NEGOTIATED' || s === 'SETTLED') && Number(lien.finalPayoffAmount ?? lien.negotiatedAmount) === 0) {
-        return 0;
+      if (!amount.isFinite() || amount.isNegative()) {
+        throw AppError.badRequest(`${label} must be zero or more.`, 'INVALID_SETTLEMENT_AMOUNT');
       }
+      return amount.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+    };
+
+    const gross = money(input.grossSettlementAmount ?? input.grossSettlement, 'Gross settlement amount');
+    if (gross.isZero()) {
+      throw AppError.badRequest('Gross settlement amount must be greater than zero.', 'INVALID_SETTLEMENT_AMOUNT');
     }
-    const raw =
-      Number(lien.negotiatedAmount || 0) > 0
-        ? lien.negotiatedAmount
-        : Number(lien.finalPayoffAmount || 0) > 0
-          ? lien.finalPayoffAmount
-          : Number(lien.verifiedAmount || 0) > 0
-            ? lien.verifiedAmount
-            : lien.assertedAmount || 0;
-    return Number(new Prisma.Decimal(raw).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toNumber());
+
+    const isExactThird = input.feeBasis === 'EXACT_ONE_THIRD' || input.feeRateOption === 'exact';
+    const feePct = isExactThird
+      ? new Prisma.Decimal('33.33')
+      : money(input.contingencyFeePercentage ?? input.attorneyFeePercent ?? matter.contingencyPercentage ?? 33.33, 'Attorney fee percentage');
+    const agreedPct = matter.contingencyPercentage != null ? new Prisma.Decimal(matter.contingencyPercentage) : null;
+    if (feePct.greaterThan(100) || (agreedPct && feePct.greaterThan(agreedPct))) {
+      throw AppError.badRequest(
+        agreedPct
+          ? `Fee rate ${feePct.toFixed(2)}% is higher than the ${agreedPct.toFixed(2)}% recorded on this matter. Update the matter's contingency percentage first if the signed agreement allows it.`
+          : 'Attorney fee percentage cannot exceed 100%.',
+        'FEE_EXCEEDS_AGREEMENT'
+      );
+    }
+    const fee = (isExactThird ? gross.div(3) : gross.mul(feePct).div(100)).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+    const [expenses, liens] = await Promise.all([
+      tx.expense.findMany({ where: { matterId: matter.id }, select: { id: true, amount: true, status: true } }),
+      tx.pILien.findMany({ where: { matterId: matter.id } }),
+    ]);
+    const costs = new Prisma.Decimal(centsToDollars(expenses.reduce((sum, e) => sum + resolveEligibleExpenseCents(e), 0)));
+    const lienTotal = new Prisma.Decimal(centsToDollars(liens.reduce((sum, l) => sum + resolveApprovedLienCents(l), 0)));
+    const advances = money(input.totalClientAdvances, 'Client advances');
+    const deductions = money(input.otherDeductions, 'Other deductions');
+
+    const net = gross.minus(fee).minus(costs).minus(lienTotal).minus(advances).minus(deductions);
+    if (net.isNegative()) {
+      throw AppError.badRequest(
+        `Deductions exceed the settlement by $${net.abs().toFixed(2)}. Reduce the fee, costs, liens or deductions before saving.`,
+        'SETTLEMENT_DEDUCTIONS_EXCEED_GROSS'
+      );
+    }
+
+    const submitted: Array<[string, any, Prisma.Decimal]> = [
+      ['attorney fee', input.calculatedAttorneyFee ?? input.attorneyFee, fee],
+      ['case costs', input.totalLitigationCosts ?? input.costs, costs],
+      ['liens', input.totalMedicalLiens ?? input.liens, lienTotal],
+      ['net to client', input.netClientRecovery, net],
+    ];
+    const differences = submitted
+      .filter(([, sent]) => sent !== undefined && sent !== null)
+      .filter(([label, sent, actual]) => !money(sent, label).equals(actual))
+      .map(([label, sent, actual]) => `${label}: page shows $${money(sent, label).toFixed(2)}, records give $${actual.toFixed(2)}`);
+    if (differences.length > 0) {
+      throw new AppError(
+        `The settlement figures do not match the firm's records (${differences.join('; ')}). Costs come from the matter's expenses and liens from the lien register. Refresh the page and save again.`,
+        409,
+        'SETTLEMENT_TOTALS_MISMATCH',
+        {
+          attorneyFee: fee.toFixed(2),
+          totalLitigationCosts: costs.toFixed(2),
+          totalMedicalLiens: lienTotal.toFixed(2),
+          netClientRecovery: net.toFixed(2),
+        }
+      );
+    }
+
+    const unresolvedLiens = liens
+      .filter((l) => resolveApprovedLienCents(l) > 0 && ['ASSERTED', 'NEGOTIATING', 'PENDING'].includes(String(l.status).toUpperCase()))
+      .map((l) => ({ lienId: l.id, lienholderName: l.lienholderName, amountUsed: this.resolveLienApprovedPayoff(l) }));
+
+    return { gross, feePct, fee, costs, liens: lienTotal, advances, deductions, net, unresolvedLiens };
   }
 
   static async getSettlements(matterId: string, currentUser: AuthenticatedUser) {
@@ -1381,39 +1488,25 @@ export class PersonalInjuryService {
 
   static async createSettlement(matterId: string, input: any, currentUser: AuthenticatedUser) {
     const matter = await MatterService.getMatterByIdOrNumber(matterId, currentUser);
-    const gross = new Prisma.Decimal(input.grossSettlementAmount ?? input.grossSettlement ?? 0);
-    const feeBasis = input.feeBasis === 'EXACT_ONE_THIRD' || input.feeRateOption === 'exact'
-      ? 'EXACT_ONE_THIRD'
-      : 'PERCENTAGE';
-    const feePct = new Prisma.Decimal(input.contingencyFeePercentage ?? input.attorneyFeePercent ?? 33.33);
-    const computedFee = feeBasis === 'EXACT_ONE_THIRD'
-      ? gross.div(3).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
-      : gross.mul(feePct).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-    const feeAmount = new Prisma.Decimal(
-      input.calculatedAttorneyFee ?? input.attorneyFee ?? computedFee
-    ).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-    const costs = new Prisma.Decimal(input.totalLitigationCosts ?? input.costs ?? 0).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-    const liens = new Prisma.Decimal(input.totalMedicalLiens ?? input.liens ?? 0).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-    const advances = new Prisma.Decimal(input.totalClientAdvances ?? 0).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-    const deductions = new Prisma.Decimal(input.otherDeductions ?? 0).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-    const computedNet = Prisma.Decimal.max(
-      new Prisma.Decimal(0),
-      gross.minus(feeAmount).minus(costs).minus(liens).minus(advances).minus(deductions)
-    ).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-    const net = new Prisma.Decimal(
-      input.netClientRecovery ?? computedNet
-    ).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-
-    const sumCheck = feeAmount.plus(costs).plus(liens).plus(advances).plus(deductions).plus(net);
-    if (gross.minus(sumCheck).abs().greaterThan(new Prisma.Decimal('0.01'))) {
-      throw AppError.badRequest(
-        `Settlement arithmetic imbalance: gross ($${gross.toFixed(2)}) does not equal sum of fee, costs, liens, advances, deductions, and net ($${sumCheck.toFixed(2)}).`,
-        'SETTLEMENT_ARITHMETIC_IMBALANCE'
-      );
-    }
 
     // Server-Side Duplicate Prevention & Atomic Version Control
-    const { settlement, isIdempotent } = await prisma.$transaction(async (tx) => {
+    const { settlement, isIdempotent, figures } = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM matters WHERE id = ${matter.id} FOR UPDATE`;
+
+      const paid = await tx.pISettlementExecution.findFirst({
+        where: { settlementVersion: { settlementDisbursement: { matterId: matter.id } } },
+        include: { settlementVersion: { select: { versionNumber: true } } },
+      });
+      if (paid) {
+        throw AppError.conflict(
+          `This matter's settlement was already paid out as version ${paid.settlementVersion.versionNumber}, so its figures can no longer change.`,
+          'SETTLEMENT_ALREADY_EXECUTED'
+        );
+      }
+
+      const figures = await this.computeSettlementFigures(matter, input, tx);
+      const { gross, feePct, fee: feeAmount, costs, liens, advances, deductions, net } = figures;
+
       const existingDraft = await tx.pISettlementDisbursement.findFirst({
         where: {
           matterId: matter.id,
@@ -1435,10 +1528,13 @@ export class PersonalInjuryService {
           latestVersion.calculatedAttorneyFee.equals(feeAmount) &&
           latestVersion.totalLitigationCosts.equals(costs) &&
           latestVersion.totalMedicalLiens.equals(liens) &&
+          latestVersion.contingencyFeePercentage.equals(feePct) &&
+          latestVersion.totalClientAdvances.equals(advances) &&
+          latestVersion.otherDeductions.equals(deductions) &&
           latestVersion.netClientRecovery.equals(net);
 
         if (isIdentical) {
-          return { settlement: existingDraft, isIdempotent: true };
+          return { settlement: existingDraft, isIdempotent: true, figures };
         }
 
         const nextVersionNum = (latestVersion?.versionNumber || 0) + 1;
@@ -1468,14 +1564,14 @@ export class PersonalInjuryService {
           },
           include: { versions: { orderBy: { versionNumber: 'desc' } } },
         });
-        return { settlement: updatedParent, isIdempotent: false };
+        return { settlement: updatedParent, isIdempotent: false, figures };
       }
 
       const createdParent = await tx.pISettlementDisbursement.create({
         data: {
           matterId: matter.id,
           settlementTitle: input.settlementTitle || `Settlement Disbursement - ${matter.title}`,
-          status: input.status || 'DRAFT',
+          status: 'DRAFT',
           versions: {
             create: {
               versionNumber: 1,
@@ -1497,14 +1593,13 @@ export class PersonalInjuryService {
           versions: true,
         },
       });
-      return { settlement: createdParent, isIdempotent: false };
+      return { settlement: createdParent, isIdempotent: false, figures };
     });
 
+    const targetSettlement = { ...settlement, unresolvedLiens: figures.unresolvedLiens };
     if (isIdempotent) {
-      return settlement;
+      return targetSettlement;
     }
-
-    const targetSettlement = settlement;
 
     await createAuditLog({
       userId: currentUser.id,
@@ -1512,7 +1607,7 @@ export class PersonalInjuryService {
       action: 'SETTLEMENT_RECORD_CREATED',
       resourceType: 'PI_SETTLEMENT',
       resourceId: targetSettlement?.id || '',
-      details: { matterId: matter.id, gross: String(gross), net: String(net) },
+      details: { matterId: matter.id, gross: figures.gross.toFixed(2), net: figures.net.toFixed(2) },
     });
 
     return targetSettlement;
@@ -1561,6 +1656,11 @@ export class PersonalInjuryService {
       ipAddress?: string;
       userAgent?: string;
       lienAllocations?: Array<{ lienId: string; payoffAmount?: number }>;
+      clientApprovalDate?: string;
+      clientApprovalEvidence?: string;
+      signedClosingStatementDocId?: string;
+      clientAdvancePayee?: string;
+      otherDeductionsPayee?: string;
     }
   ) {
     const matter = await MatterService.getMatterByIdOrNumber(matterId, currentUser);
@@ -1583,11 +1683,43 @@ export class PersonalInjuryService {
     const other = Number(version.otherDeductions || 0);
     const net = Number(version.netClientRecovery || 0);
 
-    if (Math.abs(gross - (fee + costs + liens + advances + other + net)) > 0.01) {
-      throw AppError.badRequest('Settlement arithmetic imbalance prevents trust execution.', 'SETTLEMENT_ARITHMETIC_IMBALANCE');
+    SettlementSafetyValidator.validateSettlementSum({
+      grossSettlementAmount: version.grossSettlementAmount,
+      calculatedAttorneyFee: version.calculatedAttorneyFee,
+      totalLitigationCosts: version.totalLitigationCosts,
+      totalClientAdvances: version.totalClientAdvances,
+      lienPayoffAmounts: [version.totalMedicalLiens],
+      otherDeductions: version.otherDeductions,
+      netClientRecovery: version.netClientRecovery,
+    });
+
+    const clientApproval =
+      context?.clientApprovalDate || context?.clientApprovalEvidence || context?.signedClosingStatementDocId
+        ? {
+            clientApprovalDate: context.clientApprovalDate as string,
+            clientApprovalEvidence: context.clientApprovalEvidence,
+            signedClosingStatementDocId: context.signedClosingStatementDocId,
+          }
+        : null;
+    if (clientApproval) {
+      if (clientApproval.clientApprovalDate && Number.isNaN(Date.parse(clientApproval.clientApprovalDate))) {
+        throw AppError.badRequest('Client approval date is not a valid date.', 'INVALID_CLIENT_APPROVAL_DATE');
+      }
+      if (clientApproval.signedClosingStatementDocId) {
+        const signedDoc = await prisma.document.findFirst({
+          where: { id: clientApproval.signedClosingStatementDocId, matterId: matter.id },
+          select: { id: true },
+        });
+        if (!signedDoc) {
+          throw AppError.badRequest('The signed closing statement was not found on this matter.', 'SIGNED_STATEMENT_NOT_FOUND');
+        }
+      }
     }
 
     const result = await prisma.$transaction(async (tx) => {
+      // Serialize payouts per matter, so two versions cannot both pass the checks below at the same time.
+      await tx.$queryRaw`SELECT id FROM matters WHERE id = ${matter.id} FOR UPDATE`;
+
       const existingExec = await tx.pISettlementExecution.findUnique({
         where: { settlementVersionId: version.id },
         include: { lines: { include: { lien: true } } },
@@ -1600,6 +1732,42 @@ export class PersonalInjuryService {
         };
       }
 
+      // Versions are alternative calculations of the same money: once one is paid out, no other may be.
+      const paidExecution = await tx.pISettlementExecution.findFirst({
+        where: { settlementVersion: { settlementDisbursement: { matterId: matter.id } } },
+        include: { settlementVersion: { select: { versionNumber: true } } },
+      });
+      if (paidExecution) {
+        throw AppError.conflict(
+          `This matter's settlement was already paid out as version ${paidExecution.settlementVersion.versionNumber}. Version ${version.versionNumber} cannot also be executed.`,
+          'SETTLEMENT_ALREADY_EXECUTED'
+        );
+      }
+
+      if (clientApproval) {
+        SettlementSafetyValidator.validateFinalizationTransition(version, {
+          approvedByAttorneyId: currentUser.id,
+          approvedAt: new Date(),
+          ...clientApproval,
+        });
+      } else {
+        SettlementSafetyValidator.assertVersionMutable(version);
+      }
+
+      // The version was calculated earlier. If expenses changed since, paying it out would reimburse the wrong amount.
+      const matterExpenses = await tx.expense.findMany({
+        where: { matterId: matter.id },
+        select: { id: true, amount: true, status: true },
+      });
+      const reimbursable = matterExpenses.filter((e) => resolveEligibleExpenseCents(e) > 0);
+      const currentCosts = centsToDollars(reimbursable.reduce((sum, e) => sum + resolveEligibleExpenseCents(e), 0));
+      if (currentCosts !== costs) {
+        throw AppError.conflict(
+          `This version reimburses $${costs.toFixed(2)} of case costs, but the matter's expenses now total $${currentCosts.toFixed(2)}. Save the settlement again, then pay out the new version.`,
+          'EXPENSE_REGISTER_MISMATCH'
+        );
+      }
+
       const txContext = {
         userId: currentUser.id,
         userRole: currentUser.role,
@@ -1609,7 +1777,7 @@ export class PersonalInjuryService {
 
       const linesData: Array<{
         lineIdentifier: string;
-        disbursementRole: 'GROSS_DEPOSIT' | 'ATTORNEY_FEE' | 'LITIGATION_COSTS' | 'LIEN_PAYOFF' | 'CLIENT_NET';
+        disbursementRole: 'GROSS_DEPOSIT' | 'ATTORNEY_FEE' | 'LITIGATION_COSTS' | 'LIEN_PAYOFF' | 'CLIENT_ADVANCES' | 'OTHER_DEDUCTIONS' | 'CLIENT_NET';
         lienId?: string | null;
         payeeName: string;
         amount: number;
@@ -1618,6 +1786,7 @@ export class PersonalInjuryService {
 
       const ensuredLedger = await TrustService.getOrCreateSubLedger(matter.id, tx);
       let trustSubLedgerId = ensuredLedger.id;
+      SettlementSafetyValidator.validateCrossMatterSubledger(matter.id, ensuredLedger.matterId);
 
       // 1. Gross Settlement Deposit -> Trust (Dr 1020 / Cr 2100)
       if (gross > 0) {
@@ -1821,7 +1990,46 @@ export class PersonalInjuryService {
         }
       }
 
-      // 5. Net Client Disbursement (Dr 2100/Cr 1020)
+      // 5. Client advances repaid and other deductions (Dr 2100/Cr 1020). Without these the money stays in trust.
+      const otherPayouts = [
+        {
+          role: 'CLIENT_ADVANCES' as const,
+          amount: advances,
+          suffix: 'ADVANCES',
+          purpose: 'Client Advance Repayment',
+          payee: context?.clientAdvancePayee?.trim() || 'Client advance repayment (payee not recorded)',
+        },
+        {
+          role: 'OTHER_DEDUCTIONS' as const,
+          amount: other,
+          suffix: 'OTHER',
+          purpose: 'Other Settlement Deduction',
+          payee: context?.otherDeductionsPayee?.trim() || 'Other deductions (payee not recorded)',
+        },
+      ];
+      for (const payout of otherPayouts) {
+        if (payout.amount <= 0) continue;
+        const disb = await TrustService.executeDisbursementOperation(
+          {
+            matterId: matter.id,
+            amount: payout.amount,
+            sourceReference: `STL-V${version.versionNumber}-${payout.suffix}`,
+            purpose: `${payout.purpose} (v${version.versionNumber})`,
+            destinationAccount: 'Settlement deduction payee',
+          },
+          txContext,
+          tx
+        );
+        linesData.push({
+          lineIdentifier: payout.role,
+          disbursementRole: payout.role,
+          payeeName: payout.payee.slice(0, 200),
+          amount: payout.amount,
+          trustTransactionId: disb.transaction.id,
+        });
+      }
+
+      // 6. Net Client Disbursement (Dr 2100/Cr 1020)
       if (net > 0) {
         const clientDisb = await TrustService.executeDisbursementOperation(
           {
@@ -1865,8 +2073,32 @@ export class PersonalInjuryService {
 
       await tx.pISettlementDisbursementVersion.update({
         where: { id: version.id },
-        data: { isImmutable: true, versionStatus: 'APPROVED', approvedByAttorneyId: currentUser.id, approvedAt: new Date() },
+        data: {
+          isImmutable: true,
+          versionStatus: 'APPROVED',
+          approvedByAttorneyId: currentUser.id,
+          approvedAt: new Date(),
+          ...(clientApproval
+            ? {
+                clientApprovalDate: new Date(clientApproval.clientApprovalDate),
+                clientApprovalEvidence: clientApproval.clientApprovalEvidence || null,
+                signedClosingStatementDocId: clientApproval.signedClosingStatementDocId || null,
+              }
+            : {}),
+        },
       });
+      await tx.pISettlementDisbursement.update({
+        where: { id: version.settlementDisbursementId },
+        data: { status: 'EXECUTED', currentVersionNumber: version.versionNumber },
+      });
+
+      // These costs are now recovered: stop them being invoiced or reimbursed again.
+      if (reimbursable.length > 0) {
+        await tx.expense.updateMany({
+          where: { id: { in: reimbursable.map((e) => e.id) } },
+          data: { status: 'Reimbursed' },
+        });
+      }
 
       return {
         execution,
@@ -1886,13 +2118,20 @@ export class PersonalInjuryService {
           matterId: matter.id,
           executionId: result.execution.id,
           totalDisbursed: result.totalDisbursed,
+          clientApprovalRecorded: Boolean(clientApproval),
         },
         ipAddress: context?.ipAddress,
         userAgent: context?.userAgent,
       });
     }
 
-    return result;
+    return {
+      ...result,
+      warnings:
+        result.idempotent || clientApproval
+          ? []
+          : ['No client approval of the closing statement was recorded with this payout.'],
+    };
   }
 
   static async getVendorAssignments(matterId: string, currentUser: AuthenticatedUser) {
@@ -1948,6 +2187,7 @@ export class PersonalInjuryService {
   static async getPIDashboardMetrics(currentUser: AuthenticatedUser) {
     const piMatters = await prisma.matter.findMany({
       where: {
+        AND: await screenedMatterConditions(currentUser, { field: 'id' }),
         practiceAreaId: 'pa-pi',
         status: { not: 'Concluded' },
       },

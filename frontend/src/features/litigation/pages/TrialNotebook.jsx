@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   BookOpen,
   Plus,
@@ -35,27 +35,74 @@ export function TrialNotebook() {
         caseNumber: m.matterNumber,
         caseTitle: m.title,
         courtName: m.courtName || '',
-        judge: m.judge || '',
-        trialDate: m.nextCourtDate ? new Date(m.nextCourtDate).toISOString().split('T')[0] : '',
+        judge: m.judge || 'Judge Unassigned',
+        trialDate: m.nextCourtDate ? new Date(m.nextCourtDate).toISOString().split('T')[0] : 'Not Set',
         tier: m.courtName ? 'District Court' : 'Pre-Trial',
         leadAttorney: m.responsibleAttorneyName || '',
         status: m.status || 'Active',
       }));
   }, [matters]);
-  const [activeCase, setActiveCase] = useState(() => cases[0] || null);
+  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const activeCase = cases.find((c) => c.id === selectedCaseId) || cases[0] || null;
+  const setActiveCase = (next) => setSelectedCaseId(typeof next === 'function' ? (next(activeCase)?.id || '') : (next?.id || ''));
+  const [dbNotebook, setDbNotebook] = useState([]);
   const [activeTab, setActiveTab] = useState('witnesses'); // 'witnesses', 'exhibits', 'motions', 'enforcement'
   const [isAddWitnessOpen, setIsAddWitnessOpen] = useState(false);
   const [isAddExhibitOpen, setIsAddExhibitOpen] = useState(false);
   const { addToast } = useToast();
 
-  const trial = activeCase?.trialPlan || {
-    trialDate: '2026-10-14',
-    estimatedDays: 4,
-    trialFormat: 'Jury Trial',
-    plaintiffWitnesses: [],
-    exhibitBinder: [],
-    motionsInLimine: []
-  };
+  const loadNotebook = React.useCallback(async (matterId) => {
+    if (!matterId) {
+      setDbNotebook([]);
+      return;
+    }
+    try {
+      const rows = await litigationService.getTrialNotebook(matterId);
+      setDbNotebook(Array.isArray(rows) ? rows : []);
+    } catch {
+      setDbNotebook([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadNotebook(activeCase?.id);
+  }, [activeCase?.id, loadNotebook]);
+
+  const trial = React.useMemo(() => {
+    const witnesses = dbNotebook
+      .filter((item) => item.section === 'Witness Lists')
+      .map((item, idx) => ({
+        order: item.orderIndex ?? idx + 1,
+        name: item.title,
+        willCall: item.admissibility || 'Witness',
+        estimateTime: 'TBD',
+        purpose: item.description || '—',
+      }));
+    const exhibits = dbNotebook
+      .filter((item) => item.section === 'Exhibits')
+      .map((item, idx) => ({
+        num: item.orderIndex ?? idx + 1,
+        description: item.title,
+        status: item.admissibility || 'Pending',
+        objections: item.description || 'None',
+      }));
+    const motions = dbNotebook
+      .filter((item) => item.section !== 'Witness Lists' && item.section !== 'Exhibits')
+      .map((item) => ({
+        id: item.id,
+        title: item.title,
+        movant: item.section || 'Motion',
+        status: item.admissibility || 'Pending',
+      }));
+    return {
+      trialDate: activeCase?.trialDate || 'Not Set',
+      estimatedDays: '—',
+      trialFormat: 'Civil Trial Docket',
+      plaintiffWitnesses: witnesses,
+      exhibitBinder: exhibits,
+      motionsInLimine: motions,
+    };
+  }, [dbNotebook, activeCase?.trialDate]);
 
   // Add witness state
   const [wName, setWName] = useState('');
@@ -71,77 +118,62 @@ export function TrialNotebook() {
 
   const handleAddWitness = async (e) => {
     e.preventDefault();
-    const newW = {
-      name: wName,
-      order: (trial?.plaintiffWitnesses?.length || 0) + 1,
-      willCall: wCall,
-      estimateTime: wTime,
-      purpose: wPurpose
-    };
-
-    if (activeCase?.id) {
-      try {
-        await litigationService.createTrialNotebookItem(activeCase.id, {
-          section: 'Witness Lists',
-          title: wName,
-          description: `${wCall} (${wTime}) - ${wPurpose}`,
-          admissibility: 'Witness Subpoenaed',
-          orderIndex: newW.order,
-        });
-      } catch (err) {
-        console.warn('Could not persist witness to API:', err?.message);
-      }
+    if (!activeCase?.id) {
+      addToast('Select a litigation matter first.', 'error');
+      return;
     }
-
-    setActiveCase(prev => ({
-      ...prev,
-      trialPlan: {
-        ...prev?.trialPlan,
-        plaintiffWitnesses: [...(prev?.trialPlan?.plaintiffWitnesses || []), newW]
-      }
-    }));
-
-    addToast(`Witness ${wName} added to trial examination roster!`, 'success');
-    setIsAddWitnessOpen(false);
-    setWName('');
-    setWPurpose('');
+    const orderIdx = trial.plaintiffWitnesses.length + 1;
+    try {
+      await litigationService.createTrialNotebookItem(activeCase.id, {
+        section: 'Witness Lists',
+        title: wName,
+        description: `${wCall} (${wTime}) - ${wPurpose}`,
+        admissibility: wCall,
+        orderIndex: orderIdx,
+      });
+      await loadNotebook(activeCase.id);
+      addToast(`Witness ${wName} saved to trial examination roster.`, 'success');
+      setIsAddWitnessOpen(false);
+      setWName('');
+      setWPurpose('');
+    } catch (err) {
+      addToast(err?.message || 'Failed to save witness to database.', 'error');
+    }
   };
 
   const handleAddExhibit = async (e) => {
     e.preventDefault();
-    const newEx = {
-      num: exNum,
-      description: exDesc,
-      status: exStatus,
-      objections: exObj
-    };
-
-    if (activeCase?.id) {
-      try {
-        await litigationService.createTrialNotebookItem(activeCase.id, {
-          section: 'Exhibits',
-          title: `Exhibit ${exNum}: ${exDesc}`,
-          description: `Objections: ${exObj}`,
-          admissibility: exStatus,
-        });
-      } catch (err) {
-        console.warn('Could not persist exhibit to API:', err?.message);
-      }
+    if (!activeCase?.id) {
+      addToast('Select a litigation matter first.', 'error');
+      return;
     }
-
-    setActiveCase(prev => ({
-      ...prev,
-      trialPlan: {
-        ...prev?.trialPlan,
-        exhibitBinder: [...(prev?.trialPlan?.exhibitBinder || []), newEx]
-      }
-    }));
-
-    addToast(`Exhibit ${exNum} added to Trial Binder!`, 'success');
-    setIsAddExhibitOpen(false);
-    setExNum('');
-    setExDesc('');
+    try {
+      await litigationService.createTrialNotebookItem(activeCase.id, {
+        section: 'Exhibits',
+        title: `Exhibit ${exNum}: ${exDesc}`,
+        description: `Objections: ${exObj}`,
+        admissibility: exStatus,
+      });
+      await loadNotebook(activeCase.id);
+      addToast(`Exhibit ${exNum} saved to Trial Binder.`, 'success');
+      setIsAddExhibitOpen(false);
+      setExNum('');
+      setExDesc('');
+    } catch (err) {
+      addToast(err?.message || 'Failed to save exhibit to database.', 'error');
+    }
   };
+
+  if (!activeCase) {
+    return (
+      <div className="space-y-6">
+        <LitigationNavigationHeader activeCase={null} cases={cases} onSelectCase={setActiveCase} />
+        <div className="bg-white rounded-xl border border-[#D9D6CF] p-8 text-center text-sm text-[#667085]">
+          No Civil Litigation or contested matters found in database.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -192,7 +224,7 @@ export function TrialNotebook() {
             </span>
           </div>
           <p className="text-slate-300 mt-0.5">
-            Presiding: <strong>{activeCase.judge}</strong> • Estimated Length: <strong>{trial.estimatedDays} Days</strong> • Courtroom 301
+            Presiding: <strong>{activeCase.judge}</strong> • Court: <strong>{activeCase.courtName || 'District Court'}</strong>
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -361,24 +393,8 @@ export function TrialNotebook() {
               <Scale className="w-4 h-4 text-[#A4432B]" />
               Judgment Terms &amp; Post-Judgment Enforcement Engine (Utah Code § 78B-5-201)
             </h4>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="p-3 bg-slate-50 rounded border border-[#D9D6CF] space-y-1">
-                <span className="font-bold text-[#06244B] block">Principal Award</span>
-                <span className="text-xl font-bold font-mono text-[#06244B] block">$148,500.00</span>
-                <span className="text-[10px] text-[#667085]">Plus $18,400 statutory attorney fees</span>
-              </div>
-
-              <div className="p-3 bg-slate-50 rounded border border-[#D9D6CF] space-y-1">
-                <span className="font-bold text-[#06244B] block">Post-Judgment Interest</span>
-                <span className="text-xl font-bold font-mono text-emerald-700 block">7.42% p.a.</span>
-                <span className="text-[10px] text-[#667085]">Utah Code § 15-1-4 (Federal Rate + 2%)</span>
-              </div>
-
-              <div className="p-3 bg-slate-50 rounded border border-[#D9D6CF] space-y-1">
-                <span className="font-bold text-[#06244B] block">Active Execution Writs</span>
-                <span className="text-xl font-bold font-mono text-[#A4432B] block">Writ of Garnishment</span>
-                <span className="text-[10px] text-[#667085]">Served on Wells Fargo Commercial</span>
-              </div>
+            <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg text-amber-900">
+              <strong>Backend Contract Pending:</strong> Post-judgment award amounts, statutory post-judgment interest accruals, and execution writ records do not yet have dedicated backend tables/endpoints. Record judgment orders as Trial Notebook entries or Matter Documents until Claude exposes `/api/v1/litigation/matter/:matterId/judgments`.
             </div>
           </div>
         </div>

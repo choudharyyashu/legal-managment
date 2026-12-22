@@ -3,17 +3,38 @@ import { FileEdit, CheckCircle2, AlertTriangle, Download, Printer } from 'lucide
 import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { useToast } from '../../../components/ui/Toast';
+import { bankruptcyService } from '../../../services/bankruptcyService';
 
-export function AmendedSchedulesModal({ isOpen, onClose, caseNumber = '26-25410-JTM', debtorName = 'Rachel Lynn Walker' }) {
+export function AmendedSchedulesModal({ isOpen, onClose, matterId = '', onSaved, caseNumber = '', debtorName = '' }) {
   const { addToast } = useToast();
   const [selectedSchedule, setSelectedSchedule] = useState('Schedule E/F');
-  const [amendmentReason, setAmendmentReason] = useState('Addition of previously omitted medical collection creditor balance');
-  const [creditorToAdd, setCreditorToAdd] = useState('Intermountain Health Billing LLC');
-  const [claimAmount, setClaimAmount] = useState(1850);
+  const [amendmentReason, setAmendmentReason] = useState('');
+  const [creditorToAdd, setCreditorToAdd] = useState('');
+  const [claimAmount, setClaimAmount] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleGenerateAmendment = (e) => {
+  const handleGenerateAmendment = async (e) => {
     e.preventDefault();
-    addToast(`Amended ${selectedSchedule} generated with Notice of Amendment to All Affected Creditors.`, 'success');
+    if (selectedSchedule === 'Schedule E/F' && matterId && creditorToAdd.trim()) {
+      setSubmitting(true);
+      try {
+        await bankruptcyService.createCreditor(matterId, {
+          creditorName: creditorToAdd.trim(),
+          claimType: 'Non-Priority General Unsecured',
+          claimAmount: Number(claimAmount) || 0,
+          collateralDescription: amendmentReason.trim() || 'F.R.B.P. 1009 Amendment',
+        });
+        if (onSaved) await onSaved();
+        addToast(`Omitted creditor "${creditorToAdd.trim()}" saved to Schedule E/F. Generate Notice of Amendment via Matter Documents.`, 'success');
+        onClose();
+      } catch (err) {
+        addToast(err?.message || 'Failed to save omitted creditor to Schedule E/F.', 'error');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+    addToast('Backend Amended Petition DOCX/PDF endpoint is pending from Claude. Use Document Automation on the Matter for formal filings.', 'warning');
     onClose();
   };
 

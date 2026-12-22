@@ -5,7 +5,7 @@ import { AuthenticatedRequest } from '../auth/auth.types.js';
 export class TimeController {
   static async getTimeEntries(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = await TimeService.getTimeEntries(req.query as any);
+      const result = await TimeService.getTimeEntries(req.query as any, req.user!);
       res.status(200).json({
         success: true,
         data: result.entries,
@@ -87,7 +87,7 @@ export class TimeController {
 
   static async getSuggestedBilling(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const items = await TimeService.getSuggestedBilling();
+      const items = await TimeService.getSuggestedBilling(req.user!);
       res.status(200).json({
         success: true,
         data: items,
@@ -222,10 +222,7 @@ export class TimeController {
 
   static async getReviewFlags(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const flags = await TimeService.getReviewFlags(req.query as any, {
-        userId: req.user!.id,
-        userRole: req.user!.role,
-      });
+      const flags = await TimeService.getReviewFlags(req.query as any, req.user!);
       res.status(200).json({
         success: true,
         data: flags,

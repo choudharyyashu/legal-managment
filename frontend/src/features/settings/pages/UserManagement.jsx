@@ -150,6 +150,7 @@ export function UserManagement() {
   const [formData, setFormData] = useState({
     name: '',
     email: '',
+    password: '',
     phone: '',
     role: 'attorney',
     title: '',
@@ -157,6 +158,7 @@ export function UserManagement() {
     rate: '450',
     status: 'Active',
   });
+  const [createSubmitting, setCreateSubmitting] = useState(false);
 
   // Edit User Form State
   const [editFormData, setEditFormData] = useState({
@@ -175,6 +177,7 @@ export function UserManagement() {
     setFormData({
       name: '',
       email: '',
+      password: '',
       phone: '',
       role: 'attorney',
       title: 'Staff Attorney',
@@ -187,12 +190,17 @@ export function UserManagement() {
 
   const handleCreateUser = async (e) => {
     e.preventDefault();
+    if (createSubmitting) return;
     if (!permissions.canManageUsers) {
       addToast('Super Admin authorization required to create users.', 'error');
       return;
     }
     if (!formData.name.trim() || !formData.email.trim()) {
       addToast('Name and work email are required.', 'error');
+      return;
+    }
+    if (!formData.password || formData.password.length < 8) {
+      addToast('Initial password (minimum 8 characters with uppercase, lowercase, number, and symbol) is required.', 'error');
       return;
     }
 
@@ -202,22 +210,28 @@ export function UserManagement() {
       return;
     }
 
-    const res = await addUser(formData);
-    if (res.success) {
-      addToast(`User account for "${formData.name}" created successfully.`, 'success');
-      setIsAddUserOpen(false);
-      setFormData({
-        name: '',
-        email: '',
-        phone: '',
-        role: 'attorney',
-        title: '',
-        department: 'Litigation',
-        rate: '450',
-        status: 'Active',
-      });
-    } else {
-      addToast(res.message || 'Failed to create user account.', 'error');
+    setCreateSubmitting(true);
+    try {
+      const res = await addUser(formData);
+      if (res.success) {
+        addToast(`User account for "${formData.name}" created successfully.`, 'success');
+        setIsAddUserOpen(false);
+        setFormData({
+          name: '',
+          email: '',
+          password: '',
+          phone: '',
+          role: 'attorney',
+          title: '',
+          department: 'Litigation',
+          rate: '450',
+          status: 'Active',
+        });
+      } else {
+        addToast(res.message || 'Failed to create user account.', 'error');
+      }
+    } finally {
+      setCreateSubmitting(false);
     }
   };
 
@@ -513,9 +527,12 @@ export function UserManagement() {
       ),
     },
     {
-      key: 'lastLogin',
+      key: 'lastLoginAt',
       label: 'Last Login',
-      render: (val) => <span className="text-[11px] text-[#667085]">{val || 'Never'}</span>,
+      render: (val, row) => {
+        const raw = val || row.lastLogin;
+        return <span className="text-[11px] text-[#667085]">{raw ? new Date(raw).toLocaleString() : 'Never'}</span>;
+      },
     },
     {
       key: 'actions',
@@ -802,6 +819,18 @@ export function UserManagement() {
             />
           </div>
 
+          <div>
+            <Input
+              label="Initial Account Password *"
+              type="password"
+              required
+              minLength={8}
+              value={formData.password}
+              onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+              placeholder="Min 8 chars (upper, lower, digit & special char)"
+            />
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Direct Phone Number"
@@ -881,11 +910,11 @@ export function UserManagement() {
           </div>
 
           <div className="flex justify-end gap-2 pt-4 border-t border-[#D9D6CF]">
-            <Button size="sm" variant="outline" type="button" onClick={() => setIsAddUserOpen(false)}>
+            <Button size="sm" variant="outline" type="button" disabled={createSubmitting} onClick={() => setIsAddUserOpen(false)}>
               Cancel
             </Button>
-            <Button size="sm" variant="primary" type="submit">
-              Save User Account
+            <Button size="sm" variant="primary" type="submit" disabled={createSubmitting}>
+              {createSubmitting ? 'Creating User...' : 'Save User Account'}
             </Button>
           </div>
         </form>

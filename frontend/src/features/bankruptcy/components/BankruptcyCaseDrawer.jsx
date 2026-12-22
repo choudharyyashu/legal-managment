@@ -191,11 +191,11 @@ export function BankruptcyCaseDrawer({
   };
 
   const docs = currentCase.statutoryDocs || [
-    { id: 'doc-1', title: 'Pre-Filing Certificate of Credit Counseling', status: 'Verified & Filed', date: '2026-02-10', required: true },
-    { id: 'doc-2', title: 'Payment Advices / Pay Stubs (Last 60 Days)', status: 'Verified & Admitted', date: '2026-02-12', required: true },
-    { id: 'doc-3', title: 'Federal Tax Returns (2024 & 2025 Form 1040)', status: 'Verified & Admitted', date: '2026-02-14', required: true },
-    { id: 'doc-4', title: 'Bank Account Statements (Past 60 Days)', status: 'Verified & Admitted', date: '2026-02-14', required: true },
-    { id: 'doc-5', title: 'Financial Management Course Certificate', status: 'Completed & Filed', date: '2026-03-10', required: true }
+    { id: 'doc-1', title: 'Pre-Filing Certificate of Credit Counseling', status: 'Pending Review', date: 'Not Recorded', required: true },
+    { id: 'doc-2', title: 'Payment Advices / Pay Stubs (Last 60 Days)', status: 'Pending Review', date: 'Not Recorded', required: true },
+    { id: 'doc-3', title: 'Federal Tax Returns (Prior 2 Tax Years Form 1040)', status: 'Pending Review', date: 'Not Recorded', required: true },
+    { id: 'doc-4', title: 'Bank Account Statements (Past 60 Days)', status: 'Pending Review', date: 'Not Recorded', required: true },
+    { id: 'doc-5', title: 'Financial Management Course Certificate', status: 'Pending Review', date: 'Not Recorded', required: true }
   ];
 
   const handleToggleDocStatus = (docId) => {
@@ -205,34 +205,75 @@ export function BankruptcyCaseDrawer({
         d.id === docId ? { ...d, status: d.status === 'Verified & Filed' ? 'Pending Review' : 'Verified & Filed' } : d
       )
     }));
-    addToast('Section 521 document verification status updated.', 'info');
+    addToast('Session checklist toggled (Section 521 verification status is not yet stored in backend).', 'warning');
   };
 
-  const handleAddCreditor = (newCreditor) => {
-    schedules.scheduleEF.unshift(newCreditor);
-    addToast(`Creditor ${newCreditor.creditor} added to Schedule E/F!`, 'success');
-  };
-
-  const handleSelectChapter = (newChapter) => {
+  const handleAddCreditor = async (newCreditor) => {
+    const matterId = currentCase.matterId || currentCase.id;
+    if (!matterId) throw new Error('Matter ID missing');
+    const created = await bankruptcyService.createCreditor(matterId, {
+      creditorName: newCreditor.creditorName || newCreditor.creditor,
+      claimType: newCreditor.claimType || newCreditor.priority || 'Non-Priority General Unsecured',
+      claimAmount: Number(newCreditor.claimAmount) || 0,
+      accountNumber: newCreditor.accountNumber || newCreditor.accountNum || undefined,
+      address: newCreditor.address || undefined,
+      collateralDescription: newCreditor.natureOfDebt || undefined,
+    });
+    const nextCreditor = { ...newCreditor, id: created?.id || newCreditor.id };
     const updated = {
       ...currentCase,
-      chapter: newChapter,
-      filingType: newChapter === 'Chapter 13' ? 'Wage Earner Adjustment' : 'Liquidation'
+      schedules: {
+        ...schedules,
+        scheduleEF: [nextCreditor, ...(schedules.scheduleEF || [])],
+      },
     };
     setCurrentCase(updated);
     if (onUpdateCase) onUpdateCase(updated);
+    if (onRefreshCases) await onRefreshCases();
   };
 
-  const handleConfirmEmergency = (caseId, deadline, reason) => {
-    const updated = {
-      ...currentCase,
-      emergencyFiling: true,
-      status: 'Emergency Filing (14-Day Deficiency Window)',
-      deficiencyDeadline: deadline,
-      notes: `Emergency petition executed: ${reason}. Full schedules due ${deadline}.`
-    };
-    setCurrentCase(updated);
-    if (onUpdateCase) onUpdateCase(updated);
+  const handleSelectChapter = async (newChapter) => {
+    const matterId = currentCase.matterId || currentCase.id;
+    if (!matterId) return;
+    try {
+      await bankruptcyService.saveBankruptcyCase(matterId, { chapter: newChapter });
+      const updated = {
+        ...currentCase,
+        chapter: newChapter,
+        filingType: newChapter === 'Chapter 13' ? 'Wage Earner Adjustment' : 'Liquidation'
+      };
+      setCurrentCase(updated);
+      if (onUpdateCase) onUpdateCase(updated);
+      if (onRefreshCases) await onRefreshCases();
+      addToast(`Chapter updated to ${newChapter}.`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to update bankruptcy chapter.', 'error');
+    }
+  };
+
+  const handleConfirmEmergency = async (caseId, deadline, reason) => {
+    const matterId = currentCase.matterId || currentCase.id || caseId;
+    if (!matterId) return;
+    const notesText = `Emergency petition executed: ${reason}. Full schedules due ${deadline}.`;
+    try {
+      await bankruptcyService.saveBankruptcyCase(matterId, {
+        status: 'Emergency Filing',
+        notes: notesText,
+      });
+      const updated = {
+        ...currentCase,
+        emergencyFiling: true,
+        status: 'Emergency Filing',
+        deficiencyDeadline: deadline,
+        notes: notesText,
+      };
+      setCurrentCase(updated);
+      if (onUpdateCase) onUpdateCase(updated);
+      if (onRefreshCases) await onRefreshCases();
+      addToast('Emergency skeleton filing status saved to case record.', 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to save emergency filing status.', 'error');
+    }
   };
 
   return (
