@@ -522,7 +522,10 @@ async function main() {
     console.warn('   [SECURITY WARNING] Seeding development-only demo accounts.');
     console.warn('   [SECURITY WARNING] Never deploy demo accounts to production.');
 
-    const demoPassword = process.env.DEV_DEMO_USER_PASSWORD || 'DevDemoPass123!';
+    const demoPassword = process.env.DEV_DEMO_USER_PASSWORD;
+    if (!demoPassword) {
+      throw new Error('Set DEV_DEMO_USER_PASSWORD before seeding demo users.');
+    }
     const passwordHash = await bcrypt.hash(demoPassword, 12);
 
     for (const user of DEV_DEMO_USERS) {

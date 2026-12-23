@@ -5,7 +5,7 @@
 
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { DocumentEventBus } from '../documents/events/event-bus.js';
-import { CaseStore, date, EntryStore, int, longText, money, REQUIRED, text } from '../practice-areas/practice-records.js';
+import { CaseStore, date, EntryStore, int, invalidField, longText, money, REQUIRED, text } from '../practice-areas/practice-records.js';
 
 export const criminalCases = new CaseStore({
   model: 'criminalCase',
@@ -46,6 +46,43 @@ export const charges = new EntryStore(criminalCases, {
   orderBy: { countNumber: 'asc' },
   auditDetails: (c) => ({ title: c.chargeTitle, statute: c.statuteCode }),
 });
+
+/** Every offer from the prosecution, when the client was told, and what the client decided. */
+export const pleaOffers = new EntryStore(criminalCases, {
+  model: 'criminalPleaOffer',
+  resource: 'PLEA_OFFER',
+  label: 'Plea offer',
+  parentKey: 'criminalCaseId',
+  fields: {
+    offerDate: date(REQUIRED),
+    offeredBy: text(150),
+    chargesCovered: longText(),
+    offerTerms: longText(REQUIRED),
+    sentenceRecommendation: longText(),
+    expiresOn: date(),
+    conveyedToClientOn: date(),
+    clientDecision: text(50, { oneOf: ['Accepted', 'Rejected', 'Countered', 'Undecided'] }),
+    clientDecisionOn: date(),
+    status: text(50, { hasDefault: true, oneOf: ['Open', 'Accepted', 'Rejected', 'Countered', 'Expired', 'Withdrawn'] }),
+    notes: longText(),
+  },
+  orderBy: { offerDate: 'desc' },
+  check: (o) => {
+    for (const field of ['expiresOn', 'conveyedToClientOn', 'clientDecisionOn']) {
+      if (o[field] && o.offerDate && o[field] < o.offerDate) throw invalidField(field, 'cannot be before the date of the offer');
+    }
+    const decided = o.clientDecision && o.clientDecision !== 'Undecided';
+    // The client decides on an offer, so the client has to have been told about it first.
+    if ((decided || o.status === 'Accepted') && !o.conveyedToClientOn) {
+      throw invalidField('conveyedToClientOn', "is needed before the client's decision is recorded");
+    }
+    if (o.status === 'Accepted' && o.clientDecision !== 'Accepted') {
+      throw invalidField('clientDecision', 'must be "Accepted" for an accepted offer');
+    }
+  },
+  auditDetails: (o) => ({ offerDate: o.offerDate, status: o.status, clientDecision: o.clientDecision }),
+});
+
 export class CriminalService {
   /** Saved details, or null when none have been saved. */
   static getCriminalCase(matterId: string) {

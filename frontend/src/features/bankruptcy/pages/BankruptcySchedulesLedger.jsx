@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Landmark, FileSpreadsheet, DollarSign, Plus, CheckCircle, AlertTriangle, UserPlus, FileEdit } from 'lucide-react';
 import { PageHeader } from '../../../components/shared/PageHeader';
-import { DataTable } from '../../../components/ui/DataTable';
 import { Button } from '../../../components/ui/Button';
 import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { useToast } from '../../../components/ui/Toast';
 import { AddCreditorModal } from '../components/AddCreditorModal';
 import { AmendedSchedulesModal } from '../components/AmendedSchedulesModal';
@@ -17,7 +17,7 @@ export function BankruptcySchedulesLedger() {
   const bankruptcyMatters = (matters || []).filter(
     (m) => m.practiceAreaId === 'pa-bk' || m.practiceAreaName?.toLowerCase().includes('bankruptcy')
   );
-  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const [selectedCaseId, setSelectedCaseId] = useCaseChoice(bankruptcyMatters);
   const activeMatterId = selectedCaseId || bankruptcyMatters[0]?.id || '';
   const [activeTab, setActiveTab] = useState('AB'); // 'AB', 'D', 'EF', 'IJ'
   const [schedulesMap, setSchedulesMap] = useState({});
@@ -707,6 +707,8 @@ export function BankruptcySchedulesLedger() {
         isOpen={isAmendModalOpen}
         onClose={() => setIsAmendModalOpen(false)}
         matterId={activeMatterId}
+        schedules={schedules}
+        onOpenSchedule={setActiveTab}
         onSaved={() => loadBankruptcySchedules(activeMatterId)}
         caseNumber={caseData?.caseNumber || caseData?.matterNumber || ''}
         debtorName={caseData?.debtorName || caseData?.title || ''}

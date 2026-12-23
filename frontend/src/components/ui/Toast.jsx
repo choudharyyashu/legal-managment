@@ -22,9 +22,8 @@ export function ToastProvider({ children }) {
       const warnings = evt?.detail?.warnings;
       if (!Array.isArray(warnings)) return;
       for (const w of warnings) {
-        if (w?.message) {
-          addToast(w.message, 'warning', 6000);
-        }
+        const text = typeof w === 'string' ? w : w?.message;
+        if (text) addToast(text, 'warning', 6000);
       }
     };
     window.addEventListener('hb:api:warnings', handleWarnings);

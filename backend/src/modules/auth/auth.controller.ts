@@ -3,7 +3,7 @@ import { AuthService } from './auth.service.js';
 import { TokenService } from './token.service.js';
 import { InvitationService } from './invitation.service.js';
 import { MfaService } from './mfa.service.js';
-import { AuthenticatedRequest } from './auth.types.js';
+import { AuthenticatedRequest, LoginResult } from './auth.types.js';
 import { config } from '../../config/env.js';
 
 export class AuthController {
@@ -24,17 +24,60 @@ export class AuthController {
         userAgent: req.get('user-agent'),
       });
 
-      AuthController.setRefreshTokenCookie(res, result.refreshToken);
+      if ('mfaToken' in result) {
+        res.status(200).json({ success: true, data: result });
+        return;
+      }
+      AuthController.sendSession(res, result);
+    } catch (err) {
+      next(err);
+    }
+  }
 
-      res.status(200).json({
-        success: true,
-        data: {
-          user: result.user,
-          accessToken: result.accessToken,
-          refreshToken: result.refreshToken,
-          permissions: result.permissions,
-        },
+  private static sendSession(res: Response, result: LoginResult): void {
+    AuthController.setRefreshTokenCookie(res, result.refreshToken);
+    res.status(200).json({
+      success: true,
+      data: {
+        user: result.user,
+        accessToken: result.accessToken,
+        refreshToken: result.refreshToken,
+        permissions: result.permissions,
+      },
+    });
+  }
+
+  /** POST /auth/mfa/login: second step of a sign-in */
+  static async mfaLogin(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await AuthService.completeMfaLogin(req.body.mfaToken, req.body.code, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
       });
+      AuthController.sendSession(res, result);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /** POST /auth/mfa/enroll: the key for an account that must set up its authenticator before the first session */
+  static async mfaEnroll(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await AuthService.startMfaEnrollment(req.body.mfaToken);
+      res.status(200).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /** POST /auth/mfa/enroll/confirm */
+  static async mfaEnrollConfirm(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await AuthService.completeMfaEnrollment(req.body.mfaToken, req.body.code, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      AuthController.sendSession(res, result);
     } catch (err) {
       next(err);
     }
@@ -214,7 +257,7 @@ export class AuthController {
 
   static async disableMfa(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const data = await MfaService.disable(req.user!.id, {
+      const data = await MfaService.disable(req.user!.id, req.body.code, {
         ipAddress: req.ip,
         userAgent: req.get('user-agent'),
       });

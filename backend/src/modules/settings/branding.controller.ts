@@ -57,7 +57,7 @@ export class BrandingController {
 
   static async getSecurityPolicy(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const policy = BrandingService.getSecurityPolicy();
+      const policy = { ...BrandingService.getSecurityPolicy(), mfaRequired: await BrandingService.isMfaRequired() };
       res.status(200).json({ success: true, data: policy });
     } catch (err) {
       next(err);

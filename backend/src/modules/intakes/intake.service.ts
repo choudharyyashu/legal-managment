@@ -14,10 +14,31 @@ import {
 import { IntakeResponse, IntakeListQuery } from './intake.types.js';
 import { ClientService } from '../clients/client.service.js';
 import { MatterService } from '../matters/matter.service.js';
+import type { CaseStore } from '../practice-areas/practice-records.js';
+import { appealsCases } from '../appeals/appeals.service.js';
+import { bankruptcyCases } from '../bankruptcy/bankruptcy.service.js';
+import { criminalCases } from '../criminal/criminal.service.js';
+import { evictionCases } from '../evictions/evictions.service.js';
+import { familyLawCases } from '../family-law/family-law.service.js';
+import { immigrationCases } from '../immigration/immigration.service.js';
+import { litigationCases } from '../litigation/litigation.service.js';
+import { probateCases } from '../probate/probate.service.js';
 import { RelatedPartyService, stripPiMetadataBlock, type ConflictScanResult } from '../related-parties/related-party.service.js';
 import { normalizePracticeAreaId } from '../../utils/practiceAreaCanonical.js';
 import { DocumentEventBus } from '../documents/events/event-bus.js';
 import { DOCUMENT_EVENT } from '../documents/events/event.types.js';
+
+/** Where the answers of each practice area's intake questionnaire go. Personal injury has its own incident record. */
+const PRACTICE_CASES: Record<string, CaseStore> = {
+  'pa-civ': litigationCases,
+  'pa-fam': familyLawCases,
+  'pa-crim': criminalCases,
+  'pa-prob': probateCases,
+  'pa-bk': bankruptcyCases,
+  'pa-evict': evictionCases,
+  'pa-imm': immigrationCases,
+  'pa-app': appealsCases,
+};
 
 export class IntakeService {
   private static async generateIntakeNumber(): Promise<string> {
@@ -219,12 +240,48 @@ export class IntakeService {
       }),
     ]);
 
-    return this.formatResponse({
-      ...created,
-      conflictStatus: conflictResult.conflictStatus,
-      reviewedByUserId: null,
-      reviewedAt: null,
-    });
+    return {
+      ...this.formatResponse({
+        ...created,
+        conflictStatus: conflictResult.conflictStatus,
+        reviewedByUserId: null,
+        reviewedAt: null,
+      }),
+      possibleDuplicates: await this.findSamePerson(created),
+    };
+  }
+
+  /** Earlier intakes and clients with the same email or phone. Reported so staff can decide; nothing is merged. */
+  private static async findSamePerson(intake: { id: string; email: string; phone: string }) {
+    const digits = (v: unknown) => String(v || '').replace(/\D+/g, '').slice(-10);
+    const email = String(intake.email || '').trim().toLowerCase();
+    const phone = digits(intake.phone);
+    const either = [...(email ? [{ email }] : []), ...(phone.length === 10 ? [{ phone: { endsWith: phone.slice(-4) } }] : [])];
+    if (either.length === 0) return [];
+    try {
+      const [clients, intakes] = await Promise.all([
+        prisma.client.findMany({
+          where: { status: 'Active', OR: either, NOT: { clientNumber: { startsWith: 'CLT-INT-' } } },
+          select: { id: true, clientNumber: true, name: true, email: true, phone: true },
+          take: 50,
+        }),
+        prisma.intake.findMany({
+          where: { id: { not: intake.id }, convertedToClient: false, OR: either },
+          select: { id: true, intakeNumber: true, prospectiveClient: true, email: true, phone: true },
+          take: 50,
+        }),
+      ]);
+      const matched = (r: { email: string; phone: string }) =>
+        [r.email?.trim().toLowerCase() === email && 'email', phone.length === 10 && digits(r.phone) === phone && 'phone'].filter(Boolean);
+      return [
+        ...clients.map((c) => ({ kind: 'client', id: c.id, number: c.clientNumber, name: c.name, matchedOn: matched(c) })),
+        ...intakes.map((i) => ({ kind: 'intake', id: i.id, number: i.intakeNumber, name: i.prospectiveClient, matchedOn: matched(i) })),
+      ].filter((r) => r.matchedOn.length > 0);
+    } catch (err) {
+      // The intake is already saved; a failed look-up must not make it seem otherwise.
+      logger.error('Duplicate check failed after an intake was saved', { intakeId: intake.id, error: String(err) });
+      return [];
+    }
   }
 
   static async updateIntake(
@@ -856,7 +913,7 @@ export class IntakeService {
           );
         }
 
-        const { cleanSummary, piData } = stripPiMetadataBlock(intake.matterSummary);
+        const { cleanSummary, piData, answers } = stripPiMetadataBlock(intake.matterSummary);
         const practiceAreaId =
           normalizePracticeAreaId(input.practiceAreaId) || normalizePracticeAreaId(intake.practiceAreaId) || 'pa-civ';
         const isPI = practiceAreaId === 'pa-pi';
@@ -1043,7 +1100,7 @@ export class IntakeService {
           throwOnError: true,
         });
 
-        return { intake, updatedIntake, matter, clientId, practiceAreaId, incidentInput, policy };
+        return { intake, updatedIntake, matter, clientId, practiceAreaId, incidentInput, policy, answers };
       },
       { maxWait: 15000, timeout: 45000 }
     );
@@ -1086,6 +1143,21 @@ export class IntakeService {
         warnings.push({
           code: 'INCIDENT_DRAFT_FAILED',
           message: 'The matter and incident were saved, but the insurer notice draft was not created. Save the incident again to retry.',
+        });
+      }
+    }
+
+    const caseStore = PRACTICE_CASES[done.practiceAreaId];
+    if (done.answers && caseStore && normalizePracticeAreaId(done.answers.practiceAreaId) === done.practiceAreaId) {
+      try {
+        await caseStore.save(matter.id, done.answers.values, { id: context.userId, role: context.userRole } as any);
+      } catch (err: any) {
+        logger.error('Intake answers were not copied to the case record', { matterId: matter.id, error: String(err?.message || err) });
+        warnings.push({
+          code: 'QUESTIONNAIRE_NOT_COPIED',
+          message: `The matter was created, but the questionnaire answers were not copied to its ${caseStore.config.label} details. ${
+            err instanceof AppError ? err.message : 'They are still on the intake.'
+          }`,
         });
       }
     }

@@ -84,6 +84,14 @@ userRouter.patch(
   UserController.adminSetPassword
 );
 
+// Remove a person's authenticator after a lost phone
+userRouter.post(
+  '/:id/mfa/reset',
+  requireRole(['super_admin']),
+  requirePermission('users:manage'),
+  UserController.resetMfa
+);
+
 // Single-use invitation listing, generation & revocation (super_admin role & permission required)
 userRouter.get(
   '/:id/invitations',

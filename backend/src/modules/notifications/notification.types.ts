@@ -13,6 +13,9 @@ export interface GatewayStatus {
   smsConfigured: boolean;
   emailProvider: string;
   smsProvider: string;
+  /** Channels that the server setting DEADLINE_ALERTS switches on */
+  deadlineEmails: boolean;
+  deadlineSms: boolean;
 }
 
 export interface NotificationPreferencesResponse {

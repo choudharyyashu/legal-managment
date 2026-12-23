@@ -9,6 +9,8 @@ import {
   MatterQueryInput,
 } from './matter.validation.js';
 import { MatterResponse, MatterStaffResponse } from './matter.types.js';
+import { contestedMatters, setLitigationContested } from '../../utils/late-columns.js';
+import { WorkflowRulesService } from '../workflows/workflow-rules.service.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { normalizePracticeAreaId } from '../../utils/practiceAreaCanonical.js';
 import { isMissingTableError } from '../related-parties/related-party.service.js';
@@ -621,6 +623,12 @@ export class MatterService {
     return this.formatMatter(newMatter);
   }
 
+  /** Adds whether each matter is marked as contested litigation. */
+  static async withContestedFlag<T extends { id: string }>(matters: T[]): Promise<Array<T & { isLitigationContested: boolean }>> {
+    const contested = await contestedMatters(matters.map((m) => m.id));
+    return matters.map((m) => ({ ...m, isLitigationContested: contested.has(m.id) }));
+  }
+
   /**
    * Updates an existing matter
    */
@@ -714,6 +722,9 @@ export class MatterService {
       const cleanDesc = input.description !== undefined ? input.description : existing.description;
       updatedDescription = this.serializeEthicalWall(cleanDesc, isEnabled, excluded);
     }
+
+    // Everything above has been checked, so this is saved first: on a database without the column nothing changes at all.
+    if (input.isLitigationContested !== undefined) await setLitigationContested(existing.id, input.isLitigationContested);
 
     const updated = await prisma.matter.update({
       where: { id: existing.id },
@@ -849,10 +860,17 @@ export class MatterService {
         previousStatus: existing.status,
         newStatus: input.status,
         ...(stageMove ? { fromStage: stageMove.from?.stageName || null, toStage: stageMove.to.stageName } : {}),
+        ...(stageMove?.branch ? { branchRule: stageMove.branch.name } : {}),
       },
       ipAddress: updaterContext.ipAddress,
       userAgent: updaterContext.userAgent,
     });
+
+    const forward = stageMove && (!stageMove.from || stageMove.to.stageOrder > stageMove.from.stageOrder);
+    const stageTasks =
+      forward && input.createStageTasks
+        ? await WorkflowRulesService.createStageTasks(updated.id, stageMove.to, { userId: updaterUser.id, userRole: updaterUser.role })
+        : null;
 
     if (input.status === 'Concluded') {
       DocumentEventBus.emitAsync(
@@ -862,7 +880,7 @@ export class MatterService {
       );
     }
 
-    return this.formatMatter(updated);
+    return { ...this.formatMatter(updated), ...(stageTasks ? { stageTasks } : {}) };
   }
 
   /**
@@ -892,8 +910,15 @@ export class MatterService {
           Array.isArray(h.verifiedGatekeepers) ? h.verifiedGatekeepers.map((item: string) => `${h.toStageId}|${item}`) : []
         )
       );
+      // A branch set by the firm allows skipping the stages between. The stage being left must still be complete.
+      const skipped = stages.some((s: any) => s.isActive && s.stageOrder > from.stageOrder && s.stageOrder < to.stageOrder);
+      const branch = skipped ? await WorkflowRulesService.branchBetween(from.id, to.id) : null;
       const missing = stages
-        .filter((s: any) => (s.isActive || s.id === from.id) && s.stageOrder >= from.stageOrder && s.stageOrder < to.stageOrder)
+        .filter((s: any) =>
+          branch
+            ? s.id === from.id
+            : (s.isActive || s.id === from.id) && s.stageOrder >= from.stageOrder && s.stageOrder < to.stageOrder
+        )
         .flatMap((s: any) =>
           (Array.isArray(s.requiredFields) ? s.requiredFields : [])
             .filter((item: string) => !done.has(`${s.id}|${item}`))
@@ -907,8 +932,9 @@ export class MatterService {
           { missing }
         );
       }
+      return { from, to, branch };
     }
-    return { from, to };
+    return { from, to, branch: null };
   }
 
   /**

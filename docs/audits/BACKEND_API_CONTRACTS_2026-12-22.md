@@ -1,6 +1,6 @@
 # Backend API contracts for the frontend (22 December 2026)
 
-These changes are on `main`. The live backend was still running older code when checked on 23 December 2026, so test against a local backend.
+Sections 1 to 10 are on `main`. Section 11 was added on 23 December 2026 and is not committed yet. The live backend was still running older code when checked on 23 December 2026, so test against a local backend.
 
 ## Rules that apply everywhere
 
@@ -70,7 +70,7 @@ Tests: `document-content-isolated.test.ts`, `practice-areas-isolated.test.ts`
 - 400 `INVALID_STAGE` for a stage that is inactive or belongs to another practice area. The built-in fallback stages in `StageProgressBar.jsx` have no real ids, so they will be refused.
 - `POST /workflows/matters/:id/checklist/toggle`: 400 `UNKNOWN_CHECKLIST_ITEM` for text not on the stage's list.
 - `PUT /matters/:id` with a new `practiceAreaId` puts the matter on the first stage of that area.
-- Tasks for a new stage are still created by the browser.
+- Tasks for a new stage: see section 11, "Workflow rules".
 
 Test: `practice-areas-isolated.test.ts`
 
@@ -172,11 +172,83 @@ Tests: `document-templates-300-isolated.test.ts`, `document-approval-workflow-is
 
 Test: `pi-portal-users-isolated.test.ts`
 
+## 11. Added on 23 December 2026
+
+**Database update.** Migration `20261223120000_add_practice_records_and_trust_approvals` adds 12 tables and 2 columns. It only adds; it changes no existing data. Until it is applied, the calls that need it answer 503 `DATABASE_UPDATE_REQUIRED` and save nothing. Everything else keeps working.
+
+The screens for this section are built.
+
+**New lists under a case.** Same rules as section 2: `GET`, `POST`, `PATCH`, `DELETE`.
+
+| Area | List | Required | Rules |
+|---|---|---|---|
+| probate | `claims` | `claimantName`, `claimAmount` | `allowedAmount` not above the claim; `paidAmount` not above the allowed amount |
+| probate | `account-entries` | `entryDate`, `entryType`, `description`, `amount` | `entryType`: `OPENING_BALANCE`, `RECEIPT`, `GAIN`, `DISBURSEMENT`, `DISTRIBUTION`, `LOSS` |
+| litigation | `proof-matrix` | `claimTitle` | |
+| litigation | `holds` | `recipientName` | `status`: `Not Sent`, `Issued`, `Acknowledged`, `Released`; each needs its date |
+| litigation | `service-parties` | `partyName` | `status`: `Pending`, `Attempted`, `Served`, `Waived`, `Failed`; `Served` needs `serviceDate` |
+| criminal | `plea-offers` | `offerDate`, `offerTerms` | A client decision needs `conveyedToClientOn` |
+| family-law | `property` | `itemType` (`ASSET`, `DEBT`), `description`, `classification` | `Divided` needs both party amounts |
+| bankruptcy | `section-521` | `documentTitle` | `status`: `Pending`, `Received`, `Verified & Filed`, `Not Required` |
+
+No legal deadline or priority class is worked out by the server. The firm types them in. Subpoenas and depositions are entries in `litigation/discovery`.
+
+**Worked out from saved entries** (`matters:view`)
+
+| Call | Result |
+|---|---|
+| `GET /probate/matter/:matterId/accounting` | `entries` with a running balance, `totals`, `claims` |
+| `GET /family-law/matter/:matterId/property-division` | `items`, `byParty`, `byClassification`, `equalHalves: { payer, amount }`. Arithmetic only, not advice |
+| `GET /bankruptcy/matter/:matterId/chapter-13-plan` | The saved plan with `totalFunding`, `trusteeFee`, `unsecuredPayout`, `monthlyPayment`, `warnings`; `null` when none is saved |
+| `PUT` same path (`matters:edit`) | First save needs `planMonths`, `priorityDebt`, `securedArrears`, `attorneyFeeBalance`, `unsecuredDebt`, `unsecuredDividendPct`, `trusteeFeePct` |
+
+**Bates numbers.** `GET /litigation/matter/:matterId/bates` gives `documents` and the `next` free number for each prefix. `POST` (`matters:edit`) takes `{ prefix, start?, digits?, documents: [{ documentId, pages }], replace? }`. All are numbered or none. Errors: 409 `PRIVILEGED_DOCUMENT`, `ALREADY_NUMBERED`, `BATES_RANGE_IN_USE`, 400 `DOCUMENT_NOT_IN_MATTER`. The numbers are recorded, not printed on the pages.
+
+**Trust: second person and transfers**
+
+| Call | Notes |
+|---|---|
+| `POST /trust/transfers` | `{ fromMatterId, toMatterId, amount, sourceReference, purpose }`. Same client only. 400 `TRANSFER_DIFFERENT_CLIENT`, `TRANSFER_SAME_MATTER`, `INSUFFICIENT_TRUST_FUNDS` |
+| `GET /trust/approval-policy` (`trust:view`) | `{ required, minAmount, available, updatedAt }`. Off until someone turns it on |
+| `PUT` same path (Super Admin) | `{ required, minAmount }` |
+| `GET /trust/requests` (`trust:view`) | Optional `status`, `matterId` |
+| `POST /trust/requests` | `requestType`: `DISBURSEMENT`, `TRANSFER` or `INVOICE_PAYMENT`, with the fields of that payment. No money moves |
+| `POST /trust/requests/:id/approve` | `{ note? }`. The money moves now. 403 `SECOND_APPROVER_REQUIRED` for the person who asked |
+| `POST /trust/requests/:id/reject` | `{ note }`, 5+ characters |
+| `POST /trust/requests/:id/cancel` | Only the person who asked: 403 `NOT_REQUESTER` |
+
+With the rule on, a direct payment from trust answers `TRUST_APPROVAL_REQUIRED`; send it as a request. Reversals do not need a second person.
+
+**Workflow rules** (changes need `templates:manage`)
+
+- `GET /workflows/rules?practiceAreaId=`, `POST /workflows/rules`, `PUT` and `DELETE /workflows/rules/:id`. `ruleType`: `BRANCH`, `PARALLEL_TASK`, `ESCALATION`. Errors: 400 `INVALID_BRANCH`, `INVALID_STAGE`.
+- `POST /workflows/escalations/run` with `{ dryRun, practiceAreaId? }`. The server also runs the escalations every hour. Set `WORKFLOW_ESCALATIONS=false` to stop that.
+- `GET` and `POST /workflows/versions/:practiceAreaId`, `POST /workflows/versions/:practiceAreaId/:versionId/restore`.
+- `PATCH /matters/:id/status` with `createStageTasks: true`: the server creates the tasks of the new stage and returns them in `stageTasks`.
+- `isLitigationContested` is returned on every matter and can be sent in `PUT /matters/:id`.
+
+**Documents and portal**
+
+- `PATCH /documents/:id/client-visibility` (`documents:upload`), body `{ visible }`. The portal neither lists nor downloads a hidden document.
+- `PUT /documents/drafts/:id/enclosures` (`documents:upload`), body `{ documentIds }`. Errors: 409 `PRIVILEGED_DOCUMENT`, `DRAFT_CLOSED`, 400 `ENCLOSURES_TOO_LARGE` (over 100 MB), 403 `ATTORNEY_ONLY` once the letter is approved.
+- `GET /documents/drafts/:id/package` (`documents:view`): a ZIP with the letter and its enclosures.
+- Portal passwords are kept in the database after the migration, as hashes. Before it, they stay in the old file.
+
+**Personal injury and intake**
+
+- `POST /pi/matters/:matterId/settlements` with `additionalRecovery: { source }`: money from another payer after a settlement was paid out. Without it: 409 `SETTLEMENT_ALREADY_EXECUTED`.
+- A warning is returned when no fee agreement is found on the matter. It does not stop the settlement.
+- `PATCH /pi/matters/:matterId/vendors/:assignmentId` (`matters:edit`): `status`, `serviceScope`, `dueDate`, `authorizedAmount`, `invoicedAmount`, `notes`.
+- `POST /intakes` returns `possibleDuplicates`: clients and intakes with the same email or phone. Nothing is merged.
+- On convert, the answers of the practice area's questionnaire are copied to the case details. Warning `QUESTIONNAIRE_NOT_COPIED` if that fails.
+
+Tests: `practice-records-isolated.test.ts`, `trust-approvals-isolated.test.ts`, `workflow-rules-isolated.test.ts`, `client-sharing-isolated.test.ts`
+
 ## Asked for in the frontend handover, not built
 
 | Request | Why |
 |---|---|
-| `isLitigationContested`; probate creditor claims and fiduciary ledger; family property and income; plea bargains and Rule 16 log; proof matrix, holds, subpoenas, depositions, Bates, judgments; Chapter 13 plan and § 521 state; workflow branches and escalations; extra `ImmigrationParty` fields | Need new tables or columns, which have not been approved |
+| Family income, Rule 16 disclosure log, judgments after trial, extra `ImmigrationParty` fields | Need tables or columns outside the list approved on 23 December 2026 |
 | Bankruptcy Schedules I and J | Entries can be stored now through `schedules` with code `I` or `J`. The official form layout is not built |
-| Amended schedules (F.R.B.P. 1009) as Word/PDF | Needs the official form wording |
+| Amended schedules (F.R.B.P. 1009) as Word/PDF | A working copy can be printed. The official form needs the court's own form |
 | One payment split over several invoices (`/billing/payments/allocate`) | Not in this repair's scope. Record one payment per invoice until it is built |

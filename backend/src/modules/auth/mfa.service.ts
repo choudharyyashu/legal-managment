@@ -7,6 +7,22 @@ import crypto from 'crypto';
 import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { TokenService } from './token.service.js';
+
+const MAX_CODE_ATTEMPTS = 5;
+const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
+
+interface MfaUser {
+  id: string;
+  name: string;
+  role: string;
+  mfaSecret: string | null;
+}
+
+interface MfaContext {
+  ipAddress?: string;
+  userAgent?: string;
+}
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
@@ -97,18 +113,97 @@ export class MfaService {
    * Verifies a 6-digit code across +-1 30-second window using constant-time comparison.
    */
   static verifyTotpCode(base32Secret: string, code: string, nowMs: number = Date.now()): boolean {
+    return this.matchTotpStep(base32Secret, code, nowMs) !== null;
+  }
+
+  /** The 30-second step that the code belongs to, or null when the code is wrong. */
+  private static matchTotpStep(base32Secret: string, code: string, nowMs: number = Date.now()): number | null {
     const normalizedCode = (code || '').trim().replace(/\s+/g, '');
-    if (!/^\d{6}$/.test(normalizedCode) || !base32Secret) return false;
+    if (!/^\d{6}$/.test(normalizedCode) || !base32Secret) return null;
     const currentStep = Math.floor(nowMs / 1000 / 30);
     for (const drift of [-1, 0, 1]) {
       const expected = this.computeTotp(base32Secret, currentStep + drift);
       const a = Buffer.from(expected, 'utf8');
       const b = Buffer.from(normalizedCode, 'utf8');
       if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
-        return true;
+        return currentStep + drift;
       }
     }
-    return false;
+    return null;
+  }
+
+  /** True when the account really has an authenticator. The flag without a secret cannot be checked against anything. */
+  static isEnrolled(user: { mfaEnabled: boolean; mfaSecret: string | null }): boolean {
+    return Boolean(user.mfaEnabled && user.mfaSecret);
+  }
+
+  /**
+   * Checks a code against the user's authenticator, or throws. Each code works once, and after
+   * five attempts without a right one the account waits 15 minutes, whichever address they come from.
+   */
+  static async assertCode(user: MfaUser, code: string, context: MfaContext = {}): Promise<void> {
+    if ((await this.recentAttempts(user.id)) >= MAX_CODE_ATTEMPTS) throw this.tooManyAttempts();
+
+    const audit = {
+      userId: user.id,
+      userName: user.name,
+      userRole: user.role,
+      resourceType: 'AUTH',
+      resourceId: user.id,
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent,
+      throwOnError: true,
+    };
+    // The attempt is written before the code is checked, so parallel guesses cannot slip past the limit.
+    await createAuditLog({ ...audit, action: 'USER_MFA_ATTEMPT' });
+    if ((await this.recentAttempts(user.id)) > MAX_CODE_ATTEMPTS) throw this.tooManyAttempts();
+
+    const step = this.matchTotpStep(this.readSecret(user.mfaSecret), code);
+    if (step === null) {
+      throw AppError.badRequest('That code is not right. Enter the 6-digit code your authenticator app shows now.', 'INVALID_MFA_CODE');
+    }
+    await this.useStep(user.id, step);
+    await createAuditLog({ ...audit, action: 'USER_MFA_VERIFIED' });
+  }
+
+  private static async useStep(userId: string, step: number): Promise<void> {
+    if (!(await TokenService.consumeOnce(`mfa-code:${userId}:${step}`, userId))) {
+      throw AppError.badRequest('That code was already used. Wait for the next code in your authenticator app.', 'MFA_CODE_ALREADY_USED');
+    }
+  }
+
+  /** Attempts of the last 15 minutes since the last right code. */
+  private static async recentAttempts(userId: string): Promise<number> {
+    const rows = await prisma.auditLog.findMany({
+      where: {
+        resourceType: 'AUTH',
+        resourceId: userId,
+        action: { in: ['USER_MFA_ATTEMPT', 'USER_MFA_VERIFIED'] },
+        timestamp: { gte: new Date(Date.now() - ATTEMPT_WINDOW_MS) },
+      },
+      orderBy: { timestamp: 'desc' },
+      take: MAX_CODE_ATTEMPTS + 2,
+      select: { action: true },
+    });
+    const lastSuccess = rows.findIndex((row) => row.action === 'USER_MFA_VERIFIED');
+    return lastSuccess === -1 ? rows.length : lastSuccess;
+  }
+
+  private static tooManyAttempts(): AppError {
+    return new AppError('Too many codes were tried. Wait 15 minutes and try again.', 429, 'MFA_TOO_MANY_ATTEMPTS');
+  }
+
+  private static readSecret(stored: string | null): string {
+    try {
+      const secret = openSecret(stored || '');
+      if (secret) return secret;
+    } catch {
+      // Falls through to the message below
+    }
+    throw AppError.conflict(
+      'The authenticator saved for this account can no longer be read. Ask a Super Admin to reset it.',
+      'MFA_SECRET_UNREADABLE'
+    );
   }
 
   static async getStatus(userId: string): Promise<{ mfaEnabled: boolean; hasConfiguredSecret: boolean }> {
@@ -130,9 +225,12 @@ export class MfaService {
   }> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, email: true, mfaEnabled: true },
+      select: { id: true, email: true, mfaEnabled: true, mfaSecret: true },
     });
     if (!user) throw AppError.notFound('User not found.', 'USER_NOT_FOUND');
+    if (this.isEnrolled(user)) {
+      throw AppError.conflict('This account already has an authenticator. Turn it off first to set up another one.', 'MFA_ALREADY_ENABLED');
+    }
 
     const secret = encodeBase32(crypto.randomBytes(20));
     await prisma.user.update({
@@ -165,10 +263,11 @@ export class MfaService {
       throw AppError.badRequest('MFA setup has not been initiated yet.', 'MFA_NOT_INITIATED');
     }
 
-    const plainSecret = openSecret(user.mfaSecret);
-    if (!this.verifyTotpCode(plainSecret, code)) {
+    const step = this.matchTotpStep(this.readSecret(user.mfaSecret), code);
+    if (step === null) {
       throw AppError.badRequest('Invalid 6-digit verification code from your authenticator app.', 'INVALID_MFA_CODE');
     }
+    await this.useStep(user.id, step);
 
     await prisma.user.update({
       where: { id: user.id },
@@ -189,15 +288,14 @@ export class MfaService {
     return { mfaEnabled: true };
   }
 
-  static async disable(
-    userId: string,
-    context: { ipAddress?: string; userAgent?: string } = {}
-  ): Promise<{ mfaEnabled: boolean }> {
+  /** Turns the authenticator off. It needs a current code, so an open screen or a stolen session is not enough. */
+  static async disable(userId: string, code: string, context: MfaContext = {}): Promise<{ mfaEnabled: boolean }> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, role: true },
+      select: { id: true, name: true, role: true, mfaEnabled: true, mfaSecret: true },
     });
     if (!user) throw AppError.notFound('User not found.', 'USER_NOT_FOUND');
+    if (this.isEnrolled(user)) await this.assertCode(user, code, context);
 
     await prisma.user.update({
       where: { id: user.id },
@@ -215,6 +313,45 @@ export class MfaService {
       userAgent: context.userAgent,
     });
 
+    return { mfaEnabled: false };
+  }
+
+  /** For a lost phone: a Super Admin removes another person's authenticator, which also ends that person's sessions. */
+  static async resetForUser(
+    targetUserId: string,
+    admin: { id: string; role: string },
+    context: MfaContext = {}
+  ): Promise<{ mfaEnabled: boolean }> {
+    if (admin.role !== 'super_admin') {
+      throw AppError.forbidden('Only a Super Admin can reset an authenticator.', 'INSUFFICIENT_ROLE');
+    }
+    if (targetUserId === admin.id) {
+      throw AppError.badRequest('Turn off your own authenticator in Security settings, with a code from it.', 'MFA_RESET_SELF');
+    }
+    const [target, actor] = await Promise.all([
+      prisma.user.findUnique({ where: { id: targetUserId }, select: { id: true, userCode: true, mfaSecret: true, mfaEnabled: true } }),
+      prisma.user.findUnique({ where: { id: admin.id }, select: { name: true } }),
+    ]);
+    if (!target) throw AppError.notFound('User', 'USER_NOT_FOUND');
+    if (!target.mfaEnabled && !target.mfaSecret) {
+      throw AppError.badRequest('This person has no authenticator to reset.', 'MFA_NOT_ENABLED');
+    }
+
+    await prisma.user.update({
+      where: { id: target.id },
+      data: { mfaEnabled: false, mfaSecret: null, tokenVersion: { increment: 1 } },
+    });
+    await createAuditLog({
+      userId: admin.id,
+      userName: actor?.name,
+      userRole: admin.role,
+      action: 'USER_MFA_RESET_BY_ADMIN',
+      resourceType: 'USER',
+      resourceId: target.id,
+      details: { targetUserCode: target.userCode },
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent,
+    });
     return { mfaEnabled: false };
   }
 }

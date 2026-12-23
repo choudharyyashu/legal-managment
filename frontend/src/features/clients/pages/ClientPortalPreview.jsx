@@ -74,12 +74,17 @@ export function ClientPortalPreview() {
         calendarService.getEvents(),
       ]);
 
-      setDocuments(docsRes.status === 'fulfilled' && Array.isArray(docsRes.value) ? docsRes.value : []);
+      // The same rules the client's own login follows: no privileged or hidden files, internal notes or draft invoices.
+      setDocuments(
+        docsRes.status === 'fulfilled' && Array.isArray(docsRes.value)
+          ? docsRes.value.filter((d) => matterIds.has(d.matterId) && !d.isPrivileged && d.clientVisible !== false)
+          : []
+      );
 
       if (commsRes.status === 'fulfilled') {
         const rawComms = Array.isArray(commsRes.value) ? commsRes.value : (commsRes.value?.data || []);
         setMessages(
-          rawComms.map((c) => ({
+          rawComms.filter((c) => c.type !== 'Internal Note' && c.direction !== 'INTERNAL').map((c) => ({
             id: c.id,
             sender: c.sender || (c.direction === 'INBOUND' ? selectedClient.name : 'Firm Counsel'),
             time: c.date ? formatDate(c.date) : '',
@@ -97,7 +102,7 @@ export function ClientPortalPreview() {
           : Array.isArray(invRes.value)
           ? invRes.value
           : [];
-        setInvoices(invList);
+        setInvoices(invList.filter((inv) => !['Draft', 'Void', 'Cancelled'].includes(inv.status)));
       } else {
         setInvoices([]);
       }
@@ -324,11 +329,11 @@ export function ClientPortalPreview() {
                 </div>
 
                 <div>
-                  <h4 className="font-bold text-xs uppercase text-[#06244B] mb-2">Live Documents in Vault ({documents.length})</h4>
+                  <h4 className="font-bold text-xs uppercase text-[#06244B] mb-2">Documents the Client Can See ({documents.length})</h4>
                   <div className="divide-y divide-[#D9D6CF] border border-[#D9D6CF] rounded bg-white overflow-hidden">
                     {documents.length === 0 ? (
                       <div className="p-6 text-center text-[#667085]">
-                        No documents stored in MySQL vault for this client yet.
+                        The client cannot see any documents yet.
                       </div>
                     ) : (
                       documents.map(doc => (

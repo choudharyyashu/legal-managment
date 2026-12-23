@@ -9,14 +9,13 @@ import { PageHeader } from '../../../components/shared/PageHeader';
 import { DataTable } from '../../../components/ui/DataTable';
 import { StatusBadge } from '../../../components/shared/StatusBadge';
 import { Button } from '../../../components/ui/Button';
-import { SearchBar } from '../../../components/shared/SearchBar';
-import { FilterBar } from '../../../components/shared/FilterBar';
 import { Modal } from '../../../components/ui/Modal';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { DatePicker } from '../../../components/ui/DatePicker';
 import { formatDate, formatRelativeDays } from '../../../utils/formatDate';
 import { RecurringTaskModal } from '../../calendar/components/RecurringTaskModal';
+import { saveSeries } from '../../../utils/recurrence';
 
 export function MyTasks() {
   const { tasks, addTask, updateTaskStatus, deleteTask, updateTask, refreshTasks } = useTasks();
@@ -572,19 +571,21 @@ export function MyTasks() {
       <RecurringTaskModal
         isOpen={isRecurringModalOpen}
         onClose={() => setIsRecurringModalOpen(false)}
-        onTaskCreated={(newTask) => {
-          addTask({
-            id: newTask.id,
-            title: newTask.title,
-            matterId: newTask.matterId,
-            matterTitle: newTask.matterId,
-            dueDate: newTask.startDate,
-            priority: 'High',
-            status: 'Not Started',
-            assignedToId: currentUser.id,
-            assignedToName: currentUser.name,
-            description: `Recurrence pattern: ${newTask.frequency} (Every ${newTask.dayOfWeek || 'period'}). Reminder: ${newTask.reminderDays} days prior.`
-          });
+        withReminder
+        onTaskCreated={async (newTask) => {
+          const { saved, error } = await saveSeries(newTask.dates, (date) =>
+            addTask({
+              title: newTask.title,
+              matterId: newTask.matterId,
+              dueDate: date,
+              priority: 'High',
+              assignedToId: currentUser.id,
+              reminderSetting: `${newTask.reminderDays} day${newTask.reminderDays === '1' ? '' : 's'} prior`,
+              description: `${newTask.frequency} series, ${newTask.dates.length} date(s).`,
+            })
+          );
+          if (error) addToast(`${saved} of ${newTask.dates.length} tasks were saved, then it stopped: ${error.message}`, 'error');
+          else addToast(`${saved} task(s) saved for "${newTask.title}".`, 'success');
         }}
       />
     </div>

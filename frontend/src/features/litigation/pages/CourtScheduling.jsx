@@ -18,6 +18,7 @@ import { Input } from '../../../components/ui/Input';
 import { LitigationNavigationHeader } from '../components/LitigationNavigationHeader';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { litigationService } from '../../../services/litigationService';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
 
@@ -38,7 +39,7 @@ export function CourtScheduling() {
         status: m.status || 'Active',
       }));
   }, [matters]);
-  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const [selectedCaseId, setSelectedCaseId] = useCaseChoice(cases);
   const activeCase = cases.find((c) => c.id === selectedCaseId) || cases[0] || null;
   const setActiveCase = (next) => setSelectedCaseId(typeof next === 'function' ? (next(activeCase)?.id || '') : (next?.id || ''));
   const [isRecalcModalOpen, setIsRecalcModalOpen] = useState(false);

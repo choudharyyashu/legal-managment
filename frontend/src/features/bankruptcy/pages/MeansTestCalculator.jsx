@@ -3,9 +3,10 @@ import { Calculator, CheckCircle2, AlertTriangle, Scale, DollarSign, Info, Save 
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
-import { evaluateMeansTest, UTAH_MEDIAN_FAMILY_INCOME } from '../../../data/mockUtahMedianIncome';
+import { evaluateMeansTest } from '../../../data/mockUtahMedianIncome';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { bankruptcyService } from '../../../services/bankruptcyService';
 
 export function MeansTestCalculator() {
@@ -14,18 +15,25 @@ export function MeansTestCalculator() {
     () => (matters || []).filter((m) => m.practiceAreaId === 'pa-bk' || m.practiceAreaName?.toLowerCase().includes('bankruptcy')),
     [matters]
   );
-  const [selectedMatterId, setSelectedMatterId] = useState('');
+  const [selectedMatterId, setSelectedMatterId] = useCaseChoice(bankruptcyMatters);
   const activeMatterId = selectedMatterId || bankruptcyMatters[0]?.id || '';
-  const [householdSize, setHouseholdSize] = useState(4);
-  const [grossMonthlyIncome, setGrossMonthlyIncome] = useState(8500);
+  const [householdSize, setHouseholdSize] = useState(1);
+  const [grossMonthlyIncome, setGrossMonthlyIncome] = useState('');
+  const [annualMedian, setAnnualMedian] = useState('');
+  const [medianSource, setMedianSource] = useState('');
   const [saving, setSaving] = useState(false);
   const { addToast } = useToast();
 
   useEffect(() => {
-    if (!activeMatterId) return;
+    if (!activeMatterId) return undefined;
+    let current = true;
+    // Another debtor's figures must not stay on the screen
+    setHouseholdSize(1);
+    setGrossMonthlyIncome('');
+    setAnnualMedian('');
     bankruptcyService.getBankruptcyCase(activeMatterId)
       .then((bk) => {
-        if (bk) {
+        if (current && bk) {
           if (bk.householdSize) setHouseholdSize(Number(bk.householdSize));
           if (bk.monthlyGrossIncome !== undefined && bk.monthlyGrossIncome !== null) {
             setGrossMonthlyIncome(Number(bk.monthlyGrossIncome));
@@ -33,12 +41,22 @@ export function MeansTestCalculator() {
         }
       })
       .catch(() => {});
+    return () => { current = false; };
   }, [activeMatterId]);
 
-  const result = evaluateMeansTest(Number(householdSize), Number(grossMonthlyIncome));
+  const changeHouseholdSize = (size) => {
+    setHouseholdSize(size);
+    setAnnualMedian(''); // the median depends on the household size
+  };
+
+  const result = grossMonthlyIncome === '' ? null : evaluateMeansTest(Number(householdSize), grossMonthlyIncome, annualMedian);
 
   const handleSimulateCalculation = async (e) => {
     e.preventDefault();
+    if (!result) {
+      addToast('Enter the income and the current median family income first.', 'error');
+      return;
+    }
     if (!activeMatterId) {
       addToast(
         result.isBelowMedian
@@ -50,7 +68,10 @@ export function MeansTestCalculator() {
     }
     setSaving(true);
     try {
+      const saved = await bankruptcyService.getBankruptcyCase(activeMatterId);
+      const record = `Means test ${new Date().toLocaleDateString('en-CA')}: household of ${householdSize}, annualized income $${result.annualizedIncome.toLocaleString()}, median $${result.medianAnnualThreshold.toLocaleString()} (source: ${medianSource.trim()}).`;
       await bankruptcyService.saveBankruptcyCase(activeMatterId, {
+        notes: [saved?.notes, record].filter(Boolean).join('\n'),
         householdSize: Number(householdSize),
         monthlyGrossIncome: Number(grossMonthlyIncome),
         meansTestStatus: result.isBelowMedian ? 'Below Median (Pass)' : 'Above Median (Form 122A-2 Required)',
@@ -74,7 +95,7 @@ export function MeansTestCalculator() {
         <div className="flex items-center gap-2">
           <Calculator className="w-4 h-4 text-slate-600 shrink-0" />
           <span>
-            <strong>Form 122 Means-Test Calculator:</strong> Benchmarked against official Census Bureau median income tables for Utah households to determine Chapter 7 eligibility and Chapter 13 commitment periods.
+            <strong>Form 122 Means-Test Calculator:</strong> Compares the debtor's annualized income with the median family income you enter. This software does not store the median figures: take the current one from the U.S. Trustee Program for the filing date.
           </span>
         </div>
         <span className="bg-[#06244B] text-white font-medium px-2 py-0.5 rounded text-[10px]">
@@ -125,7 +146,7 @@ export function MeansTestCalculator() {
               </label>
               <select
                 value={householdSize}
-                onChange={(e) => setHouseholdSize(Number(e.target.value))}
+                onChange={(e) => changeHouseholdSize(Number(e.target.value))}
                 className="w-full text-xs p-2.5 rounded border border-[#D9D6CF] focus:outline-none focus:border-[#06244B] bg-slate-50 font-medium"
               >
                 {[1, 2, 3, 4, 5, 6, 7, 8].map(s => (
@@ -141,7 +162,9 @@ export function MeansTestCalculator() {
                 label="Gross Current Monthly Income (CMI)"
                 type="number"
                 value={grossMonthlyIncome}
-                onChange={(e) => setGrossMonthlyIncome(Number(e.target.value))}
+                onChange={(e) => setGrossMonthlyIncome(e.target.value)}
+                min="0"
+                step="0.01"
                 placeholder="6-Month historical average"
                 required
               />
@@ -150,27 +173,39 @@ export function MeansTestCalculator() {
               </span>
             </div>
 
+            <Input
+              label={`Annual Median Family Income (Household of ${householdSize})`}
+              type="number"
+              min="1"
+              step="0.01"
+              value={annualMedian}
+              onChange={(e) => setAnnualMedian(e.target.value)}
+              helperText="The figure in force on the filing date, confirmed by the attorney."
+              required
+            />
+
+            <Input
+              label="Source and Date of the Median Figure"
+              value={medianSource}
+              onChange={(e) => setMedianSource(e.target.value)}
+              placeholder="Where the figure was published, and its effective date"
+              maxLength={200}
+              required
+            />
+
             <Button type="submit" variant="primary" size="md" icon={activeMatterId ? Save : Calculator} disabled={saving} className="w-full">
               {saving ? 'Saving...' : activeMatterId ? 'Calculate & Save to Matter' : 'Calculate Reference Benchmark'}
             </Button>
           </form>
-
-          {/* Reference Table */}
-          <div className="pt-3 border-t border-[#D9D6CF] text-xs space-y-1.5 text-[#667085]">
-            <span className="font-bold text-[#06244B] uppercase text-[10px] block">
-              Current Utah Median Benchmarks:
-            </span>
-            <div className="space-y-1 text-[11px]">
-              <div>1 Person: $72,140/yr</div>
-              <div>2 Persons: $91,220/yr</div>
-              <div>3 Persons: $101,850/yr</div>
-              <div>4 Persons: $112,450/yr</div>
-            </div>
-          </div>
         </div>
 
         {/* Results Card */}
         <div className="lg:col-span-2 space-y-4">
+          {!result ? (
+            <div className="bg-white p-8 rounded-lg border border-[#D9D6CF] shadow-sm text-center text-sm text-[#667085]">
+              Enter the income and the current median family income to see the result.
+            </div>
+          ) : (
           <div className="bg-white p-5 rounded-lg border border-[#D9D6CF] shadow-sm space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D9D6CF] pb-3">
               <div>
@@ -250,6 +285,7 @@ export function MeansTestCalculator() {
               </p>
             </div>
           </div>
+          )}
         </div>
       </div>
     </div>

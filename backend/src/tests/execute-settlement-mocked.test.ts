@@ -161,7 +161,9 @@ const tx: any = {
     findMany: async () => [{ id: 'exp-1', amount: D(3000), status: 'Unbilled' }],
     updateMany: async () => ({ count: 1 }),
   },
-  pISettlementDisbursement: { update: async () => ({}) },
+  // No settlement of this matter has been confirmed as a separate recovery.
+  pISettlementDisbursement: { update: async () => ({}), findMany: async () => [{ id: 'sd-1' }] },
+  auditLog: { findMany: async () => [] },
   pISettlementDisbursementVersion: {
     update: async ({ data }: any) => { maybeFail('version.update'); state.version = { ...state.version, ...data }; return state.version; },
   },

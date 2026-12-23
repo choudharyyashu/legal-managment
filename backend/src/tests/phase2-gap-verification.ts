@@ -10,6 +10,7 @@ import { app } from '../app.js';
 import { prisma, disconnectDatabase } from '../config/database.js';
 import { Server } from 'http';
 import fs from 'fs';
+import { testAdminPassword } from './test-admin-password.js';
 
 interface TestResult {
   name: string;
@@ -53,7 +54,7 @@ async function runPhase2Verification() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email: 'e.heugly@utahslawyers.com',
-        password: 'UtahLaw@2026!',
+        password: testAdminPassword(),
       }),
     });
     const loginData = await loginRes.json() as any;

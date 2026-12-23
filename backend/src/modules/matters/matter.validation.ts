@@ -71,6 +71,7 @@ export const updateMatterSchema = z.object({
   description: z.string().trim().optional().nullable(),
   isEthicalWallEnabled: z.boolean().optional(),
   ethicalWallExcludedRole: z.string().trim().max(100).optional().nullable(),
+  isLitigationContested: z.boolean().optional(),
 }).refine(
   (data) => {
     if (data.billingType === 'Hourly' && data.hourlyRate === null) {
@@ -92,6 +93,8 @@ export const updateMatterStatusSchema = z.object({
     errorMap: () => ({ message: `Status must be one of: ${MATTER_STATUSES.join(', ')}` }),
   }),
   currentStageId: z.string().optional().nullable(),
+  /** Create the new stage's automatic and parallel tasks. Older screens create them themselves and do not send this. */
+  createStageTasks: z.boolean().optional(),
 });
 
 export const assignStaffSchema = z.object({

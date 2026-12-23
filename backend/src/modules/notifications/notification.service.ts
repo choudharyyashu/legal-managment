@@ -1,4 +1,5 @@
 import { prisma } from '../../config/database.js';
+import { MailerService } from '../../utils/mailer.js';
 import {
   UserNotificationPreferences,
   GatewayStatus,
@@ -22,15 +23,19 @@ export class NotificationService {
    * Ensures the system NEVER simulates or fakes delivery when external services are unconfigured.
    */
   static getGatewayStatus(): GatewayStatus {
+    // Also loads the saved Twilio settings
+    const hasEmail = MailerService.isConfigured();
     const env = process.env;
-    const hasEmail = Boolean(env.SMTP_HOST || env.SENDGRID_API_KEY || (env.AZURE_CLIENT_ID && env.AZURE_TENANT_ID));
-    const hasSms = Boolean(env.TWILIO_AUTH_TOKEN && env.TWILIO_ACCOUNT_SID);
+    const hasSms = Boolean(env.TWILIO_AUTH_TOKEN && env.TWILIO_ACCOUNT_SID && env.TWILIO_PHONE_NUMBER);
+    const deadlineChannels = (env.DEADLINE_ALERTS || '').toLowerCase().split(',').map((c) => c.trim());
 
     return {
       emailConfigured: hasEmail,
       smsConfigured: hasSms,
-      emailProvider: hasEmail ? (env.SENDGRID_API_KEY ? 'SendGrid Cloud' : 'Exchange / SMTP') : 'Unconfigured (In-App Only)',
+      emailProvider: hasEmail ? 'Exchange / SMTP' : 'Unconfigured (In-App Only)',
       smsProvider: hasSms ? 'Twilio Cloud SMS' : 'Unconfigured (In-App Only)',
+      deadlineEmails: deadlineChannels.includes('email'),
+      deadlineSms: deadlineChannels.includes('sms'),
     };
   }
 

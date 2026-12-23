@@ -132,6 +132,22 @@ export const updateRecordsRequestStatusSchema = z.object({
 
 export type UpdateRecordsRequestStatusInput = z.infer<typeof updateRecordsRequestStatusSchema>;
 
+const vendorMoney = z.number().min(0).max(1e9);
+
+export const updateVendorAssignmentSchema = z
+  .object({
+    status: z.enum(['ASSIGNED', 'IN_PROGRESS', 'RECEIVED', 'COMPLETED', 'CANCELLED']).optional(),
+    serviceScope: z.string().trim().min(3).max(2000).optional(),
+    dueDate: z.string().date('dueDate must be YYYY-MM-DD').nullable().optional(),
+    authorizedAmount: vendorMoney.optional(),
+    invoicedAmount: vendorMoney.optional(),
+    notes: z.string().trim().max(5000).nullable().optional(),
+  })
+  .strict()
+  .refine((input) => Object.keys(input).length > 0, { message: 'Nothing to change was sent.' });
+
+export type UpdateVendorAssignmentInput = z.infer<typeof updateVendorAssignmentSchema>;
+
 export const processRemindersSchema = z.object({
   asOfDate: z.string().optional(),
   matterId: z.string().uuid().optional(),

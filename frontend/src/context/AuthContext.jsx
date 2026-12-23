@@ -95,14 +95,25 @@ export function AuthProvider({ children }) {
 
   // Login handler connecting to backend /auth/login
   const login = async (email, password) => {
+    if (!email || !password) {
+      return {
+        success: false,
+        message: 'Email and password are required.',
+      };
+    }
+    return startSession(() => authService.login(email.trim(), password));
+  };
+
+  // Second step of the sign-in. `enroll` is true when this is the first code of a new authenticator.
+  const submitMfaCode = (mfaToken, code, enroll) =>
+    startSession(() => (enroll ? authService.confirmMfaEnrollment(mfaToken, code) : authService.loginWithMfaCode(mfaToken, code)));
+
+  const startSession = async (request) => {
     try {
-      if (!email || !password) {
-        return {
-          success: false,
-          message: 'Email and password are required.',
-        };
+      const data = await request();
+      if (data?.mfaToken) {
+        return { success: false, mfa: { token: data.mfaToken, enroll: Boolean(data.mfaSetupRequired) } };
       }
-      const data = await authService.login(email.trim(), password);
       if (data?.user) {
         setCurrentUser(data.user);
         setIsAuthenticated(true);
@@ -132,6 +143,7 @@ export function AuthProvider({ children }) {
     } catch (err) {
       return {
         success: false,
+        code: err?.code,
         message: err?.message || 'Login failed: Please verify your email and password.',
       };
     }
@@ -313,6 +325,7 @@ export function AuthProvider({ children }) {
         isAuthenticated,
         loading,
         login,
+        submitMfaCode,
         logout,
         allUsers,
         addUser,

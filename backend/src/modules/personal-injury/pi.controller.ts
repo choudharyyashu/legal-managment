@@ -443,6 +443,16 @@ export class PersonalInjuryController {
     }
   }
 
+  static async updateVendorAssignment(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { matterId, assignmentId } = req.params;
+      const data = await PersonalInjuryService.updateVendorAssignment(matterId, assignmentId, req.body, (req as any).user);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // DASHBOARD METRICS
   // ---------------------------------------------------------------------------

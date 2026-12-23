@@ -19,7 +19,7 @@ import { backupService } from '../../../services/backupService';
 import { apiClient } from '../../../services/apiClient';
 
 const DEFAULT_SECURITY = {
-  mfaEnforced: true,
+  mfaRequired: false,
   sessionTimeout: '30',
   ipRestricted: false,
 };
@@ -32,8 +32,7 @@ export function SecuritySettings() {
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [loadError, setLoadError] = useState('');
 
-  const mfaEnforced = policy.mfaEnforced;
-  const setMfaEnforced = (val) => setPolicy(prev => ({ ...prev, mfaEnforced: typeof val === 'function' ? val(prev.mfaEnforced) : val }));
+  const setMfaRequired = (val) => setPolicy(prev => ({ ...prev, mfaRequired: val }));
   const sessionTimeout = policy.sessionTimeout;
   const setSessionTimeout = (val) => setPolicy(prev => ({ ...prev, sessionTimeout: typeof val === 'function' ? val(prev.sessionTimeout) : val }));
   const ipRestricted = policy.ipRestricted;
@@ -255,7 +254,7 @@ export function SecuritySettings() {
           <div className="flex items-center justify-between p-3.5 rounded-lg bg-[#F5F0E5]/60 border border-[#D9D6CF]">
             <div>
               <span className="font-bold text-[#06244B] block text-sm">Two-Factor Authentication (2FA / MFA - TOTP)</span>
-              <span className="text-[#667085]">Require TOTP authenticator app or hardware FIDO2 key for all attorney and staff accounts.</span>
+              <span className="text-[#667085]">Require an authenticator app for all attorney and staff accounts. When you turn this on, everybody without one is signed out and sets it up at the next sign-in. Set up your own first.</span>
             </div>
             <div className="flex items-center gap-3">
               <Button
@@ -269,8 +268,9 @@ export function SecuritySettings() {
               </Button>
               <input
                 type="checkbox"
-                checked={mfaEnforced}
-                onChange={(e) => setMfaEnforced(e.target.checked)}
+                aria-label="Require an authenticator app for all staff accounts"
+                checked={policy.mfaRequired}
+                onChange={(e) => setMfaRequired(e.target.checked)}
                 className="w-4 h-4 rounded text-[#A4432B] focus:ring-[#A4432B] cursor-pointer"
               />
             </div>

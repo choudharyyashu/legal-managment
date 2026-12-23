@@ -42,6 +42,13 @@ export interface LoginResult {
   permissions: string[];
 }
 
+/** The password was right, but no session is issued until the authenticator step is done. */
+export interface MfaChallenge {
+  mfaRequired?: true;
+  mfaSetupRequired?: true;
+  mfaToken: string;
+}
+
 export interface AuthenticatedUser {
   id: string;
   userCode: string;

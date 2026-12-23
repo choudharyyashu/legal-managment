@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { timeService } from '../services/timeService';
 import { expenseService } from '../services/expenseService';
 import { billingService } from '../services/billingService';
+import { trustService } from '../services/trustService';
 import { useAuth } from '../hooks/useAuth';
 
 const TimeContext = createContext();
@@ -334,8 +335,17 @@ export function TimeProvider({ children }) {
         receivedDate: new Date().toISOString().split('T')[0],
       };
 
-      await billingService.recordPayment(payload);
+      const { sentForApproval } =
+        method === 'Trust Transfer'
+          ? await trustService.payOrRequest(() => billingService.recordPayment(payload), {
+              requestType: 'INVOICE_PAYMENT',
+              invoiceId,
+              amount: payload.amount,
+              ...(reference ? { sourceReference: reference } : {}),
+            })
+          : { sentForApproval: false, result: await billingService.recordPayment(payload) };
       await Promise.all([refreshInvoices(), refreshPayments()]);
+      return { sentForApproval };
     } catch (err) {
       console.warn('Failed to record payment on API:', err?.message);
       throw err;

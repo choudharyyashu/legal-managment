@@ -35,47 +35,17 @@ import { EndToEndDemoWizard } from '../components/EndToEndDemoWizard';
 import { LinkExistingConversionModal } from '../components/LinkExistingConversionModal';
 import { PIIntakeQuestionnaire } from '../components/PIIntakeQuestionnaire';
 import { documentService } from '../../../services/documentService';
+import { IntakeAnswers, PossibleDuplicates } from '../components/IntakeAnswers';
+import { RecordFields } from '../../../components/shared/RecordPanel';
+import { INTAKE_QUESTIONS } from '../../../data/intakeQuestions';
 import {
+  serializeIntakeAnswers,
+  parseIntakeAnswers,
   serializePIIntakeData,
   parsePIIntakeData,
   EMPTY_PI_DATA,
   getCleanMatterSummary,
 } from '../utils/piIntakeHelper';
-
-const PRACTICE_PROMPTS = {
-  'pa-civ': {
-    heading: 'Civil / Commercial Litigation Intake Details',
-    label: 'Claims, Contract / Entity Dispute Details & Statutory Tolling Notes',
-  },
-  'pa-fam': {
-    heading: 'Family Law Specialized Intake: Minor Children & Custody',
-    label: 'Children Details (Names, DOBs, Current Custody & Property Overview)',
-  },
-  'pa-crim': {
-    heading: 'Criminal Defense Intake: Charges, Arraignment & Bail Status',
-    label: 'Arresting Agency, Citation / Docket # & Next Hearing Date',
-  },
-  'pa-prob': {
-    heading: 'Probate & Estate Administration Intake',
-    label: 'Decedent Name, Date of Death, Will Status & Primary Fiduciary',
-  },
-  'pa-bk': {
-    heading: 'Bankruptcy Intake: Chapter, Household Size & Creditor Summary',
-    label: 'Proposed Chapter (7/13), Priority Creditors & Foreclosure/Garnishment Urgency',
-  },
-  'pa-evict': {
-    heading: 'Landlord-Tenant / Evictions Intake',
-    label: 'Property Address, Lease Balance & 3-Day/15-Day Notice Service Status',
-  },
-  'pa-imm': {
-    heading: 'Immigration Intake: Petitioner, Beneficiary & Filing Category',
-    label: 'Visa / Petition Type (I-130, I-485, N-400), Current Status & Expiry Dates',
-  },
-  'pa-app': {
-    heading: 'Appellate Practice Intake',
-    label: 'Lower Court Name, Final Order Date & Notice of Appeal Deadline',
-  },
-};
 
 const EMPTY_FORM_STATE = {
   prospectiveClient: '',
@@ -87,7 +57,6 @@ const EMPTY_FORM_STATE = {
   matterSummary: '',
   disputeAmount: '',
   jurisdictionVenue: '',
-  practiceSpecificDetail: '',
 };
 
 const isClearedForConversion = (status) =>
@@ -137,21 +106,18 @@ export function IntakeList() {
 
   const [formData, setFormData] = useState({ ...EMPTY_FORM_STATE });
   const [piData, setPiData] = useState({ ...EMPTY_PI_DATA });
+  const [answers, setAnswers] = useState({}); // practice area id -> answers, so switching the area loses nothing
 
   const canonicalPAId = normalizePracticeAreaId(formData.practiceAreaId) || formData.practiceAreaId;
   const isPI = canonicalPAId === 'pa-pi';
-  const promptConfig = PRACTICE_PROMPTS[canonicalPAId] || {
-    heading: 'Specialized Practice Intake Questionnaire',
-    label: 'Practice Area Custom Attributes & Statutory Notes',
-  };
+  const questions = INTAKE_QUESTIONS[canonicalPAId];
 
   // Keep modal selection synchronized with refreshed intakes list
   useEffect(() => {
     if (!selectedIntake?.id) return;
     const latest = intakes.find((item) => item.id === selectedIntake.id);
-    if (latest) {
-      setSelectedIntake(latest);
-    }
+    // The duplicate check comes only with the answer to a new intake, not with the list.
+    if (latest) setSelectedIntake((shown) => ({ ...latest, possibleDuplicates: latest.possibleDuplicates || shown?.possibleDuplicates }));
   }, [intakes, selectedIntake?.id]);
 
   const loadLinkedSignatureRecord = async (matterId) => {
@@ -214,8 +180,6 @@ export function IntakeList() {
 
     setIsCreatingIntake(true);
     try {
-      const pa = PRACTICE_AREAS.find((p) => p.id === canonicalPAId);
-
       let finalAdverse = formData.adverseParties.trim();
       if (isPI) {
         const adverseList = [];
@@ -229,15 +193,11 @@ export function IntakeList() {
         finalAdverse = adverseList.join(', ');
       }
 
-      let baseSummary = formData.matterSummary.trim();
-      if (!isPI && formData.practiceSpecificDetail.trim()) {
-        baseSummary = baseSummary
-          ? `${baseSummary}\n\nPractice-Specific Details (${pa?.name || 'General'}): ${formData.practiceSpecificDetail.trim()}`
-          : `${pa?.name || 'Practice'} Details: ${formData.practiceSpecificDetail.trim()}`;
-      }
-
+      const baseSummary = formData.matterSummary.trim() || 'Prospective client intake record.';
       const finalMatterSummary = isPI
         ? serializePIIntakeData(piData, baseSummary)
+        : questions
+        ? serializeIntakeAnswers(canonicalPAId, questions.fields, answers[canonicalPAId] || {}, baseSummary)
         : baseSummary;
 
       const payload = {
@@ -247,7 +207,7 @@ export function IntakeList() {
         phone: formData.phone.trim(),
         practiceAreaId: canonicalPAId,
         adverseParties: finalAdverse || 'None identified',
-        matterSummary: finalMatterSummary || 'Prospective client intake record.',
+        matterSummary: finalMatterSummary,
         disputeAmount: formData.disputeAmount ? Number(formData.disputeAmount) : 0,
         jurisdictionVenue: formData.jurisdictionVenue.trim() || undefined,
       };
@@ -271,11 +231,13 @@ export function IntakeList() {
             : `Intake created (${created?.intakeNumber || formData.prospectiveClient}). Initial scan complete — run/complete conflict review before conversion.`,
           created?.conflictStatus === 'Conflict Identified' ? 'warning' : 'success'
         );
+        if (created?.possibleDuplicates?.length) setSelectedIntake(created);
       }
       setIsAddModalOpen(false);
       setEditingIntakeId(null);
       setFormData({ ...EMPTY_FORM_STATE });
       setPiData({ ...EMPTY_PI_DATA });
+      setAnswers({});
     } catch (err) {
       addToast(err?.message || `Failed to ${editingIntakeId ? 'update' : 'create'} intake record. Please verify all fields.`, 'error');
     } finally {
@@ -287,6 +249,7 @@ export function IntakeList() {
     setEditingIntakeId(null);
     setFormData({ ...EMPTY_FORM_STATE });
     setPiData({ ...EMPTY_PI_DATA });
+    setAnswers({});
     setIsAddModalOpen(true);
   };
 
@@ -306,9 +269,10 @@ export function IntakeList() {
       matterSummary: getCleanMatterSummary(intake.matterSummary) || '',
       disputeAmount: intake.disputeAmount ? String(intake.disputeAmount) : '',
       jurisdictionVenue: intake.jurisdictionVenue || '',
-      practiceSpecificDetail: '',
     });
     setPiData(parsedPi);
+    const saved = parseIntakeAnswers(intake.matterSummary);
+    setAnswers(saved ? { [saved.practiceAreaId]: saved.values } : {});
     setIsAddModalOpen(true);
   };
 
@@ -360,7 +324,9 @@ export function IntakeList() {
       }
 
       addToast(
-        `Intake ${intake.intakeNumber || ''} converted to Client ${createdClient.clientNumber || createdClient.name}. Opening matter creation...`,
+        result.reusedExistingClient
+          ? `Intake ${intake.intakeNumber || ''} was joined to the existing client ${createdClient.name} (${createdClient.clientNumber}). Opening matter creation...`
+          : `Intake ${intake.intakeNumber || ''} converted to Client ${createdClient.clientNumber || createdClient.name}. Opening matter creation...`,
         'success'
       );
       setSelectedIntake(null);
@@ -530,6 +496,14 @@ export function IntakeList() {
       >
         {selectedIntake && (
           <div className="space-y-4 text-xs text-[#202A35]">
+            <PossibleDuplicates
+              duplicates={selectedIntake.possibleDuplicates}
+              onOpenIntake={(id) => {
+                const other = intakes.find((i) => i.id === id);
+                if (other) setSelectedIntake(other);
+                else addToast('Refresh the intake list to open that intake.', 'info');
+              }}
+            />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-[#F5F0E5]/60 rounded border border-[#D9D6CF]">
               <div>
                 <span className="text-[#667085] font-semibold block uppercase text-[10px]">Prospective Client:</span>
@@ -569,6 +543,8 @@ export function IntakeList() {
                 {getCleanMatterSummary(selectedIntake.matterSummary) || 'No details provided.'}
               </p>
             </div>
+
+            <IntakeAnswers answers={parseIntakeAnswers(selectedIntake.matterSummary)} />
 
             {selectedIntake.matterSummary?.includes('[PI_INTAKE_DATA:') && (() => {
               const pi = parsePIIntakeData(selectedIntake.matterSummary);
@@ -853,14 +829,16 @@ export function IntakeList() {
                   }}
                 />
               </div>
-            ) : (
-              <div className="sm:col-span-2 p-3 bg-[#F5F0E5]/80 rounded border border-[#D9D6CF] space-y-2">
-                <span className="font-bold text-xs text-[#06244B] block">{promptConfig.heading}</span>
-                <Input
-                  label={promptConfig.label}
-                  value={formData.practiceSpecificDetail}
-                  onChange={(e) => setFormData({ ...formData, practiceSpecificDetail: e.target.value })}
-                  placeholder="Enter practice-specific intake responses..."
+            ) : questions && (
+              <div className="sm:col-span-2 p-3 bg-[#F5F0E5]/80 rounded border border-[#D9D6CF] space-y-3">
+                <div className="text-xs">
+                  <span className="font-bold text-[#06244B] block">{questions.heading} Questionnaire</span>
+                  <span className="text-[#667085]">Leave out what is not known yet. The answers go to the case details when the matter is opened; those marked (needed) must be known by then.</span>
+                </div>
+                <RecordFields
+                  fields={questions.fields.map((f) => (f.needed ? { ...f, label: `${f.label} (needed)` } : f))}
+                  values={answers[canonicalPAId] || {}}
+                  onChange={(name, value) => setAnswers((prev) => ({ ...prev, [canonicalPAId]: { ...prev[canonicalPAId], [name]: value } }))}
                 />
               </div>
             )}

@@ -31,6 +31,8 @@ export interface IntakeResponse {
   convertedMatterId?: string | null;
   convertedMatterNumber?: string | null;
   convertedMatterTitle?: string | null;
+  /** Only on a new intake: earlier intakes and clients with the same email or phone. */
+  possibleDuplicates?: Array<{ kind: string; id: string; number: string; name: string; matchedOn: unknown[] }>;
   createdAt: string;
   updatedAt: string;
 }

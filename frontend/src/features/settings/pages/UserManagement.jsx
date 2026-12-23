@@ -23,7 +23,8 @@ import {
   ShieldCheck,
   Lock,
   Download,
-  EyeOff
+  EyeOff,
+  Smartphone
 } from 'lucide-react';
 import { useAuth } from '../../../hooks/useAuth';
 import { usePermissions } from '../../../hooks/usePermissions';
@@ -50,7 +51,8 @@ export function UserManagement() {
     toggleUserStatus,
     deleteUser,
     resetPassword,
-    rolePermissions
+    rolePermissions,
+    refreshUsers,
   } = useAuth();
   const permissions = usePermissions();
   const { addToast } = useToast();
@@ -242,7 +244,7 @@ export function UserManagement() {
     setEditFormData({
       name: user.name,
       email: user.email,
-      phone: user.phone || '(801) 555-0100',
+      phone: user.phone || '',
       role: user.role,
       title: user.title || '',
       department: user.department || 'Civil Litigation',
@@ -324,6 +326,26 @@ export function UserManagement() {
       onConfirm: async () => {
         const res = await resetPassword(user.id);
         addToast(res.message, res.success ? 'success' : 'warning');
+        setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+      },
+    });
+  };
+
+  const handleResetMfaPrompt = (user) => {
+    setConfirmDialog({
+      isOpen: true,
+      title: `Reset authenticator: ${user.name}`,
+      confirmLabel: 'Reset authenticator',
+      variant: 'danger',
+      message: `Use this when ${user.name} has lost the phone with the authenticator app. It is removed from the account and all sessions end. Until a new one is set up, the password alone opens the account, unless the firm requires an authenticator.`,
+      onConfirm: async () => {
+        try {
+          await userService.resetMfa(user.id);
+          await refreshUsers();
+          addToast(`Authenticator removed for ${user.name}.`, 'success');
+        } catch (err) {
+          addToast(err?.message || 'The authenticator could not be reset.', 'error');
+        }
         setConfirmDialog(prev => ({ ...prev, isOpen: false }));
       },
     });
@@ -493,7 +515,7 @@ export function UserManagement() {
       render: (val, row) => (
         <div className="text-xs">
           <span className="text-[#202A35] font-medium block">{val}</span>
-          <span className="text-[11px] text-[#667085]">{row.phone || '(801) 555-0100'}</span>
+          <span className="text-[11px] text-[#667085]">{row.phone || 'No phone'}</span>
         </div>
       ),
     },
@@ -592,6 +614,16 @@ export function UserManagement() {
               title={row.id === currentUser?.id ? 'Change My Password' : 'Reset User Password (Super Admin Override)'}
             >
               <Key className="w-4 h-4" />
+            </button>
+          )}
+
+          {currentUser?.role === 'super_admin' && row.id !== currentUser.id && row.mfaEnabled && (
+            <button
+              onClick={() => handleResetMfaPrompt(row)}
+              className="p-1.5 rounded text-[#667085] hover:text-[#06244B] hover:bg-[#F5F0E5] transition-colors"
+              title="Reset Authenticator (Lost Phone)"
+            >
+              <Smartphone className="w-4 h-4" />
             </button>
           )}
 
@@ -1068,7 +1100,7 @@ export function UserManagement() {
                   </div>
                   <div>
                     <h4 className="font-serif font-bold text-base text-[#06244B]">{viewingUser.name}</h4>
-                    <p className="text-[#667085]">{viewingUser.email} • {viewingUser.phone || '(801) 555-0100'}</p>
+                    <p className="text-[#667085]">{viewingUser.email} • {viewingUser.phone || 'No phone'}</p>
                     <div className="flex items-center gap-2 mt-1">
                       <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase ${roleDef.badgeStyle}`}>
                         {roleDef.name}

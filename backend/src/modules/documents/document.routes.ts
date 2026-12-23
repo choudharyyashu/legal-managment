@@ -13,6 +13,7 @@ import { prisma } from '../../config/database.js';
 import {
   createDocumentSchema,
   updateDocumentSchema,
+  clientVisibilitySchema,
   uploadVersionSchema,
   documentQuerySchema,
 } from './document.validation.js';
@@ -153,6 +154,13 @@ documentRouter.get(
   '/:id/download',
   requirePermission('documents:view'),
   DocumentController.downloadDocument
+);
+
+documentRouter.patch(
+  '/:id/client-visibility',
+  requirePermission('documents:upload'),
+  validateRequest({ body: clientVisibilitySchema }),
+  DocumentController.setClientVisibility
 );
 
 documentRouter.patch(

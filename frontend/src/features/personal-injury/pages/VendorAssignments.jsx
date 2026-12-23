@@ -12,7 +12,7 @@ import {
   UserCheck
 } from 'lucide-react';
 import { PINavigationHeader } from '../components/PINavigationHeader';
-import { VendorAssignmentModal } from '../components/VendorAssignmentModal';
+import { ASSIGNMENT_STATUSES, VendorAssignmentModal } from '../components/VendorAssignmentModal';
 import { Button } from '../../../components/ui/Button';
 import { DataTable } from '../../../components/ui/DataTable';
 import { StatusBadge } from '../../../components/shared/StatusBadge';
@@ -20,9 +20,23 @@ import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
 import { piService } from '../../../services/piService';
+import { useAuth } from '../../../hooks/useAuth';
+import { formatCurrency } from '../../../utils/formatCurrency';
+
+/** A server record with the names and dates that the table shows. */
+const toRow = (a) => ({
+  ...a,
+  vendorName: a.vendor?.vendorName || 'Outside Vendor',
+  vendorType: a.vendor?.category || '',
+  assignedMatter: a.serviceScope,
+  assignedBy: a.assignedStaff?.name,
+  assignmentDate: a.assignedDate ? String(a.assignedDate).slice(0, 10) : '',
+  dueDate: a.dueDate ? String(a.dueDate).slice(0, 10) : '',
+});
 
 export function VendorAssignments() {
   const { addToast } = useToast();
+  const { currentUser } = useAuth();
   const { matters, activeMatter, setActiveMatter } = useMatters();
   const cases = React.useMemo(() => {
     return (matters || []).filter(
@@ -71,14 +85,7 @@ export function VendorAssignments() {
         .then((res) => {
           if (isMounted) {
             const list = Array.isArray(res) ? res : (res?.data || []);
-            setAssignments(list.map((a) => ({
-              ...a,
-              vendorName: a.vendor?.vendorName || a.vendorName || 'Outside Vendor',
-              vendorType: a.vendor?.category || a.vendorType || 'Expert Witness',
-              assignedMatter: a.serviceScope || 'PI Case Assignment',
-              status: a.status || 'ASSIGNED',
-              feeBudget: Number(a.authorizedAmount || 0),
-            })));
+            setAssignments(list.map(toRow));
           }
         })
         .catch((err) => {
@@ -115,6 +122,16 @@ export function VendorAssignments() {
   });
 
   const handleSaveAssignment = async (savedRecord) => {
+    if (savedRecord.id) {
+      try {
+        const updated = toRow(await piService.updateVendorAssignment(savedRecord.matterId, savedRecord.id, savedRecord.changes));
+        setAssignments((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+        addToast('Vendor assignment updated.', 'success');
+      } catch (err) {
+        addToast(err?.message || 'The vendor assignment could not be changed.', 'error');
+      }
+      return;
+    }
     const targetMatterId = savedRecord.matterId || (activeCaseId !== 'ALL' ? activeCaseId : '');
     if (!targetMatterId) {
       addToast('Select a specific PI matter before dispatching a vendor assignment.', 'warning');
@@ -150,17 +167,7 @@ export function VendorAssignments() {
       };
       const createdRes = await piService.createVendorAssignment(targetMatterId, payload);
       const created = createdRes?.assignment || createdRes;
-      const hydrated = {
-        ...savedRecord,
-        ...(created || {}),
-        vendorId,
-        vendorName: created?.vendor?.vendorName || savedRecord.vendorName,
-        vendorType: created?.vendor?.category || savedRecord.vendorType,
-        assignedMatter: created?.serviceScope || payload.serviceScope,
-        assignmentStatus: created?.status || 'ASSIGNED',
-        feeBudget: Number(created?.authorizedAmount ?? payload.authorizedAmount ?? 0),
-      };
-      setAssignments((prev) => [hydrated, ...prev]);
+      setAssignments((prev) => [toRow({ ...created, assignedStaff: created?.assignedStaff || currentUser }), ...prev]);
       addToast('Outside vendor assignment saved to database.', 'success');
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || 'Error dispatching vendor', 'error');
@@ -222,25 +229,12 @@ export function VendorAssignments() {
     {
       key: 'assignmentStatus',
       label: 'Execution Status',
-      render: (val, a) => <StatusBadge status={a?.assignmentStatus || val || 'Pending'} />,
+      render: (val, a) => <StatusBadge status={ASSIGNMENT_STATUSES.find((s) => s.value === a?.status)?.label || a?.status} />,
     },
     {
-      key: 'deliverableStatus',
-      label: 'Deliverable Verification',
-      render: (val, a) => {
-        const deliv = a?.deliverableStatus || val || 'Pending Review';
-        return (
-          <span
-            className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold ${
-              deliv.includes('Approved') || deliv.includes('Received')
-                ? 'bg-emerald-100 text-emerald-800'
-                : 'bg-amber-100 text-amber-800'
-            }`}
-          >
-            {deliv}
-          </span>
-        );
-      },
+      key: 'invoicedAmount',
+      label: 'Budget / Invoiced',
+      render: (_, a) => <span className="text-xs text-slate-700">{formatCurrency(a.authorizedAmount)} / {formatCurrency(a.invoicedAmount)}</span>,
     },
     {
       key: 'actions',
@@ -253,7 +247,7 @@ export function VendorAssignments() {
           className="text-xs py-1 text-[#06244B]"
           onClick={() => openEditModal(a)}
         >
-          View Details
+          Open
         </Button>
       ),
     },

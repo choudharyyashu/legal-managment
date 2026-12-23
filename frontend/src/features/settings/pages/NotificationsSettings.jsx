@@ -109,6 +109,7 @@ export function NotificationsSettings() {
                   {gatewayStatus.emailConfigured ? 'Configured (Active)' : 'Unconfigured (In-App Only)'}
                 </strong>
                 {!gatewayStatus.emailConfigured && ' — External SMTP relay inactive. Alerts route to In-App Topbar.'}
+                {gatewayStatus.emailConfigured && !gatewayStatus.deadlineEmails && ' — Court reminders by e-mail are switched off on the server.'}
               </p>
             </div>
           </div>
@@ -123,6 +124,7 @@ export function NotificationsSettings() {
                   {gatewayStatus.smsConfigured ? 'Configured (Twilio Cloud)' : 'Unconfigured (In-App Only)'}
                 </strong>
                 {!gatewayStatus.smsConfigured && ' — Mobile SMS delivery inactive. High-priority badges shown in-app.'}
+                {gatewayStatus.smsConfigured && !gatewayStatus.deadlineSms && ' — Court reminders by SMS are switched off on the server.'}
               </p>
             </div>
           </div>
@@ -270,14 +272,12 @@ export function NotificationsSettings() {
               <div className="space-y-0.5 pr-4">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-[#06244B] text-sm">Daily Morning Practice Digest</span>
-                  {!gatewayStatus.emailConfigured && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">
-                      In-App Center
-                    </span>
-                  )}
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">
+                    Not sent yet
+                  </span>
                 </div>
                 <span className="text-[#667085] block">
-                  Compile daily summary of morning tasks, court conferences, and unreviewed time entries at 8:00 AM MT.
+                  Compile daily summary of morning tasks, court conferences, and unreviewed time entries at 8:00 AM MT. This e-mail is not available yet: your choice is saved, but nothing is sent.
                 </span>
               </div>
               <input

@@ -11,6 +11,7 @@ import { app } from '../app.js';
 import { prisma, disconnectDatabase } from '../config/database.js';
 import { Server } from 'http';
 import { TokenService } from '../modules/auth/token.service.js';
+import { testAdminPassword } from './test-admin-password.js';
 
 interface TestResult {
   name: string;
@@ -101,7 +102,7 @@ async function runTestSuite() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: 'e.heugly@utahslawyers.com',
-          password: 'UtahLaw@2026!',
+          password: testAdminPassword(),
         }),
       });
       const setCookie = res.headers.get('set-cookie');
@@ -475,7 +476,7 @@ async function runTestSuite() {
       const adminLogin = await fetch(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'e.heugly@utahslawyers.com', password: 'UtahLaw@2026!' }),
+        body: JSON.stringify({ email: 'e.heugly@utahslawyers.com', password: testAdminPassword() }),
       });
       adminAccessToken = ((await adminLogin.json()) as any).data?.accessToken || '';
 

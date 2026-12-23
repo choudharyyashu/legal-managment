@@ -1,4 +1,5 @@
 import { Response, NextFunction } from 'express';
+import { hiddenFromClient } from '../../utils/late-columns.js';
 import { DocumentService } from './document.service.js';
 import { DraftService } from './drafts/draft.service.js';
 import { AuthenticatedRequest } from '../auth/auth.types.js';
@@ -33,9 +34,10 @@ export class DocumentController {
   static async getDocumentById(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const document = await DocumentService.getDocumentByIdOrCode(req.params.id, req.user!);
+      const hidden = await hiddenFromClient(document.matterId ? [document.matterId] : []);
       res.status(200).json({
         success: true,
-        data: { document },
+        data: { document: { ...document, clientVisible: !hidden.has(document.id) } },
       });
     } catch (err) {
       next(err);
@@ -232,6 +234,24 @@ export class DocumentController {
       res.status(200).json({
         success: true,
         data: result,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async setClientVisibility(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const document = await DocumentService.setClientVisibility(
+        req.params.id,
+        req.body.visible,
+        { userId: req.user!.id, userRole: req.user!.role, ipAddress: req.ip, userAgent: req.get('user-agent') },
+        req.user!
+      );
+      res.status(200).json({
+        success: true,
+        message: `Document '${document.documentCode}' is ${req.body.visible ? 'shown to' : 'hidden from'} the client.`,
+        data: { document },
       });
     } catch (err) {
       next(err);

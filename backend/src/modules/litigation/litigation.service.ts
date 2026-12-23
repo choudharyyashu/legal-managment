@@ -5,7 +5,7 @@
 
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { DocumentEventBus } from '../documents/events/event-bus.js';
-import { bool, CaseStore, date, DEFAULTED, EntryStore, int, longText, REQUIRED, text } from '../practice-areas/practice-records.js';
+import { bool, CaseStore, date, DEFAULTED, EntryStore, int, invalidField, longText, REQUIRED, text } from '../practice-areas/practice-records.js';
 
 export const litigationCases = new CaseStore({
   model: 'litigationCase',
@@ -102,6 +102,84 @@ export const trialNotebook = new EntryStore(litigationCases, {
   },
   orderBy: { orderIndex: 'asc' },
   auditDetails: (i) => ({ section: i.section, title: i.title }),
+});
+
+/** What has to be proved, with what, and what is still missing. */
+export const proofMatrix = new EntryStore(litigationCases, {
+  model: 'litigationProofElement',
+  resource: 'PROOF_ELEMENT',
+  label: 'Proof element',
+  parentKey: 'litigationCaseId',
+  fields: {
+    claimTitle: text(255, REQUIRED),
+    element: longText(),
+    supportingEvidence: longText(),
+    missingEvidence: longText(),
+    witnesses: longText(),
+    assignedResearch: longText(),
+    status: text(50, DEFAULTED),
+  },
+  orderBy: { createdAt: 'asc' },
+  auditDetails: (p) => ({ claimTitle: p.claimTitle, status: p.status }),
+});
+
+export const litigationHolds = new EntryStore(litigationCases, {
+  model: 'litigationHold',
+  resource: 'LITIGATION_HOLD',
+  label: 'Litigation hold',
+  parentKey: 'litigationCaseId',
+  fields: {
+    recipientName: text(200, REQUIRED),
+    department: text(150),
+    devicesCovered: longText(),
+    issuedDate: date(),
+    acknowledgedDate: date(),
+    releasedDate: date(),
+    status: text(50, { hasDefault: true, oneOf: ['Not Sent', 'Issued', 'Acknowledged', 'Released'] }),
+    notes: longText(),
+  },
+  orderBy: { createdAt: 'asc' },
+  check: (h) => {
+    if (h.issuedDate && h.acknowledgedDate && h.acknowledgedDate < h.issuedDate) {
+      throw invalidField('acknowledgedDate', 'cannot be before the hold was issued');
+    }
+    if (h.issuedDate && h.releasedDate && h.releasedDate < h.issuedDate) {
+      throw invalidField('releasedDate', 'cannot be before the hold was issued');
+    }
+    const needed = { Issued: 'issuedDate', Acknowledged: 'acknowledgedDate', Released: 'releasedDate' }[h.status as string];
+    if (needed && !h[needed]) throw invalidField(needed, `is needed for the status "${h.status}"`);
+  },
+  auditDetails: (h) => ({ recipientName: h.recipientName, status: h.status }),
+});
+
+/** Who was served, how and when. The answer date is typed by the firm: no court rule is applied here. */
+export const serviceParties = new EntryStore(litigationCases, {
+  model: 'litigationServiceParty',
+  resource: 'SERVICE_PARTY',
+  label: 'Party to be served',
+  parentKey: 'litigationCaseId',
+  fields: {
+    partyName: text(200, REQUIRED),
+    partyType: text(100),
+    registeredAgent: text(200),
+    processServer: text(200),
+    serviceMethod: text(150),
+    attemptsCount: int(),
+    serviceDate: date(),
+    proofFiledDate: date(),
+    responseDueDate: date(),
+    responseStatus: text(100),
+    status: text(50, { hasDefault: true, oneOf: ['Pending', 'Attempted', 'Served', 'Waived', 'Failed'] }),
+    notes: longText(),
+  },
+  orderBy: { createdAt: 'asc' },
+  check: (p) => {
+    if (p.status === 'Served' && !p.serviceDate) throw invalidField('serviceDate', 'is needed for the status "Served"');
+    for (const field of ['proofFiledDate', 'responseDueDate']) {
+      if (p.serviceDate && p[field] && p[field] < p.serviceDate) throw invalidField(field, 'cannot be before the date of service');
+    }
+  },
+  auditDetails: (p) => ({ partyName: p.partyName, status: p.status }),
 });
 
 export class LitigationService {

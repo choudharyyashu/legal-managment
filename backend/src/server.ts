@@ -11,6 +11,8 @@ import { AutoDraftService } from './modules/documents/events/auto-draft.service.
 import { BackupService } from './modules/backup/backup.service.js';
 import { IntegrationsService } from './modules/integrations/integrations.service.js';
 import { IntegrationSchedulerService } from './modules/integrations/integration-sync.service.js';
+import { DeadlineAlertScheduler } from './modules/notifications/deadline-alerts.service.js';
+import { EscalationScheduler } from './modules/workflows/workflow-rules.service.js';
 
 async function bootstrap() {
   console.log('================================================================');
@@ -65,6 +67,12 @@ async function bootstrap() {
 
   // Background auto-sync for connected integrations (Outlook, Calendar, Timing, Graph webhook renewal)
   IntegrationSchedulerService.start();
+
+  // Overdue tasks and stalled matters go to a supervisor under the firm's escalation rules
+  EscalationScheduler.start();
+
+  // Court deadline reminders by e-mail and SMS, only when DEADLINE_ALERTS is set
+  DeadlineAlertScheduler.start();
 
   const server = app.listen(config.port, () => {
     logger.info(`API Server listening on http://localhost:${config.port}`, {

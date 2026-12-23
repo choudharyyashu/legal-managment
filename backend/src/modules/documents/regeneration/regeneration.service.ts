@@ -10,6 +10,7 @@ import { createAuditLog } from '../../../utils/auditLogger.js';
 import { MatterService } from '../../matters/matter.service.js';
 import { screenedMatterConditions } from '../../../middleware/matterAccess.js';
 import { AuthenticatedUser } from '../../auth/auth.types.js';
+import { DraftEnclosureService } from '../drafts/draft-enclosures.service.js';
 import { DraftService } from '../drafts/draft.service.js';
 import { DraftDataResolver } from '../drafts/draft.data-resolver.js';
 import {
@@ -226,6 +227,7 @@ export class RegenerationService {
       where: { id: candidateResponse.id },
       data: { status: 'Candidate' },
     });
+    await DraftEnclosureService.copy(previousDraft.missingFieldsFlags, candidateResponse.id);
 
     // Run version comparison
     const comparison = await this.compareVersions(previousDraft.id, candidateResponse.id, currentUser);

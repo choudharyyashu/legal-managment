@@ -4,6 +4,15 @@ import { prisma } from '../../config/database.js';
 import { CredentialVaultService } from '../integrations/credential-vault.service.js';
 import { FirmBrandingConfig, UpdateBrandingContext } from './branding.types.js';
 import { UpdateFirmBrandingInput } from './branding.validation.js';
+import { AppError } from '../../errors/AppError.js';
+
+export interface SecurityPolicy {
+  mfaRequired: boolean;
+  sessionTimeout: string;
+  ipRestricted: boolean;
+  updatedAt?: string;
+  updatedBy?: string;
+}
 
 export const DEFAULT_FIRM_BRANDING: FirmBrandingConfig = {
   firmName: 'HEUGLY & BLUDWORTH, LLC',
@@ -244,28 +253,49 @@ export class BrandingService {
     return path.join(root, 'firm_security_policy.enc.json');
   }
 
-  static getSecurityPolicy(): {
-    mfaEnforced: boolean;
-    sessionTimeout: string;
-    ipRestricted: boolean;
-    updatedAt?: string;
-    updatedBy?: string;
-  } {
-    const defaults = { mfaEnforced: true, sessionTimeout: '30', ipRestricted: false };
+  private static readSecurityPolicyFile(): SecurityPolicy | null {
     try {
-      return CredentialVaultService.readEncryptedFile(this.getSecurityPolicyFilePath(), null, defaults);
+      return CredentialVaultService.readEncryptedFile<SecurityPolicy | null>(this.getSecurityPolicyFilePath(), null, null);
     } catch {
-      return defaults;
+      return null;
     }
   }
 
+  static getSecurityPolicy(): SecurityPolicy {
+    return { mfaRequired: false, sessionTimeout: '30', ipRestricted: false, ...this.readSecurityPolicyFile() };
+  }
+
+  /**
+   * Whether every staff account must have an authenticator. The policy file can be lost when the server is
+   * redeployed without a storage volume, so the last saved policy in the audit log is the fallback.
+   * Policies saved before this check existed hold mfaEnforced, which never had an effect. It is not read.
+   */
+  static async isMfaRequired(): Promise<boolean> {
+    const file = this.readSecurityPolicyFile();
+    if (file) return file.mfaRequired === true;
+    const last = await prisma.auditLog.findFirst({
+      where: { resourceType: 'SECURITY_POLICY', resourceId: 'default', action: 'FIRM_SECURITY_POLICY_UPDATED' },
+      orderBy: { timestamp: 'desc' },
+      select: { details: true },
+    });
+    return (last?.details as any)?.mfaRequired === true;
+  }
+
   static async updateSecurityPolicy(
-    input: { mfaEnforced?: boolean; sessionTimeout?: string; ipRestricted?: boolean },
+    input: { mfaRequired?: boolean; sessionTimeout?: string; ipRestricted?: boolean },
     context: UpdateBrandingContext
   ) {
     const current = this.getSecurityPolicy();
+    const wasRequired = await this.isMfaRequired();
+    const mfaRequired = typeof input.mfaRequired === 'boolean' ? input.mfaRequired : wasRequired;
+    if (mfaRequired && !wasRequired) {
+      const self = await prisma.user.findUnique({ where: { id: context.userId }, select: { mfaEnabled: true, mfaSecret: true } });
+      if (!self?.mfaEnabled || !self.mfaSecret) {
+        throw AppError.badRequest('Set up your own authenticator before you require one from everybody.', 'MFA_SETUP_FIRST');
+      }
+    }
     const updated = {
-      mfaEnforced: typeof input.mfaEnforced === 'boolean' ? input.mfaEnforced : current.mfaEnforced,
+      mfaRequired,
       sessionTimeout: input.sessionTimeout ? String(input.sessionTimeout) : current.sessionTimeout,
       ipRestricted: typeof input.ipRestricted === 'boolean' ? input.ipRestricted : current.ipRestricted,
       updatedAt: new Date().toISOString(),
@@ -273,6 +303,13 @@ export class BrandingService {
     };
 
     CredentialVaultService.writeEncryptedFile(this.getSecurityPolicyFilePath(), updated);
+    if (mfaRequired && !wasRequired) {
+      // Accounts without an authenticator are signed out, so that they set one up at the next sign-in
+      await prisma.user.updateMany({
+        where: { OR: [{ mfaEnabled: false }, { mfaSecret: null }] },
+        data: { tokenVersion: { increment: 1 } },
+      });
+    }
 
     try {
       await prisma.auditLog.create({

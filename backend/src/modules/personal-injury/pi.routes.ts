@@ -8,7 +8,7 @@ import { requireAuth, requirePermission, requireAnyPermission, blockDemoFirmData
 import { validateRequest } from '../../middleware/validate.js';
 import { PersonalInjuryController } from './pi.controller.js';
 import { PITreatmentService } from './pi-treatment.service.js';
-import { signAuthorizationSchema } from './pi.validation.js';
+import { signAuthorizationSchema, updateVendorAssignmentSchema } from './pi.validation.js';
 
 export const piRouter = Router();
 
@@ -46,6 +46,12 @@ piRouter.get('/vendors', requirePermission('matters:view'), PersonalInjuryContro
 piRouter.post('/vendors', requirePermission('matters:edit'), PersonalInjuryController.createVendor);
 piRouter.get('/matters/:matterId/vendors', requirePermission('matters:view'), PersonalInjuryController.getVendorAssignments);
 piRouter.post('/matters/:matterId/vendors', requirePermission('matters:edit'), PersonalInjuryController.createVendorAssignment);
+piRouter.patch(
+  '/matters/:matterId/vendors/:assignmentId',
+  requirePermission('matters:edit'),
+  validateRequest({ body: updateVendorAssignmentSchema }),
+  PersonalInjuryController.updateVendorAssignment
+);
 
 // Aggregated PI Dashboard Metrics
 piRouter.get('/dashboard-metrics', requireAnyPermission(['matters:view', 'dashboard:view']), PersonalInjuryController.getPIDashboardMetrics);

@@ -7,9 +7,7 @@ import {
   Calculator,
   ShieldCheck,
   AlertTriangle,
-  Clock,
   CheckCircle2,
-  Calendar,
   FileText,
   DollarSign,
   Plus,
@@ -20,7 +18,6 @@ import {
   ClipboardList
 } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
-import { StatusBadge } from '../../../components/shared/StatusBadge';
 import { AddCreditorModal } from './AddCreditorModal';
 import { ChapterSelectorModal } from './ChapterSelectorModal';
 import { EmergencyFilingModal } from './EmergencyFilingModal';
@@ -33,6 +30,19 @@ import { Link } from 'react-router-dom';
 import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
 import { bankruptcyService } from '../../../services/bankruptcyService';
+import { apiClient } from '../../../services/apiClient';
+import { usePermissions } from '../../../hooks/usePermissions';
+import { RecordPanel } from '../../../components/shared/RecordPanel';
+import { SECTION_521 } from '../../../data/practiceRecords';
+import { Chapter13PlanPanel } from './Chapter13PlanPanel';
+
+const USUAL_521_DOCUMENTS = [
+  'Pre-Filing Certificate of Credit Counseling',
+  'Payment Advices / Pay Stubs (Last 60 Days)',
+  'Federal Tax Returns (Prior 2 Tax Years Form 1040)',
+  'Bank Account Statements (Past 60 Days)',
+  'Financial Management Course Certificate',
+];
 
 export function BankruptcyCaseDrawer({
   isOpen,
@@ -74,6 +84,7 @@ export function BankruptcyCaseDrawer({
   const [isEmergencyModalOpen, setIsEmergencyModalOpen] = useState(false);
   const [isSec521CertOpen, setIsSec521CertOpen] = useState(false);
   const { addToast } = useToast();
+  const { hasPermission } = usePermissions();
 
   if (!isOpen || !currentCase) return null;
 
@@ -173,6 +184,7 @@ export function BankruptcyCaseDrawer({
   };
 
   const schedules = currentCase.schedules || { scheduleAB: [], scheduleD: [], scheduleEF: [], scheduleIJ: [] };
+  const exemptAssets = (currentCase.schedulesList || []).filter((item) => Number(item.exemptAmount) > 0);
   const debtorProfile = currentCase.debtorProfile || {
     ssnMasked: 'On file / Pending',
     phone: 'Not on file',
@@ -190,22 +202,16 @@ export function BankruptcyCaseDrawer({
     notes: 'No prior filings on record within the last 8 years.'
   };
 
-  const docs = currentCase.statutoryDocs || [
-    { id: 'doc-1', title: 'Pre-Filing Certificate of Credit Counseling', status: 'Pending Review', date: 'Not Recorded', required: true },
-    { id: 'doc-2', title: 'Payment Advices / Pay Stubs (Last 60 Days)', status: 'Pending Review', date: 'Not Recorded', required: true },
-    { id: 'doc-3', title: 'Federal Tax Returns (Prior 2 Tax Years Form 1040)', status: 'Pending Review', date: 'Not Recorded', required: true },
-    { id: 'doc-4', title: 'Bank Account Statements (Past 60 Days)', status: 'Pending Review', date: 'Not Recorded', required: true },
-    { id: 'doc-5', title: 'Financial Management Course Certificate', status: 'Pending Review', date: 'Not Recorded', required: true }
-  ];
-
-  const handleToggleDocStatus = (docId) => {
-    setCurrentCase(prev => ({
-      ...prev,
-      statutoryDocs: (prev.statutoryDocs || docs).map(d =>
-        d.id === docId ? { ...d, status: d.status === 'Verified & Filed' ? 'Pending Review' : 'Verified & Filed' } : d
-      )
-    }));
-    addToast('Session checklist toggled (Section 521 verification status is not yet stored in backend).', 'warning');
+  const caseMatterId = currentCase.matterId || currentCase.id;
+  const handleAddUsualDocuments = async (reload) => {
+    try {
+      for (const documentTitle of USUAL_521_DOCUMENTS) {
+        await apiClient.post(`/bankruptcy/matter/${caseMatterId}/section-521`, { documentTitle });
+      }
+    } catch (err) {
+      addToast(err?.message || 'The documents could not be added.', 'error');
+    }
+    await reload();
   };
 
   const handleAddCreditor = async (newCreditor) => {
@@ -438,7 +444,7 @@ export function BankruptcyCaseDrawer({
                     <span className="font-bold text-sm text-[#06244B]">{currentCase.householdSize} Persons</span>
                   </div>
                   <p className="text-[11px] text-[#667085]">
-                    Used to index against Utah Census Bureau Median Family Income tables under Form 122.
+                    Used to choose the median family income figure for the Form 122 comparison.
                   </p>
                 </div>
 
@@ -559,21 +565,16 @@ export function BankruptcyCaseDrawer({
                     </Button>
                   </Link>
                 </div>
-                <div className="p-3 bg-emerald-50 border border-emerald-300 rounded text-emerald-950 text-xs flex justify-between items-center">
-                  <div>
-                    <span className="font-bold block">Status: {currentCase.meansTestStatus}</span>
-                    <span>Annual Income: ${(Number(currentCase?.annualGrossIncome) || 0).toLocaleString()} | Utah Family of {currentCase?.householdSize || 1} Median: $91,220</span>
-                  </div>
-                  <span className="bg-emerald-200 text-emerald-900 font-bold px-2 py-0.5 rounded text-[10px]">
-                    PASSED TEST ✓
-                  </span>
+                <div className="p-3 bg-slate-50 border border-[#D9D6CF] rounded text-[#202A35] text-xs">
+                  <span className="font-bold block">Status: {currentCase.meansTestStatus}</span>
+                  <span>Annual Income: ${(Number(currentCase?.annualGrossIncome) || 0).toLocaleString()} | Household of {currentCase?.householdSize || 1}</span>
                 </div>
               </div>
 
               <div className="p-4 bg-white rounded-lg border border-[#D9D6CF] shadow-sm space-y-3">
                 <div className="flex justify-between items-center border-b border-[#D9D6CF] pb-2">
                   <h4 className="font-bold text-sm text-[#06244B]">
-                    Utah Statutory Property Exemptions (Utah Code § 78B-5-501)
+                    Exemptions Recorded for This Case
                   </h4>
                   <Link to="/bankruptcy/exemptions">
                     <Button size="sm" variant="outline" icon={Landmark}>
@@ -581,27 +582,21 @@ export function BankruptcyCaseDrawer({
                     </Button>
                   </Link>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                  <div className="p-3 bg-slate-50 rounded border border-[#D9D6CF]">
-                    <span className="text-[10px] text-[#667085] uppercase font-bold block">Primary Homestead:</span>
-                    <span className="font-bold text-emerald-700 text-sm mt-1 block">
-                      {currentCase.jointDebtorName !== 'None (Individual)' ? '$86,600 (Joint Spouses)' : '$43,300 (Single)'}
-                    </span>
-                    <span className="text-[10px] text-[#667085]">Utah Code § 78B-5-501</span>
+                {exemptAssets.length === 0 ? (
+                  <p className="text-xs text-[#667085]">
+                    No exemptions are recorded yet. Enter them in the Exemptions Tool or in Schedule A/B.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                    {exemptAssets.map((item) => (
+                      <div key={item.id} className="p-3 bg-slate-50 rounded border border-[#D9D6CF]">
+                        <span className="text-[10px] text-[#667085] uppercase font-bold block">{item.description}</span>
+                        <span className="font-bold text-emerald-700 text-sm mt-1 block">${Number(item.exemptAmount).toLocaleString()}</span>
+                        <span className="text-[10px] text-[#667085]">{item.statutoryExemptionLaw || 'No citation recorded'}</span>
+                      </div>
+                    ))}
                   </div>
-                  <div className="p-3 bg-slate-50 rounded border border-[#D9D6CF]">
-                    <span className="text-[10px] text-[#667085] uppercase font-bold block">Motor Vehicle:</span>
-                    <span className="font-bold text-emerald-700 text-sm mt-1 block">
-                      {currentCase.jointDebtorName !== 'None (Individual)' ? '$6,000 (Two Vehicles)' : '$3,000 (One Vehicle)'}
-                    </span>
-                    <span className="text-[10px] text-[#667085]">Utah Code § 78B-5-505(1)(b)</span>
-                  </div>
-                  <div className="p-3 bg-slate-50 rounded border border-[#D9D6CF]">
-                    <span className="text-[10px] text-[#667085] uppercase font-bold block">401(k) / ERISA:</span>
-                    <span className="font-bold text-emerald-700 text-sm mt-1 block">100% Exempt</span>
-                    <span className="text-[10px] text-[#667085]">11 U.S.C. § 522(b)(3)(C)</span>
-                  </div>
-                </div>
+                )}
               </div>
             </div>
           )}
@@ -644,49 +639,20 @@ export function BankruptcyCaseDrawer({
               )}
 
               {/* Section 521 Checklist */}
-              <div className="border border-[#D9D6CF] rounded-lg overflow-hidden bg-white">
-                <div className="p-3 bg-[#F5F0E5] border-b border-[#D9D6CF] font-bold text-[#06244B] flex items-center justify-between">
-                  <span>11 U.S.C. § 521 Statutory Document Compliance Checklist</span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    icon={Printer}
-                    onClick={() => setIsSec521CertOpen(true)}
-                    className="text-xs bg-white text-[#06244B]"
-                  >
-                    Trustee Compliance Certificate
-                  </Button>
-                </div>
-                <table className="w-full text-xs text-left">
-                  <tbody className="divide-y divide-[#D9D6CF]">
-                    {docs.map(doc => (
-                      <tr key={doc.id} className="hover:bg-slate-50">
-                        <td className="p-3 font-semibold text-[#06244B]">{doc.title}</td>
-                        <td className="p-3 font-mono text-[11px] text-[#667085]">{doc.certNumber || 'Attached'}</td>
-                        <td className="p-3">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                              doc.status.includes('Verified') || doc.status.includes('Completed')
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                                : 'bg-amber-50 text-amber-900 border-amber-300'
-                            }`}
-                          >
-                            {doc.status}
-                          </span>
-                        </td>
-                        <td className="p-3 text-right">
-                          <button
-                            onClick={() => handleToggleDocStatus(doc.id)}
-                            className="text-xs font-semibold text-[#A4432B] hover:underline"
-                          >
-                            Toggle Status
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <RecordPanel path={`/bankruptcy/matter/${caseMatterId}/section-521`} {...SECTION_521}>
+                {(rows, _summary, reload) => (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {rows.length === 0 && hasPermission('matters:edit') && (
+                      <Button size="sm" variant="outline" icon={ClipboardList} onClick={() => handleAddUsualDocuments(reload)}>
+                        Add the 5 usual documents
+                      </Button>
+                    )}
+                    <Button size="sm" variant="outline" icon={Printer} onClick={() => setIsSec521CertOpen(true)}>
+                      Trustee Compliance Certificate
+                    </Button>
+                  </div>
+                )}
+              </RecordPanel>
             </div>
           )}
 
@@ -717,21 +683,8 @@ export function BankruptcyCaseDrawer({
               {/* Chapter 13 Plan Breakdown (if Ch 13) */}
               {currentCase.chapter === 'Chapter 13' && (
                 <div className="p-4 bg-white rounded-lg border border-[#D9D6CF] shadow-sm space-y-3">
-                  <span className="font-bold text-xs uppercase text-[#06244B] block">Chapter 13 Repayment Plan Modeling</span>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                    <div className="p-3 bg-[#F5F0E5] rounded border border-[#D9D6CF]">
-                      <span className="text-[10px] text-[#667085] uppercase font-bold block">Monthly Trustee Payment:</span>
-                      <span className="text-xl font-bold text-[#06244B] mt-1 block">${currentCase.monthlyPlanPayment?.toLocaleString()}/mo</span>
-                    </div>
-                    <div className="p-3 bg-slate-50 rounded border border-[#D9D6CF]">
-                      <span className="text-[10px] text-[#667085] uppercase font-bold block">Plan Commitment Period:</span>
-                      <span className="text-xl font-bold text-[#A4432B] mt-1 block">{currentCase.planTermMonths} Months</span>
-                    </div>
-                    <div className="p-3 bg-emerald-50 rounded border border-emerald-300">
-                      <span className="text-[10px] text-emerald-900 uppercase font-bold block">Unsecured Dividend %:</span>
-                      <span className="text-xl font-bold text-emerald-700 mt-1 block">{currentCase.projectedDividendPercent}%</span>
-                    </div>
-                  </div>
+                  <span className="font-bold text-xs uppercase text-[#06244B] block">Chapter 13 Plan</span>
+                  <Chapter13PlanPanel matterId={caseMatterId} />
                 </div>
               )}
 
@@ -921,8 +874,8 @@ export function BankruptcyCaseDrawer({
                     <div className="text-[11px] text-slate-500">Heugly &amp; Bludworth Attorneys at Law</div>
                   </div>
                   <div className="text-right">
-                    <div className="font-mono text-emerald-800 font-bold">/s/ {currentCase.assignedAttorneyName}</div>
-                    <div className="text-[10px] text-slate-500">Electronically Verified • {new Date().toISOString().split('T')[0]}</div>
+                    <div>Signature: ______________________</div>
+                    <div className="text-[10px] text-slate-500 mt-1">Date: ____________ (the attorney signs after checking each statement)</div>
                   </div>
                 </div>
               </div>

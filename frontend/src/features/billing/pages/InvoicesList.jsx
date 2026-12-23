@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { 
   FileText, 
   Plus, 
-  Search, 
   Filter, 
   Printer, 
   DollarSign, 
@@ -295,8 +294,13 @@ export function InvoicesList() {
 
     setIsRecordingPayment(true);
     try {
-      await recordPayment(selectedInvoice.id, pAmt, paymentMethod, `PAY-REF-${Date.now().toString().slice(-4)}`);
-      addToast(`Payment of ${formatCurrency(pAmt)} recorded for invoice ${selectedInvoice.invoiceNumber}.`, 'success');
+      const { sentForApproval } = await recordPayment(selectedInvoice.id, pAmt, paymentMethod, `PAY-REF-${Date.now().toString().slice(-4)}`);
+      addToast(
+        sentForApproval
+          ? 'Sent to a second person for approval on the Trust Account page. The invoice is not paid yet.'
+          : `Payment of ${formatCurrency(pAmt)} recorded for invoice ${selectedInvoice.invoiceNumber}.`,
+        'success'
+      );
       setPaymentModalOpen(false);
       setSelectedInvoice(null);
     } catch (err) {

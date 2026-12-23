@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import {
   Briefcase,
-  User,
   Calendar,
   Clock,
   FileText,
@@ -48,7 +47,6 @@ import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { MatterForm } from '../forms/MatterForm';
 import { TimeEntryForm } from '../../time-tracking/forms/TimeEntryForm';
-import { ActivityTimeline } from '../../../components/shared/ActivityTimeline';
 import { formatCurrency, formatHours } from '../../../utils/formatCurrency';
 import { formatDate } from '../../../utils/formatDate';
 import { documentService } from '../../../services/documentService';
@@ -56,6 +54,7 @@ import { matterService } from '../../../services/matterService';
 import { calendarService } from '../../../services/calendarService';
 import { communicationService } from '../../../services/communicationService';
 import { trustService } from '../../../services/trustService';
+import { matchesPracticeArea } from '../../../data/practiceAreas';
 import { piService } from '../../../services/piService';
 import { expenseService } from '../../../services/expenseService';
 import { calculateSettlement, mapMatterExpensesForSettlement, mapMatterLiensForSettlement } from '../../../utils/settlementCalculations';
@@ -269,10 +268,10 @@ export function MatterDetails() {
     return () => { isMounted = false; };
   }, [matter?.id, activeMatter?.id, setActiveMatter]);
 
-  const isLitigationActive = Boolean(
-    matter?.isLitigationContested ??
-      (matter?.practiceAreaName?.includes('Civil Litigation') || matter?.status === 'In Discovery' || matter?.status === 'Trial Prep')
-  );
+  // Litigation by practice area or stage; the switch marks any other matter as contested.
+  const isLitigationByNature =
+    matchesPracticeArea(matter?.practiceAreaId, 'pa-civ') || matter?.status === 'In Discovery' || matter?.status === 'Trial Prep';
+  const isLitigationActive = Boolean(matter?.isLitigationContested) || isLitigationByNature;
 
   useEffect(() => {
     if (searchParams.get('workspace') === 'litigation' && isLitigationActive) {
@@ -439,18 +438,16 @@ export function MatterDetails() {
       return;
     }
     const nextState = !isLitigationActive;
+    if (!nextState && isLitigationByNature) {
+      addToast('This matter is litigation because of its practice area or stage, so the switch cannot turn it off.', 'info');
+      return;
+    }
     try {
       const updated = await updateMatter(matter.id, {
         isLitigationContested: nextState,
       });
       if (updated?.isLitigationContested !== nextState) {
-        addToast(
-          'Litigation contested flag could not be persisted because backend Matter schema/API does not yet store isLitigationContested (backend update required). Opening Litigation Workspace view only.',
-          'warning'
-        );
-        if (nextState) {
-          setIsLitigationWorkspaceOpen(true);
-        }
+        addToast('The server did not save this change. The switch was left as it was.', 'error');
         return;
       }
       if (!nextState) {

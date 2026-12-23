@@ -13,7 +13,6 @@ import {
   UserCheck,
   Building,
   MapPin,
-  Calendar
 } from 'lucide-react';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
@@ -22,8 +21,11 @@ import { Input } from '../../../components/ui/Input';
 import { LitigationNavigationHeader } from '../components/LitigationNavigationHeader';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { litigationService } from '../../../services/litigationService';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
+import { RecordPanel, formatDay } from '../../../components/shared/RecordPanel';
+import { SERVICE_PARTIES } from '../../../data/practiceRecords';
 
 export function PleadingsService() {
   const { matters } = useMatters();
@@ -42,11 +44,10 @@ export function PleadingsService() {
         status: m.status || 'Active',
       }));
   }, [matters]);
-  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const [selectedCaseId, setSelectedCaseId] = useCaseChoice(cases);
   const activeCase = cases.find((c) => c.id === selectedCaseId) || cases[0] || null;
   const setActiveCase = (next) => setSelectedCaseId(typeof next === 'function' ? (next(activeCase)?.id || '') : (next?.id || ''));
   const [pleadings, setPleadings] = useState([]);
-  const [serviceRosterByCase, setServiceRosterByCase] = useState({});
   const [isAddPleadingOpen, setIsAddPleadingOpen] = useState(false);
   const [editingPleadingId, setEditingPleadingId] = useState(null);
   const [newPleadingTitle, setNewPleadingTitle] = useState('');
@@ -54,7 +55,6 @@ export function PleadingsService() {
   const [newFilingParty, setNewFilingParty] = useState('Plaintiff');
   const [newFiledDate, setNewFiledDate] = useState(new Date().toISOString().split('T')[0]);
   const [newEcfDocketNumber, setNewEcfDocketNumber] = useState('');
-  const [isAddServiceOpen, setIsAddServiceOpen] = useState(false);
   const [isDefensiveIntakeOpen, setIsDefensiveIntakeOpen] = useState(false);
   const { addToast } = useToast();
 
@@ -116,73 +116,40 @@ export function PleadingsService() {
     }
   };
 
-  // Add Party Service state
-  const [newPartyName, setNewPartyName] = useState('');
-  const [newRegisteredAgent, setNewRegisteredAgent] = useState('');
-  const [newProcessServer, setNewProcessServer] = useState('Metro Legal Process Services LLC');
-  const [newMethod, setNewMethod] = useState('Personal Service (URCP 4(d)(1))');
-  const [serviceDate, setServiceDate] = useState(new Date().toISOString().split('T')[0]);
-
   // Defensive Intake state
   const [servedPlaintiff, setServedPlaintiff] = useState('');
-  const [servedCourt, setServedCourt] = useState('Third District Court (Salt Lake County)');
+  const [servedCourt, setServedCourt] = useState('');
+  const [responseDueDate, setResponseDueDate] = useState('');
   const [servedDate, setServedDate] = useState(new Date().toISOString().split('T')[0]);
   const [insurerName, setInsurerName] = useState('');
   const [claimNumber, setClaimNumber] = useState('');
 
-  const handleAddService = (e) => {
+  const handleDefensiveIntakeSubmit = async (e) => {
     e.preventDefault();
-    if (!newPartyName.trim()) {
-      addToast('Please enter party name.', 'error');
-      return;
+    try {
+      await litigationService.createPleading(activeCase.id, {
+        title: `Complaint by ${servedPlaintiff.trim()} (client was served)`,
+        pleadingType: 'Complaint',
+        filingParty: servedPlaintiff.trim(),
+        responseDueDate: responseDueDate || undefined,
+        status: 'Served on client',
+        notes: [
+          `Client served on: ${servedDate}`,
+          servedCourt.trim() && `Court: ${servedCourt.trim()}`,
+          insurerName.trim() && `Insurer: ${insurerName.trim()}`,
+          claimNumber.trim() && `Policy or claim no.: ${claimNumber.trim()}`,
+        ].filter(Boolean).join('\n'),
+      });
+      await loadPleadings(activeCase.id);
+      addToast(responseDueDate ? 'The lawsuit was saved with its response date.' : 'The lawsuit was saved. No response date is set yet.', responseDueDate ? 'success' : 'warning');
+      setIsDefensiveIntakeOpen(false);
+      setServedPlaintiff('');
+      setResponseDueDate('');
+      setInsurerName('');
+      setClaimNumber('');
+    } catch (err) {
+      addToast(err?.message || 'The lawsuit could not be saved.', 'error');
     }
-
-    // Calculate answer deadline: 21 days under URCP 12(a)
-    const answerDate = new Date(new Date(serviceDate).getTime() + 21 * 86400000).toISOString().split('T')[0];
-
-    const newRosterItem = {
-      id: `srv-${Date.now()}`,
-      partyName: newPartyName,
-      partyType: 'Named Defendant',
-      registeredAgent: newRegisteredAgent || 'Personal Residence',
-      processServer: newProcessServer,
-      serviceMethod: newMethod,
-      attemptsCount: 1,
-      actualServiceDate: serviceDate,
-      proofFiledDate: new Date().toISOString().split('T')[0],
-      answerDueDate: answerDate,
-      responseStatus: 'Awaiting Responsive Pleading',
-      status: 'Service Complete & Verified'
-    };
-
-    const targetId = activeCase?.id;
-    if (targetId) {
-      setServiceRosterByCase((prev) => ({
-        ...prev,
-        [targetId]: [...(prev[targetId] || []), newRosterItem],
-      }));
-    }
-
-    addToast(`Service entry added to session view only (Answer due ${answerDate}; backend party-service persistence pending from Claude).`, 'warning');
-    setIsAddServiceOpen(false);
-    setNewPartyName('');
-    setNewRegisteredAgent('');
-  };
-
-  const handleDefensiveIntakeSubmit = (e) => {
-    e.preventDefault();
-    if (!servedPlaintiff.trim()) {
-      addToast('Please enter plaintiff name.', 'error');
-      return;
-    }
-
-    const calculatedAnswerDue = new Date(new Date(servedDate).getTime() + 21 * 86400000).toISOString().split('T')[0];
-
-    addToast(
-      `Answer deadline modeled: ${calculatedAnswerDue} (URCP 12(a)). Backend defensive-intake persistence is not implemented yet; record a Court Hearing or Pleading to save to the database.`,
-      'warning'
-    );
-    setIsDefensiveIntakeOpen(false);
   };
 
   if (!activeCase) {
@@ -195,8 +162,6 @@ export function PleadingsService() {
       </div>
     );
   }
-
-  const currentServiceRoster = serviceRosterByCase[activeCase.id] || [];
 
   return (
     <div className="space-y-6">
@@ -224,15 +189,6 @@ export function PleadingsService() {
             >
               Defensive Intake (Served Lawsuit)
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              icon={Plus}
-              onClick={() => setIsAddServiceOpen(true)}
-              className="bg-[#A4432B] hover:bg-[#8B3824]"
-            >
-              Record Proof of Service
-            </Button>
           </div>
         }
       />
@@ -257,72 +213,7 @@ export function PleadingsService() {
         </div>
       </div>
 
-      {/* Party-Specific Service Roster */}
-      <div className="bg-white rounded-xl border border-[#D9D6CF] shadow-sm overflow-hidden">
-        <div className="p-4 bg-[#F5F0E5] border-b border-[#D9D6CF] flex items-center justify-between">
-          <h3 className="font-serif font-bold text-sm text-[#06244B]">
-            Defendant Service Ledger &amp; Return of Service Tracker
-          </h3>
-          <span className="text-xs font-mono font-bold text-[#A4432B]">
-            {currentServiceRoster.length} Named Parties (Session Only — Backend Endpoint Pending)
-          </span>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left divide-y divide-[#D9D6CF]">
-            <thead className="bg-slate-50 text-[#06244B] font-bold text-[11px]">
-              <tr>
-                <th className="p-3">Party Name &amp; Entity Type</th>
-                <th className="p-3">Registered Agent / Address</th>
-                <th className="p-3">Service Method &amp; Attempts</th>
-                <th className="p-3">Service Date</th>
-                <th className="p-3">Answer Deadline (URCP 12(a))</th>
-                <th className="p-3">Pleading Response Status</th>
-                <th className="p-3 text-right">Verification</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#D9D6CF] text-[#202A35]">
-              {currentServiceRoster.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="p-6 text-center text-[#667085]">No party service records logged yet.</td>
-                </tr>
-              ) : currentServiceRoster.map((srv) => (
-                <tr key={srv.id} className="hover:bg-slate-50">
-                  <td className="p-3 align-top">
-                    <span className="font-bold text-[#06244B] block">{srv.partyName}</span>
-                    <span className="text-[10px] text-[#667085]">{srv.partyType}</span>
-                  </td>
-                  <td className="p-3 align-top text-xs text-slate-700">
-                    {srv.registeredAgent}
-                  </td>
-                  <td className="p-3 align-top">
-                    <div className="font-medium text-[#06244B]">{srv.serviceMethod}</div>
-                    <div className="text-[10px] text-[#667085]">
-                      Server: {srv.processServer} ({srv.attemptsCount} attempt{srv.attemptsCount > 1 ? 's' : ''})
-                    </div>
-                  </td>
-                  <td className="p-3 align-top font-mono text-xs">
-                    <span className="font-semibold text-emerald-800">{srv.actualServiceDate}</span>
-                    <span className="text-[10px] text-slate-400 block">Proof: {srv.proofFiledDate}</span>
-                  </td>
-                  <td className="p-3 align-top font-mono text-xs">
-                    <span className="font-bold text-[#A4432B] block">{srv.answerDueDate}</span>
-                    <span className="text-[10px] text-slate-500">21 Calendar Days</span>
-                  </td>
-                  <td className="p-3 align-top text-xs text-slate-800 font-medium">
-                    {srv.responseStatus}
-                  </td>
-                  <td className="p-3 align-top text-right">
-                    <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
-                      {srv.status}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <RecordPanel path={`/litigation/matter/${activeCase.id}/service-parties`} {...SERVICE_PARTIES} />
 
       {/* Pleadings Filing Flow Card */}
       <div className="p-5 bg-white border border-[#D9D6CF] rounded-xl shadow-sm space-y-4">
@@ -355,6 +246,9 @@ export function PleadingsService() {
               <span className="text-[10px] font-mono text-slate-500 block">
                 {pl.ecfDocketNumber ? `ECF #${pl.ecfDocketNumber}` : 'Docket # pending'}
               </span>
+              {pl.responseDueDate && (
+                <span className="text-[11px] font-bold text-[#A4432B] block">Response due {formatDay(pl.responseDueDate)}</span>
+              )}
               <div className="flex justify-end gap-2 pt-1 border-t border-slate-200">
                 <button
                   type="button"
@@ -437,83 +331,13 @@ export function PleadingsService() {
         </Modal>
       )}
 
-      {/* Record Service Modal */}
-      {isAddServiceOpen && (
-        <Modal
-          isOpen={isAddServiceOpen}
-          onClose={() => setIsAddServiceOpen(false)}
-          title="Record Proof of Service on Defendant"
-          subtitle="Enforce URCP Rule 4 service return and compute answer deadline"
-          maxWidth="max-w-lg"
-        >
-          <form onSubmit={handleAddService} className="space-y-4 text-xs">
-            <div>
-              <Input
-                label="Defendant / Party Served *"
-                value={newPartyName}
-                onChange={(e) => setNewPartyName(e.target.value)}
-                placeholder="e.g. John Doe or Acme Corp."
-                required
-              />
-            </div>
-            <div>
-              <Input
-                label="Registered Agent / Location of Service"
-                value={newRegisteredAgent}
-                onChange={(e) => setNewRegisteredAgent(e.target.value)}
-                placeholder="e.g. In-hand delivery to C.T. Corporation at 1100 S. Main"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-[11px] font-semibold text-[#202A35] uppercase mb-1">
-                  Service Method
-                </label>
-                <select
-                  value={newMethod}
-                  onChange={(e) => setNewMethod(e.target.value)}
-                  className="w-full text-xs p-2 rounded border border-[#D9D6CF] bg-white font-medium"
-                >
-                  <option value="Personal Delivery (URCP 4(d)(1))">Personal Delivery (URCP 4(d)(1))</option>
-                  <option value="Registered Agent Service">Registered Agent Service</option>
-                  <option value="Certified Mail Return Receipt (URCP 4(d)(2))">Certified Mail Return Receipt</option>
-                  <option value="Acceptance / Waiver of Service (URCP 4(f))">Acceptance / Waiver of Service</option>
-                </select>
-              </div>
-              <div>
-                <Input
-                  label="Actual Service Date"
-                  type="date"
-                  value={serviceDate}
-                  onChange={(e) => setServiceDate(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="p-3 bg-[#F5F0E5] rounded border border-[#D9D6CF] text-xs">
-              <strong>Automated URCP 12(a) Calculation:</strong> Answer due date will automatically calculate as <strong>21 calendar days</strong> from the selected service date.
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
-              <Button size="sm" variant="outline" type="button" onClick={() => setIsAddServiceOpen(false)}>
-                Cancel
-              </Button>
-              <Button size="sm" variant="primary" type="submit" className="bg-[#A4432B] hover:bg-[#8B3824]">
-                Save Proof of Service
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
       {/* Defensive Intake Modal */}
       {isDefensiveIntakeOpen && (
         <Modal
           isOpen={isDefensiveIntakeOpen}
           onClose={() => setIsDefensiveIntakeOpen(false)}
           title="Defensive Lawsuit Intake (Client Served with Complaint)"
-          subtitle="Trigger immediate response deadline clock and insurance notice"
+          subtitle="Saved to the pleadings of this matter"
           maxWidth="max-w-lg"
         >
           <form onSubmit={handleDefensiveIntakeSubmit} className="space-y-4 text-xs">
@@ -539,6 +363,15 @@ export function PleadingsService() {
                 onChange={(e) => setServedDate(e.target.value)}
                 required
               />
+            </div>
+            <div>
+              <Input
+                label="Response Due Date (confirmed by the attorney)"
+                type="date"
+                value={responseDueDate}
+                onChange={(e) => setResponseDueDate(e.target.value)}
+              />
+              <p className="mt-1 text-[11px] text-[#667085]">The software does not calculate this date. Leave it empty until the attorney has confirmed it.</p>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <Input

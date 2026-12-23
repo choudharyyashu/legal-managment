@@ -77,7 +77,7 @@ const ROUTERS: Array<[string, any]> = [
 
 // `:id` here is not a matter-linked record.
 const NOT_MATTER_LINKED = [
-  /^\/workflows\/stages\//, /^\/time\/review-slots\//, /^\/time\/review-flags\//,
+  /^\/workflows\/stages\//, /^\/workflows\/rules\//, /^\/time\/review-slots\//, /^\/time\/review-flags\//,
   /^\/communications\/unmatched\//, /^\/integrations\/:id\//,
 ];
 

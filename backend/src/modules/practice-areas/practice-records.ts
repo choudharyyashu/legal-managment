@@ -13,6 +13,7 @@ import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { databaseUpdateRequired } from '../../utils/late-columns.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 
 export interface FieldSpec {
@@ -149,12 +150,19 @@ async function resolveMatterId(idOrNumber: string): Promise<string> {
   return matter.id;
 }
 
+/** The table behind a store. A Prisma client generated before the table was added does not know it. */
+export function tableOf(model: string): any {
+  const table = (prisma as any)[model];
+  if (!table) throw databaseUpdateRequired();
+  return table;
+}
+
 /** The one record of case details that a matter can have. */
 export class CaseStore {
   constructor(readonly config: CaseConfig) {}
 
   private get table(): any {
-    return (prisma as any)[this.config.model];
+    return tableOf(this.config.model);
   }
 
   /** Saved details, or null when nothing has been saved yet. */
@@ -238,7 +246,7 @@ export class EntryStore {
   constructor(readonly parent: CaseStore, readonly config: EntryConfig) {}
 
   private get table(): any {
-    return (prisma as any)[this.config.model];
+    return tableOf(this.config.model);
   }
 
   async list(matterId: string): Promise<any[]> {
@@ -279,7 +287,7 @@ export class EntryStore {
       return await write();
     } catch (err: any) {
       if (err?.code !== 'P2002') throw err;
-      throw AppError.conflict(`${this.config.label}: this number is already recorded.`, 'DUPLICATE_RECORD');
+      throw AppError.conflict(`${this.config.label}: this number or title is already recorded.`, 'DUPLICATE_RECORD');
     }
   }
 
@@ -303,15 +311,34 @@ export class EntryStore {
   }
 }
 
+/** Refuses a record, naming the field that is wrong. */
+export function invalidField(field: string, message: string): AppError {
+  return AppError.badRequest(`Please correct: ${field} ${message}.`, 'INVALID_FIELDS', { fields: [{ field, message }] });
+}
+
+export const handle = (work: (req: Request) => Promise<any>, status = 200) => async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.status(status).json({ success: true, data: await work(req) });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** Adds GET (list), POST, PATCH and DELETE for a kind of entry. The router must already check sign-in and matter access. */
+export function mountRecordRoutes(router: Router, path: string, store: EntryStore): void {
+  router.get(`/matter/:matterId/${path}`, requirePermission('matters:view'), handle((req) => store.list(req.params.matterId)));
+  router.post(`/matter/:matterId/${path}`, requirePermission('matters:edit'), handle((req) =>
+    store.create(req.params.matterId, req.body, (req as any).user), 201));
+  mountEntryRoutes(router, path, store);
+}
+
+/** Adds one GET that is worked out from saved records. */
+export function mountSummary(router: Router, path: string, summary: (matterId: string) => Promise<any>): void {
+  router.get(`/matter/:matterId/${path}`, requirePermission('matters:view'), handle((req) => summary(req.params.matterId)));
+}
+
 /** Adds PATCH and DELETE for one entry. The router must already check sign-in and matter access. */
 export function mountEntryRoutes(router: Router, path: string, store: EntryStore): void {
-  const handle = (work: (req: Request) => Promise<any>) => async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      res.json({ success: true, data: await work(req) });
-    } catch (err) {
-      next(err);
-    }
-  };
   const route = `/matter/:matterId/${path}/:entryId`;
   router.patch(route, requirePermission('matters:edit'), handle((req) =>
     store.update(req.params.matterId, req.params.entryId, req.body, (req as any).user)));

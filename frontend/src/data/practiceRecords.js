@@ -1,0 +1,216 @@
+/**
+ * The record lists of the practice areas: what each one stores and which columns its table shows.
+ * Field names are the server's own. Used with components/shared/RecordPanel.
+ */
+
+const notes = { name: 'notes', label: 'Notes', type: 'textarea' };
+
+export const CREDITOR_CLAIMS = {
+  title: 'Creditor Claims',
+  description: 'Claims presented against the estate, the decision on each one, and what was paid.',
+  addLabel: 'Add Claim',
+  emptyText: 'No creditor claims have been recorded for this estate.',
+  fields: [
+    { name: 'claimantName', label: 'Claimant', required: true },
+    { name: 'claimantAddress', label: 'Claimant address' },
+    { name: 'claimBasis', label: 'Basis of the claim', wide: true },
+    { name: 'claimAmount', label: 'Amount claimed', type: 'money', required: true },
+    { name: 'receivedDate', label: 'Date received', type: 'date' },
+    { name: 'priorityClass', label: 'Priority class', help: 'As decided by the attorney.' },
+    { name: 'status', label: 'Status', type: 'select', required: true, default: 'Received', options: ['Received', 'Under Review', 'Allowed', 'Partially Allowed', 'Disallowed', 'Paid', 'Withdrawn'] },
+    { name: 'allowedAmount', label: 'Amount allowed', type: 'money' },
+    { name: 'decisionDate', label: 'Decision date', type: 'date' },
+    { name: 'paidAmount', label: 'Amount paid', type: 'money' },
+    { name: 'paidDate', label: 'Date paid', type: 'date' },
+    notes,
+  ],
+  columns: ['claimantName', 'claimBasis', 'receivedDate', 'claimAmount', 'status', 'allowedAmount', 'paidAmount'].map((name) => ({ name })),
+};
+
+export const ESTATE_ACCOUNT = {
+  title: 'Estate Account',
+  description: 'Money received and paid by the estate, in date order. This is a record for the accounting; it does not move money.',
+  addLabel: 'Add Entry',
+  emptyText: 'No receipts or payments have been recorded for this estate.',
+  fields: [
+    { name: 'entryDate', label: 'Date', type: 'date', required: true },
+    {
+      name: 'entryType', label: 'Type', type: 'select', required: true,
+      options: [
+        { value: 'OPENING_BALANCE', label: 'Opening balance (in)' },
+        { value: 'RECEIPT', label: 'Receipt (in)' },
+        { value: 'GAIN', label: 'Gain (in)' },
+        { value: 'DISBURSEMENT', label: 'Payment (out)' },
+        { value: 'DISTRIBUTION', label: 'Distribution to beneficiary (out)' },
+        { value: 'LOSS', label: 'Loss (out)' },
+      ],
+    },
+    { name: 'description', label: 'Description', required: true, wide: true },
+    { name: 'counterparty', label: 'Received from / paid to' },
+    { name: 'amount', label: 'Amount', type: 'money', required: true },
+    { name: 'allocation', label: 'Principal or income', type: 'select', options: [{ value: 'PRINCIPAL', label: 'Principal' }, { value: 'INCOME', label: 'Income' }] },
+    { name: 'reference', label: 'Check or reference no.' },
+    notes,
+  ],
+  columns: ['entryDate', 'entryType', 'description', 'counterparty', 'allocation', 'amount'].map((name) => ({ name })),
+};
+
+export const PLEA_OFFERS = {
+  title: 'Plea Offers',
+  description: 'Each offer, when it was explained to the client, and what the client decided.',
+  addLabel: 'Add Offer',
+  emptyText: 'No plea offers have been recorded for this case.',
+  fields: [
+    { name: 'offerDate', label: 'Date of offer', type: 'date', required: true },
+    { name: 'offeredBy', label: 'Offered by' },
+    { name: 'chargesCovered', label: 'Charges covered', wide: true },
+    { name: 'offerTerms', label: 'Terms of the offer', type: 'textarea', required: true },
+    { name: 'sentenceRecommendation', label: 'Sentence recommendation', type: 'textarea' },
+    { name: 'expiresOn', label: 'Offer expires', type: 'date' },
+    { name: 'conveyedToClientOn', label: 'Explained to client on', type: 'date' },
+    { name: 'clientDecision', label: "Client's decision", type: 'select', options: ['Undecided', 'Accepted', 'Rejected', 'Countered'] },
+    { name: 'clientDecisionOn', label: 'Date of decision', type: 'date' },
+    { name: 'status', label: 'Status', type: 'select', required: true, default: 'Open', options: ['Open', 'Accepted', 'Rejected', 'Countered', 'Expired', 'Withdrawn'] },
+    notes,
+  ],
+  columns: ['offerDate', 'offeredBy', 'offerTerms', 'expiresOn', 'conveyedToClientOn', 'clientDecision', 'status'].map((name) => ({ name })),
+};
+
+export const MARITAL_PROPERTY = {
+  title: 'Property and Debt Schedule',
+  description: 'What each party owns and owes, how it is classified, and who is proposed to receive it.',
+  addLabel: 'Add Property or Debt',
+  emptyText: 'No property or debts have been recorded for this matter.',
+  fields: [
+    { name: 'itemType', label: 'Property or debt', type: 'select', required: true, default: 'ASSET', options: [{ value: 'ASSET', label: 'Property' }, { value: 'DEBT', label: 'Debt' }] },
+    { name: 'category', label: 'Category', placeholder: 'For example: home, vehicle, retirement' },
+    { name: 'description', label: 'Description', required: true, wide: true },
+    { name: 'classification', label: 'Classification', type: 'select', required: true, options: ['Marital', 'Separate - Petitioner', 'Separate - Respondent', 'Mixed', 'Disputed'] },
+    { name: 'titleHolder', label: 'In whose name' },
+    { name: 'fairMarketValue', label: 'Fair market value', type: 'money' },
+    { name: 'encumbrance', label: 'Amount owed', type: 'money' },
+    { name: 'proposedAward', label: 'Proposed award', type: 'select', required: true, default: 'Undecided', options: ['Undecided', 'Petitioner', 'Respondent', 'Divided', 'Sold'] },
+    { name: 'petitionerAmount', label: "Petitioner's part", type: 'money', help: 'Only when the item is divided.' },
+    { name: 'respondentAmount', label: "Respondent's part", type: 'money', help: 'Only when the item is divided.' },
+    notes,
+  ],
+  columns: [{ name: 'itemType' }, { name: 'description' }, { name: 'classification' }, { name: 'fairMarketValue' }, { name: 'encumbrance' }, { name: 'proposedAward' }],
+};
+
+export const PROOF_MATRIX = {
+  title: 'Issues and Proof Matrix',
+  description: 'Each claim or defense, what must be proved, and the evidence that supports it or is still missing.',
+  addLabel: 'Add Claim or Issue',
+  emptyText: 'No claims or issues have been recorded for this matter.',
+  fields: [
+    { name: 'claimTitle', label: 'Claim or defense', required: true, wide: true },
+    { name: 'element', label: 'What must be proved', type: 'textarea' },
+    { name: 'supportingEvidence', label: 'Evidence in hand', type: 'textarea' },
+    { name: 'missingEvidence', label: 'Evidence still missing', type: 'textarea' },
+    { name: 'witnesses', label: 'Witnesses' },
+    { name: 'assignedResearch', label: 'Research assigned' },
+    { name: 'status', label: 'Status', placeholder: 'For example: In review' },
+  ],
+  columns: ['claimTitle', 'element', 'supportingEvidence', 'missingEvidence', 'witnesses', 'assignedResearch', 'status'].map((name) => ({ name })),
+};
+
+export const LITIGATION_HOLDS = {
+  title: 'Litigation Holds',
+  description: 'Who was told to preserve evidence, when, and whether they confirmed. Saving an entry does not send a notice.',
+  addLabel: 'Add Hold',
+  emptyText: 'No litigation holds have been recorded for this matter.',
+  fields: [
+    { name: 'recipientName', label: 'Recipient', required: true },
+    { name: 'department', label: 'Department or role' },
+    { name: 'devicesCovered', label: 'Devices and accounts covered', type: 'textarea' },
+    { name: 'status', label: 'Status', type: 'select', required: true, default: 'Not Sent', options: ['Not Sent', 'Issued', 'Acknowledged', 'Released'] },
+    { name: 'issuedDate', label: 'Notice sent on', type: 'date' },
+    { name: 'acknowledgedDate', label: 'Acknowledged on', type: 'date' },
+    { name: 'releasedDate', label: 'Released on', type: 'date' },
+    notes,
+  ],
+  columns: ['recipientName', 'department', 'devicesCovered', 'issuedDate', 'acknowledgedDate', 'status'].map((name) => ({ name })),
+};
+
+export const SERVICE_PARTIES = {
+  title: 'Service of Process by Party',
+  description: 'How and when each party was served, and the response date entered by the attorney for that party.',
+  addLabel: 'Add Party',
+  emptyText: 'No parties have been recorded for service.',
+  fields: [
+    { name: 'partyName', label: 'Party', required: true },
+    { name: 'partyType', label: 'Role', placeholder: 'For example: Defendant' },
+    { name: 'registeredAgent', label: 'Registered agent or place of service', wide: true },
+    { name: 'processServer', label: 'Process server' },
+    { name: 'serviceMethod', label: 'Method of service' },
+    { name: 'attemptsCount', label: 'Attempts', type: 'number', min: 0, step: 1 },
+    { name: 'status', label: 'Service status', type: 'select', required: true, default: 'Pending', options: ['Pending', 'Attempted', 'Served', 'Waived', 'Failed'] },
+    { name: 'serviceDate', label: 'Date served', type: 'date' },
+    { name: 'proofFiledDate', label: 'Proof of service filed', type: 'date' },
+    { name: 'responseDueDate', label: 'Response due', type: 'date', help: 'Enter the date the attorney has confirmed. It is not calculated.' },
+    { name: 'responseStatus', label: 'Response', placeholder: 'For example: Answer filed' },
+    notes,
+  ],
+  columns: ['partyName', 'partyType', 'serviceMethod', 'serviceDate', 'proofFiledDate', 'responseDueDate', 'responseStatus', 'status'].map((name) => ({ name })),
+};
+
+export const SECTION_521 = {
+  title: 'Section 521 Documents',
+  description: 'Documents the debtor has to provide, when they came in, and when they were filed.',
+  addLabel: 'Add Document',
+  emptyText: 'No documents have been listed for this case.',
+  fields: [
+    { name: 'documentTitle', label: 'Document', required: true, wide: true },
+    { name: 'status', label: 'Status', type: 'select', required: true, default: 'Pending', options: ['Pending', 'Received', 'Verified & Filed', 'Not Required'] },
+    { name: 'receivedDate', label: 'Received on', type: 'date' },
+    { name: 'filedDate', label: 'Filed on', type: 'date' },
+    notes,
+  ],
+  columns: ['documentTitle', 'status', 'receivedDate', 'filedDate', 'notes'].map((name) => ({ name })),
+};
+
+export const CHAPTER_13_PLAN_FIELDS = [
+  { name: 'planMonths', label: 'Plan length (months)', type: 'number', required: true, min: 1, step: 1 },
+  { name: 'priorityDebt', label: 'Priority claims', type: 'money', required: true },
+  { name: 'securedArrears', label: 'Mortgage and secured arrears', type: 'money', required: true },
+  { name: 'attorneyFeeBalance', label: 'Attorney fee paid through the plan', type: 'money', required: true },
+  { name: 'unsecuredDebt', label: 'General unsecured debt', type: 'money', required: true },
+  { name: 'unsecuredDividendPct', label: 'Paid to unsecured creditors (%)', type: 'number', required: true, min: 0, max: 100, step: '0.01' },
+  { name: 'trusteeFeePct', label: 'Trustee fee (%)', type: 'number', required: true, min: 0, max: 100, step: '0.01', help: 'Enter the current rate. The attorney should confirm it.' },
+  { name: 'status', label: 'Status', type: 'select', required: true, default: 'Draft', options: ['Draft', 'Proposed', 'Filed', 'Confirmed', 'Modified', 'Dismissed'] },
+  notes,
+];
+
+/** Kept in the discovery register; the category says what kind of subpoena it is. */
+export const isSubpoena = (record) => String(record.category || '').startsWith('Subpoena');
+
+export const SUBPOENAS = {
+  fields: [
+    { name: 'respondingParty', label: 'Served on', required: true },
+    { name: 'category', label: 'Type', type: 'select', required: true, options: ['Subpoena for documents', 'Subpoena to testify', 'Subpoena for both'] },
+    { name: 'propoundingParty', label: 'Issued for (party)', required: true },
+    { name: 'status', label: 'Status', type: 'select', required: true, default: 'Pending', options: ['Pending', 'Served', 'Objected', 'Completed', 'Withdrawn'] },
+    { name: 'servedDate', label: 'Served on (date)', type: 'date' },
+    { name: 'dueDate', label: 'Compliance due', type: 'date', required: true },
+    { name: 'title', label: 'What is requested', required: true, wide: true },
+    { name: 'notes', label: 'Notes', type: 'textarea' },
+  ],
+  columns: [{ name: 'respondingParty' }, { name: 'category' }, { name: 'title' }, { name: 'servedDate' }, { name: 'dueDate' }, { name: 'status' }],
+};
+
+/** Interrogatories, requests for production and requests for admission: the rest of the discovery register. */
+export const isWrittenDiscovery = (record) => record.category !== 'Privilege Log' && !isSubpoena(record);
+
+export const WRITTEN_DISCOVERY = {
+  fields: [
+    { name: 'title', label: 'Title of the set', required: true, wide: true },
+    { name: 'category', label: 'Type', type: 'select', required: true, options: ['Interrogatories', 'Requests for Production', 'Requests for Admission', 'Other'] },
+    { name: 'status', label: 'Status', type: 'select', required: true, default: 'Pending', options: ['Pending', 'Served', 'Objected', 'Completed', 'Withdrawn'] },
+    { name: 'propoundingParty', label: 'Asked by', required: true },
+    { name: 'respondingParty', label: 'To be answered by', required: true },
+    { name: 'servedDate', label: 'Served on (date)', type: 'date' },
+    { name: 'dueDate', label: 'Answer due', type: 'date', required: true, help: 'Enter the date the attorney has confirmed. It is not worked out here.' },
+    { name: 'notes', label: 'Deficiencies and meet-and-confer notes', type: 'textarea' },
+  ],
+  columns: [{ name: 'title' }, { name: 'category' }, { name: 'propoundingParty' }, { name: 'respondingParty' }, { name: 'servedDate' }, { name: 'dueDate' }, { name: 'notes' }, { name: 'status' }],
+};

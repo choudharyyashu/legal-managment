@@ -27,6 +27,8 @@ export interface DocumentResponse {
   isPrivileged: boolean;
   privilegeType?: string | null;
   ocrContent?: string | null;
+  /** False when the firm has hidden the document from the client portal. */
+  clientVisible?: boolean;
   batesNumberStart?: string | null;
   batesNumberEnd?: string | null;
   createdAt: string;

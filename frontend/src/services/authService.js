@@ -1,20 +1,40 @@
 import { apiClient, tokenStorage, USER_STORAGE_KEY } from './apiClient';
 
+function keepSession(data) {
+  if (data?.accessToken) {
+    tokenStorage.set(data.accessToken);
+    if (data.user) {
+      try {
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
+      } catch {}
+    }
+  }
+  return data;
+}
+
 export const authService = {
   /**
-   * Authenticate against backend JWT login API
+   * Checks email and password. Returns the session, or { mfaRequired | mfaSetupRequired, mfaToken }
+   * when the authenticator step comes next.
    */
   async login(email, password) {
     const res = await apiClient.post('/auth/login', { email, password });
-    if (res?.data?.accessToken) {
-      tokenStorage.set(res.data.accessToken);
-      if (res.data.user) {
-        try {
-          localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(res.data.user));
-        } catch {}
-      }
-    }
+    return keepSession(res?.data);
+  },
+
+  async loginWithMfaCode(mfaToken, code) {
+    const res = await apiClient.post('/auth/mfa/login', { mfaToken, code });
+    return keepSession(res?.data);
+  },
+
+  async startMfaEnrollment(mfaToken) {
+    const res = await apiClient.post('/auth/mfa/enroll', { mfaToken });
     return res?.data;
+  },
+
+  async confirmMfaEnrollment(mfaToken, code) {
+    const res = await apiClient.post('/auth/mfa/enroll/confirm', { mfaToken, code });
+    return keepSession(res?.data);
   },
 
   /**
@@ -93,8 +113,8 @@ export const authService = {
     return res?.data;
   },
 
-  async disableMfa() {
-    const res = await apiClient.post('/auth/mfa/disable', {});
+  async disableMfa(code) {
+    const res = await apiClient.post('/auth/mfa/disable', { code });
     return res?.data;
   },
 };

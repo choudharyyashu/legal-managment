@@ -83,6 +83,7 @@ export interface DocumentDraftResponse {
   pdfStorageKey: string | null;
   hasPdf: boolean;
   missingFieldsFlags: MissingFieldFlag[];
+  enclosures: DraftEnclosure[];
   generatedByUserId: string;
   generatedByName?: string | null;
   reviewedByUserId: string | null;
@@ -106,6 +107,17 @@ export interface DraftListQuery {
   search?: string;
 }
 
+/** A file that goes out with a letter: the version that was chosen, by its checksum. */
+export interface DraftEnclosure {
+  documentId: string;
+  versionId: string;
+  documentCode: string;
+  title: string;
+  fileName: string;
+  fileSizeBytes: number;
+  sha256Checksum: string;
+}
+
 export interface TransmissionEvidence {
   transmissionId: string;
   draftId?: string;
@@ -127,6 +139,7 @@ export interface TransmissionEvidence {
   sendStatus: 'SENT' | 'FAILED';
   deliveryStatus: 'PENDING_CONFIRMATION' | 'DELIVERED' | 'UNDELIVERED' | 'BOUNCED';
   notes?: string;
+  enclosures?: DraftEnclosure[];
 }
 
 export interface DraftApprovalResult {

@@ -25,18 +25,8 @@ import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../components/ui/Toast';
 import { matterService } from '../../../services/matterService';
 import { bankruptcyService } from '../../../services/bankruptcyService';
-
-// Utah Median Income By Household Size (Form 122 Census Data 2026)
-const UTAH_MEDIAN_INCOME = {
-  1: 72400,
-  2: 91220,
-  3: 104800,
-  4: 118600,
-  5: 128500,
-  6: 138400,
-  7: 148300,
-  8: 158200
-};
+import { evaluateMeansTest } from '../../../data/mockUtahMedianIncome';
+import { calculateExemptionEquity } from '../../../data/mockUtahExemptions';
 
 export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
   const { clients } = useClients();
@@ -61,7 +51,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
   const [jointSsnLast4, setJointSsnLast4] = useState('');
   const [maritalStatus, setMaritalStatus] = useState('Single');
   const [employer, setEmployer] = useState('');
-  const [yearsEmployed, setYearsEmployed] = useState(3.0);
+  const [yearsEmployed, setYearsEmployed] = useState(0);
   const [meeting341Date, setMeeting341Date] = useState('');
 
   useEffect(() => {
@@ -71,51 +61,57 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
   }, [clients, clientId]);
 
   // Step 2: Income, Census & Means-Test
-  const [householdSize, setHouseholdSize] = useState(2);
-  const [debtorMonthlyGross, setDebtorMonthlyGross] = useState(4500);
-  const [spouseMonthlyGross, setSpouseMonthlyGross] = useState(1200);
+  const [householdSize, setHouseholdSize] = useState(1);
+  const [debtorMonthlyGross, setDebtorMonthlyGross] = useState(0);
+  const [spouseMonthlyGross, setSpouseMonthlyGross] = useState(0);
+  const [annualMedian, setAnnualMedian] = useState(''); // entered by the firm; no figures are stored here
   const [targetChapter, setTargetChapter] = useState('Chapter 7');
 
   // Step 3: Real & Personal Property Assets
-  const [homesteadValue, setHomesteadValue] = useState(380000);
-  const [mortgageBalance, setMortgageBalance] = useState(340000);
-  const [vehicleValue, setVehicleValue] = useState(14000);
-  const [vehicleLien, setVehicleLien] = useState(9000);
-  const [bankCash, setBankCash] = useState(3200);
-  const [retirementValue, setRetirementValue] = useState(45000);
-  const [personalProperty, setPersonalProperty] = useState(5500);
+  const [homesteadValue, setHomesteadValue] = useState(0);
+  const [mortgageBalance, setMortgageBalance] = useState(0);
+  const [homesteadLimit, setHomesteadLimit] = useState('');
+  const [vehicleValue, setVehicleValue] = useState(0);
+  const [vehicleLien, setVehicleLien] = useState(0);
+  const [vehicleLimit, setVehicleLimit] = useState('');
+  const [bankCash, setBankCash] = useState(0);
+  const [retirementValue, setRetirementValue] = useState(0);
+  const [personalProperty, setPersonalProperty] = useState(0);
 
   // Step 4: Creditor Schedules
   const [priorityDebt, setPriorityDebt] = useState(0);
-  const [unsecuredDebt, setUnsecuredDebt] = useState(42000);
+  const [unsecuredDebt, setUnsecuredDebt] = useState(0);
   const [isEmergencyFiling, setIsEmergencyFiling] = useState(false);
   const [emergencyReason, setEmergencyReason] = useState('Imminent Bank Account Garnishment / Sheriff Sale');
 
   // Step 5: Section 521 Statutory Checklist
-  const [hasCreditCounseling, setHasCreditCounseling] = useState(true);
-  const [ccCertNumber, setCcCertNumber] = useState('CC-UT-2026-98124');
-  const [hasPayStubs60Days, setHasPayStubs60Days] = useState(true);
-  const [hasTaxReturns2Years, setHasTaxReturns2Years] = useState(true);
-  const [hasBankStatements60Days, setHasBankStatements60Days] = useState(true);
-  const [hasAffidavitSigned, setHasAffidavitSigned] = useState(true);
+  const [hasCreditCounseling, setHasCreditCounseling] = useState(false);
+  const [ccCertNumber, setCcCertNumber] = useState('');
+  const [hasPayStubs60Days, setHasPayStubs60Days] = useState(false);
+  const [hasTaxReturns2Years, setHasTaxReturns2Years] = useState(false);
+  const [hasBankStatements60Days, setHasBankStatements60Days] = useState(false);
+  const [hasAffidavitSigned, setHasAffidavitSigned] = useState(false);
 
   // Computed Values
   const totalMonthlyGross = Number(debtorMonthlyGross) + (isJointFiling ? Number(spouseMonthlyGross) : 0);
   const annualizedIncome = totalMonthlyGross * 12;
-  const utahMedian = UTAH_MEDIAN_INCOME[Math.min(householdSize, 8)] || 118600;
-  const isBelowMedian = annualizedIncome <= utahMedian;
+  const meansTest = evaluateMeansTest(householdSize, totalMonthlyGross, annualMedian); // null until the median is entered
 
   // Real estate equity & exemptions
   const realEstateEquity = Math.max(0, Number(homesteadValue) - Number(mortgageBalance));
-  const utahHomesteadCap = isJointFiling ? 86600 : 43300; // Utah Code § 78B-5-501
-  const exemptRealEstate = Math.min(realEstateEquity, utahHomesteadCap);
-  const nonExemptRealEstate = Math.max(0, realEstateEquity - exemptRealEstate);
+  const homesteadResult = calculateExemptionEquity({
+    fairMarketValue: homesteadValue,
+    securedLiens: mortgageBalance,
+    exemptionLimit: homesteadLimit,
+  });
 
   // Vehicle equity & exemptions
   const vehicleEquity = Math.max(0, Number(vehicleValue) - Number(vehicleLien));
-  const utahVehicleCap = isJointFiling ? 6000 : 3000; // Utah Code § 78B-5-505
-  const exemptVehicle = Math.min(vehicleEquity, utahVehicleCap);
-  const nonExemptVehicle = Math.max(0, vehicleEquity - exemptVehicle);
+  const vehicleResult = calculateExemptionEquity({
+    fairMarketValue: vehicleValue,
+    securedLiens: vehicleLien,
+    exemptionLimit: vehicleLimit,
+  });
 
   // Total secured debt
   const totalSecuredDebt = Number(mortgageBalance) + Number(vehicleLien);
@@ -155,7 +151,9 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
     setSubmitting(true);
     try {
       const todayIso = new Date().toISOString().split('T')[0];
-      const meansStatusText = isBelowMedian
+      const meansStatusText = !meansTest
+        ? 'Pending Means-Test'
+        : meansTest.isBelowMedian
         ? 'Below Utah Median (Passed Form 122A-1)'
         : 'Above Median (Form 122A-2 Rebuttal)';
       const petitionStatus = isEmergencyFiling
@@ -460,9 +458,6 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                           onChange={(e) => setSpouseMonthlyGross(Number(e.target.value))}
                         />
                       </div>
-                      <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded text-emerald-900 text-[11px]">
-                        <strong>Joint Spousal Filing Benefits:</strong> Doubles the Utah homestead exemption to <strong>$86,600</strong> and motor vehicle exemption to <strong>$6,000</strong> under Utah Code § 78B-5-501.
-                      </div>
                     </div>
                   ) : (
                     <div className="p-6 text-center text-[#667085] space-y-2">
@@ -518,12 +513,12 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                     </label>
                     <select
                       value={householdSize}
-                      onChange={(e) => setHouseholdSize(Number(e.target.value))}
+                      onChange={(e) => { setHouseholdSize(Number(e.target.value)); setAnnualMedian(''); }}
                       className="w-full text-xs p-2 rounded border border-[#D9D6CF] bg-white font-bold text-[#06244B]"
                     >
                       {[1, 2, 3, 4, 5, 6, 7, 8].map(size => (
                         <option key={size} value={size}>
-                          {size} Person{size > 1 ? 's' : ''} (Utah Median: ${UTAH_MEDIAN_INCOME[size]?.toLocaleString()})
+                          {size} Person{size > 1 ? 's' : ''}
                         </option>
                       ))}
                     </select>
@@ -547,6 +542,14 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                       />
                     </div>
                   )}
+                  <Input
+                    label="Annual Median Family Income ($)"
+                    type="number"
+                    min="1"
+                    value={annualMedian}
+                    onChange={(e) => setAnnualMedian(e.target.value)}
+                    helperText="Current U.S. Trustee Program figure for this household size, confirmed by the attorney. Leave blank to do the test later."
+                  />
                   <div className="p-2.5 bg-white rounded border border-[#D9D6CF] space-y-1">
                     <div className="flex justify-between text-xs">
                       <span>Total Monthly Gross:</span>
@@ -563,17 +566,22 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                   <h4 className="font-bold text-xs uppercase text-[#06244B] border-b border-[#D9D6CF] pb-1.5 flex justify-between items-center">
                     <span>2. Utah Median Family Comparison (Form 122A-1)</span>
                     <span className="font-mono text-[11px] text-[#667085]">
-                      Utah Threshold: ${utahMedian.toLocaleString()}
+                      {meansTest ? `Median entered: $${meansTest.medianAnnualThreshold.toLocaleString()}` : 'Median not entered'}
                     </span>
                   </h4>
 
+                  {!meansTest ? (
+                    <div className="p-4 rounded-lg border bg-slate-50 border-[#D9D6CF] text-[#667085]">
+                      Enter the median family income to compare it with the debtor's income. Without it the case is saved as “Pending Means-Test”.
+                    </div>
+                  ) : (
                   <div className={`p-4 rounded-lg border ${
-                    isBelowMedian
+                    meansTest.isBelowMedian
                       ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
                       : 'bg-amber-50 border-amber-300 text-amber-950'
                   }`}>
                     <div className="flex items-center gap-2 font-bold text-sm">
-                      {isBelowMedian ? (
+                      {meansTest.isBelowMedian ? (
                         <>
                           <CheckCircle2 className="w-5 h-5 text-emerald-600" />
                           <span>BELOW UTAH MEDIAN — CHAPTER 7 PRESUMPTION OF ABUSE DOES NOT ARISE</span>
@@ -586,12 +594,13 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                       )}
                     </div>
                     <p className="mt-1.5 text-xs leading-relaxed">
-                      {isBelowMedian
-                        ? `Debtor annualized gross income ($${annualizedIncome.toLocaleString()}) is below the Utah median family income ($${utahMedian.toLocaleString()}) for a household of ${householdSize}. Debtor qualifies for expedited Chapter 7 liquidation without expense deductions.`
-                        : `Debtor annualized gross income ($${annualizedIncome.toLocaleString()}) exceeds the Utah median ($${utahMedian.toLocaleString()}). Debtor must submit full IRS National and Local expense deductions or execute a 60-month Chapter 13 repayment plan.`
+                      {meansTest.isBelowMedian
+                        ? `Debtor annualized gross income ($${annualizedIncome.toLocaleString()}) is below the Utah median family income ($${meansTest.medianAnnualThreshold.toLocaleString()}) for a household of ${householdSize}. Debtor qualifies for expedited Chapter 7 liquidation without expense deductions.`
+                        : `Debtor annualized gross income ($${annualizedIncome.toLocaleString()}) exceeds the Utah median ($${meansTest.medianAnnualThreshold.toLocaleString()}). Debtor must submit full IRS National and Local expense deductions or execute a 60-month Chapter 13 repayment plan.`
                       }
                     </p>
                   </div>
+                  )}
 
                   <div>
                     <label className="block text-[11px] font-semibold text-[#202A35] uppercase mb-1">
@@ -628,12 +637,8 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
             <div className="space-y-4">
               <div className="p-3 bg-slate-50 border border-[#D9D6CF] rounded-lg flex items-center justify-between text-xs">
                 <div>
-                  <strong className="text-[#06244B]">Utah Statutory Property Exemptions (Utah Code § 78B-5-501 &amp; § 505):</strong>
-                  <span className="text-[#667085] block">Utah is an 'opt-out' state; debtors must claim state exemptions.</span>
-                </div>
-                <div className="text-right">
-                  <span className="font-bold text-[#A4432B]">Homestead: ${utahHomesteadCap.toLocaleString()}</span>
-                  <span className="text-[#667085] text-[10px] block">Motor Vehicle: ${utahVehicleCap.toLocaleString()}</span>
+                  <strong className="text-[#06244B]">Property Exemptions:</strong>
+                  <span className="text-[#667085] block">Utah is an 'opt-out' state; debtors must claim state exemptions. Enter the current limits as confirmed by the attorney, including any increase for joint debtors.</span>
                 </div>
               </div>
 
@@ -657,6 +662,13 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                       onChange={(e) => setMortgageBalance(Number(e.target.value))}
                     />
                   </div>
+                  <Input
+                    label="Homestead Exemption Limit ($)"
+                    type="number"
+                    min="0"
+                    value={homesteadLimit}
+                    onChange={(e) => setHomesteadLimit(e.target.value)}
+                  />
                   <div className="p-2.5 bg-slate-50 rounded border border-[#D9D6CF] space-y-1 text-xs">
                     <div className="flex justify-between">
                       <span>Net Real Estate Equity:</span>
@@ -664,13 +676,13 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                     </div>
                     <div className="flex justify-between text-emerald-700">
                       <span>Utah Homestead Exemption Applied:</span>
-                      <strong>-${exemptRealEstate.toLocaleString()}</strong>
+                      <strong>{homesteadResult ? `-$${homesteadResult.appliedExemption.toLocaleString()}` : 'Limit not entered'}</strong>
                     </div>
                     <div className="flex justify-between border-t border-slate-200 pt-1 font-bold">
-                      <span className={nonExemptRealEstate > 0 ? 'text-amber-700' : 'text-emerald-700'}>
+                      <span className={homesteadResult?.unexemptExposedEquity > 0 ? 'text-amber-700' : 'text-emerald-700'}>
                         Non-Exempt Trustee Exposure:
                       </span>
-                      <span>${nonExemptRealEstate.toLocaleString()}</span>
+                      <span>{homesteadResult ? `$${homesteadResult.unexemptExposedEquity.toLocaleString()}` : '—'}</span>
                     </div>
                   </div>
                 </div>
@@ -694,6 +706,13 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                       onChange={(e) => setVehicleLien(Number(e.target.value))}
                     />
                   </div>
+                  <Input
+                    label="Motor Vehicle Exemption Limit ($)"
+                    type="number"
+                    min="0"
+                    value={vehicleLimit}
+                    onChange={(e) => setVehicleLimit(e.target.value)}
+                  />
                   <div className="grid grid-cols-2 gap-2">
                     <Input
                       label="Cash &amp; Bank Checking/Savings ($)"
@@ -702,7 +721,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                       onChange={(e) => setBankCash(Number(e.target.value))}
                     />
                     <Input
-                      label="401(k) / IRA (100% Exempt) ($)"
+                      label="401(k) / IRA ($)"
                       type="number"
                       value={retirementValue}
                       onChange={(e) => setRetirementValue(Number(e.target.value))}
@@ -715,13 +734,13 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                     </div>
                     <div className="flex justify-between text-emerald-700">
                       <span>Utah Vehicle Exemption Applied:</span>
-                      <strong>-${exemptVehicle.toLocaleString()}</strong>
+                      <strong>{vehicleResult ? `-$${vehicleResult.appliedExemption.toLocaleString()}` : 'Limit not entered'}</strong>
                     </div>
                     <div className="flex justify-between border-t border-slate-200 pt-1 font-bold">
-                      <span className={nonExemptVehicle > 0 ? 'text-amber-700' : 'text-emerald-700'}>
+                      <span className={vehicleResult?.unexemptExposedEquity > 0 ? 'text-amber-700' : 'text-emerald-700'}>
                         Non-Exempt Vehicle Exposure:
                       </span>
-                      <span>${nonExemptVehicle.toLocaleString()}</span>
+                      <span>{vehicleResult ? `$${vehicleResult.unexemptExposedEquity.toLocaleString()}` : '—'}</span>
                     </div>
                   </div>
                 </div>

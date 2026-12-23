@@ -19,6 +19,7 @@ import { useToast } from '../../../components/ui/Toast';
 import { useAuth } from '../../../hooks/useAuth';
 import { REVIEW_STATES, gapsOf, isAttorney, isWordingGap, may, reviewStateOf } from '../utils/documentStatus';
 import { StatusBadge } from './StatusBadge';
+import { DraftEnclosures } from './DraftEnclosures';
 import { FactInputs, WordingInputs, filledIn } from './DocumentFields';
 import { SignatureTrackingModal } from './SignatureTrackingModal';
 
@@ -480,6 +481,16 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
               {canApprove && undecided && cannotApprove && <p className="text-[11px] text-amber-800">{cannotApprove}</p>}
             </div>
 
+            <DraftEnclosures
+              draft={draft}
+              canEdit={canMake}
+              attorney={attorney}
+              onChanged={async () => {
+                const fresh = await documentService.getDraftById(draft.id);
+                if (fresh) setLoaded(fresh);
+              }}
+            />
+
             {/* Approval Form */}
             {isApproving && (
               <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg space-y-2 mt-2">
@@ -557,6 +568,7 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
                   <Send className="w-4 h-4 text-sky-700" />
                   Record Document Transmission Evidence
                 </span>
+                <p className="text-[11px] text-sky-900">Send the letter{draft.enclosures?.length ? ` and its ${draft.enclosures.length} enclosure(s)` : ''} yourself first. This form only records how and to whom it went.</p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                   <div>
                     <label className="text-[10px] font-semibold text-sky-800 block">Recipient Name *</label>

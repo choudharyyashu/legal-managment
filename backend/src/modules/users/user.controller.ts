@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import { UserService } from './user.service.js';
 import { AuthenticatedRequest } from '../auth/auth.types.js';
 import { InvitationService } from '../auth/invitation.service.js';
+import { MfaService } from '../auth/mfa.service.js';
 
 export class UserController {
   static async getDirectory(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
@@ -152,6 +153,23 @@ export class UserController {
         { ipAddress: req.ip, userAgent: req.get('user-agent'), userRole: req.user!.role }
       );
       res.status(200).json({ success: true, message: 'User password has been reset by administrator.' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Remove a person's authenticator after a lost phone (super_admin only)
+   * POST /users/:id/mfa/reset
+   */
+  static async resetMfa(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await MfaService.resetForUser(
+        req.params.id,
+        { id: req.user!.id, role: req.user!.role },
+        { ipAddress: req.ip, userAgent: req.get('user-agent') }
+      );
+      res.status(200).json({ success: true, message: 'Authenticator removed.', data });
     } catch (err) {
       next(err);
     }

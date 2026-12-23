@@ -53,7 +53,7 @@ export function LandingPage() {
       description: 'Master matter files supporting Utah RPC 1.7 adverse conflict checks, pleadings vault, multi-staff assignments, and privileged work-product separation.',
       icon: Briefcase,
       badge: 'RPC 1.7 Clearance',
-      highlights: ['Client & Contact Vault', 'All 9 Practice Area Dockets', 'Pleadings & File Uploads', 'Client Portal Simulation'],
+      highlights: ['Client & Contact Vault', 'All 9 Practice Area Dockets', 'Pleadings & File Uploads', 'Client Portal'],
     },
     {
       number: '03',
@@ -362,7 +362,7 @@ export function LandingPage() {
                   className="w-full justify-center text-xs font-semibold"
                   onClick={() => navigate('/login')}
                 >
-                  Enter Portal &amp; Test Live Demo &rarr;
+                  Enter Portal &rarr;
                 </Button>
               </div>
             </div>

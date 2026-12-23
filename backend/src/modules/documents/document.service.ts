@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import path from 'path';
 import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
+import { hiddenFromClient, setClientVisible } from '../../utils/late-columns.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { CreateDocumentInput, UpdateDocumentInput, UploadVersionInput } from './document.validation.js';
 import { DocumentResponse, DocumentListQuery, DocumentVersionResponse } from './document.types.js';
@@ -144,8 +145,9 @@ export class DocumentService {
         ? records.filter((doc: any) => !doc.matter || MatterService.isUserAuthorizedForMatter(doc.matter, currentUser))
         : records;
 
+    const hidden = await hiddenFromClient([...new Set(visibleRecords.map((doc: any) => doc.matterId).filter(Boolean))] as string[]);
     return {
-      documents: visibleRecords.map((doc) => DocumentService.formatResponse(doc)),
+      documents: visibleRecords.map((doc) => ({ ...DocumentService.formatResponse(doc), clientVisible: !hidden.has(doc.id) })),
       pagination: {
         page,
         limit,
@@ -667,6 +669,31 @@ export class DocumentService {
     });
 
     return this.formatResponse(updated);
+  }
+
+  /** Shows a document in the client portal or hides it. A privileged document is never shown there, whatever this says. */
+  static async setClientVisibility(
+    idOrCode: string,
+    visible: boolean,
+    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string },
+    currentUser?: AuthenticatedUser
+  ): Promise<DocumentResponse> {
+    const document = await this.getDocumentByIdOrCode(idOrCode, this.actorFromContext(context, currentUser));
+    if (visible && document.isPrivileged) {
+      throw AppError.conflict('A privileged document cannot be shown to the client. Remove the privilege mark first.', 'PRIVILEGED_DOCUMENT');
+    }
+    await setClientVisible(document.id, visible);
+    await createAuditLog({
+      userId: context.userId,
+      userRole: context.userRole,
+      action: visible ? 'DOCUMENT_SHOWN_TO_CLIENT' : 'DOCUMENT_HIDDEN_FROM_CLIENT',
+      resourceType: 'DOCUMENT',
+      resourceId: document.id,
+      details: { documentCode: document.documentCode, title: document.title },
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent,
+    });
+    return { ...document, clientVisible: visible };
   }
 
   static async deleteDocument(

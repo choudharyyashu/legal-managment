@@ -359,6 +359,8 @@ async function main() {
     });
 
     await runCase('7. Portal STORAGE_ROOT persistence & forgotPortalPassword real MailerService dispatch', async () => {
+      // Before the database update there is no table for portal passwords: they are kept in the encrypted file.
+      (prisma as any).portalCredential = undefined;
       PortalCredentialService.clearCache();
       await PortalCredentialService.setClientCredential('c-1', 'ClientPass#2026');
       const vaultFile = path.join(tempStorageRoot, 'portal_credentials.enc.json');

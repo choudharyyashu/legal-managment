@@ -6,7 +6,8 @@
 import { AppError } from '../../errors/AppError.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { DocumentEventBus } from '../documents/events/event-bus.js';
-import { bool, CaseStore, date, DEFAULTED, EntryStore, int, longText, money, REQUIRED, text } from '../practice-areas/practice-records.js';
+import { bool, CaseStore, date, DEFAULTED, EntryStore, FieldSpecs, int, invalidField, longText, money, percent, readFields, REQUIRED, tableOf, text } from '../practice-areas/practice-records.js';
+import { createAuditLog } from '../../utils/auditLogger.js';
 
 export const bankruptcyCases = new CaseStore({
   model: 'bankruptcyCase',
@@ -84,6 +85,55 @@ export const schedules = new EntryStore(bankruptcyCases, {
 });
 
 /** The group and official schedule a creditor belongs to, read from its claim type. */
+/** Papers the debtor has to supply under section 521. The list itself is kept by the firm; none is added automatically. */
+export const section521Items = new EntryStore(bankruptcyCases, {
+  model: 'bankruptcySection521Item',
+  resource: 'SECTION_521_ITEM',
+  label: 'Section 521 document',
+  parentKey: 'bankruptcyCaseId',
+  fields: {
+    documentTitle: text(200, REQUIRED),
+    status: text(50, { hasDefault: true, oneOf: ['Pending', 'Received', 'Verified & Filed', 'Not Required'] }),
+    receivedDate: date(),
+    filedDate: date(),
+    notes: longText(),
+  },
+  orderBy: { createdAt: 'asc' },
+  check: (i) => {
+    if (i.receivedDate && i.filedDate && i.filedDate < i.receivedDate) throw invalidField('filedDate', 'cannot be before it was received');
+  },
+  auditDetails: (i) => ({ documentTitle: i.documentTitle, status: i.status }),
+});
+
+const PLAN_FIELDS: FieldSpecs = {
+  planMonths: int(REQUIRED),
+  priorityDebt: money(REQUIRED),
+  securedArrears: money(REQUIRED),
+  attorneyFeeBalance: money(REQUIRED),
+  unsecuredDebt: money(REQUIRED),
+  unsecuredDividendPct: percent(REQUIRED),
+  trusteeFeePct: percent(REQUIRED),
+  status: text(50, { hasDefault: true, oneOf: ['Draft', 'Proposed', 'Filed', 'Confirmed', 'Modified', 'Dismissed'] }),
+  notes: longText(),
+};
+
+/**
+ * What the plan has to bring in. The trustee's fee is a share of everything paid in, so the claims are divided by
+ * the rest. The monthly payment is rounded up to the cent: rounding down would leave the plan short.
+ */
+export function chapter13Payment(plan: Record<string, any>): { totalFunding: number; trusteeFee: number; unsecuredPayout: number; monthlyPayment: number } {
+  const cents = (value: any) => Math.round(Number(value) * 100);
+  const unsecured = Math.round((cents(plan.unsecuredDebt) * Number(plan.unsecuredDividendPct)) / 100);
+  const claims = cents(plan.priorityDebt) + cents(plan.securedArrears) + cents(plan.attorneyFeeBalance) + unsecured;
+  const total = Math.ceil(claims / (1 - Number(plan.trusteeFeePct) / 100) - 1e-6);
+  return {
+    totalFunding: total / 100,
+    trusteeFee: (total - claims) / 100,
+    unsecuredPayout: unsecured / 100,
+    monthlyPayment: Math.ceil(total / Number(plan.planMonths)) / 100,
+  };
+}
+
 export function creditorGroup(claimType: string): { group: 'secured' | 'priority' | 'unsecured'; scheduleCode: 'D' | 'E/F' } {
   const type = claimType.toLowerCase();
   if (/(^|[^a-z])secured/.test(type)) return { group: 'secured', scheduleCode: 'D' };
@@ -118,6 +168,49 @@ export class BankruptcyService {
     const saved = await bankruptcyCases.save(matterId, data, currentUser);
     DocumentEventBus.emitAsync('catalog.bankruptcy_matter_opened', { matterId: saved.matterId }, { user: currentUser });
     return saved;
+  }
+
+  /** The saved Chapter 13 plan with its arithmetic, or null when none has been saved. */
+  static async getChapter13Plan(matterId: string) {
+    const found = await this.getBankruptcyCase(matterId);
+    const plan = found && (await tableOf('bankruptcyChapter13Plan').findUnique({ where: { bankruptcyCaseId: found.id } }));
+    if (!plan) return null;
+    const { priority, unsecured } = found.recordedTotals as Record<string, number>;
+    const warnings = [
+      ...(priority > Number(plan.priorityDebt)
+        ? [`The creditor list holds $${priority.toFixed(2)} of priority claims; the plan covers $${Number(plan.priorityDebt).toFixed(2)}.`]
+        : []),
+      ...(unsecured > Number(plan.unsecuredDebt)
+        ? [`The creditor list holds $${unsecured.toFixed(2)} of unsecured claims; the plan counts $${Number(plan.unsecuredDebt).toFixed(2)}.`]
+        : []),
+    ];
+    return { ...plan, ...chapter13Payment(plan), warnings };
+  }
+
+  static async saveChapter13Plan(matterId: string, body: any, currentUser: AuthenticatedUser) {
+    const table = tableOf('bankruptcyChapter13Plan');
+    const parent = await bankruptcyCases.forEntry(matterId);
+    const existing = await table.findUnique({ where: { bankruptcyCaseId: parent.id } });
+    const values = readFields(PLAN_FIELDS, body, !existing);
+    const plan = { ...existing, ...values };
+    if (plan.planMonths < 1 || plan.planMonths > 120) throw invalidField('planMonths', 'must be between 1 and 120');
+    if (Number(plan.trusteeFeePct) >= 100) throw invalidField('trusteeFeePct', 'must be less than 100');
+    const { monthlyPayment, totalFunding } = chapter13Payment(plan);
+    if (totalFunding >= 1e10) throw invalidField('trusteeFeePct', 'makes the plan total too large');
+
+    const data = { ...values, monthlyPayment, totalFunding };
+    const saved = existing
+      ? await table.update({ where: { bankruptcyCaseId: parent.id }, data })
+      : await table.upsert({ where: { bankruptcyCaseId: parent.id }, update: data, create: { bankruptcyCaseId: parent.id, ...data } });
+    await createAuditLog({
+      userId: currentUser.id,
+      userRole: currentUser.role,
+      action: existing ? 'CHAPTER13_PLAN_UPDATED' : 'CHAPTER13_PLAN_CREATED',
+      resourceType: 'CHAPTER13_PLAN',
+      resourceId: saved.id,
+      details: JSON.parse(JSON.stringify({ matterId: parent.matterId, before: existing, after: saved })),
+    });
+    return this.getChapter13Plan(matterId);
   }
 
   static getCreditors(matterId: string) {

@@ -7,8 +7,9 @@ import { Router } from 'express';
 import { LitigationController } from './litigation.controller.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { guardMatterParam } from '../../middleware/matterAccess.js';
-import { hearings, discovery, pleadings, trialNotebook } from './litigation.service.js';
-import { mountEntryRoutes } from '../practice-areas/practice-records.js';
+import { hearings, discovery, litigationHolds, pleadings, proofMatrix, serviceParties, trialNotebook } from './litigation.service.js';
+import { BatesService } from './bates.service.js';
+import { handle, mountEntryRoutes, mountRecordRoutes } from '../practice-areas/practice-records.js';
 
 export const litigationRouter = Router();
 
@@ -41,3 +42,14 @@ mountEntryRoutes(litigationRouter, 'hearings', hearings);
 mountEntryRoutes(litigationRouter, 'discovery', discovery);
 mountEntryRoutes(litigationRouter, 'pleadings', pleadings);
 mountEntryRoutes(litigationRouter, 'trial-notebook', trialNotebook);
+
+// Case assessment and service of process
+mountRecordRoutes(litigationRouter, 'proof-matrix', proofMatrix);
+mountRecordRoutes(litigationRouter, 'holds', litigationHolds);
+mountRecordRoutes(litigationRouter, 'service-parties', serviceParties);
+
+// Bates numbers of the matter's documents
+litigationRouter.get('/matter/:matterId/bates', requirePermission('matters:view'), handle((req) =>
+  BatesService.overview(req.params.matterId, (req as any).user)));
+litigationRouter.post('/matter/:matterId/bates', requirePermission('matters:edit'), handle((req) =>
+  BatesService.assign(req.params.matterId, req.body, (req as any).user), 201));

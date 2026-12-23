@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Calculator,
   DollarSign,
   Printer,
   Plus,
@@ -20,7 +19,6 @@ import { ClosingStatementModal } from '../components/ClosingStatementModal';
 import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
-import { Select } from '../../../components/ui/Select';
 import { formatCurrency } from '../../../utils/formatCurrency';
 import { calculateSettlement, mapMatterExpensesForSettlement, mapMatterLiensForSettlement } from '../../../utils/settlementCalculations';
 import { useToast } from '../../../components/ui/Toast';
@@ -60,6 +58,8 @@ export function SettlementCalculator() {
 
   const [isClosingModalOpen, setIsClosingModalOpen] = useState(false);
   const [isExecuteModalOpen, setIsExecuteModalOpen] = useState(false);
+  const [isRecoveryModalOpen, setIsRecoveryModalOpen] = useState(false);
+  const [payer, setPayer] = useState('');
   const [executeForm, setExecuteForm] = useState({
     clientApprovalDate: '',
     clientApprovalEvidence: '',
@@ -398,7 +398,8 @@ export function SettlementCalculator() {
     statementDate: new Date().toISOString().split('T')[0],
   };
 
-  const handleSaveSettlement = async () => {
+  // recoverySource: names another payer after the first recovery was paid out.
+  const handleSaveSettlement = async (recoverySource = '') => {
     if (isSaving) return;
     setIsSaving(true);
     try {
@@ -414,6 +415,7 @@ export function SettlementCalculator() {
           totalClientAdvances,
           otherDeductions: totalOtherDeductions,
           netClientRecovery: netClientProceeds,
+          ...(recoverySource ? { additionalRecovery: { source: recoverySource } } : {}),
           notes: feeRateOption === 'exact' ? 'Fee Basis: 1/3 (Exact)' : `Fee Basis: ${feeRateDisplay}`,
         });
         const savedVersionNum = saved?.currentVersionNumber ?? saved?.versions?.[0]?.versionNumber ?? null;
@@ -437,12 +439,15 @@ export function SettlementCalculator() {
         } else {
           setSavedSignature(currentSignature);
         }
-        addToast('Settlement disbursement calculation saved to database.', 'success');
+        addToast(recoverySource ? `Additional recovery from ${recoverySource} saved. It is paid out on its own.` : 'Settlement disbursement calculation saved to database.', 'success');
+        setIsRecoveryModalOpen(false);
+        setPayer('');
       } else {
         addToast('Please select a specific matter to save this settlement.', 'warning');
       }
     } catch (err) {
-      addToast(err?.response?.data?.message || err?.message || 'Error saving settlement', 'error');
+      if (err?.code === 'SETTLEMENT_ALREADY_EXECUTED' && !recoverySource) setIsRecoveryModalOpen(true);
+      else addToast(err?.message || 'Error saving settlement', 'error');
     } finally {
       setIsSaving(false);
     }
@@ -493,7 +498,7 @@ export function SettlementCalculator() {
               size="sm"
               variant="outline"
               icon={Save}
-              onClick={handleSaveSettlement}
+              onClick={() => handleSaveSettlement()}
               disabled={isSaving}
             >
               {isSaving ? 'Saving...' : 'Save to Database'}
@@ -921,6 +926,29 @@ export function SettlementCalculator() {
         settlementVersionNumber={activeSettlementVersionNumber}
         hasUnsavedChanges={hasUnsavedChanges}
       />
+
+      <Modal isOpen={isRecoveryModalOpen} onClose={() => setIsRecoveryModalOpen(false)} title="Money From Another Payer?" maxWidth="max-w-md">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSaveSettlement(payer.trim());
+          }}
+          className="space-y-4 text-xs"
+        >
+          <p>
+            This matter&apos;s settlement was already paid out, so those figures can no longer change. If the {formatCurrency(numericGross)} on this page is separate
+            money, such as underinsured coverage, name who pays it. It is then saved and paid out as a recovery of its own.
+          </p>
+          <p className="p-2.5 rounded bg-amber-50 border border-amber-200 text-amber-900">
+            Enter only this payer&apos;s money, and only the costs and liens that the first payout did not already cover.
+          </p>
+          <Input label="Who pays this money?" value={payer} onChange={(e) => setPayer(e.target.value)} minLength={3} required />
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
+            <Button size="sm" variant="outline" onClick={() => setIsRecoveryModalOpen(false)}>Cancel</Button>
+            <Button size="sm" type="submit" loading={isSaving}>Save as Additional Recovery</Button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal
         isOpen={isExecuteModalOpen}

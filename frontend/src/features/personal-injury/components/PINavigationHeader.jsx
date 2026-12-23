@@ -135,7 +135,7 @@ export function PINavigationHeader({
               <span className="text-slate-400 block">Utah SoL Bar Date:</span>
               <span className="font-semibold text-amber-300 flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5" />
-                {selectedCase.statuteOfLimitations || '4 Years (Utah Code § 78B-2-307)'}
+                {selectedCase.statuteOfLimitations || 'Pending Attorney Review'}
               </span>
             </div>
           </div>

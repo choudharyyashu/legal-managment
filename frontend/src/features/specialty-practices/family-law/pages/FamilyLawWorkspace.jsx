@@ -14,7 +14,11 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../components/ui/Toast';
 import { useMatters } from '../../../../context/MatterContext';
+import { useCaseChoice } from '../../../../hooks/useCaseChoice';
 import { specialtyService } from '../../../../services/specialtyService';
+import { RecordPanel, formatMoney } from '../../../../components/shared/RecordPanel';
+import { TotalTiles } from '../../../../components/shared/TotalTiles';
+import { MARITAL_PROPERTY } from '../../../../data/practiceRecords';
 
 export function FamilyLawWorkspace() {
   const navigate = useNavigate();
@@ -53,7 +57,7 @@ export function FamilyLawWorkspace() {
     () => (matters || []).filter((m) => m.practiceAreaName?.toLowerCase().includes('family') || m.practiceAreaName?.toLowerCase().includes('divorce')),
     [matters]
   );
-  const [selectedCaseId, setSelectedCaseId] = useState(() => familyMatters[0]?.id || '');
+  const [selectedCaseId, setSelectedCaseId] = useCaseChoice(familyMatters);
   const [activeTab, setActiveTab] = useState('property');
 
   const loadFamilyData = React.useCallback(async (targetId) => {
@@ -104,7 +108,6 @@ export function FamilyLawWorkspace() {
         petitionerGrossIncome: 0,
         respondentGrossIncome: 0,
         qdroStatus: dbOrders.length > 0 ? `${dbOrders.length} court order(s) recorded` : 'No court orders / QDROs recorded yet',
-        propertySchedule: [],
         qdroAccounts: dbOrders,
       };
     });
@@ -342,7 +345,7 @@ export function FamilyLawWorkspace() {
           onClick={() => setActiveTab('property')}
           className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'property' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
         >
-          Property & Debt Schedule ({activeCase.propertySchedule.length})
+          Property & Debt Schedule
         </button>
         <button
           onClick={() => setActiveTab('support')}
@@ -366,64 +369,34 @@ export function FamilyLawWorkspace() {
 
       {/* Tab 1: Property & Debt Schedule */}
       {activeTab === 'property' && (
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-bold text-[#06244B]">Equitable Division Schedule (Marital vs Separate)</h2>
-              <p className="text-xs text-[#667085]">Categorize premarital/inherited separate property vs marital assets and calculate equalization offsets.</p>
-            </div>
-            <button
-              onClick={() => navigate(`/matters/${activeCase.id}`)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors shrink-0"
-            >
-              <Plus className="w-4 h-4 text-[#A4432B]" />
-              Open Matter Record
-            </button>
-          </div>
-
-          <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 text-xs text-amber-900">
-            <strong>Backend Contract Pending:</strong> Structured property &amp; debt schedule persistence requires dedicated Family Law asset-division endpoints. Use <strong>Edit Case Details</strong> above for saved case notes/terms or Matter Documents for Rule 26.1 schedules.
-          </div>
-
-          <div className="bg-white border border-[#E4E7EC] rounded-xl overflow-hidden shadow-sm overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-xs text-[#344054]">
-              <thead className="bg-[#F8F9FC] text-[#475467] font-semibold border-b border-[#EAECF0] uppercase text-[10px] tracking-wider">
-                <tr>
-                  <th className="py-3 px-4">Asset / Debt Description</th>
-                  <th className="py-3 px-4">Classification</th>
-                  <th className="py-3 px-4 text-right">Fair Market Value</th>
-                  <th className="py-3 px-4 text-right">Encumbrance / Debt</th>
-                  <th className="py-3 px-4 text-right">Net Equity</th>
-                  <th className="py-3 px-4">Proposed Allocation</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F2F4F7]">
-                {activeCase.propertySchedule.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-8 text-center text-[#98A2B3]">No marital property claims logged for this matter.</td>
-                  </tr>
-                ) : (
-                  activeCase.propertySchedule.map((p) => (
-                    <tr key={p.id} className="hover:bg-slate-50">
-                      <td className="py-3.5 px-4 font-bold text-[#101828]">{p.item}</td>
-                      <td className="py-3.5 px-4">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                          p.classification.includes('Marital') ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        }`}>
-                          {p.classification}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono">${p.fmv.toLocaleString()}</td>
-                      <td className="py-3.5 px-4 text-right font-mono text-rose-600">${p.encumbrance.toLocaleString()}</td>
-                      <td className="py-3.5 px-4 text-right font-mono font-bold text-[#101828]">${p.equity.toLocaleString()}</td>
-                      <td className="py-3.5 px-4 font-semibold text-[#06244B]">{p.proposedAward}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <RecordPanel
+          path={`/family-law/matter/${activeCase.id}/property`}
+          summaryPath={`/family-law/matter/${activeCase.id}/property-division`}
+          {...MARITAL_PROPERTY}
+          describe={(row) => row.description}
+          columns={[
+            ...MARITAL_PROPERTY.columns,
+            { name: 'net', label: 'Net value', money: true, render: (row, summary) => formatMoney(summary?.items.find((i) => i.id === row.id)?.netValue) },
+          ]}
+        >
+          {(rows, summary) => summary && rows.length > 0 && (
+            <>
+              <TotalTiles
+                tiles={[
+                  { label: 'To petitioner', value: formatMoney(summary.byParty.petitioner) },
+                  { label: 'To respondent', value: formatMoney(summary.byParty.respondent) },
+                  { label: 'To be sold', value: formatMoney(summary.byParty.sold) },
+                  { label: 'Not decided', value: formatMoney(summary.byParty.undecided) },
+                ]}
+              />
+              <p className="text-xs text-[#475467]">
+                {summary.equalHalves.payer
+                  ? `For equal halves of the marital items already awarded, the ${summary.equalHalves.payer.toLowerCase()} would pay ${formatMoney(summary.equalHalves.amount)}. This is arithmetic only; the court or the parties may divide them differently.`
+                  : 'The marital items already awarded are in equal halves.'}
+              </p>
+            </>
+          )}
+        </RecordPanel>
       )}
 
       {/* Tab 2: Support Calculator */}

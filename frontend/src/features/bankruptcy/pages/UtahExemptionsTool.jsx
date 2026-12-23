@@ -3,26 +3,44 @@ import { Landmark, ShieldCheck, AlertTriangle, Calculator, DollarSign, CheckCirc
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
-import { Select } from '../../../components/ui/Select';
-import { UTAH_EXEMPTION_RULES, calculateExemptionEquity } from '../../../data/mockUtahExemptions';
+import { UTAH_EXEMPTION_CATEGORIES, calculateExemptionEquity } from '../../../data/mockUtahExemptions';
 import { useToast } from '../../../components/ui/Toast';
+import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
+import { matchesPracticeArea } from '../../../data/practiceAreas';
+import { bankruptcyService } from '../../../services/bankruptcyService';
 
 export function UtahExemptionsTool() {
-  const [fairMarketValue, setFairMarketValue] = useState(380000);
-  const [securedLiens, setSecuredLiens] = useState(340000);
+  const [fairMarketValue, setFairMarketValue] = useState('');
+  const [securedLiens, setSecuredLiens] = useState('');
   const [exemptionCategory, setExemptionCategory] = useState('homestead');
-  const [isJointDebtor, setIsJointDebtor] = useState(false);
+  const [exemptionLimit, setExemptionLimit] = useState('');
+  const [noDollarLimit, setNoDollarLimit] = useState(false);
+  const [exemptionLaw, setExemptionLaw] = useState('');
   const { addToast } = useToast();
+  const { matters } = useMatters();
+  const cases = (matters || []).filter((m) => matchesPracticeArea(m.practiceAreaId, 'pa-bk') || m.practiceAreaName?.toLowerCase().includes('bankruptcy'));
+  const [caseId, setCaseId] = useCaseChoice(cases);
+  const [assetDescription, setAssetDescription] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const result = calculateExemptionEquity({
+  const result = fairMarketValue === '' ? null : calculateExemptionEquity({
     fairMarketValue,
     securedLiens,
-    exemptionCategory,
-    isJointDebtor,
+    exemptionLimit: noDollarLimit ? null : exemptionLimit,
   });
+
+  const changeCategory = (id) => {
+    // The limit and the law belong to one kind of property
+    setExemptionCategory(id);
+    setExemptionLimit('');
+    setNoDollarLimit(false);
+    setExemptionLaw('');
+  };
 
   const handleSimulateAssessment = (e) => {
     e.preventDefault();
+    if (!result) return;
     addToast(
       result.isFullyProtected
         ? 'Asset equity is 100% exempt and protected from Chapter 7 liquidation!'
@@ -31,22 +49,42 @@ export function UtahExemptionsTool() {
     );
   };
 
+  const handleSaveToSchedule = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await bankruptcyService.createScheduleItem(caseId, {
+        scheduleCode: 'A/B',
+        description: assetDescription.trim(),
+        valueAmount: result.fairMarketValue,
+        exemptAmount: result.appliedExemption,
+        statutoryExemptionLaw: exemptionLaw.trim(),
+      });
+      addToast('Saved to Schedule A/B of the case.', 'success');
+      setAssetDescription('');
+    } catch (err) {
+      addToast(err?.message || 'The asset could not be saved to the case.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="bg-slate-50 border border-slate-200 p-3 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
         <div className="flex items-center gap-2">
           <Landmark className="w-4 h-4 text-slate-600 shrink-0" />
           <span>
-            <strong>Utah Statutory Exemptions Tool:</strong> Evaluates statutory asset protection under Utah Code § 78B-5-501 et seq. (Homestead $43,300 single / $86,600 joint, Motor Vehicle $3,000, Retirement 100%).
+            <strong>Utah Statutory Exemptions Tool:</strong> Works out how much of an asset's equity is covered by the exemption limit you enter.
           </span>
         </div>
         <span className="bg-[#06244B] text-white font-medium px-2 py-0.5 rounded text-[10px]">
-          REFERENCE CALCULATOR • UTAH CODE § 78B-5
+          REFERENCE CALCULATOR
         </span>
       </div>
 
       <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-2 text-xs text-amber-900">
-        <strong>Reference Worksheet:</strong> Evaluates statutory equity exposure locally. To persist an exempt asset to a debtor&apos;s case file, add it under <strong>Bankruptcy Schedules Ledger &rarr; Schedule A/B</strong>.
+        <strong>Reference worksheet:</strong> This software does not store exemption amounts. Enter the current limit and its citation, as confirmed by the attorney, including any increase for joint debtors.
       </div>
 
       <PageHeader
@@ -73,10 +111,10 @@ export function UtahExemptionsTool() {
               </label>
               <select
                 value={exemptionCategory}
-                onChange={(e) => setExemptionCategory(e.target.value)}
+                onChange={(e) => changeCategory(e.target.value)}
                 className="w-full text-xs p-2.5 rounded border border-[#D9D6CF] bg-slate-50 font-medium"
               >
-                {UTAH_EXEMPTION_RULES.map(r => (
+                {UTAH_EXEMPTION_CATEGORIES.map(r => (
                   <option key={r.id} value={r.id}>
                     {r.name}
                   </option>
@@ -89,7 +127,9 @@ export function UtahExemptionsTool() {
                 label="Asset Fair Market Value (FMV)"
                 type="number"
                 value={fairMarketValue}
-                onChange={(e) => setFairMarketValue(Number(e.target.value))}
+                min="0"
+                step="0.01"
+                onChange={(e) => setFairMarketValue(e.target.value)}
                 required
               />
             </div>
@@ -99,23 +139,44 @@ export function UtahExemptionsTool() {
                 label="Total Secured Liens / Mortgages / Auto Loans"
                 type="number"
                 value={securedLiens}
-                onChange={(e) => setSecuredLiens(Number(e.target.value))}
+                min="0"
+                step="0.01"
+                onChange={(e) => setSecuredLiens(e.target.value)}
                 required
               />
             </div>
 
+            <Input
+              label="Exemption Limit ($)"
+              type="number"
+              min="0"
+              step="0.01"
+              value={noDollarLimit ? '' : exemptionLimit}
+              onChange={(e) => setExemptionLimit(e.target.value)}
+              disabled={noDollarLimit}
+              required={!noDollarLimit}
+            />
+
             <div className="flex items-center gap-2 p-3 bg-[#F5F0E5] rounded border border-[#D9D6CF]">
               <input
                 type="checkbox"
-                id="jointDebtorCheck"
-                checked={isJointDebtor}
-                onChange={(e) => setIsJointDebtor(e.target.checked)}
+                id="noDollarLimitCheck"
+                checked={noDollarLimit}
+                onChange={(e) => setNoDollarLimit(e.target.checked)}
                 className="w-4 h-4 text-[#A4432B] rounded focus:ring-[#A4432B]"
               />
-              <label htmlFor="jointDebtorCheck" className="text-xs font-bold text-[#06244B] cursor-pointer">
-                Joint Debtor Spouses (Doubles Exemption Cap)
+              <label htmlFor="noDollarLimitCheck" className="text-xs font-bold text-[#06244B] cursor-pointer">
+                The law sets no dollar limit for this property
               </label>
             </div>
+
+            <Input
+              label="Exemption Law (Citation)"
+              value={exemptionLaw}
+              onChange={(e) => setExemptionLaw(e.target.value)}
+              maxLength={150}
+              required
+            />
 
             <Button type="submit" variant="primary" size="md" icon={Calculator} className="w-full">
               Assess Equity Exposure
@@ -125,6 +186,11 @@ export function UtahExemptionsTool() {
 
         {/* Right Output Panel */}
         <div className="lg:col-span-2 space-y-4">
+          {!result ? (
+            <div className="bg-white p-8 rounded-lg border border-[#D9D6CF] shadow-sm text-center text-sm text-[#667085]">
+              Enter the asset value and the exemption limit to see the result.
+            </div>
+          ) : (
           <div className="bg-white p-5 rounded-lg border border-[#D9D6CF] shadow-sm space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D9D6CF] pb-3">
               <div>
@@ -178,7 +244,7 @@ export function UtahExemptionsTool() {
                   Net Non-Exempt Equity Exposed to Chapter 7 Trustee:
                 </span>
                 <span className="text-[11px] text-[#667085]">
-                  Statutory Citation: {result.statute}
+                  Citation: {exemptionLaw.trim() || 'not entered yet'}
                 </span>
               </div>
               <div className="text-right">
@@ -187,7 +253,25 @@ export function UtahExemptionsTool() {
                 </span>
               </div>
             </div>
+
+            <form onSubmit={handleSaveToSchedule} className="pt-4 border-t border-[#D9D6CF] space-y-3 text-xs">
+              <h3 className="font-bold text-sm text-[#06244B]">Save this asset to a case</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="exemption-case" className="block text-xs font-semibold text-[#202A35] uppercase mb-1">Case</label>
+                  <select id="exemption-case" value={caseId} onChange={(e) => setCaseId(e.target.value)} required className="w-full p-2.5 rounded border border-[#D9D6CF] bg-white">
+                    <option value="">Choose a case…</option>
+                    {cases.map((m) => (
+                      <option key={m.id} value={m.id}>{m.matterNumber} – {m.title}</option>
+                    ))}
+                  </select>
+                </div>
+                <Input label="Asset description" value={assetDescription} onChange={(e) => setAssetDescription(e.target.value)} required />
+              </div>
+              <Button type="submit" size="sm" variant="secondary" loading={saving} disabled={!exemptionLaw.trim()}>Save to Schedule A/B</Button>
+            </form>
           </div>
+          )}
         </div>
       </div>
     </div>

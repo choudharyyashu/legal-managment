@@ -10,6 +10,7 @@ if (!testDbUrl.toLowerCase().includes('test')) {
 import { app } from '../app.js';
 import { prisma, disconnectDatabase } from '../config/database.js';
 import { Server } from 'http';
+import { testAdminPassword } from './test-admin-password.js';
 
 interface TestResult {
   name: string;
@@ -66,7 +67,7 @@ async function runMatterTestSuite() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email: 'e.heugly@utahslawyers.com',
-        password: 'UtahLaw@2026!',
+        password: testAdminPassword(),
       }),
     });
     const adminLoginData = (await adminLoginRes.json()) as any;
@@ -120,7 +121,7 @@ async function runMatterTestSuite() {
         body: JSON.stringify({
           name: 'Rachel Zane',
           email: paralegalEmail,
-          password: 'UtahLaw@2026!Paralegal',
+          password: `${testAdminPassword()}Paralegal`,
           role: 'paralegal',
           title: 'Senior Litigation Paralegal',
           department: 'Civil Litigation',
@@ -139,7 +140,7 @@ async function runMatterTestSuite() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: paralegalEmail,
-          password: 'UtahLaw@2026!Paralegal',
+          password: `${testAdminPassword()}Paralegal`,
         }),
       });
       const pLoginData = (await pLoginRes.json()) as any;

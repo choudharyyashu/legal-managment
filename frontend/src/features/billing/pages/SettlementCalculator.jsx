@@ -336,9 +336,6 @@ export function SettlementCalculator() {
             <strong>Contingency Settlement Calculator (Utah Rule of Professional Conduct 1.5(c)):</strong> Automatic itemization of attorney fees, reimbursed litigation costs, and third-party healthcare subrogation liens. Produces client-ready closing statements.
           </span>
         </div>
-        <span className="bg-emerald-200 text-emerald-900 font-bold px-2.5 py-0.5 rounded text-[10px] whitespace-nowrap shrink-0 self-start sm:self-auto">
-          RULE 1.5(c) COMPLIANT
-        </span>
       </div>
 
       <PageHeader

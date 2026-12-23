@@ -71,6 +71,8 @@ export const rejectDraftSchema = z.preprocess(
 
 export const submitDraftSchema = z.object({ notes: z.string().max(1000).optional() });
 
+export const draftEnclosuresSchema = z.object({ documentIds: z.array(z.string().min(1).max(36)).max(50) });
+
 export const sendDraftSchema = z.object({
   recipient: z
     .object({

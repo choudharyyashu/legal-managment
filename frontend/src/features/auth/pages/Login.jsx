@@ -20,16 +20,20 @@ import { useAuth } from '../../../hooks/useAuth';
 import { authService } from '../../../services/authService';
 import { useToast } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
+import { MfaStep } from '../components/MfaStep';
 
-const DEV_QUICK_LOGIN_ROLES = import.meta.env.DEV
-  ? [
-      { role: 'Super Admin', name: 'Superadmin', email: 'superadmin@gmail.com', password: 'Admin@123' },
-      { role: 'Attorney', name: 'Thomas Bludworth', email: 't.bludworth@utahslawyers.com', password: 'Password@123' },
-      { role: 'Supervisor', name: 'David Sterling', email: 'd.sterling@utahslawyers.com', password: 'Password@123' },
-      { role: 'Paralegal / Staff', name: 'Marcus Vance', email: 'm.vance@utahslawyers.com', password: 'Password@123' },
-      { role: 'Billing / Accounting', name: 'Rachel Adams', email: 'r.adams@utahslawyers.com', password: 'Password@123' },
-    ]
-  : [];
+/** Accounts of the local quick login, from frontend/.env.development.local. See .env.example. Never write passwords here. */
+function readQuickLogins() {
+  try {
+    const accounts = JSON.parse(import.meta.env.VITE_DEV_QUICK_LOGIN || '[]');
+    return Array.isArray(accounts) ? accounts.filter((a) => a?.email && a?.password) : [];
+  } catch {
+    console.warn('VITE_DEV_QUICK_LOGIN is not valid JSON, so the quick login is hidden.');
+    return [];
+  }
+}
+
+const DEV_QUICK_LOGIN_ROLES = import.meta.env.DEV ? readQuickLogins() : [];
 
 export function Login() {
   const navigate = useNavigate();
@@ -47,6 +51,7 @@ export function Login() {
   const [forgotError, setForgotError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [sessionNotice, setSessionNotice] = useState('');
+  const [mfa, setMfa] = useState(null); // { token, enroll } while the authenticator step is open
 
   const openForgotModal = () => {
     setForgotEmail(email || '');
@@ -106,37 +111,31 @@ export function Login() {
       return;
     }
 
+    await signIn(email, password);
+  };
+
+  const signIn = async (withEmail, withPassword) => {
     setSubmitting(true);
     try {
-      const res = await login(email, password);
-      if (!res.success) {
-        addToast(res.message, 'error');
-        return;
-      }
-
-      addToast(`Signed in successfully as ${res.user.name} (${res.user.title || res.user.role}).`, 'success');
-      navigate('/dashboard');
+      const res = await login(withEmail, withPassword);
+      if (res.mfa) setMfa(res.mfa);
+      else if (res.success) openWorkspace(res.user);
+      else addToast(res.message, 'error');
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const openWorkspace = (user) => {
+    addToast(`Signed in successfully as ${user.name} (${user.title || user.role}).`, 'success');
+    navigate('/dashboard');
   };
 
   const handleQuickRoleLogin = async (account) => {
     if (submitting) return;
     setEmail(account.email);
     setPassword(account.password);
-    setSubmitting(true);
-    try {
-      const res = await login(account.email, account.password);
-      if (!res.success) {
-        addToast(res.message, 'error');
-        return;
-      }
-      addToast(`Signed in successfully as ${res.user.name} (${res.user.title || res.user.role}).`, 'success');
-      navigate('/dashboard');
-    } finally {
-      setSubmitting(false);
-    }
+    await signIn(account.email, account.password);
   };
 
   return (
@@ -253,7 +252,20 @@ export function Login() {
               </div>
             )}
 
+            {mfa && (
+              <MfaStep
+                mfa={mfa}
+                onSignedIn={openWorkspace}
+                onCancel={(message) => {
+                  setMfa(null);
+                  setPassword('');
+                  if (message) addToast(message, 'error');
+                }}
+              />
+            )}
+
             {/* Login Form */}
+            {!mfa && (
             <form onSubmit={handleSubmit} className="space-y-3">
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-[#344054] mb-1">
@@ -330,13 +342,14 @@ export function Login() {
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </form>
+            )}
 
-            {/* Dev-Only 5-Role Quick Login (Excluded from Production Builds) */}
-            {import.meta.env.DEV && DEV_QUICK_LOGIN_ROLES.length > 0 && (
+            {/* Dev-Only Quick Login (Excluded from Production Builds) */}
+            {import.meta.env.DEV && !mfa && DEV_QUICK_LOGIN_ROLES.length > 0 && (
               <div className="pt-3 border-t border-slate-200 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-[#667085]">
-                    Local Testing Quick Login (5 Roles)
+                    Local Testing Quick Login
                   </span>
                   <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
                     Dev Only

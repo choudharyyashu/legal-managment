@@ -259,9 +259,9 @@ export function MatterProvider({ children }) {
     }
   };
 
-  const updateMatterStatus = async (id, status, currentStageId = null) => {
+  const updateMatterStatus = async (id, status, currentStageId = null, options = {}) => {
     try {
-      const updated = await matterService.updateMatterStatus(id, status, currentStageId);
+      const updated = await matterService.updateMatterStatus(id, status, currentStageId, options);
       const normalized = normalizeMatter(updated);
       setMatters((prev) => prev.map((m) => (m.id === id || m.matterNumber === id ? normalized : m)));
       return normalized;

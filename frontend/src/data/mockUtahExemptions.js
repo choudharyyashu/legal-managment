@@ -1,74 +1,32 @@
-// Utah State Statutory Bankruptcy Exemptions
-// Reference: Utah Code § 78B-5-501 et seq. & 11 U.S.C. § 522 (DEMO / SIMULATED)
+// Kinds of property for the exemptions worksheet.
+// No dollar limits or citations are stored here: the attorney enters the current ones.
 
-export const UTAH_EXEMPTION_RULES = [
-  {
-    id: 'homestead',
-    name: 'Utah Homestead Exemption (Primary Residence)',
-    statute: 'Utah Code Ann. § 78B-5-501',
-    singleLimit: 43300,
-    jointLimit: 86600,
-    description: 'Protects equity in the debtor\'s primary personal residence (mobile home, manufactured home, or real estate). Does not apply to secondary vacation properties or rental investments.',
-    category: 'Real Property'
-  },
-  {
-    id: 'motor-vehicle',
-    name: 'Motor Vehicle Exemption',
-    statute: 'Utah Code Ann. § 78B-5-505(1)(b)',
-    singleLimit: 3000,
-    jointLimit: 6000,
-    description: 'Protects equity in one motor vehicle per debtor used primarily for personal or business transportation.',
-    category: 'Vehicles'
-  },
-  {
-    id: 'tools-of-trade',
-    name: 'Tools of the Trade / Professional Equipment',
-    statute: 'Utah Code Ann. § 78B-5-505(1)(e)',
-    singleLimit: 5000,
-    jointLimit: 10000,
-    description: 'Implements protection for tools, professional implements, books, and equipment used in the debtor\'s trade or business.',
-    category: 'Personal Property'
-  },
-  {
-    id: 'household-furnishings',
-    name: 'Household Goods, Furniture & Appliances',
-    statute: 'Utah Code Ann. § 78B-5-505(1)(a)',
-    singleLimit: 1000,
-    jointLimit: 2000,
-    description: 'Specific limit per item or aggregate categories for domestic furnishings reasonably necessary for one household.',
-    category: 'Personal Property'
-  },
-  {
-    id: 'retirement-accounts',
-    name: 'Qualified Retirement Accounts (ERISA, 401k, 403b, IRA)',
-    statute: '11 U.S.C. § 522(b)(3)(C) & Utah Code § 78B-5-505',
-    singleLimit: 999999999, // Unlimited statutory protection
-    jointLimit: 999999999,
-    description: 'Fully protected without dollar limitation under Federal Bankruptcy Code and Utah state law.',
-    category: 'Financial Assets'
-  }
+export const UTAH_EXEMPTION_CATEGORIES = [
+  { id: 'homestead', name: 'Homestead (Primary Residence)' },
+  { id: 'motor-vehicle', name: 'Motor Vehicle' },
+  { id: 'tools-of-trade', name: 'Tools of the Trade / Professional Equipment' },
+  { id: 'household-furnishings', name: 'Household Goods, Furniture & Appliances' },
+  { id: 'retirement-accounts', name: 'Retirement Accounts (ERISA, 401k, 403b, IRA)' },
+  { id: 'other', name: 'Other Property' },
 ];
 
-export const calculateExemptionEquity = ({ fairMarketValue, securedLiens, exemptionCategory, isJointDebtor }) => {
+/** exemptionLimit: a dollar amount, or null when the law sets no dollar limit. Returns null while it is not entered. */
+export const calculateExemptionEquity = ({ fairMarketValue, securedLiens, exemptionLimit }) => {
+  const noLimit = exemptionLimit === null;
+  if (!noLimit && (exemptionLimit === '' || exemptionLimit === undefined || !(Number(exemptionLimit) >= 0))) return null;
+
   const fmv = Number(fairMarketValue) || 0;
   const liens = Number(securedLiens) || 0;
   const rawEquity = Math.max(0, fmv - liens);
-
-  const rule = UTAH_EXEMPTION_RULES.find(r => r.id === exemptionCategory) || UTAH_EXEMPTION_RULES[0];
-  const maxExemption = isJointDebtor ? rule.jointLimit : rule.singleLimit;
-  const appliedExemption = Math.min(rawEquity, maxExemption);
-  const unexemptExposedEquity = Math.max(0, rawEquity - appliedExemption);
+  const appliedExemption = noLimit ? rawEquity : Math.min(rawEquity, Number(exemptionLimit));
+  const unexemptExposedEquity = rawEquity - appliedExemption;
 
   return {
     fairMarketValue: fmv,
     securedLiens: liens,
     rawEquity,
-    ruleName: rule.name,
-    statute: rule.statute,
-    maxExemptionAvailable: maxExemption,
     appliedExemption,
     unexemptExposedEquity,
-    isFullyProtected: unexemptExposedEquity === 0
+    isFullyProtected: unexemptExposedEquity === 0,
   };
 };
-

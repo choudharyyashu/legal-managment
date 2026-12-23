@@ -75,6 +75,9 @@ model User {
   invitationsReceived      StaffInvitation[]                 @relation("InvitedUser")
   invitationsCreated       StaffInvitation[]                 @relation("InvitationCreator")
 
+  trustRequestsMade        TrustDisbursementRequest[]        @relation("TrustRequester")
+  trustRequestsDecided     TrustDisbursementRequest[]        @relation("TrustDecider")
+
   @@map("users")
 }
 
@@ -166,6 +169,8 @@ model Client {
   communications   Communication[]
   relatedParties   RelatedParty[]
 
+  portalCredential PortalCredential?
+
   @@index([name, email, clientNumber], name: "idx_clients_search")
   @@map("clients")
 }
@@ -232,6 +237,8 @@ model PracticeArea {
   intakes        Intake[]
   workflowStages WorkflowStage[]
   documentTemplates DocumentTemplate[]
+
+  workflowRules     WorkflowRule[]
 
   @@map("practice_areas")
 }
@@ -301,6 +308,11 @@ model Matter {
   evictionsCase           EvictionsCase?
   overviewPanels          MatterOverviewPanels?
   relatedParties          RelatedParty[]
+
+  /// Left out of the client so that matters still load before the migration has run. See utils/late-columns.ts.
+  isLitigationContested   Boolean                    @default(false) @map("is_litigation_contested") @ignore
+  trustRequests           TrustDisbursementRequest[] @relation("TrustRequestMatter")
+  trustRequestsReceiving  TrustDisbursementRequest[] @relation("TrustRequestToMatter")
 
   @@index([clientId], name: "idx_matters_client")
   @@index([responsibleAttorneyId], name: "idx_matters_attorney")
@@ -377,6 +389,8 @@ model WorkflowStage {
   practiceArea   PracticeArea         @relation(fields: [practiceAreaId], references: [id], onDelete: Cascade)
   matters        Matter[]
   stageHistories MatterStageHistory[]
+
+  workflowRules  WorkflowRule[]
 
   @@map("workflow_stages")
 }
@@ -731,6 +745,9 @@ model Document {
   piClosingStatements      PISettlementDisbursementVersion[] @relation("ClosingStatementDoc")
   piDiagnosticReports      PIDiagnosticStudy[]               @relation("DiagnosticReportDoc")
   piWageLossVerifications  PIWageLossRecord[]                @relation("WageLossDoc")
+
+  /// Left out of the client so that documents still load before the migration has run. See utils/late-columns.ts.
+  clientVisible           Boolean                           @default(true) @map("client_visible") @ignore
 
   @@map("documents")
 }
@@ -1427,6 +1444,10 @@ model LitigationCase {
   pleadings           PleadingRecord[]
   trialNotebooks      TrialNotebookItem[]
 
+  proofElements     LitigationProofElement[]
+  holds             LitigationHold[]
+  serviceParties    LitigationServiceParty[]
+
   @@map("litigation_cases")
 }
 
@@ -1539,6 +1560,9 @@ model BankruptcyCase {
   matter             Matter                   @relation(fields: [matterId], references: [id], onDelete: Cascade)
   creditors          BankruptcyCreditor[]
   schedules          BankruptcyScheduleItem[]
+
+  chapter13Plan   BankruptcyChapter13Plan?
+  section521Items BankruptcySection521Item[]
 
   @@map("bankruptcy_cases")
 }
@@ -1681,6 +1705,9 @@ model ProbateCase {
   beneficiaries      ProbateBeneficiary[]
   assets             ProbateAsset[]
 
+  creditorClaims ProbateCreditorClaim[]
+  accountEntries ProbateAccountEntry[]
+
   @@map("probate_cases")
 }
 
@@ -1740,6 +1767,8 @@ model FamilyLawCase {
   matter              Matter           @relation(fields: [matterId], references: [id], onDelete: Cascade)
   orders              FamilyLawOrder[]
 
+  propertyItems FamilyPropertyItem[]
+
   @@map("family_law_cases")
 }
 
@@ -1785,6 +1814,8 @@ model CriminalCase {
 
   matter                 Matter           @relation(fields: [matterId], references: [id], onDelete: Cascade)
   charges                CriminalCharge[]
+
+  pleaOffers CriminalPleaOffer[]
 
   @@map("criminal_cases")
 }
@@ -1966,4 +1997,270 @@ model AccountingPeriod {
 
   @@unique([startDate, endDate], name: "uq_accounting_period_dates")
   @@map("accounting_periods")
+}
+
+// ==============================================================================
+// Trust approvals, practice-area records, workflow rules and portal passwords
+// Added 23 December 2026. New tables only, plus two columns marked @ignore above.
+// ==============================================================================
+
+/// A payment from trust that a second person has to approve before it is made.
+model TrustDisbursementRequest {
+  id                 String    @id @default(uuid()) @db.VarChar(36)
+  matterId           String    @map("matter_id") @db.VarChar(36)
+  requestType        String    @default("DISBURSEMENT") @map("request_type") @db.VarChar(30) // DISBURSEMENT, TRANSFER, INVOICE_PAYMENT
+  toMatterId         String?   @map("to_matter_id") @db.VarChar(36)
+  invoiceId          String?   @map("invoice_id") @db.VarChar(36)
+  amount             Decimal   @map("amount") @db.Decimal(12, 2)
+  sourceReference    String    @map("source_reference") @db.VarChar(100)
+  purpose            String    @map("purpose") @db.Text
+  destinationAccount String?   @map("destination_account") @db.VarChar(150)
+  confirmDuplicate   Boolean   @default(false) @map("confirm_duplicate")
+  confirmNotInvoiced Boolean   @default(false) @map("confirm_not_invoiced")
+  status             String    @default("PENDING") @map("status") @db.VarChar(20) // PENDING, PAID, REJECTED, CANCELLED
+  requestedByUserId  String    @map("requested_by_user_id") @db.VarChar(36)
+  decidedByUserId    String?   @map("decided_by_user_id") @db.VarChar(36)
+  decidedAt          DateTime? @map("decided_at") @db.DateTime(3)
+  decisionNote       String?   @map("decision_note") @db.VarChar(500)
+  trustTransactionId String?   @map("trust_transaction_id") @db.VarChar(36)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  matter      Matter  @relation("TrustRequestMatter", fields: [matterId], references: [id], onDelete: Restrict)
+  toMatter    Matter? @relation("TrustRequestToMatter", fields: [toMatterId], references: [id], onDelete: Restrict)
+  requestedBy User    @relation("TrustRequester", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+  decidedBy   User?   @relation("TrustDecider", fields: [decidedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([matterId])
+  @@map("trust_disbursement_requests")
+}
+
+model ProbateCreditorClaim {
+  id              String    @id @default(uuid()) @db.VarChar(36)
+  probateCaseId   String    @map("probate_case_id") @db.VarChar(36)
+  claimantName    String    @map("claimant_name") @db.VarChar(200)
+  claimantAddress String?   @map("claimant_address") @db.VarChar(255)
+  claimBasis      String?   @map("claim_basis") @db.Text
+  claimAmount     Decimal   @map("claim_amount") @db.Decimal(12, 2)
+  receivedDate    DateTime? @map("received_date") @db.Date
+  priorityClass   String?   @map("priority_class") @db.VarChar(100)
+  status          String    @default("Received") @map("status") @db.VarChar(50)
+  allowedAmount   Decimal?  @map("allowed_amount") @db.Decimal(12, 2)
+  decisionDate    DateTime? @map("decision_date") @db.Date
+  paidAmount      Decimal?  @map("paid_amount") @db.Decimal(12, 2)
+  paidDate        DateTime? @map("paid_date") @db.Date
+  notes           String?   @map("notes") @db.Text
+  createdAt       DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  probateCase ProbateCase @relation(fields: [probateCaseId], references: [id], onDelete: Cascade)
+
+  @@index([probateCaseId])
+  @@map("probate_creditor_claims")
+}
+
+/// Money in and out of the estate. Never posted to the firm's own ledger.
+model ProbateAccountEntry {
+  id            String   @id @default(uuid()) @db.VarChar(36)
+  probateCaseId String   @map("probate_case_id") @db.VarChar(36)
+  entryDate     DateTime @map("entry_date") @db.Date
+  entryType     String   @map("entry_type") @db.VarChar(30)
+  description   String   @map("description") @db.Text
+  counterparty  String?  @map("counterparty") @db.VarChar(200)
+  amount        Decimal  @map("amount") @db.Decimal(12, 2)
+  allocation    String?  @map("allocation") @db.VarChar(20)
+  reference     String?  @map("reference") @db.VarChar(100)
+  notes         String?  @map("notes") @db.Text
+  createdAt     DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  probateCase ProbateCase @relation(fields: [probateCaseId], references: [id], onDelete: Cascade)
+
+  @@index([probateCaseId])
+  @@map("probate_account_entries")
+}
+
+model LitigationProofElement {
+  id                 String   @id @default(uuid()) @db.VarChar(36)
+  litigationCaseId   String   @map("litigation_case_id") @db.VarChar(36)
+  claimTitle         String   @map("claim_title") @db.VarChar(255)
+  element            String?  @map("element") @db.Text
+  supportingEvidence String?  @map("supporting_evidence") @db.Text
+  missingEvidence    String?  @map("missing_evidence") @db.Text
+  witnesses          String?  @map("witnesses") @db.Text
+  assignedResearch   String?  @map("assigned_research") @db.Text
+  status             String   @default("Active Review") @map("status") @db.VarChar(50)
+  createdAt          DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  litigationCase LitigationCase @relation(fields: [litigationCaseId], references: [id], onDelete: Cascade)
+
+  @@index([litigationCaseId])
+  @@map("litigation_proof_elements")
+}
+
+model LitigationHold {
+  id               String    @id @default(uuid()) @db.VarChar(36)
+  litigationCaseId String    @map("litigation_case_id") @db.VarChar(36)
+  recipientName    String    @map("recipient_name") @db.VarChar(200)
+  department       String?   @map("department") @db.VarChar(150)
+  devicesCovered   String?   @map("devices_covered") @db.Text
+  issuedDate       DateTime? @map("issued_date") @db.Date
+  acknowledgedDate DateTime? @map("acknowledged_date") @db.Date
+  releasedDate     DateTime? @map("released_date") @db.Date
+  status           String    @default("Not Sent") @map("status") @db.VarChar(50)
+  notes            String?   @map("notes") @db.Text
+  createdAt        DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  litigationCase LitigationCase @relation(fields: [litigationCaseId], references: [id], onDelete: Cascade)
+
+  @@index([litigationCaseId])
+  @@map("litigation_holds")
+}
+
+model LitigationServiceParty {
+  id               String    @id @default(uuid()) @db.VarChar(36)
+  litigationCaseId String    @map("litigation_case_id") @db.VarChar(36)
+  partyName        String    @map("party_name") @db.VarChar(200)
+  partyType        String?   @map("party_type") @db.VarChar(100)
+  registeredAgent  String?   @map("registered_agent") @db.VarChar(200)
+  processServer    String?   @map("process_server") @db.VarChar(200)
+  serviceMethod    String?   @map("service_method") @db.VarChar(150)
+  attemptsCount    Int?      @map("attempts_count")
+  serviceDate      DateTime? @map("service_date") @db.Date
+  proofFiledDate   DateTime? @map("proof_filed_date") @db.Date
+  responseDueDate  DateTime? @map("response_due_date") @db.Date
+  responseStatus   String?   @map("response_status") @db.VarChar(100)
+  status           String    @default("Pending") @map("status") @db.VarChar(50)
+  notes            String?   @map("notes") @db.Text
+  createdAt        DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  litigationCase LitigationCase @relation(fields: [litigationCaseId], references: [id], onDelete: Cascade)
+
+  @@index([litigationCaseId])
+  @@map("litigation_service_parties")
+}
+
+model BankruptcyChapter13Plan {
+  id                   String   @id @default(uuid()) @db.VarChar(36)
+  bankruptcyCaseId     String   @unique @map("bankruptcy_case_id") @db.VarChar(36)
+  planMonths           Int      @map("plan_months")
+  priorityDebt         Decimal  @map("priority_debt") @db.Decimal(12, 2)
+  securedArrears       Decimal  @map("secured_arrears") @db.Decimal(12, 2)
+  attorneyFeeBalance   Decimal  @map("attorney_fee_balance") @db.Decimal(12, 2)
+  unsecuredDebt        Decimal  @map("unsecured_debt") @db.Decimal(12, 2)
+  unsecuredDividendPct Decimal  @map("unsecured_dividend_pct") @db.Decimal(5, 2)
+  trusteeFeePct        Decimal  @map("trustee_fee_pct") @db.Decimal(5, 2)
+  monthlyPayment       Decimal  @map("monthly_payment") @db.Decimal(12, 2)
+  totalFunding         Decimal  @map("total_funding") @db.Decimal(12, 2)
+  status               String   @default("Draft") @map("status") @db.VarChar(50)
+  notes                String?  @map("notes") @db.Text
+  createdAt            DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  bankruptcyCase BankruptcyCase @relation(fields: [bankruptcyCaseId], references: [id], onDelete: Cascade)
+
+  @@map("bankruptcy_chapter13_plans")
+}
+
+model BankruptcySection521Item {
+  id               String    @id @default(uuid()) @db.VarChar(36)
+  bankruptcyCaseId String    @map("bankruptcy_case_id") @db.VarChar(36)
+  documentTitle    String    @map("document_title") @db.VarChar(200)
+  status           String    @default("Pending") @map("status") @db.VarChar(50)
+  receivedDate     DateTime? @map("received_date") @db.Date
+  filedDate        DateTime? @map("filed_date") @db.Date
+  notes            String?   @map("notes") @db.Text
+  createdAt        DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  bankruptcyCase BankruptcyCase @relation(fields: [bankruptcyCaseId], references: [id], onDelete: Cascade)
+
+  @@unique([bankruptcyCaseId, documentTitle], map: "uq_section521_document")
+  @@map("bankruptcy_section521_items")
+}
+
+model CriminalPleaOffer {
+  id                     String    @id @default(uuid()) @db.VarChar(36)
+  criminalCaseId         String    @map("criminal_case_id") @db.VarChar(36)
+  offerDate              DateTime  @map("offer_date") @db.Date
+  offeredBy              String?   @map("offered_by") @db.VarChar(150)
+  chargesCovered         String?   @map("charges_covered") @db.Text
+  offerTerms             String    @map("offer_terms") @db.Text
+  sentenceRecommendation String?   @map("sentence_recommendation") @db.Text
+  expiresOn              DateTime? @map("expires_on") @db.Date
+  conveyedToClientOn     DateTime? @map("conveyed_to_client_on") @db.Date
+  clientDecision         String?   @map("client_decision") @db.VarChar(50)
+  clientDecisionOn       DateTime? @map("client_decision_on") @db.Date
+  status                 String    @default("Open") @map("status") @db.VarChar(50)
+  notes                  String?   @map("notes") @db.Text
+  createdAt              DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt              DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  criminalCase CriminalCase @relation(fields: [criminalCaseId], references: [id], onDelete: Cascade)
+
+  @@index([criminalCaseId])
+  @@map("criminal_plea_offers")
+}
+
+model FamilyPropertyItem {
+  id               String   @id @default(uuid()) @db.VarChar(36)
+  familyLawCaseId  String   @map("family_law_case_id") @db.VarChar(36)
+  itemType         String   @map("item_type") @db.VarChar(20)
+  description      String   @map("description") @db.Text
+  category         String?  @map("category") @db.VarChar(100)
+  classification   String   @map("classification") @db.VarChar(50)
+  fairMarketValue  Decimal? @map("fair_market_value") @db.Decimal(12, 2)
+  encumbrance      Decimal? @map("encumbrance") @db.Decimal(12, 2)
+  titleHolder      String?  @map("title_holder") @db.VarChar(150)
+  proposedAward    String?  @map("proposed_award") @db.VarChar(50)
+  petitionerAmount Decimal? @map("petitioner_amount") @db.Decimal(12, 2)
+  respondentAmount Decimal? @map("respondent_amount") @db.Decimal(12, 2)
+  notes            String?  @map("notes") @db.Text
+  createdAt        DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  familyLawCase FamilyLawCase @relation(fields: [familyLawCaseId], references: [id], onDelete: Cascade)
+
+  @@index([familyLawCaseId])
+  @@map("family_property_items")
+}
+
+/// Branches, parallel tasks and escalations of a practice area, and the firm's trust approval rule.
+model WorkflowRule {
+  id              String   @id @default(uuid()) @db.VarChar(36)
+  practiceAreaId  String?  @map("practice_area_id") @db.VarChar(50)
+  stageId         String?  @map("stage_id") @db.VarChar(50)
+  ruleType        String   @map("rule_type") @db.VarChar(30) // BRANCH, PARALLEL_TASK, ESCALATION, TRUST_APPROVAL
+  name            String   @map("name") @db.VarChar(255)
+  config          Json
+  isActive        Boolean  @default(true) @map("is_active")
+  updatedByUserId String?  @map("updated_by_user_id") @db.VarChar(36)
+  createdAt       DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  practiceArea PracticeArea?  @relation(fields: [practiceAreaId], references: [id], onDelete: Cascade)
+  stage        WorkflowStage? @relation(fields: [stageId], references: [id], onDelete: Cascade)
+
+  @@index([practiceAreaId, ruleType])
+  @@index([stageId])
+  @@map("workflow_rules")
+}
+
+/// Client portal passwords (bcrypt hashes). Replaces the encrypted file, which is lost when the server's disk is replaced.
+model PortalCredential {
+  clientId       String    @id @map("client_id") @db.VarChar(36)
+  passwordHash   String    @map("password_hash") @db.VarChar(100)
+  failedAttempts Int       @default(0) @map("failed_attempts")
+  lockedUntil    DateTime? @map("locked_until") @db.DateTime(3)
+  passwordSetAt  DateTime  @map("password_set_at") @db.DateTime(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@map("portal_credentials")
 }

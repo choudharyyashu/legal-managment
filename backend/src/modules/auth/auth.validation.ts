@@ -25,6 +25,16 @@ export const resetPasswordSchema = z.object({
     .regex(/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/, 'New password must contain at least one special character'),
 });
 
+const mfaCode = z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code from your authenticator app');
+
+export const mfaTokenSchema = z.object({
+  mfaToken: z.string().min(1, 'Sign in with your password first'),
+});
+
+export const mfaLoginSchema = mfaTokenSchema.extend({ code: mfaCode });
+
+export const mfaDisableSchema = z.object({ code: mfaCode });
+
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RefreshTokenInput = z.infer<typeof refreshTokenSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;

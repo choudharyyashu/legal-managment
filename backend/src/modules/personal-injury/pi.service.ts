@@ -10,6 +10,7 @@ import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { PITreatmentService } from './pi-treatment.service.js';
 import { MatterService } from '../matters/matter.service.js';
+import { TrustApprovalPolicy } from '../trust/trust-approval-policy.js';
 import { TrustService } from '../trust/trust.service.js';
 import { SettlementSafetyValidator } from './settlement-safety.js';
 import {
@@ -29,8 +30,10 @@ import {
   MarkIncompleteInput,
   DemandPackageInput,
 } from './pi.types.js';
-import { SignAuthorizationInput, UpdateRecordsRequestStatusInput } from './pi.validation.js';
+import { SignAuthorizationInput, UpdateRecordsRequestStatusInput, UpdateVendorAssignmentInput } from './pi.validation.js';
 import { PIWorkflowAutomationService } from './pi.workflow.js';
+
+const ADDITIONAL_RECOVERY = 'PI_ADDITIONAL_RECOVERY_CONFIRMED';
 
 export class PersonalInjuryService {
   private static async generateRequestCode(): Promise<string> {
@@ -1478,6 +1481,24 @@ export class PersonalInjuryService {
     }));
   }
 
+  /** Settlements confirmed as separate money received after an earlier one was paid out. */
+  private static async furtherRecoveryIds(matterId: string, tx: Prisma.TransactionClient): Promise<string[]> {
+    const settlements = await tx.pISettlementDisbursement.findMany({ where: { matterId }, select: { id: true } });
+    const confirmed = await tx.auditLog.findMany({
+      where: { action: ADDITIONAL_RECOVERY, resourceId: { in: settlements.map((s) => s.id) } },
+      select: { resourceId: true },
+    });
+    return confirmed.map((c) => c.resourceId!);
+  }
+
+  private static async feeAgreementWarnings(matterId: string): Promise<string[]> {
+    const names = ['engagement', 'retainer', 'fee agreement'];
+    const found = await prisma.document
+      .count({ where: { matterId, OR: [{ category: 'Engagement' }, ...names.map((n) => ({ title: { contains: n } }))] } })
+      .catch(() => 1);
+    return found ? [] : ['No fee agreement document was found on this matter. Attach the signed agreement before the fee is paid.'];
+  }
+
   static async createSettlement(matterId: string, input: any, currentUser: AuthenticatedUser) {
     const matter = await MatterService.getMatterByIdOrNumber(matterId, currentUser);
 
@@ -1489,9 +1510,16 @@ export class PersonalInjuryService {
         where: { settlementVersion: { settlementDisbursement: { matterId: matter.id } } },
         include: { settlementVersion: { select: { versionNumber: true } } },
       });
-      if (paid) {
+      // Money from another payer (a second insurer, underinsured coverage) is a recovery of its own. Someone has to say
+      // that it is one, and from whom, so that the same money is never paid out twice.
+      const furtherRecoveries = paid ? await this.furtherRecoveryIds(matter.id, tx) : [];
+      const recoverySource = String(input.additionalRecovery?.source || '').trim();
+      const openRecovery = paid
+        ? await tx.pISettlementDisbursement.findFirst({ where: { id: { in: furtherRecoveries }, status: 'DRAFT' }, select: { id: true } })
+        : null;
+      if (paid && !openRecovery && recoverySource.length < 3) {
         throw AppError.conflict(
-          `This matter's settlement was already paid out as version ${paid.settlementVersion.versionNumber}, so its figures can no longer change.`,
+          `This matter's settlement was already paid out as version ${paid.settlementVersion.versionNumber}, so its figures can no longer change. If this is separate money from another payer, record it as an additional recovery and name the payer.`,
           'SETTLEMENT_ALREADY_EXECUTED'
         );
       }
@@ -1503,6 +1531,7 @@ export class PersonalInjuryService {
         where: {
           matterId: matter.id,
           status: 'DRAFT',
+          ...(paid ? { id: { in: openRecovery ? [openRecovery.id] : [] } } : {}),
         },
         include: {
           versions: {
@@ -1562,7 +1591,10 @@ export class PersonalInjuryService {
       const createdParent = await tx.pISettlementDisbursement.create({
         data: {
           matterId: matter.id,
-          settlementTitle: input.settlementTitle || `Settlement Disbursement - ${matter.title}`,
+          settlementTitle: (
+            input.settlementTitle ||
+            (paid ? `Additional Recovery (${recoverySource}) - ${matter.title}` : `Settlement Disbursement - ${matter.title}`)
+          ).slice(0, 255),
           status: 'DRAFT',
           versions: {
             create: {
@@ -1585,10 +1617,26 @@ export class PersonalInjuryService {
           versions: true,
         },
       });
+      if (paid) {
+        await createAuditLog({
+          userId: currentUser.id,
+          userRole: currentUser.role,
+          action: ADDITIONAL_RECOVERY,
+          resourceType: 'PI_SETTLEMENT',
+          resourceId: createdParent.id,
+          details: { matterId: matter.id, source: recoverySource, gross: gross.toFixed(2) },
+          client: tx,
+          throwOnError: true,
+        });
+      }
       return { settlement: createdParent, isIdempotent: false, figures };
     });
 
-    const targetSettlement = { ...settlement, unresolvedLiens: figures.unresolvedLiens };
+    const targetSettlement = {
+      ...settlement,
+      unresolvedLiens: figures.unresolvedLiens,
+      warnings: figures.fee.greaterThan(0) ? await this.feeAgreementWarnings(matter.id) : [],
+    };
     if (isIdempotent) {
       return targetSettlement;
     }
@@ -1674,6 +1722,8 @@ export class PersonalInjuryService {
       throw AppError.notFound('Settlement version not found for this matter.', 'SETTLEMENT_VERSION_NOT_FOUND');
     }
 
+    await TrustApprovalPolicy.assertSecondPerson(Number(version.grossSettlementAmount || 0), version.createdByUserId, currentUser);
+
     const gross = Number(version.grossSettlementAmount || 0);
     const fee = Number(version.calculatedAttorneyFee || 0);
     const costs = Number(version.totalLitigationCosts || 0);
@@ -1736,7 +1786,14 @@ export class PersonalInjuryService {
         where: { settlementVersion: { settlementDisbursement: { matterId: matter.id } } },
         include: { settlementVersion: { select: { versionNumber: true } } },
       });
-      if (paidExecution) {
+      const isFurtherRecovery =
+        paidExecution &&
+        (await this.furtherRecoveryIds(matter.id, tx)).includes(version.settlementDisbursementId) &&
+        !(await tx.pISettlementExecution.findFirst({
+          where: { settlementVersion: { settlementDisbursementId: version.settlementDisbursementId } },
+          select: { id: true },
+        }));
+      if (paidExecution && !isFurtherRecovery) {
         throw AppError.conflict(
           `This matter's settlement was already paid out as version ${paidExecution.settlementVersion.versionNumber}. Version ${version.versionNumber} cannot also be executed.`,
           'SETTLEMENT_ALREADY_EXECUTED'
@@ -1774,6 +1831,12 @@ export class PersonalInjuryService {
         userAgent: context?.userAgent,
       };
 
+      // Each recovery numbers its versions from 1, so a later one needs its own references on the trust ledger.
+      const recoveryNumber = paidExecution
+        ? 1 + (await tx.pISettlementExecution.count({ where: { settlementVersion: { settlementDisbursement: { matterId: matter.id } } } }))
+        : 1;
+      const reference = `STL${recoveryNumber > 1 ? recoveryNumber : ''}-V${version.versionNumber}`;
+
       const linesData: Array<{
         lineIdentifier: string;
         disbursementRole: 'GROSS_DEPOSIT' | 'ATTORNEY_FEE' | 'LITIGATION_COSTS' | 'LIEN_PAYOFF' | 'CLIENT_ADVANCES' | 'OTHER_DEDUCTIONS' | 'CLIENT_NET';
@@ -1793,7 +1856,7 @@ export class PersonalInjuryService {
           {
             matterId: matter.id,
             amount: gross,
-            sourceReference: `STL-V${version.versionNumber}-GROSS`,
+            sourceReference: `${reference}-GROSS`,
             purpose: `Settlement Gross Deposit (v${version.versionNumber})`,
           },
           txContext,
@@ -1815,7 +1878,7 @@ export class PersonalInjuryService {
           {
             matterId: matter.id,
             amount: fee,
-            sourceReference: `STL-V${version.versionNumber}-FEE`,
+            sourceReference: `${reference}-FEE`,
             purpose: `Earned Attorney Fee Transfer (${Number(version.contingencyFeePercentage)}%)`,
             destinationAccount: 'Operating Account (1010)',
           },
@@ -1837,7 +1900,7 @@ export class PersonalInjuryService {
           {
             matterId: matter.id,
             amount: costs,
-            sourceReference: `STL-V${version.versionNumber}-COSTS`,
+            sourceReference: `${reference}-COSTS`,
             purpose: `Case Expense Reimbursement (v${version.versionNumber})`,
             destinationAccount: 'Operating Account (1010)',
           },
@@ -1962,7 +2025,7 @@ export class PersonalInjuryService {
             {
               matterId: matter.id,
               amount: payoff,
-              sourceReference: `STL-V${version.versionNumber}-LIEN-${lien.id.slice(0, 8)}`,
+              sourceReference: `${reference}-LIEN-${lien.id.slice(0, 8)}`,
               purpose: `Approved Medical Lien Payoff - ${lien.lienholderName} (v${version.versionNumber})`,
               destinationAccount: lien.lienholderName || 'External Lienholder',
             },
@@ -2012,7 +2075,7 @@ export class PersonalInjuryService {
           {
             matterId: matter.id,
             amount: payout.amount,
-            sourceReference: `STL-V${version.versionNumber}-${payout.suffix}`,
+            sourceReference: `${reference}-${payout.suffix}`,
             purpose: `${payout.purpose} (v${version.versionNumber})`,
             destinationAccount: 'Settlement deduction payee',
           },
@@ -2034,7 +2097,7 @@ export class PersonalInjuryService {
           {
             matterId: matter.id,
             amount: net,
-            sourceReference: `STL-V${version.versionNumber}-NET`,
+            sourceReference: `${reference}-NET`,
             purpose: `Net Client Settlement Recovery (v${version.versionNumber})`,
             destinationAccount: 'Client Trust Disbursement',
           },
@@ -2142,10 +2205,12 @@ export class PersonalInjuryService {
 
     return {
       ...result,
-      warnings:
-        result.idempotent || clientApproval
-          ? []
-          : ['No client approval of the closing statement was recorded with this payout.'],
+      warnings: result.idempotent
+        ? []
+        : [
+            ...(clientApproval ? [] : ['No client approval of the closing statement was recorded with this payout.']),
+            ...(fee > 0 ? await this.feeAgreementWarnings(matter.id) : []),
+          ],
     };
   }
 
@@ -2161,6 +2226,33 @@ export class PersonalInjuryService {
       },
       orderBy: { assignedDate: 'desc' },
     });
+  }
+
+  static async updateVendorAssignment(
+    matterId: string,
+    assignmentId: string,
+    input: UpdateVendorAssignmentInput,
+    currentUser: AuthenticatedUser
+  ) {
+    const matter = await MatterService.getMatterByIdOrNumber(matterId, currentUser);
+    const before = await prisma.pIVendorAssignment.findFirst({ where: { id: assignmentId, matterId: matter.id } });
+    if (!before) throw AppError.notFound('This vendor assignment was not found on the matter.', 'VENDOR_ASSIGNMENT_NOT_FOUND');
+
+    const { dueDate, ...rest } = input;
+    const updated = await prisma.pIVendorAssignment.update({
+      where: { id: before.id },
+      data: { ...rest, ...(dueDate === undefined ? {} : { dueDate: dueDate ? new Date(dueDate) : null }) },
+      include: { vendor: true, assignedStaff: { select: { id: true, name: true, email: true } } },
+    });
+    await createAuditLog({
+      userId: currentUser.id,
+      userRole: currentUser.role,
+      action: 'PI_VENDOR_ASSIGNMENT_UPDATED',
+      resourceType: 'PI_VENDOR_ASSIGNMENT',
+      resourceId: updated.id,
+      details: { matterId: matter.id, changed: Object.keys(input), statusBefore: before.status, statusAfter: updated.status },
+    });
+    return updated;
   }
 
   static async createVendorAssignment(matterId: string, input: any, currentUser: AuthenticatedUser) {

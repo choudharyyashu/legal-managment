@@ -1,6 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
-  AlertCircle,
   Layers,
   Plus,
   CheckCircle2,
@@ -29,13 +28,6 @@ import {
 } from '../../../data/practiceAreaWorkflows';
 import { workflowService } from '../../../services/workflowService';
 
-function createEmptyWorkflowEnhancements(areaNames = []) {
-  const acc = {};
-  areaNames.forEach((name) => {
-    acc[name] = { branches: [], parallelTasks: [], escalations: [], versions: [] };
-  });
-  return acc;
-}
 import {
   ConditionalBranchesPanel,
   ParallelTasksPanel,
@@ -61,11 +53,9 @@ export function WorkflowManager() {
   const [activeTab, setActiveTab] = useState('stages');
   const [isSaving, setIsSaving] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [enhancementsByArea, setEnhancementsByArea] = useState(() =>
-    createEmptyWorkflowEnhancements(practiceAreaNames)
-  );
 
   const currentStages = workflows[selectedPracticeArea] || [];
+  const practiceAreaId = PRACTICE_AREA_NAME_TO_ID[selectedPracticeArea];
   const [selectedStageId, setSelectedStageId] = useState(currentStages[0]?.id || '');
 
   const activeStage = currentStages.find((s) => s.id === selectedStageId) || currentStages[0];
@@ -206,146 +196,6 @@ export function WorkflowManager() {
     addToast('Automated task rule removed locally. Click Save to persist.', 'info');
   };
 
-  const currentEnhancements = useMemo(
-    () =>
-      enhancementsByArea[selectedPracticeArea] || {
-        branches: [],
-        parallelTasks: [],
-        escalations: [],
-        versions: [],
-      },
-    [enhancementsByArea, selectedPracticeArea]
-  );
-
-  const handleToggleBranchActive = (branchId) => {
-    setEnhancementsByArea((prev) => {
-      const areaData = prev[selectedPracticeArea];
-      if (!areaData) return prev;
-      return {
-        ...prev,
-        [selectedPracticeArea]: {
-          ...areaData,
-          branches: areaData.branches.map((b) =>
-            b.id === branchId ? { ...b, isActive: !b.isActive } : b
-          ),
-        },
-      };
-    });
-    addToast('Preview updated in session only (Conditional Branches backend persistence pending from Claude).', 'warning');
-  };
-
-  const handleAddBranch = (newBranch) => {
-    setEnhancementsByArea((prev) => {
-      const areaData = prev[selectedPracticeArea];
-      return {
-        ...prev,
-        [selectedPracticeArea]: {
-          ...areaData,
-          branches: [
-            { id: `BR-${Date.now().toString().slice(-4)}`, ...newBranch },
-            ...(areaData?.branches || []),
-          ],
-        },
-      };
-    });
-    addToast('Branch added to preview only (backend persistence pending from Claude).', 'warning');
-  };
-
-  const handleCycleParallelTaskStatus = (taskId) => {
-    const nextMap = {
-      Pending: 'In Progress',
-      'In Progress': 'Completed',
-      Completed: 'Pending',
-    };
-    setEnhancementsByArea((prev) => {
-      const areaData = prev[selectedPracticeArea];
-      return {
-        ...prev,
-        [selectedPracticeArea]: {
-          ...areaData,
-          parallelTasks: areaData.parallelTasks.map((t) =>
-            t.id === taskId ? { ...t, status: nextMap[t.status] || 'Pending' } : t
-          ),
-        },
-      };
-    });
-    addToast('Parallel task updated in preview only (backend persistence pending from Claude).', 'warning');
-  };
-
-  const handleAddParallelTask = (newTask) => {
-    setEnhancementsByArea((prev) => {
-      const areaData = prev[selectedPracticeArea];
-      return {
-        ...prev,
-        [selectedPracticeArea]: {
-          ...areaData,
-          parallelTasks: [
-            ...(areaData?.parallelTasks || []),
-            { id: `PT-${Date.now().toString().slice(-4)}`, ...newTask },
-          ],
-        },
-      };
-    });
-    addToast('Parallel task added to preview only (backend persistence pending from Claude).', 'warning');
-  };
-
-  const handleUpdateEscalationStatus = (ruleId, nextStatus) => {
-    setEnhancementsByArea((prev) => {
-      const areaData = prev[selectedPracticeArea];
-      return {
-        ...prev,
-        [selectedPracticeArea]: {
-          ...areaData,
-          escalations: areaData.escalations.map((r) =>
-            r.id === ruleId ? { ...r, status: nextStatus } : r
-          ),
-        },
-      };
-    });
-    addToast(
-      `Escalation status (${nextStatus}) updated in preview only (backend persistence pending from Claude).`,
-      'warning'
-    );
-  };
-
-  const handleAddEscalation = (newRule) => {
-    setEnhancementsByArea((prev) => {
-      const areaData = prev[selectedPracticeArea];
-      return {
-        ...prev,
-        [selectedPracticeArea]: {
-          ...areaData,
-          escalations: [
-            ...(areaData?.escalations || []),
-            { id: `ESC-${Date.now().toString().slice(-4)}`, ...newRule },
-          ],
-        },
-      };
-    });
-    addToast('Escalation rule added to preview only (backend persistence pending from Claude).', 'warning');
-  };
-
-  const handleRestoreVersion = (versionId) => {
-    setEnhancementsByArea((prev) => {
-      const areaData = prev[selectedPracticeArea];
-      return {
-        ...prev,
-        [selectedPracticeArea]: {
-          ...areaData,
-          versions: areaData.versions.map((v) => ({
-            ...v,
-            status: v.id === versionId ? 'Current' : 'Previous',
-          })),
-        },
-      };
-    });
-    const restored = currentEnhancements.versions.find((v) => v.id === versionId);
-    addToast(
-      `Workflow schema "${restored?.versionNumber || 'selected version'}" activated in preview only (backend persistence not yet supported).`,
-      'warning'
-    );
-  };
-
   // Real persistence to database via workflowService
   const handleSaveAll = async () => {
     if (!canManageWorkflows) {
@@ -391,7 +241,6 @@ export function WorkflowManager() {
 
   const handleResetDefault = () => {
     setWorkflows(PRACTICE_AREA_WORKFLOWS);
-    setEnhancementsByArea(createEmptyWorkflowEnhancements(practiceAreaNames));
     addToast('Loaded canonical default stages locally. Click "Save Workflow Changes" to persist stage updates to database.', 'info');
   };
 
@@ -482,10 +331,10 @@ export function WorkflowManager() {
         onChange={setActiveTab}
         tabs={[
           { id: 'stages', label: 'Stages & Gatekeepers', icon: Layers, count: currentStages.length },
-          { id: 'branches', label: 'Conditional Branches', icon: GitBranch, count: currentEnhancements.branches.length },
-          { id: 'parallel', label: 'Parallel Tasks', icon: GitMerge, count: currentEnhancements.parallelTasks.length },
-          { id: 'escalations', label: 'Escalation Rules', icon: BellRing, count: currentEnhancements.escalations.length },
-          { id: 'versions', label: 'Version Control', icon: History, count: currentEnhancements.versions.length },
+          { id: 'branches', label: 'Conditional Branches', icon: GitBranch },
+          { id: 'parallel', label: 'Parallel Tasks', icon: GitMerge },
+          { id: 'escalations', label: 'Escalation Rules', icon: BellRing },
+          { id: 'versions', label: 'Version Control', icon: History },
         ]}
       />
 
@@ -686,53 +535,14 @@ export function WorkflowManager() {
       </div>
       )}
 
-      {/* Non-persisted enhancement notice for Tabs 2–5 */}
-      {activeTab !== 'stages' && (
-        <div className="bg-amber-50 border border-amber-300 p-3 rounded-lg flex items-start gap-2 text-xs text-amber-900">
-          <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-          <span>
-            <strong>Backend Persistence Pending:</strong> Conditional Branches, Parallel Tasks, Escalation Rules, and Workflow Version Control do not yet have backend endpoints/database tables. Edits on these tabs are preview-only and will not persist on reload; only <strong>Stages &amp; Gatekeepers</strong> save to MySQL.
-          </span>
-        </div>
-      )}
-
-      {/* Tab 2: Conditional Branches */}
-      {activeTab === 'branches' && (
-        <ConditionalBranchesPanel
-          selectedPracticeArea={selectedPracticeArea}
-          stages={currentStages}
-          branches={currentEnhancements.branches}
-          onToggleBranchActive={handleToggleBranchActive}
-          onAddBranch={handleAddBranch}
-        />
-      )}
-
-      {/* Tab 3: Parallel Tasks */}
-      {activeTab === 'parallel' && (
-        <ParallelTasksPanel
-          selectedPracticeArea={selectedPracticeArea}
-          parallelTasks={currentEnhancements.parallelTasks}
-          onCycleTaskStatus={handleCycleParallelTaskStatus}
-          onAddParallelTask={handleAddParallelTask}
-        />
-      )}
-
-      {/* Tab 4: Escalation Rules */}
-      {activeTab === 'escalations' && (
-        <EscalationRulesPanel
-          selectedPracticeArea={selectedPracticeArea}
-          escalations={currentEnhancements.escalations}
-          onUpdateEscalationStatus={handleUpdateEscalationStatus}
-          onAddEscalation={handleAddEscalation}
-        />
-      )}
-
-      {/* Tab 5: Workflow Version Control */}
+      {activeTab === 'branches' && <ConditionalBranchesPanel practiceAreaId={practiceAreaId} stages={currentStages} />}
+      {activeTab === 'parallel' && <ParallelTasksPanel practiceAreaId={practiceAreaId} stages={currentStages} />}
+      {activeTab === 'escalations' && <EscalationRulesPanel practiceAreaId={practiceAreaId} stages={currentStages} />}
       {activeTab === 'versions' && (
         <WorkflowVersionControlPanel
-          selectedPracticeArea={selectedPracticeArea}
-          versions={currentEnhancements.versions}
-          onRestoreVersion={handleRestoreVersion}
+          practiceAreaId={practiceAreaId}
+          canManage={canManageWorkflows}
+          onRestored={() => loadStagesForArea(selectedPracticeArea)}
         />
       )}
     </div>

@@ -1,10 +1,19 @@
-import { Router } from 'express';
+import { NextFunction, Response, Router } from 'express';
+import { AuthenticatedRequest } from '../auth/auth.types.js';
 import { TrustController } from './trust.controller.js';
-import { requireAuth, requirePermission, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
+import { TrustApprovalPolicy } from './trust-approval-policy.js';
+import { TrustRequestsService } from './trust-requests.service.js';
+import { TrustService } from './trust.service.js';
+import { requireAuth, requireRole, requirePermission, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
+  approveTrustRequestSchema,
   createTrustDepositSchema,
   createTrustDisbursementSchema,
+  createTrustRequestSchema,
+  createTrustTransferSchema,
+  rejectTrustRequestSchema,
+  trustApprovalPolicySchema,
   reverseTrustTransactionSchema,
   trustLedgerQuerySchema,
 } from './trust.validation.js';
@@ -39,6 +48,55 @@ trustRouter.post(
   validateRequest({ body: createTrustDisbursementSchema }),
   TrustController.disburseFromTrust
 );
+
+const meta = (req: AuthenticatedRequest) => ({ ipAddress: req.ip, userAgent: req.get('user-agent') });
+const handle =
+  (status: number, work: (req: AuthenticatedRequest) => Promise<unknown>) =>
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      res.status(status).json({ success: true, data: await work(req) });
+    } catch (err) {
+      next(err);
+    }
+  };
+const PAYS = requireAnyPermission(['invoices:manage', 'payments:record']);
+
+// Move money between two matters of the same client.
+trustRouter.post(
+  '/transfers',
+  PAYS,
+  validateRequest({ body: createTrustTransferSchema }),
+  handle(201, (req) => TrustService.transferBetweenMatters(req.body, req.user!, meta(req)))
+);
+
+// Second-person approval of payments out of trust.
+trustRouter.get('/approval-policy', requirePermission('trust:view'), handle(200, () => TrustApprovalPolicy.get()));
+trustRouter.put(
+  '/approval-policy',
+  requireRole(['super_admin']),
+  validateRequest({ body: trustApprovalPolicySchema }),
+  handle(200, (req) => TrustApprovalPolicy.set(req.body, req.user!))
+);
+trustRouter.get('/requests', requirePermission('trust:view'), handle(200, (req) => TrustRequestsService.list(req.query as any, req.user!)));
+trustRouter.post(
+  '/requests',
+  PAYS,
+  validateRequest({ body: createTrustRequestSchema }),
+  handle(201, (req) => TrustRequestsService.create(req.body, req.user!, meta(req)))
+);
+trustRouter.post(
+  '/requests/:id/approve',
+  requirePermission('payments:record'),
+  validateRequest({ body: approveTrustRequestSchema }),
+  handle(200, (req) => TrustRequestsService.approve(req.params.id, req.body.note, req.user!, meta(req)))
+);
+trustRouter.post(
+  '/requests/:id/reject',
+  requirePermission('payments:record'),
+  validateRequest({ body: rejectTrustRequestSchema }),
+  handle(200, (req) => TrustRequestsService.reject(req.params.id, req.body.note, req.user!, meta(req)))
+);
+trustRouter.post('/requests/:id/cancel', PAYS, handle(200, (req) => TrustRequestsService.cancel(req.params.id, req.user!, meta(req))));
 
 trustRouter.post(
   '/transactions/:id/reverse',

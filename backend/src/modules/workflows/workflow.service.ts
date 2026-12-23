@@ -1,5 +1,6 @@
 import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
+import { createAuditLog } from '../../utils/auditLogger.js';
 import {
   WorkflowStageResponse,
   WorkflowAutoTask,
@@ -95,7 +96,7 @@ export class WorkflowService {
   static async updateStage(
     stageId: string,
     input: UpdateStageInput,
-    _context: { userId: string; userRole: string }
+    context: { userId: string; userRole: string }
   ): Promise<WorkflowStageResponse> {
     const existing = await prisma.workflowStage.findUnique({ where: { id: stageId } });
     if (!existing) {
@@ -117,6 +118,21 @@ export class WorkflowService {
         practiceArea: { select: { id: true, name: true, code: true, brandColor: true } },
       },
     });
+
+    const changed = Object.keys(dataToUpdate).filter(
+      (key) => JSON.stringify((existing as any)[key]) !== JSON.stringify((updated as any)[key])
+    );
+    if (changed.length) {
+      const pick = (stage: any) => Object.fromEntries(changed.map((key) => [key, stage[key]]));
+      await createAuditLog({
+        userId: context.userId,
+        userRole: context.userRole,
+        action: 'WORKFLOW_STAGE_UPDATED',
+        resourceType: 'WORKFLOW_STAGE',
+        resourceId: stageId,
+        details: { before: pick(existing), after: pick(updated) },
+      });
+    }
 
     return {
       id: updated.id,

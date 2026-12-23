@@ -11,6 +11,7 @@ import { MatterService } from '../../matters/matter.service.js';
 import { AuthenticatedUser } from '../../auth/auth.types.js';
 import { DraftDataResolver } from './draft.data-resolver.js';
 import { DraftEngine } from './draft.engine.js';
+import { DraftEnclosureService, enclosuresOf } from './draft-enclosures.service.js';
 import { TaskService } from '../../tasks/task.service.js';
 import { DocumentService } from '../document.service.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -227,7 +228,8 @@ export class DraftService {
       missingDataCount: blocking.filter((x) => !isWording(x)).length,
       pendingWording: blocking.filter(isWording).map((x) => ({ key: x.sourceField, label: x.label || x.sourceField })),
       submittedForReview: request ? { byName: request.submittedByName || null, at: request.submittedAt, notes: request.notes || null } : null,
-      missingFieldsFlags: missingFlags.filter((x: any) => !['DRAFT_INPUTS', 'REVIEW_REQUEST'].includes(x?.type)),
+      missingFieldsFlags: missingFlags.filter((x: any) => !['DRAFT_INPUTS', 'REVIEW_REQUEST', 'ENCLOSURES'].includes(x?.type)),
+      enclosures: enclosuresOf(missingFlags),
       generatedByUserId: draft.generatedByUserId,
       generatedByName: draft.generatedByUser?.name || null,
       reviewedByUserId: draft.reviewedByUserId || null,
@@ -1148,6 +1150,7 @@ export class DraftService {
       sendStatus: entry.sendStatus,
       deliveryStatus: entry.deliveryStatus,
       notes: entry.notes,
+      ...(entry.enclosures ? { enclosures: entry.enclosures } : {}),
     };
   }
 
@@ -1511,7 +1514,7 @@ export class DraftService {
     }
     return parsedFlags.filter((f: any) => {
       const t = String(f?.type || '');
-      return !['REJECTION_NOTICE', 'TRANSMISSION_EVIDENCE', 'SIGNATURE_EVIDENCE', 'STALE_SOURCE_NOTICE', 'DRAFT_INPUTS', 'REVIEW_REQUEST'].includes(t);
+      return !['REJECTION_NOTICE', 'TRANSMISSION_EVIDENCE', 'SIGNATURE_EVIDENCE', 'STALE_SOURCE_NOTICE', 'DRAFT_INPUTS', 'REVIEW_REQUEST', 'ENCLOSURES'].includes(t);
     });
   }
 
@@ -1879,6 +1882,10 @@ export class DraftService {
       }
     }
 
+    // Every file that goes with the letter must still be there, unchanged and not privileged.
+    const enclosures = enclosuresOf(draft.missingFieldsFlags);
+    await DraftEnclosureService.readFiles(enclosures);
+
     // 6. Construct Transmission Evidence
     const transmissionId = `TX-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
     const sentAt = new Date().toISOString();
@@ -1898,6 +1905,7 @@ export class DraftService {
       sendStatus: 'SENT',
       deliveryStatus: 'PENDING_CONFIRMATION',
       notes: input.notes || 'Transmitted via compliant practice management transmission workflow.',
+      ...(enclosures.length ? { enclosures } : {}),
     };
 
     // 7. Persist transmission evidence into database metadata
@@ -1953,6 +1961,7 @@ export class DraftService {
         recipient: input.recipient,
         sendStatus: 'SENT',
         deliveryStatus: 'PENDING_CONFIRMATION',
+        ...(enclosures.length ? { enclosures: enclosures.map((e) => e.documentCode) } : {}),
       },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,

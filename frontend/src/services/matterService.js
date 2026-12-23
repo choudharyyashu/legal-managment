@@ -22,8 +22,9 @@ export const matterService = {
     return res?.data?.matter;
   },
 
-  async updateMatterStatus(id, status, currentStageId = null) {
-    const res = await apiClient.patch(`/matters/${id}/status`, { status, currentStageId });
+  /** options.createStageTasks: the server creates the tasks of the stage the matter enters. */
+  async updateMatterStatus(id, status, currentStageId = null, options = {}) {
+    const res = await apiClient.patch(`/matters/${id}/status`, { status, currentStageId, ...options });
     return res?.data?.matter;
   },
 

@@ -12,7 +12,7 @@ export class MatterController {
       const result = await MatterService.getMatters(req.query as any, req.user!);
       res.status(200).json({
         success: true,
-        data: result.matters,
+        data: await MatterService.withContestedFlag(result.matters),
         pagination: result.pagination,
       });
     } catch (err) {
@@ -26,7 +26,7 @@ export class MatterController {
    */
   static async getMatterById(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const matter = await MatterService.getMatterByIdOrNumber(req.params.id, req.user!);
+      const [matter] = await MatterService.withContestedFlag([await MatterService.getMatterByIdOrNumber(req.params.id, req.user!)]);
       res.status(200).json({
         success: true,
         data: { matter },
@@ -87,10 +87,11 @@ export class MatterController {
    */
   static async updateMatter(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const matter = await MatterService.updateMatter(req.params.id, req.body, req.user!, {
+      const updated = await MatterService.updateMatter(req.params.id, req.body, req.user!, {
         ipAddress: req.ip,
         userAgent: req.get('user-agent'),
       });
+      const [matter] = await MatterService.withContestedFlag([updated]);
 
       res.status(200).json({
         success: true,
@@ -108,10 +109,11 @@ export class MatterController {
    */
   static async updateStatus(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const matter = await MatterService.updateMatterStatus(req.params.id, req.body, req.user!, {
+      const updated = await MatterService.updateMatterStatus(req.params.id, req.body, req.user!, {
         ipAddress: req.ip,
         userAgent: req.get('user-agent'),
       });
+      const [matter] = await MatterService.withContestedFlag([updated]);
 
       res.status(200).json({
         success: true,

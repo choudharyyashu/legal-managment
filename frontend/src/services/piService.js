@@ -169,6 +169,11 @@ export const piService = {
     return res?.data;
   },
 
+  async updateVendorAssignment(matterId, assignmentId, data) {
+    const res = await apiClient.patch(`/pi/matters/${matterId}/vendors/${assignmentId}`, data);
+    return res?.data;
+  },
+
   async createVendorAssignment(matterId, data) {
     const res = await apiClient.post(`/pi/matters/${matterId}/vendors`, data);
     return res?.data;

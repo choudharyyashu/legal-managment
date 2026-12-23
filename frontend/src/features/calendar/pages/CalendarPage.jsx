@@ -19,8 +19,8 @@ import { useToast } from '../../../components/ui/Toast';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
-import { formatDate } from '../../../utils/formatDate';
 import { RecurringTaskModal } from '../components/RecurringTaskModal';
+import { saveSeries } from '../../../utils/recurrence';
 
 export function CalendarPage() {
   const { matters } = useMatters();
@@ -191,32 +191,21 @@ export function CalendarPage() {
   };
 
   const handleRecurringCreated = async (newTask) => {
-    try {
-      const startDateTime = new Date(`${newTask.startDate}T09:00:00`);
-      const endDateTime = new Date(`${newTask.startDate}T10:00:00`);
-      const matchedMatter = matters.find((m) => m.matterNumber === newTask.matterId || m.id === newTask.matterId);
-
-      await calendarService.createEvent({
+    const matter = matters.find((m) => m.matterNumber === newTask.matterId || m.id === newTask.matterId);
+    const { saved, error } = await saveSeries(newTask.dates, (date) =>
+      calendarService.createEvent({
         title: newTask.title,
         eventType: 'Filing Deadline',
-        startTime: startDateTime.toISOString(),
-        endTime: endDateTime.toISOString(),
+        startTime: new Date(`${date}T09:00:00`).toISOString(),
+        endTime: new Date(`${date}T10:00:00`).toISOString(),
         location: 'Docket Milestone',
         isCourtAppearance: false,
-        matterId: matchedMatter?.id || undefined,
-      });
-      await loadEvents();
-      addToast(
-        `Initial date (${newTask.startDate}) saved for "${newTask.title}". Note: recurring series rules require backend recurrence storage before multiple future occurrences are generated automatically.`,
-        'warning'
-      );
-    } catch (err) {
-      console.warn('Could not persist recurring event to API:', err?.message);
-      addToast(
-        err?.response?.data?.message || err?.message || 'Could not save recurring schedule to server.',
-        'error'
-      );
-    }
+        matterId: matter?.id || undefined,
+      })
+    );
+    await loadEvents();
+    if (error) addToast(`${saved} of ${newTask.dates.length} dates were saved, then it stopped: ${error.message}`, 'error');
+    else addToast(`${saved} date(s) saved for "${newTask.title}".`, 'success');
   };
 
   const toDateStr = (dt) =>

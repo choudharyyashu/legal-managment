@@ -77,6 +77,7 @@ export function MfaSetupModal({ isOpen, onClose, userName = 'Authenticated User'
     try {
       await authService.verifyAndEnableMfa(authCode);
       setMfaEnabled(true);
+      setAuthCode('');
       setStep(3);
       addToast('Authenticator verified via RFC 6238 TOTP. MFA is now enabled on your account.', 'success');
     } catch (err) {
@@ -86,10 +87,11 @@ export function MfaSetupModal({ isOpen, onClose, userName = 'Authenticated User'
     }
   };
 
-  const handleDisableMfa = async () => {
+  const handleDisableMfa = async (e) => {
+    e.preventDefault();
     setSubmitting(true);
     try {
-      await authService.disableMfa();
+      await authService.disableMfa(authCode);
       setMfaEnabled(false);
       const setup = await authService.setupMfa();
       setSecretKey(setup?.secret || '');
@@ -210,19 +212,33 @@ export function MfaSetupModal({ isOpen, onClose, userName = 'Authenticated User'
                   <div>
                     <p className="font-bold text-sm">RFC 6238 TOTP MFA is Active</p>
                     <p className="text-[11px] mt-1">
-                      Multi-factor authentication is currently <strong>{mfaEnabled ? 'Enabled' : 'Configured'}</strong> and persisted on your MySQL user record.
+                      Multi-factor authentication is currently <strong>{mfaEnabled ? 'Enabled' : 'Configured'}</strong>. Every sign-in asks for your password and the code from your app.
                     </p>
                   </div>
                 </div>
 
-                <div className="flex justify-between pt-3 border-t border-[#D9D6CF]">
-                  <Button size="sm" variant="outline" icon={ShieldOff} disabled={submitting} onClick={handleDisableMfa}>
-                    Disable MFA
-                  </Button>
-                  <Button size="sm" variant="primary" icon={ShieldCheck} onClick={onClose}>
+                <form onSubmit={handleDisableMfa} className="flex flex-wrap items-end justify-between gap-3 pt-3 border-t border-[#D9D6CF]">
+                  <div className="flex items-end gap-2">
+                    <label className="text-[11px] font-semibold text-[#667085]">
+                      Current code, to turn MFA off
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        value={authCode}
+                        onChange={(e) => setAuthCode(e.target.value.replace(/\D/g, ''))}
+                        className="mt-1 block w-28 p-1.5 font-mono text-sm text-center border border-[#D9D6CF] rounded"
+                      />
+                    </label>
+                    <Button size="sm" variant="outline" type="submit" icon={ShieldOff} disabled={submitting || authCode.length !== 6}>
+                      Disable MFA
+                    </Button>
+                  </div>
+                  <Button size="sm" variant="primary" type="button" icon={ShieldCheck} onClick={onClose}>
                     Done
                   </Button>
-                </div>
+                </form>
               </div>
             )}
           </>

@@ -4,6 +4,7 @@ import { AuthenticatedUser } from '../auth/auth.types.js';
 import { Prisma } from '@prisma/client';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { TrustApprovalPolicy } from '../trust/trust-approval-policy.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import { TRUST_JOURNAL_SOURCE } from '../trust/trust.service.js';
 import { CreateInvoiceInput, UpdateInvoiceStatusInput, RecordPaymentInput } from './billing.validation.js';
@@ -587,241 +588,263 @@ export class BillingService {
     input: RecordPaymentInput,
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<{ payment: PaymentRecordResponse; invoice: InvoiceResponse }> {
+    if (input.paymentMethod === 'Trust Transfer') await TrustApprovalPolicy.assertDirectPaymentAllowed(input.amount);
+    const applied = await prisma.$transaction((tx) => this.applyPayment(input, context, tx));
+    return this.reportPayment(applied, input, context);
+  }
+
+  /** Records the payment, its journal and (for a trust transfer) the trust transaction, inside the caller's transaction. */
+  static async applyPayment(
+    input: RecordPaymentInput,
+    context: { userId: string },
+    tx: Prisma.TransactionClient
+  ): Promise<{ payment: any; updatedInvoice: any; paymentReference: string; trustTransactionId: string | null }> {
     const paymentAmount = new Prisma.Decimal(input.amount).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
     if (paymentAmount.lessThanOrEqualTo(0) || paymentAmount.isNaN()) {
       throw AppError.badRequest('Payment amount must be a positive number.', 'INVALID_PAYMENT_AMOUNT');
     }
+    let trustTransactionId: string | null = null;
 
-    const { payment, updatedInvoice, paymentReference } = await prisma.$transaction(async (tx) => {
-      const invoice = await tx.invoice.findUnique({
-        where: { id: input.invoiceId },
-        include: {
-          client: true,
-          matter: true,
-        },
-      });
-
-      if (!invoice) throw AppError.notFound('Referenced invoice not found.', 'INVOICE_NOT_FOUND');
-
-      if (input.clientId && invoice.clientId !== input.clientId) {
-        throw AppError.badRequest('Referenced invoice does not belong to the specified client.', 'INVOICE_CLIENT_MISMATCH');
-      }
-
-      if (invoice.status === 'Void' || invoice.status === 'Cancelled') {
-        throw AppError.badRequest(`Cannot record payment against ${invoice.status.toLowerCase()} invoice.`, 'INVOICE_VOID');
-      }
-
-      const balanceDueDecimal = new Prisma.Decimal(invoice.balanceDue);
-      if (balanceDueDecimal.lessThanOrEqualTo(0)) {
-        throw AppError.badRequest('This invoice is already fully paid.', 'INVOICE_ALREADY_PAID');
-      }
-
-      // Prevent overpayment
-      if (paymentAmount.greaterThan(balanceDueDecimal)) {
-        throw AppError.badRequest(
-          `Payment amount ($${paymentAmount.toFixed(2)}) exceeds invoice balance due ($${balanceDueDecimal.toFixed(2)}). Overpayments are prohibited.`,
-          'PAYMENT_EXCEEDS_BALANCE'
-        );
-      }
-
-      // Requirement 5: Verify existing accounting basis and establish receivable on GL if not already established
-      const existingArJournal = await tx.generalLedgerEntry.findFirst({
-        where: {
-          accountNumber: 1200,
-          matterId: invoice.matterId,
-          journal: {
-            memo: { contains: invoice.invoiceNumber },
-          },
-        },
-      });
-
-      if (!existingArJournal) {
-        await LedgerService.executePostJournal(
-          {
-            transactionDate: invoice.issueDate.toISOString().split('T')[0],
-            memo: `Invoice Issuance - ${invoice.invoiceNumber}`,
-            entries: [
-              {
-                accountNumber: 1200, // Accounts Receivable
-                debit: Number(invoice.totalAmount),
-                credit: 0.0,
-                matterId: invoice.matterId,
-              },
-              {
-                accountNumber: 4000, // Legal Fee Revenue
-                debit: 0.0,
-                credit: Number(invoice.totalAmount),
-                matterId: invoice.matterId,
-              },
-            ],
-          },
-          { userId: context.userId },
-          tx
-        );
-      }
-
-      const paymentRef = await this.generatePaymentReference(tx);
-
-      // Handle Trust Transfer vs Operating Cash payment
-      if (input.paymentMethod === 'Trust Transfer') {
-        // Requirement 6: Verify trust funds belong to correct client & matter, are available, and authorized
-        const subLedger = await tx.trustSubLedger.findUnique({
-          where: { matterId: invoice.matterId },
-        });
-
-        if (!subLedger || subLedger.clientId !== invoice.clientId) {
-          throw AppError.badRequest(
-            `No trust sub-ledger found for matter ${invoice.matter?.matterNumber || invoice.matterId}. Trust Transfer requires dedicated client trust funds.`,
-            'TRUST_LEDGER_NOT_FOUND'
-          );
-        }
-
-        // Exclusive row lock on client trust sub-ledger to prevent overdraft race conditions
-        const lockedRows = await tx.$queryRaw<{ id: string; balance: any }[]>`
-          SELECT id, balance FROM trust_sub_ledgers WHERE id = ${subLedger.id} FOR UPDATE
-        `;
-        const currentTrustBal = new Prisma.Decimal(lockedRows[0]?.balance ?? subLedger.balance);
-
-        // Requirement 7: Prevent negative trust balances
-        if (currentTrustBal.lessThan(paymentAmount)) {
-          throw AppError.badRequest(
-            `Insufficient trust funds: Available trust balance is $${currentTrustBal.toFixed(2)}, cannot disburse $${paymentAmount.toFixed(2)} to satisfy invoice. Utah RPC 1.15 strictly prohibits negative client trust balances.`,
-            'INSUFFICIENT_TRUST_FUNDS'
-          );
-        }
-
-        const newTrustBal = currentTrustBal.minus(paymentAmount);
-
-        // Deduct from client trust sub-ledger
-        await tx.trustSubLedger.update({
-          where: { id: subLedger.id },
-          data: {
-            balance: newTrustBal.toNumber(),
-            lastAuditDate: new Date(),
-          },
-        });
-
-        // Record Trust Transaction
-        const trustTx = await tx.trustTransaction.create({
-          data: {
-            trustSubLedgerId: subLedger.id,
-            transactionType: 'Disbursement',
-            amount: paymentAmount.toNumber(),
-            runningBalance: newTrustBal.toNumber(),
-            sourceReference: paymentRef,
-            authorizedByUserId: context.userId,
-            purpose: `Earned fee trust transfer to operating for invoice ${invoice.invoiceNumber}`,
-          },
-        });
-
-        // Requirement 4: Balanced 4-legged General Ledger journal entry for Trust Transfer
-        // Debit 2100 - Client Trust Liability ($X)
-        // Credit 1020 - IOLTA Trust Bank ($X)
-        // Debit 1010 - Operating Cash ($X)
-        // Credit 1200 - Accounts Receivable ($X)
-        await LedgerService.executePostJournal(
-          {
-            transactionDate: input.receivedDate,
-            memo: `Trust Transfer Fee Payment - ${invoice.invoiceNumber} (${paymentRef})`,
-            entries: [
-              {
-                accountNumber: 2100, // Client Trust Liability (Debit reduces liability)
-                debit: paymentAmount.toNumber(),
-                credit: 0.0,
-                matterId: invoice.matterId,
-              },
-              {
-                accountNumber: 1020, // IOLTA Trust Bank (Credit reduces trust bank)
-                debit: 0.0,
-                credit: paymentAmount.toNumber(),
-                matterId: invoice.matterId,
-              },
-              {
-                accountNumber: 1010, // Operating Cash (Debit increases operating cash)
-                debit: paymentAmount.toNumber(),
-                credit: 0.0,
-                matterId: invoice.matterId,
-              },
-              {
-                accountNumber: 1200, // Accounts Receivable (Credit satisfies receivable)
-                debit: 0.0,
-                credit: paymentAmount.toNumber(),
-                matterId: invoice.matterId,
-              },
-            ],
-          },
-          { userId: context.userId },
-          tx,
-          { sourceType: TRUST_JOURNAL_SOURCE, sourceId: trustTx.id }
-        );
-      } else {
-        // Direct non-trust operating receipt (Check, Credit Card, ACH, Cash)
-        // Debit 1010 - Operating Cash
-        // Credit 1200 - Accounts Receivable
-        await LedgerService.executePostJournal(
-          {
-            transactionDate: input.receivedDate,
-            memo: `Invoice Payment (${input.paymentMethod}) - ${invoice.invoiceNumber} (${paymentRef})`,
-            entries: [
-              {
-                accountNumber: 1010, // Operating Cash (Debit increases cash)
-                debit: paymentAmount.toNumber(),
-                credit: 0.0,
-                matterId: invoice.matterId,
-              },
-              {
-                accountNumber: 1200, // Accounts Receivable (Credit satisfies receivable)
-                debit: 0.0,
-                credit: paymentAmount.toNumber(),
-                matterId: invoice.matterId,
-              },
-            ],
-          },
-          { userId: context.userId },
-          tx
-        );
-      }
-
-      // Create Payment Record
-      const paymentRec = await tx.paymentRecord.create({
-        data: {
-          paymentReference: paymentRef,
-          invoiceId: invoice.id,
-          clientId: invoice.clientId,
-          amount: paymentAmount.toNumber(),
-          paymentMethod: input.paymentMethod,
-          destinationAccount: input.paymentMethod === 'Trust Transfer' ? 'Operating Account (1010)' : input.destinationAccount,
-          transactionReference: input.transactionReference,
-          receivedDate: new Date(input.receivedDate),
-          recordedByUserId: context.userId,
-        },
-        include: {
-          recordedByUser: { select: { id: true, name: true } },
-        },
-      });
-
-      // Update Invoice paidAmount, balanceDue, and status
-      const newPaidAmount = new Prisma.Decimal(invoice.paidAmount).plus(paymentAmount);
-      const newBalanceDue = Prisma.Decimal.max(new Prisma.Decimal(0), new Prisma.Decimal(invoice.totalAmount).minus(newPaidAmount));
-      const newStatus = newBalanceDue.equals(0) ? 'Paid' : 'Partially Paid';
-
-      const updatedInv = await tx.invoice.update({
-        where: { id: invoice.id },
-        data: {
-          paidAmount: newPaidAmount.toNumber(),
-          balanceDue: newBalanceDue.toNumber(),
-          status: newStatus,
-        },
-        include: {
-          client: { select: { id: true, clientNumber: true, name: true } },
-          matter: { select: { id: true, matterNumber: true, title: true } },
-          lineItems: true,
-          paymentRecords: true,
-        },
-      });
-
-      return { payment: paymentRec, updatedInvoice: updatedInv, paymentReference: paymentRef };
+    const invoice = await tx.invoice.findUnique({
+      where: { id: input.invoiceId },
+      include: {
+        client: true,
+        matter: true,
+      },
     });
+
+    if (!invoice) throw AppError.notFound('Referenced invoice not found.', 'INVOICE_NOT_FOUND');
+
+    if (input.clientId && invoice.clientId !== input.clientId) {
+      throw AppError.badRequest('Referenced invoice does not belong to the specified client.', 'INVOICE_CLIENT_MISMATCH');
+    }
+
+    if (invoice.status === 'Void' || invoice.status === 'Cancelled') {
+      throw AppError.badRequest(`Cannot record payment against ${invoice.status.toLowerCase()} invoice.`, 'INVOICE_VOID');
+    }
+
+    const balanceDueDecimal = new Prisma.Decimal(invoice.balanceDue);
+    if (balanceDueDecimal.lessThanOrEqualTo(0)) {
+      throw AppError.badRequest('This invoice is already fully paid.', 'INVOICE_ALREADY_PAID');
+    }
+
+    // Prevent overpayment
+    if (paymentAmount.greaterThan(balanceDueDecimal)) {
+      throw AppError.badRequest(
+        `Payment amount ($${paymentAmount.toFixed(2)}) exceeds invoice balance due ($${balanceDueDecimal.toFixed(2)}). Overpayments are prohibited.`,
+        'PAYMENT_EXCEEDS_BALANCE'
+      );
+    }
+
+    // Requirement 5: Verify existing accounting basis and establish receivable on GL if not already established
+    const existingArJournal = await tx.generalLedgerEntry.findFirst({
+      where: {
+        accountNumber: 1200,
+        matterId: invoice.matterId,
+        journal: {
+          memo: { contains: invoice.invoiceNumber },
+        },
+      },
+    });
+
+    if (!existingArJournal) {
+      await LedgerService.executePostJournal(
+        {
+          transactionDate: invoice.issueDate.toISOString().split('T')[0],
+          memo: `Invoice Issuance - ${invoice.invoiceNumber}`,
+          entries: [
+            {
+              accountNumber: 1200, // Accounts Receivable
+              debit: Number(invoice.totalAmount),
+              credit: 0.0,
+              matterId: invoice.matterId,
+            },
+            {
+              accountNumber: 4000, // Legal Fee Revenue
+              debit: 0.0,
+              credit: Number(invoice.totalAmount),
+              matterId: invoice.matterId,
+            },
+          ],
+        },
+        { userId: context.userId },
+        tx
+      );
+    }
+
+    const paymentRef = await this.generatePaymentReference(tx);
+
+    // Handle Trust Transfer vs Operating Cash payment
+    if (input.paymentMethod === 'Trust Transfer') {
+      // Requirement 6: Verify trust funds belong to correct client & matter, are available, and authorized
+      const subLedger = await tx.trustSubLedger.findUnique({
+        where: { matterId: invoice.matterId },
+      });
+
+      if (!subLedger || subLedger.clientId !== invoice.clientId) {
+        throw AppError.badRequest(
+          `No trust sub-ledger found for matter ${invoice.matter?.matterNumber || invoice.matterId}. Trust Transfer requires dedicated client trust funds.`,
+          'TRUST_LEDGER_NOT_FOUND'
+        );
+      }
+
+      // Exclusive row lock on client trust sub-ledger to prevent overdraft race conditions
+      const lockedRows = await tx.$queryRaw<{ id: string; balance: any }[]>`
+        SELECT id, balance FROM trust_sub_ledgers WHERE id = ${subLedger.id} FOR UPDATE
+      `;
+      const currentTrustBal = new Prisma.Decimal(lockedRows[0]?.balance ?? subLedger.balance);
+
+      // Requirement 7: Prevent negative trust balances
+      if (currentTrustBal.lessThan(paymentAmount)) {
+        throw AppError.badRequest(
+          `Insufficient trust funds: Available trust balance is $${currentTrustBal.toFixed(2)}, cannot disburse $${paymentAmount.toFixed(2)} to satisfy invoice. Utah RPC 1.15 strictly prohibits negative client trust balances.`,
+          'INSUFFICIENT_TRUST_FUNDS'
+        );
+      }
+
+      const newTrustBal = currentTrustBal.minus(paymentAmount);
+
+      // Deduct from client trust sub-ledger
+      await tx.trustSubLedger.update({
+        where: { id: subLedger.id },
+        data: {
+          balance: newTrustBal.toNumber(),
+          lastAuditDate: new Date(),
+        },
+      });
+
+      // Record Trust Transaction
+      const trustTx = await tx.trustTransaction.create({
+        data: {
+          trustSubLedgerId: subLedger.id,
+          transactionType: 'Disbursement',
+          amount: paymentAmount.toNumber(),
+          runningBalance: newTrustBal.toNumber(),
+          sourceReference: paymentRef,
+          authorizedByUserId: context.userId,
+          purpose: `Earned fee trust transfer to operating for invoice ${invoice.invoiceNumber}`,
+        },
+      });
+
+      trustTransactionId = trustTx.id;
+
+      // Requirement 4: Balanced 4-legged General Ledger journal entry for Trust Transfer
+      // Debit 2100 - Client Trust Liability ($X)
+      // Credit 1020 - IOLTA Trust Bank ($X)
+      // Debit 1010 - Operating Cash ($X)
+      // Credit 1200 - Accounts Receivable ($X)
+      await LedgerService.executePostJournal(
+        {
+          transactionDate: input.receivedDate,
+          memo: `Trust Transfer Fee Payment - ${invoice.invoiceNumber} (${paymentRef})`,
+          entries: [
+            {
+              accountNumber: 2100, // Client Trust Liability (Debit reduces liability)
+              debit: paymentAmount.toNumber(),
+              credit: 0.0,
+              matterId: invoice.matterId,
+            },
+            {
+              accountNumber: 1020, // IOLTA Trust Bank (Credit reduces trust bank)
+              debit: 0.0,
+              credit: paymentAmount.toNumber(),
+              matterId: invoice.matterId,
+            },
+            {
+              accountNumber: 1010, // Operating Cash (Debit increases operating cash)
+              debit: paymentAmount.toNumber(),
+              credit: 0.0,
+              matterId: invoice.matterId,
+            },
+            {
+              accountNumber: 1200, // Accounts Receivable (Credit satisfies receivable)
+              debit: 0.0,
+              credit: paymentAmount.toNumber(),
+              matterId: invoice.matterId,
+            },
+          ],
+        },
+        { userId: context.userId },
+        tx,
+        { sourceType: TRUST_JOURNAL_SOURCE, sourceId: trustTx.id }
+      );
+    } else {
+      // Direct non-trust operating receipt (Check, Credit Card, ACH, Cash)
+      // Debit 1010 - Operating Cash
+      // Credit 1200 - Accounts Receivable
+      await LedgerService.executePostJournal(
+        {
+          transactionDate: input.receivedDate,
+          memo: `Invoice Payment (${input.paymentMethod}) - ${invoice.invoiceNumber} (${paymentRef})`,
+          entries: [
+            {
+              accountNumber: 1010, // Operating Cash (Debit increases cash)
+              debit: paymentAmount.toNumber(),
+              credit: 0.0,
+              matterId: invoice.matterId,
+            },
+            {
+              accountNumber: 1200, // Accounts Receivable (Credit satisfies receivable)
+              debit: 0.0,
+              credit: paymentAmount.toNumber(),
+              matterId: invoice.matterId,
+            },
+          ],
+        },
+        { userId: context.userId },
+        tx
+      );
+    }
+
+    // Create Payment Record
+    const paymentRec = await tx.paymentRecord.create({
+      data: {
+        paymentReference: paymentRef,
+        invoiceId: invoice.id,
+        clientId: invoice.clientId,
+        amount: paymentAmount.toNumber(),
+        paymentMethod: input.paymentMethod,
+        destinationAccount: input.paymentMethod === 'Trust Transfer' ? 'Operating Account (1010)' : input.destinationAccount,
+        transactionReference: input.transactionReference,
+        receivedDate: new Date(input.receivedDate),
+        recordedByUserId: context.userId,
+      },
+      include: {
+        recordedByUser: { select: { id: true, name: true } },
+      },
+    });
+
+    // Update Invoice paidAmount, balanceDue, and status
+    const newPaidAmount = new Prisma.Decimal(invoice.paidAmount).plus(paymentAmount);
+    const newBalanceDue = Prisma.Decimal.max(new Prisma.Decimal(0), new Prisma.Decimal(invoice.totalAmount).minus(newPaidAmount));
+    const newStatus = newBalanceDue.equals(0) ? 'Paid' : 'Partially Paid';
+
+    const updatedInv = await tx.invoice.update({
+      where: { id: invoice.id },
+      data: {
+        paidAmount: newPaidAmount.toNumber(),
+        balanceDue: newBalanceDue.toNumber(),
+        status: newStatus,
+      },
+      include: {
+        client: { select: { id: true, clientNumber: true, name: true } },
+        matter: { select: { id: true, matterNumber: true, title: true } },
+        lineItems: true,
+        paymentRecords: true,
+      },
+    });
+
+    return { payment: paymentRec, updatedInvoice: updatedInv, paymentReference: paymentRef, trustTransactionId };
+  }
+
+  /** Audit entries, document events and the answer for a payment that has been recorded. */
+  static async reportPayment(
+    applied: { payment: any; updatedInvoice: any; paymentReference: string },
+    input: RecordPaymentInput,
+    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string; approvedRequestId?: string }
+  ): Promise<{ payment: PaymentRecordResponse; invoice: InvoiceResponse }> {
+    const { payment, updatedInvoice, paymentReference } = applied;
+    const paymentAmount = new Prisma.Decimal(payment.amount);
 
     await createAuditLog({
       userId: context.userId,
@@ -835,6 +858,7 @@ export class BillingService {
         paymentMethod: input.paymentMethod,
         invoiceNumber: updatedInvoice.invoiceNumber,
         newBalanceDue: Number(updatedInvoice.balanceDue),
+        ...(context.approvedRequestId ? { approvedRequestId: context.approvedRequestId } : {}),
       },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,

@@ -103,17 +103,6 @@ export function MatterForm({ initialData = null, defaultClientId = null, initial
       );
       const resolvedDesc = initialData?.description || getCleanMatterSummary(initialIntake.matterSummary) || '';
 
-      let calculatedIntakeSOL = initialData?.statuteOfLimitations || '';
-      if (!calculatedIntakeSOL && piData.accidentDate) {
-        try {
-          const accDate = new Date(piData.accidentDate);
-          if (!isNaN(accDate.getTime())) {
-            accDate.setFullYear(accDate.getFullYear() + 4);
-            calculatedIntakeSOL = accDate.toISOString().split('T')[0];
-          }
-        } catch {}
-      }
-
       const defaultBilling = isIntakePIResolved ? 'Contingency' : (
         resolvedPaId === 'pa-bk' || resolvedPaId === 'pa-imm' || resolvedPaId === 'pa-crim' || resolvedPaId === 'pa-evict'
           ? 'Flat Fee'
@@ -131,7 +120,8 @@ export function MatterForm({ initialData = null, defaultClientId = null, initial
         courtName: isIntakePIResolved ? '' : (prev.courtName || initialIntake.jurisdictionVenue || ''),
         judge: isIntakePIResolved ? '' : prev.judge,
         budget: prev.budget || (initialIntake.disputeAmount ? String(initialIntake.disputeAmount) : ''),
-        statuteOfLimitations: calculatedIntakeSOL || prev.statuteOfLimitations,
+        // Never worked out from the accident date: the attorney decides this deadline
+        statuteOfLimitations: initialData?.statuteOfLimitations || prev.statuteOfLimitations,
         clientId: prev.clientId || defaultClientId || initialIntake.convertedClientId || '',
       }));
     } else if (defaultClientId) {

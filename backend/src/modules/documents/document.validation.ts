@@ -65,6 +65,8 @@ export const updateDocumentSchema = z.object({
   batesNumberEnd: z.string().max(50).nullable().optional(),
 });
 
+export const clientVisibilitySchema = z.object({ visible: z.boolean() });
+
 export const uploadVersionSchema = z.object({
   fileName: z.string().min(1).max(255),
   fileType: z.string().min(1).max(120),

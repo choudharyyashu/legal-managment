@@ -26,9 +26,9 @@ export const EMPTY_PI_DATA = {
   additionalNotes: '',
 };
 
-function findPiBlockBounds(text = '') {
+function findPiBlockBounds(text = '', tag = 'PI_INTAKE_DATA') {
   if (!text || typeof text !== 'string') return null;
-  const startMatch = text.match(/\[PI_INTAKE_DATA:\s*/);
+  const startMatch = text.match(new RegExp(`\\[${tag}:\\s*`));
   if (!startMatch) return null;
   const startIdx = startMatch.index;
   const jsonStart = text.indexOf('{', startIdx + startMatch[0].length);
@@ -65,12 +65,12 @@ function findPiBlockBounds(text = '') {
   return null;
 }
 
-function stripAllPiBlocks(text = '') {
+function stripAllPiBlocks(text = '', tag = 'PI_INTAKE_DATA') {
   let out = String(text || '');
-  let bounds = findPiBlockBounds(out);
+  let bounds = findPiBlockBounds(out, tag);
   while (bounds) {
     out = `${out.slice(0, bounds.startIdx)}${out.slice(bounds.endIdx)}`.trim();
-    bounds = findPiBlockBounds(out);
+    bounds = findPiBlockBounds(out, tag);
   }
   return out.trim();
 }
@@ -122,5 +122,27 @@ export function parsePIIntakeData(matterSummary = '') {
 }
 
 export function getCleanMatterSummary(matterSummary = '') {
-  return stripAllPiBlocks(matterSummary);
+  return stripAllPiBlocks(stripAllPiBlocks(matterSummary), 'INTAKE_ANSWERS');
+}
+
+/** Adds the answers of a practice area's questionnaire to the summary. The server copies them to the case record. */
+export function serializeIntakeAnswers(practiceAreaId, fields, values, userSummary = '') {
+  const filled = fields
+    .map((f) => [f, String(values[f.name] ?? '').trim()])
+    .filter(([, text]) => text !== '')
+    .map(([f, text]) => [f.name, ['true', 'false'].includes(text) ? text === 'true' : ['money', 'number'].includes(f.type) ? Number(text) : text]);
+  const summary = getCleanMatterSummary(userSummary);
+  if (filled.length === 0) return summary;
+  return `${summary}\n\n[INTAKE_ANSWERS: ${JSON.stringify({ practiceAreaId, values: Object.fromEntries(filled) })}]`.trim();
+}
+
+/** { practiceAreaId, values } with every value as text for the form, or null. */
+export function parseIntakeAnswers(matterSummary = '') {
+  try {
+    const parsed = JSON.parse(findPiBlockBounds(matterSummary, 'INTAKE_ANSWERS')?.jsonText || 'null');
+    if (!parsed?.values) return null;
+    return { practiceAreaId: parsed.practiceAreaId, values: Object.fromEntries(Object.entries(parsed.values).map(([k, v]) => [k, String(v)])) };
+  } catch {
+    return null;
+  }
 }

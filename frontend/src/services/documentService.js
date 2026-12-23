@@ -61,6 +61,12 @@ export const documentService = {
     return res?.data?.document || res?.data;
   },
 
+  /** Shows a document to the client in the portal, or takes it away again. */
+  async setClientVisibility(id, visible) {
+    const res = await apiClient.patch(`/documents/${id}/client-visibility`, { visible });
+    return res?.data;
+  },
+
   async uploadNewDocument(formDataOrPayload) {
     const res = await apiClient.post('/documents/upload', formDataOrPayload);
     return res?.data;
@@ -280,6 +286,18 @@ export const documentService = {
   async markManualEdits(id, hasManualEdits) {
     const res = await apiClient.patch(`/documents/drafts/${id}/manual-edits`, { hasManualEdits });
     return res?.data;
+  },
+
+  /** Chooses the matter documents that go out with a letter. The list replaces the earlier one. */
+  async setDraftEnclosures(id, documentIds) {
+    const res = await apiClient.put(`/documents/drafts/${id}/enclosures`, { documentIds });
+    return res?.data;
+  },
+
+  /** The letter and its enclosures in one ZIP file. */
+  async downloadDraftPackage(id, draftCode = 'letter') {
+    const baseUrl = apiClient.getBaseUrl().replace(/\/+$/, '');
+    return await downloadBinary(`${baseUrl}/documents/drafts/${id}/package`, `${draftCode}-package.zip`);
   },
 
   async downloadDraft(id, format = 'docx') {

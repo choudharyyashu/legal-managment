@@ -27,6 +27,52 @@ export const trustService = {
     return res?.data;
   },
 
+  /** Moves trust money between two matters of the same client. */
+  async transfer(data) {
+    const res = await apiClient.post('/trust/transfers', data);
+    return res?.data;
+  },
+
+  /** { required, minAmount, available }: whether payments out of trust wait for a second person. */
+  async getApprovalPolicy() {
+    const res = await apiClient.get('/trust/approval-policy');
+    return res?.data;
+  },
+
+  async setApprovalPolicy(data) {
+    const res = await apiClient.put('/trust/approval-policy', data);
+    return res?.data;
+  },
+
+  async getRequests(params = {}) {
+    const res = await apiClient.get('/trust/requests', params);
+    return Array.isArray(res?.data) ? res.data : [];
+  },
+
+  async createRequest(data) {
+    const res = await apiClient.post('/trust/requests', data);
+    return res?.data;
+  },
+
+  /** decision: 'approve' | 'reject' | 'cancel' */
+  async decideRequest(id, decision, note = '') {
+    const res = await apiClient.post(`/trust/requests/${id}/${decision}`, note ? { note } : {});
+    return res?.data;
+  },
+
+  /**
+   * Makes a payment out of trust with `pay`. When the firm's rule asks for a second person, it is sent for approval
+   * instead and `sentForApproval` is true: no money has moved yet.
+   */
+  async payOrRequest(pay, request) {
+    try {
+      return { sentForApproval: false, result: await pay() };
+    } catch (err) {
+      if (err?.code !== 'TRUST_APPROVAL_REQUIRED') throw err;
+      return { sentForApproval: true, result: await this.createRequest(request) };
+    }
+  },
+
   async getTransactions(params = {}) {
     const res = await apiClient.get('/trust/transactions', params);
     return res?.data || { transactions: [], pagination: {} };

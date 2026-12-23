@@ -4,6 +4,14 @@ import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 
+export const ASSIGNMENT_STATUSES = [
+  { value: 'ASSIGNED', label: 'Assigned' },
+  { value: 'IN_PROGRESS', label: 'In progress' },
+  { value: 'RECEIVED', label: 'Work received' },
+  { value: 'COMPLETED', label: 'Completed' },
+  { value: 'CANCELLED', label: 'Cancelled' },
+];
+
 export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, vendors = [], cases = [], defaultCaseId = '' }) {
   const [formData, setFormData] = useState({
     matterId: '',
@@ -18,6 +26,8 @@ export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, ven
     authorizedAmount: '',
     dueDate: '',
     notes: '',
+    status: 'ASSIGNED',
+    invoicedAmount: '',
   });
 
   useEffect(() => {
@@ -35,6 +45,8 @@ export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, ven
         authorizedAmount: assignment.authorizedAmount ?? assignment.feeBudget ?? '',
         dueDate: assignment.dueDate ? String(assignment.dueDate).slice(0, 10) : '',
         notes: assignment.notes || '',
+        status: assignment.status || 'ASSIGNED',
+        invoicedAmount: assignment.invoicedAmount ?? '',
       });
     } else {
       const hasVendors = vendors.length > 0;
@@ -55,11 +67,23 @@ export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, ven
     }
   }, [assignment, vendors, cases, defaultCaseId, isOpen]);
 
-  const isReadOnlyExisting = Boolean(assignment?.id);
+  const isExisting = Boolean(assignment?.id);
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (isReadOnlyExisting) {
+    if (isExisting) {
+      onSave({
+        id: assignment.id,
+        matterId: formData.matterId,
+        changes: {
+          status: formData.status,
+          serviceScope: formData.serviceScope.trim(),
+          dueDate: formData.dueDate || null,
+          authorizedAmount: Number(formData.authorizedAmount) || 0,
+          invoicedAmount: Number(formData.invoicedAmount) || 0,
+          notes: formData.notes.trim() || null,
+        },
+      });
       onClose();
       return;
     }
@@ -87,21 +111,29 @@ export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, ven
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={isReadOnlyExisting ? 'Vendor Assignment Details (Read-Only)' : 'Dispatch New Outside Vendor Assignment'}
+      title={isExisting ? 'Vendor Assignment' : 'Dispatch New Outside Vendor Assignment'}
       size="lg"
     >
       <form onSubmit={handleSubmit} className="space-y-4 max-h-[75vh] overflow-y-auto px-1">
-        {isReadOnlyExisting && (
-          <div className="p-2.5 rounded bg-amber-50 border border-amber-200 text-xs text-amber-900">
-            Existing vendor assignment rows are read-only because backend PATCH/DELETE endpoints for matter vendor assignments are not yet implemented.
+        {isExisting && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Select label="Status" value={formData.status} onChange={(e) => setFormData({ ...formData, status: e.target.value })} options={ASSIGNMENT_STATUSES} />
+            <Input
+              label="Amount Invoiced ($)"
+              type="number"
+              step="0.01"
+              min="0"
+              value={formData.invoicedAmount}
+              onChange={(e) => setFormData({ ...formData, invoicedAmount: e.target.value })}
+            />
           </div>
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Select
-            label="Assigned PI Matter *"
+            label="Assigned PI Matter"
             value={formData.matterId}
-            disabled={isReadOnlyExisting}
+            disabled={isExisting}
             onChange={(e) => setFormData({ ...formData, matterId: e.target.value })}
             required
             options={cases.map((c) => ({
@@ -110,7 +142,7 @@ export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, ven
             }))}
           />
 
-          {!isReadOnlyExisting && (
+          {!isExisting && (
             <Select
               label="Vendor Source *"
               value={formData.vendorMode}
@@ -123,9 +155,9 @@ export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, ven
           )}
         </div>
 
-        {!isReadOnlyExisting && formData.vendorMode === 'existing' && vendors.length > 0 ? (
+        {!isExisting && formData.vendorMode === 'existing' && vendors.length > 0 ? (
           <Select
-            label="Registered Vendor Entity *"
+            label="Registered Vendor Entity"
             value={formData.vendorId}
             onChange={(e) => setFormData({ ...formData, vendorId: e.target.value })}
             required
@@ -138,17 +170,17 @@ export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, ven
           <div className="space-y-3 p-3 rounded border border-[#D9D6CF] bg-[#F5F0E5]/40">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input
-                label="Vendor / Expert Entity Name *"
+                label="Vendor / Expert Entity Name"
                 value={formData.vendorName}
-                disabled={isReadOnlyExisting}
+                disabled={isExisting}
                 placeholder="e.g. Apex Med-Legal Chronology Solutions"
                 onChange={(e) => setFormData({ ...formData, vendorName: e.target.value })}
                 required
               />
               <Select
-                label="Vendor Category / Discipline *"
+                label="Vendor Category / Discipline"
                 value={formData.vendorType}
-                disabled={isReadOnlyExisting}
+                disabled={isExisting}
                 onChange={(e) => setFormData({ ...formData, vendorType: e.target.value })}
                 required
                 options={[
@@ -160,7 +192,7 @@ export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, ven
                 ]}
               />
             </div>
-            {!isReadOnlyExisting && (
+            {!isExisting && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <Input
                   label="Contact Person"
@@ -185,9 +217,8 @@ export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, ven
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Input
-            label="Service Scope *"
+            label="Service Scope"
             value={formData.serviceScope}
-            disabled={isReadOnlyExisting}
             placeholder="e.g. Accident Reconstruction Report"
             onChange={(e) => setFormData({ ...formData, serviceScope: e.target.value })}
             required
@@ -198,14 +229,12 @@ export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, ven
             step="0.01"
             min="0"
             value={formData.authorizedAmount}
-            disabled={isReadOnlyExisting}
             onChange={(e) => setFormData({ ...formData, authorizedAmount: e.target.value })}
           />
           <Input
             label="Target Delivery Due Date"
             type="date"
             value={formData.dueDate}
-            disabled={isReadOnlyExisting}
             onChange={(e) => setFormData({ ...formData, dueDate: e.target.value })}
           />
         </div>
@@ -217,7 +246,6 @@ export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, ven
           <textarea
             rows={3}
             value={formData.notes}
-            disabled={isReadOnlyExisting}
             onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
             placeholder="Specific instructions, Bates ranges, turnaround targets..."
             className="w-full text-xs p-2.5 rounded border border-[#D9D6CF] focus:outline-none focus:ring-1 focus:ring-[#A4432B]"
@@ -226,13 +254,11 @@ export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, ven
 
         <div className="flex justify-end gap-2 pt-3 border-t border-[#D9D6CF]">
           <Button type="button" variant="outline" onClick={onClose}>
-            {isReadOnlyExisting ? 'Close' : 'Cancel'}
+            Cancel
           </Button>
-          {!isReadOnlyExisting && (
-            <Button type="submit" variant="primary">
-              Dispatch Assignment
-            </Button>
-          )}
+          <Button type="submit" variant="primary">
+            {isExisting ? 'Save Changes' : 'Dispatch Assignment'}
+          </Button>
         </div>
       </form>
     </Modal>

@@ -89,6 +89,14 @@ async function main() {
       return row;
     };
     (prisma.auditLog as any).create = async () => ({});
+    const origAuditFindMany = (prisma.auditLog as any).findMany;
+    const origRevokedCreate = (prisma.revokedToken as any).create;
+    const usedCodes = new Set<string>();
+    (prisma.revokedToken as any).create = async ({ data }: any) => {
+      if (usedCodes.has(data.tokenHash)) throw Object.assign(new Error('Duplicate'), { code: 'P2002' });
+      usedCodes.add(data.tokenHash);
+      return data;
+    };
 
     try {
       const setup = await MfaService.initiateSetup('u-mfa-1');
@@ -107,7 +115,12 @@ async function main() {
       assert.equal(enabled.mfaEnabled, true);
       assert.equal(users.get('u-mfa-1').mfaEnabled, true);
 
-      const disabled = await MfaService.disable('u-mfa-1');
+      const rows: string[] = [];
+      (prisma.auditLog as any).create = async ({ data }: any) => rows.unshift(data.action);
+      (prisma.auditLog as any).findMany = async () => rows.map((action) => ({ action }));
+      await assert.rejects(() => MfaService.disable('u-mfa-1', validCode), (e: any) => e.code === 'MFA_CODE_ALREADY_USED');
+      const nextCode = MfaService.computeTotp(setup.secret, Math.floor(Date.now() / 1000 / 30) + 1);
+      const disabled = await MfaService.disable('u-mfa-1', nextCode);
       assert.equal(disabled.mfaEnabled, false);
       assert.equal(users.get('u-mfa-1').mfaSecret, null);
 
@@ -117,6 +130,8 @@ async function main() {
       (prisma.user as any).findUnique = origFind;
       (prisma.user as any).update = origUpdate;
       (prisma.auditLog as any).create = origAudit;
+      (prisma.auditLog as any).findMany = origAuditFindMany;
+      (prisma.revokedToken as any).create = origRevokedCreate;
     }
   }
 

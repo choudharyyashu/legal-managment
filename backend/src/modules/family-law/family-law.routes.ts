@@ -7,8 +7,8 @@ import { Router } from 'express';
 import { FamilyLawController } from './family-law.controller.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { guardMatterParam } from '../../middleware/matterAccess.js';
-import { familyOrders } from './family-law.service.js';
-import { mountEntryRoutes } from '../practice-areas/practice-records.js';
+import { FamilyLawService, familyOrders, propertyItems } from './family-law.service.js';
+import { mountEntryRoutes, mountRecordRoutes, mountSummary } from '../practice-areas/practice-records.js';
 
 export const familyLawRouter = Router();
 
@@ -24,3 +24,6 @@ familyLawRouter.post('/matter/:matterId/orders', requirePermission('matters:edit
 
 // Correct or remove a single entry
 mountEntryRoutes(familyLawRouter, 'orders', familyOrders);
+
+mountRecordRoutes(familyLawRouter, 'property', propertyItems);
+mountSummary(familyLawRouter, 'property-division', (matterId) => FamilyLawService.propertyDivision(matterId));

@@ -31,6 +31,11 @@ export const workflowService = {
     return res?.data;
   },
 
+  async getRules(practiceAreaId) {
+    const res = await apiClient.get('/workflows/rules', { practiceAreaId });
+    return Array.isArray(res?.data) ? res.data : [];
+  },
+
   async getMatterChecklistProgress(matterId) {
     const res = await apiClient.get(`/workflows/matters/${matterId}/checklist`);
     return res?.data;

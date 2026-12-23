@@ -25,6 +25,7 @@ import { LitigationNavigationHeader } from '../components/LitigationNavigationHe
 import { Link, useNavigate } from 'react-router-dom';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
 
 export function LitigationDashboard() {
@@ -47,7 +48,7 @@ export function LitigationDashboard() {
         status: m.status || 'Active',
       }));
   }, [matters]);
-  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const [selectedCaseId, setSelectedCaseId] = useCaseChoice(cases);
   const activeCase = cases.find((c) => c.id === selectedCaseId) || cases[0] || null;
   const setActiveCase = (next) => setSelectedCaseId(typeof next === 'function' ? (next(activeCase)?.id || '') : (next?.id || ''));
   const [searchQuery, setSearchQuery] = useState('');

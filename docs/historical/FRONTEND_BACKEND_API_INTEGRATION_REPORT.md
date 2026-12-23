@@ -79,7 +79,7 @@ MySQL Database Server (`legal-db` / `legal-db-test`)
 ### 3.2 Implemented Workflow
 1. **Live Authentication:** Login view transmits user email and password to `/api/v1/auth/login`. On successful response (200 OK), JWT token and user profile are saved in storage.
 2. **Session Hydration on Page Reload:** On app boot (`AuthContext`), if a token exists, the application queries `/api/v1/auth/me`. The user's role, permissions, and active status are verified against MySQL before granting route access.
-3. **Quick-Persona Support:** One-click login selectors prefill credentials for Super Admin, Lead Attorney, Associate Attorney, Paralegal, and Billing Manager with firm standard development passwords (`UtahLaw@2026!`).
+3. **Quick-Persona Support:** One-click login selectors prefill credentials for Super Admin, Lead Attorney, Associate Attorney, Paralegal, and Billing Manager with firm standard development passwords (`[removed]`).
 4. **Staff Roster Synchronization:** Bootstraps firm staff list directly from `GET /api/v1/users` upon authentication.
 
 ---

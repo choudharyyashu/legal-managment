@@ -10,6 +10,7 @@ import {
   Plus,
   ArrowDownLeft,
   ArrowUpRight,
+  ArrowLeftRight,
   FileCheck,
   CheckCircle2,
   DollarSign,
@@ -26,6 +27,8 @@ import { Modal } from '../../../components/ui/Modal';
 import { Input } from '../../../components/ui/Input';
 import { useToast } from '../../../components/ui/Toast';
 import { formatCurrency } from '../../../utils/formatCurrency';
+import { TrustApprovalsPanel } from '../components/TrustApprovalsPanel';
+import { TrustTransferModal } from '../components/TrustTransferModal';
 
 export function TrustAccount() {
   const navigate = useNavigate();
@@ -132,6 +135,8 @@ export function TrustAccount() {
   const [reverseReason, setReverseReason] = useState('');
   const [isDepositOpen, setIsDepositOpen] = useState(false);
   const [isDisburseOpen, setIsDisburseOpen] = useState(false);
+  const [isTransferOpen, setIsTransferOpen] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [selectedLedgerId, setSelectedLedgerId] = useState('');
   const [amount, setAmount] = useState(1000);
   const [reference, setReference] = useState('');
@@ -164,6 +169,11 @@ export function TrustAccount() {
   const totalTrustBalance = combinedLedgers.reduce((sum, item) => sum + item.balance, 0);
   // Only sub-ledgers that exist in the trust database count as accounts; matters without one are shown as placeholders
   const activeLedgerCount = combinedLedgers.filter((l) => !l.isPlaceholder).length;
+
+  const refreshTrust = async () => {
+    await Promise.all([loadLedgers(), loadTransactions()]);
+    setRefreshKey((k) => k + 1);
+  };
 
   const submitDeposit = async (target, extraFlags = {}) => {
     const payload = {
@@ -220,9 +230,12 @@ export function TrustAccount() {
       purpose: purposeInput.trim() || 'Transfer earned fees to operating account',
       ...extraFlags,
     };
-    await trustService.disburse(payload);
-    await Promise.all([loadLedgers(), loadTransactions()]);
-    addToast(`Trust disbursement of ${formatCurrency(amount)} recorded.`, 'success');
+    const { sentForApproval } = await trustService.payOrRequest(() => trustService.disburse(payload), { requestType: 'DISBURSEMENT', ...payload });
+    await refreshTrust();
+    addToast(
+      sentForApproval ? 'Sent to a second person for approval. No money has moved yet.' : `Trust disbursement of ${formatCurrency(amount)} recorded.`,
+      'success'
+    );
     setIsDisburseOpen(false);
     setAmount(1000);
     setReference('');
@@ -314,7 +327,7 @@ export function TrustAccount() {
         subtitle="Individual client ledger segregation, earned retainer drawdowns, and three-way reconciliation status."
         breadcrumbs={[{ label: 'Billing & Accounting', to: '/billing' }, { label: 'Trust Account' }]}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -330,6 +343,9 @@ export function TrustAccount() {
               onClick={() => setIsDepositOpen(true)}
             >
               Record Deposit
+            </Button>
+            <Button variant="outline" size="sm" icon={ArrowLeftRight} onClick={() => setIsTransferOpen(true)}>
+              Transfer Between Matters
             </Button>
             <Button
               variant="primary"
@@ -404,6 +420,8 @@ export function TrustAccount() {
           </span>
         </div>
       </div>
+
+      <TrustApprovalsPanel refreshKey={refreshKey} onPaid={refreshTrust} />
 
       {/* Segregated Ledgers Table */}
       <div className="bg-white rounded-lg border border-[#D9D6CF] shadow-sm overflow-hidden">
@@ -516,6 +534,8 @@ export function TrustAccount() {
           </table>
         </div>
       </div>
+
+      <TrustTransferModal isOpen={isTransferOpen} onClose={() => setIsTransferOpen(false)} ledgers={combinedLedgers.filter((l) => l.matterId)} onDone={refreshTrust} />
 
       {/* Reversal Modal */}
       <Modal

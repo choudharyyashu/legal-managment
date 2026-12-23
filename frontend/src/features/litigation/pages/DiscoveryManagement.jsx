@@ -9,7 +9,6 @@ import {
   Download,
   Printer,
   Users,
-  Video,
   FileText,
   Lock,
   Tag,
@@ -23,8 +22,13 @@ import { Input } from '../../../components/ui/Input';
 import { LitigationNavigationHeader } from '../components/LitigationNavigationHeader';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { litigationService } from '../../../services/litigationService';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
+import { BatesModal } from '../components/BatesModal';
+import { DepositionsPanel } from '../components/DepositionsPanel';
+import { RecordPanel } from '../../../components/shared/RecordPanel';
+import { SUBPOENAS, WRITTEN_DISCOVERY, isSubpoena, isWrittenDiscovery } from '../../../data/practiceRecords';
 
 export function DiscoveryManagement() {
   const { matters } = useMatters();
@@ -44,13 +48,14 @@ export function DiscoveryManagement() {
         status: m.status || 'Active',
       }));
   }, [matters]);
-  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const [selectedCaseId, setSelectedCaseId] = useCaseChoice(cases);
   const activeCase = cases.find((c) => c.id === selectedCaseId) || cases[0] || null;
   const setActiveCase = (next) => setSelectedCaseId(typeof next === 'function' ? (next(activeCase)?.id || '') : (next?.id || ''));
   const [dbDiscovery, setDbDiscovery] = useState([]);
   const [activeTab, setActiveTab] = useState('written'); // 'written', 'privilege', 'subpoenas', 'depositions'
   const [isPrivilegeModalOpen, setIsPrivilegeModalOpen] = useState(false);
   const [isBatesModalOpen, setIsBatesModalOpen] = useState(false);
+  const [depositionCount, setDepositionCount] = useState(null); // known once the tab was opened
   const { addToast } = useToast();
 
   const loadDiscovery = React.useCallback(async (matterId) => {
@@ -67,26 +72,9 @@ export function DiscoveryManagement() {
   }, []);
 
   useEffect(() => {
+    setDepositionCount(null);
     loadDiscovery(activeCase?.id);
   }, [activeCase?.id, loadDiscovery]);
-
-  const writtenDiscovery = React.useMemo(
-    () => dbDiscovery.filter((d) => d.category !== 'Privilege Log').map((d) => ({
-      id: d.id,
-      title: d.title,
-      type: d.category || 'Discovery Request',
-      propoundingParty: d.propoundingParty || '—',
-      respondingParty: d.respondingParty || '—',
-      servedDate: d.servedDate ? String(d.servedDate).split('T')[0] : '—',
-      dueDate: d.dueDate ? String(d.dueDate).split('T')[0] : '—',
-      respondedRequests: d.status === 'Completed' ? 1 : 0,
-      totalRequests: 1,
-      objectedRequests: 0,
-      notes: d.notes || '—',
-      status: d.status || 'Pending',
-    })),
-    [dbDiscovery]
-  );
 
   const privilegeLog = React.useMemo(
     () => dbDiscovery.filter((d) => d.category === 'Privilege Log').map((d) => ({
@@ -101,12 +89,6 @@ export function DiscoveryManagement() {
     })),
     [dbDiscovery]
   );
-
-  // Bates Stamping Form state
-  const [batesPrefix, setBatesPrefix] = useState('DOC-');
-  const [batesStart, setBatesStart] = useState('000001');
-  const [batesEnd, setBatesEnd] = useState('000100');
-  const [batesVolume, setBatesVolume] = useState('Production Vol 01');
 
   // New Privilege Log entry state
   const [privBates, setPrivBates] = useState('PRIV-0001');
@@ -141,18 +123,6 @@ export function DiscoveryManagement() {
     }
   };
 
-  const handleToggleDiscoveryStatus = async (itemId, currentStatus) => {
-    if (!activeCase?.id || !itemId) return;
-    const nextStatus = currentStatus === 'Completed' ? 'Pending' : 'Completed';
-    try {
-      await litigationService.updateDiscovery(activeCase.id, itemId, { status: nextStatus });
-      await loadDiscovery(activeCase.id);
-      addToast(`Discovery status updated to "${nextStatus}".`, 'success');
-    } catch (err) {
-      addToast(err?.message || 'Failed to update discovery item.', 'error');
-    }
-  };
-
   const handleDeleteDiscoveryItem = async (itemId) => {
     if (!activeCase?.id || !itemId) return;
     if (!window.confirm('Delete this discovery / privilege entry?')) return;
@@ -163,12 +133,6 @@ export function DiscoveryManagement() {
     } catch (err) {
       addToast(err?.message || 'Failed to delete discovery item.', 'error');
     }
-  };
-
-  const handleApplyBates = (e) => {
-    e.preventDefault();
-    addToast('Backend Bates stamping generator is pending server-side PDF/production implementation (Claude API).', 'error');
-    setIsBatesModalOpen(false);
   };
 
   if (!activeCase) {
@@ -205,7 +169,7 @@ export function DiscoveryManagement() {
               icon={Hash}
               onClick={() => setIsBatesModalOpen(true)}
             >
-              Bates Numbering Generator
+              Bates Numbers
             </Button>
             <Button
               variant="primary"
@@ -223,10 +187,10 @@ export function DiscoveryManagement() {
       {/* Discovery Sub-Tabs */}
       <div className="flex items-center gap-2 border-b border-[#D9D6CF] pb-2 text-xs">
         {[
-          { id: 'written', label: '1. Written Discovery (URCP 33/34)', count: writtenDiscovery.length },
+          { id: 'written', label: '1. Written Discovery (URCP 33/34)', count: dbDiscovery.filter(isWrittenDiscovery).length },
           { id: 'privilege', label: '2. Utah RPC 1.6 Privilege Log', count: privilegeLog.length },
-          { id: 'subpoenas', label: '3. Subpoenas Duces Tecum (URCP 45)', count: 0 },
-          { id: 'depositions', label: '4. Depositions & Experts (URCP 26)', count: 0 },
+          { id: 'subpoenas', label: '3. Subpoenas (URCP 45)', count: dbDiscovery.filter(isSubpoena).length },
+          { id: 'depositions', label: '4. Depositions', count: depositionCount },
         ].map(tab => (
           <button
             key={tab.id}
@@ -237,90 +201,24 @@ export function DiscoveryManagement() {
                 : 'bg-white border border-[#D9D6CF] text-[#667085] hover:bg-slate-50'
             }`}
           >
-            {tab.label} ({tab.count})
+            {tab.label}{tab.count === null ? '' : ` (${tab.count})`}
           </button>
         ))}
       </div>
 
       {/* Tab 1: Written Discovery */}
       {activeTab === 'written' && (
-        <div className="bg-white rounded-xl border border-[#D9D6CF] shadow-sm overflow-hidden">
-          <div className="p-4 bg-[#F5F0E5] border-b border-[#D9D6CF] flex items-center justify-between">
-            <div>
-              <h3 className="font-serif font-bold text-sm text-[#06244B]">
-                Written Discovery Sets (Request-by-Request Verification)
-              </h3>
-              <p className="text-[11px] text-[#667085]">
-                URCP Rule 33 Interrogatories &amp; Rule 34 Requests for Production
-              </p>
-            </div>
-            <span className="text-xs font-mono font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded">
-              Active Docket
-            </span>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left divide-y divide-[#D9D6CF]">
-              <thead className="bg-[#06244B] text-white font-bold text-[11px]">
-                <tr>
-                  <th className="p-3">Discovery Set Title &amp; Classification</th>
-                  <th className="p-3">Propounding &rarr; Responding Party</th>
-                  <th className="p-3">Served &amp; Due Date</th>
-                  <th className="p-3">Request Progress</th>
-                  <th className="p-3">Deficiencies &amp; Meet-and-Confer</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#D9D6CF] text-[#202A35]">
-                {writtenDiscovery.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="p-6 text-center text-[#667085]">No written discovery items recorded for this matter yet.</td>
-                  </tr>
-                ) : writtenDiscovery.map((disc) => (
-                  <tr key={disc.id} className="hover:bg-slate-50">
-                    <td className="p-3 align-top">
-                      <span className="font-bold text-[#06244B] block">{disc.title}</span>
-                      <span className="text-[10px] text-[#A4432B] font-semibold">{disc.type}</span>
-                    </td>
-                    <td className="p-3 align-top text-xs text-slate-700">
-                      <div><strong>From:</strong> {disc.propoundingParty}</div>
-                      <div><strong>To:</strong> {disc.respondingParty}</div>
-                    </td>
-                    <td className="p-3 align-top font-mono text-xs">
-                      <div>Served: {disc.servedDate}</div>
-                      <div className="font-bold text-[#A4432B]">Due: {disc.dueDate}</div>
-                    </td>
-                    <td className="p-3 align-top text-xs">
-                      <div><strong>{disc.respondedRequests} / {disc.totalRequests}</strong> Answered</div>
-                      {disc.objectedRequests > 0 && (
-                        <span className="text-[10px] text-amber-700 font-bold block">
-                          ⚠️ {disc.objectedRequests} Objections Raised
-                        </span>
-                      )}
-                    </td>
-                    <td className="p-3 align-top text-xs text-slate-600">
-                      {disc.notes}
-                    </td>
-                    <td className="p-3 align-top">
-                      <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-900 border border-blue-200">
-                        {disc.status}
-                      </span>
-                    </td>
-                    <td className="p-3 align-top text-right space-x-2">
-                      <button type="button" onClick={() => handleToggleDiscoveryStatus(disc.id, disc.status)} className="text-xs font-semibold text-[#06244B] hover:underline">
-                        {disc.status === 'Completed' ? 'Reopen' : 'Complete'}
-                      </button>
-                      <button type="button" onClick={() => handleDeleteDiscoveryItem(disc.id)} className="text-xs font-semibold text-rose-700 hover:underline">
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <RecordPanel
+          path={`/litigation/matter/${activeCase.id}/discovery`}
+          title="Written Discovery Sets"
+          description="Interrogatories, requests for production and requests for admission, served and received."
+          fields={WRITTEN_DISCOVERY.fields}
+          columns={WRITTEN_DISCOVERY.columns}
+          addLabel="Add Discovery Set"
+          emptyText="No written discovery has been recorded for this matter."
+          select={isWrittenDiscovery}
+          onChanged={() => loadDiscovery(activeCase.id)}
+        />
       )}
 
       {/* Tab 2: Privilege Log */}
@@ -429,153 +327,23 @@ export function DiscoveryManagement() {
 
       {/* Tab 3: Subpoenas */}
       {activeTab === 'subpoenas' && (
-        <div className="bg-white rounded-xl border border-[#D9D6CF] shadow-sm overflow-hidden">
-          <div className="p-4 bg-[#F5F0E5] border-b border-[#D9D6CF] flex items-center justify-between">
-            <h3 className="font-serif font-bold text-sm text-[#06244B]">
-              Third-Party Subpoenas Duces Tecum (URCP Rule 45)
-            </h3>
-            <span className="text-xs font-mono font-bold text-[#A4432B]">
-              {activeCase.subpoenas?.length || 0} Subpoenas Served
-            </span>
-          </div>
-
-          <div className="p-4 overflow-x-auto">
-            <table className="w-full text-xs text-left divide-y divide-[#D9D6CF]">
-              <thead className="bg-slate-50 text-[#06244B] font-bold text-[11px]">
-                <tr>
-                  <th className="p-3">Target Entity / Deponent</th>
-                  <th className="p-3">Subpoena Type</th>
-                  <th className="p-3">Served Date</th>
-                  <th className="p-3">Compliance Due Date</th>
-                  <th className="p-3">Records / Testimony Requested</th>
-                  <th className="p-3 text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#D9D6CF]">
-                {(activeCase.subpoenas || []).map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-50">
-                    <td className="p-3 font-bold text-[#06244B]">{s.targetEntity}</td>
-                    <td className="p-3 text-[#667085]">{s.subpoenaType}</td>
-                    <td className="p-3 font-mono">{s.servedDate}</td>
-                    <td className="p-3 font-mono font-bold text-[#A4432B]">{s.complianceDate}</td>
-                    <td className="p-3 text-slate-700">{s.recordsRequested}</td>
-                    <td className="p-3 text-right">
-                      <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                        {s.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <RecordPanel
+          path={`/litigation/matter/${activeCase.id}/discovery`}
+          title="Subpoenas"
+          description="Subpoenas to people and companies that are not parties to the case."
+          fields={SUBPOENAS.fields}
+          columns={SUBPOENAS.columns}
+          addLabel="Add Subpoena"
+          emptyText="No subpoenas have been recorded for this matter."
+          select={isSubpoena}
+          onChanged={() => loadDiscovery(activeCase.id)}
+        />
       )}
 
-      {/* Tab 4: Depositions & Experts */}
-      {activeTab === 'depositions' && (
-        <div className="bg-white rounded-xl border border-[#D9D6CF] shadow-sm overflow-hidden">
-          <div className="p-4 bg-[#F5F0E5] border-b border-[#D9D6CF] flex items-center justify-between">
-            <h3 className="font-serif font-bold text-sm text-[#06244B]">
-              Depositions &amp; Retained Experts Schedule (URCP 26(a)(4))
-            </h3>
-            <span className="text-xs font-mono font-bold text-[#06244B]">
-              Backend Subpoena &amp; Deposition Endpoints Pending
-            </span>
-          </div>
+      {/* Tab 4: Depositions */}
+      {activeTab === 'depositions' && <DepositionsPanel matterId={activeCase.id} onCount={setDepositionCount} />}
 
-          <div className="p-4 overflow-x-auto">
-            <table className="w-full text-xs text-left divide-y divide-[#D9D6CF]">
-              <thead className="bg-slate-50 text-[#06244B] font-bold text-[11px]">
-                <tr>
-                  <th className="p-3">Deponent / Witness</th>
-                  <th className="p-3">Witness Classification</th>
-                  <th className="p-3">Scheduled Date &amp; Time</th>
-                  <th className="p-3">Location / Remote Medium</th>
-                  <th className="p-3">Court Reporter / Video</th>
-                  <th className="p-3 text-right">Preparation Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#D9D6CF]">
-                {(activeCase.depositions || []).map((dep, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50">
-                    <td className="p-3 font-bold text-[#06244B]">{dep.deponent}</td>
-                    <td className="p-3 text-[#A4432B] font-semibold">{dep.witnessType}</td>
-                    <td className="p-3 font-mono font-bold">{dep.scheduledDate}</td>
-                    <td className="p-3 text-slate-700">{dep.location}</td>
-                    <td className="p-3 text-slate-600">
-                      <div>{dep.stenographer}</div>
-                      <div className="text-[10px] text-slate-500">Video: {dep.videographer}</div>
-                    </td>
-                    <td className="p-3 text-right">
-                      <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-900 border border-blue-200">
-                        {dep.prepStatus}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Bates Generator Modal */}
-      {isBatesModalOpen && (
-        <Modal
-          isOpen={isBatesModalOpen}
-          onClose={() => setIsBatesModalOpen(false)}
-          title="Automated Bates Stamping &amp; Production Indexer"
-          subtitle="Generate sequential alphanumeric Bates identifiers across document sets"
-          maxWidth="max-w-md"
-        >
-          <form onSubmit={handleApplyBates} className="space-y-4 text-xs">
-            <div>
-              <Input
-                label="Bates Prefix Code *"
-                value={batesPrefix}
-                onChange={(e) => setBatesPrefix(e.target.value)}
-                placeholder="e.g. WML- or IFL-DEF-"
-                required
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <Input
-                label="Starting Number"
-                value={batesStart}
-                onChange={(e) => setBatesStart(e.target.value)}
-                required
-              />
-              <Input
-                label="Ending Number"
-                value={batesEnd}
-                onChange={(e) => setBatesEnd(e.target.value)}
-                required
-              />
-            </div>
-            <div>
-              <Input
-                label="Production Volume Label"
-                value={batesVolume}
-                onChange={(e) => setBatesVolume(e.target.value)}
-              />
-            </div>
-
-            <div className="p-3 bg-emerald-50 rounded border border-emerald-200 text-emerald-950 text-xs">
-              <strong>Bates Output Format:</strong> First page will stamp as <code>{batesPrefix}{batesStart}</code>, final page will stamp as <code>{batesPrefix}{batesEnd}</code> with SHA-256 metadata integrity.
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
-              <Button size="sm" variant="outline" type="button" onClick={() => setIsBatesModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button size="sm" variant="primary" type="submit" className="bg-[#06244B] hover:bg-[#0B356D]">
-                Apply Bates Stamping
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
+      <BatesModal isOpen={isBatesModalOpen} onClose={() => setIsBatesModalOpen(false)} matterId={activeCase.id} caseNumber={activeCase.caseNumber} />
 
       {/* Add Privilege Log Modal */}
       {isPrivilegeModalOpen && (

@@ -387,7 +387,7 @@ export function PIDashboard() {
                     <span className="text-[#667085] text-[11px]">{c.matterNumber} • Accident: {c.incidentDate || c.dateOfLoss || '—'}</span>
                   </div>
                   <div className="text-right">
-                    <span className="text-[#B42318] font-bold block">{c.statuteOfLimitations || '4 Years (Utah PI)'}</span>
+                    <span className="text-[#B42318] font-bold block">{c.statuteOfLimitations || 'Pending Attorney Review'}</span>
                     <span className="text-[10px] text-slate-500 uppercase tracking-wider">Statutory Bar Date</span>
                   </div>
                 </div>

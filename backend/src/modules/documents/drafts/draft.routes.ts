@@ -12,6 +12,7 @@ import {
   rejectDraftSchema,
   sendDraftSchema,
   submitDraftSchema,
+  draftEnclosuresSchema,
 } from './draft.validation.js';
 
 export const draftRouter = Router();
@@ -132,6 +133,20 @@ draftRouter.post(
   requirePermission('documents:send'),
   validateRequest({ body: sendDraftSchema }),
   DraftController.sendDraft
+);
+
+// Files that go out with a letter, and the letter packed together with them
+draftRouter.put(
+  '/:id/enclosures',
+  requirePermission('documents:upload'),
+  validateRequest({ body: draftEnclosuresSchema }),
+  DraftController.setEnclosures
+);
+
+draftRouter.get(
+  '/:id/package',
+  requirePermission('documents:view'),
+  DraftController.downloadPackage
 );
 
 // 11. Retrieve specific draft metadata

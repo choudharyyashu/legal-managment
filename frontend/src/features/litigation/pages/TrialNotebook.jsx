@@ -22,6 +22,7 @@ import { Input } from '../../../components/ui/Input';
 import { LitigationNavigationHeader } from '../components/LitigationNavigationHeader';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { litigationService } from '../../../services/litigationService';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
 
@@ -42,7 +43,7 @@ export function TrialNotebook() {
         status: m.status || 'Active',
       }));
   }, [matters]);
-  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const [selectedCaseId, setSelectedCaseId] = useCaseChoice(cases);
   const activeCase = cases.find((c) => c.id === selectedCaseId) || cases[0] || null;
   const setActiveCase = (next) => setSelectedCaseId(typeof next === 'function' ? (next(activeCase)?.id || '') : (next?.id || ''));
   const [dbNotebook, setDbNotebook] = useState([]);
@@ -453,7 +454,7 @@ export function TrialNotebook() {
               Judgment Terms &amp; Post-Judgment Enforcement Engine (Utah Code § 78B-5-201)
             </h4>
             <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg text-amber-900">
-              <strong>Backend Contract Pending:</strong> Post-judgment award amounts, statutory post-judgment interest accruals, and execution writ records do not yet have dedicated backend tables/endpoints. Record judgment orders as Trial Notebook entries or Matter Documents until Claude exposes `/api/v1/litigation/matter/:matterId/judgments`.
+              Judgment amounts, interest and writs do not have their own records here. Save the judgment as a Trial Notebook entry, and the signed order under the matter&apos;s documents.
             </div>
           </div>
         </div>

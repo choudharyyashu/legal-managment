@@ -54,6 +54,11 @@ export const userService = {
     return res?.data;
   },
 
+  async resetMfa(userId) {
+    const res = await apiClient.post(`/users/${userId}/mfa/reset`, {});
+    return res?.data;
+  },
+
   async getUserInvitations(userId) {
     const res = await apiClient.get(`/users/${userId}/invitations`);
     return res?.data?.invitations || res?.invitations || [];

@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
 import { AppError } from '../errors/AppError.js';
 import { logger } from '../utils/logger.js';
+import { databaseUpdateRequired, isMissingStructure } from '../utils/late-columns.js';
 
 export function errorHandler(
   err: Error | AppError,
@@ -44,6 +45,12 @@ export function errorHandler(
       },
     });
     return;
+  }
+
+  // A table or column of a migration that has not been applied: say so instead of showing a database error.
+  if (!(err instanceof AppError) && isMissingStructure(err)) {
+    logger.error('Database structure is older than the code', { method: req.method, path: req.originalUrl || req.url, error: rawMessage });
+    err = databaseUpdateRequired();
   }
 
   const isOperational = err instanceof AppError && err.isOperational;

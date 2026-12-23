@@ -21,7 +21,11 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../components/ui/Toast';
 import { useMatters } from '../../../../context/MatterContext';
+import { useCaseChoice } from '../../../../hooks/useCaseChoice';
 import { probateService } from '../../../../services/probateService';
+import { RecordPanel, formatMoney } from '../../../../components/shared/RecordPanel';
+import { TotalTiles } from '../../../../components/shared/TotalTiles';
+import { CREDITOR_CLAIMS, ESTATE_ACCOUNT } from '../../../../data/practiceRecords';
 
 const formatDateInput = (val) => (val ? String(val).split('T')[0] : '');
 
@@ -35,7 +39,6 @@ export function ProbateWorkspace() {
   const [loadingCase, setLoadingCase] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [selectedCaseId, setSelectedCaseId] = useState('');
   const [activeTab, setActiveTab] = useState('inventory'); // inventory, claims, beneficiaries, accounting
   const [showAddAssetModal, setShowAddAssetModal] = useState(false);
   const [editingAssetId, setEditingAssetId] = useState(null);
@@ -63,6 +66,7 @@ export function ProbateWorkspace() {
     () => (matters || []).filter((m) => m.practiceAreaName?.toLowerCase().includes('probate') || m.practiceAreaName?.toLowerCase().includes('estate')),
     [matters]
   );
+  const [selectedCaseId, setSelectedCaseId] = useCaseChoice(probateMatters);
 
   useEffect(() => {
     if (!selectedCaseId && probateMatters.length > 0) {
@@ -401,7 +405,7 @@ export function ProbateWorkspace() {
           onClick={() => setActiveTab('claims')}
           className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'claims' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
         >
-          Creditor Claims (Backend Pending)
+          Creditor Claims
         </button>
         <button
           onClick={() => setActiveTab('beneficiaries')}
@@ -508,16 +512,25 @@ export function ProbateWorkspace() {
 
       {/* Tab 2: Creditor Claims */}
       {activeTab === 'claims' && (
-        <div className="bg-amber-50 border border-amber-300 rounded-xl p-6 space-y-2 text-xs text-amber-950">
-          <h2 className="text-base font-bold text-[#06244B] flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-700" />
-            Probate Creditor Claims Backend Endpoint Required
-          </h2>
-          <p>
-            Statutory notice deadline tracked on case: <strong>{activeCase.noticeDeadline}</strong>.
-            No backend <code>ProbateCreditorClaim</code> table or REST API currently exists in <code>/api/v1/probate</code>, so creditor claim registration and statutory classification cannot yet be persisted from the UI.
-          </p>
-        </div>
+        <RecordPanel path={`/probate/matter/${activeCase.id}/claims`} summaryPath={`/probate/matter/${activeCase.id}/accounting`} {...CREDITOR_CLAIMS}>
+          {(rows, summary) => (
+            <>
+              <p className="text-xs text-[#475467]">
+                Notice deadline on this case: <strong>{activeCase.noticeDeadline}</strong>
+              </p>
+              {summary && (
+                <TotalTiles
+                  tiles={[
+                    { label: 'Claimed', value: formatMoney(summary.claims.claimed), note: `${summary.claims.count} claim(s)` },
+                    { label: 'Allowed', value: formatMoney(summary.claims.allowed), note: `${summary.claims.undecided} without an allowed amount` },
+                    { label: 'Paid', value: formatMoney(summary.claims.paid) },
+                    { label: 'Allowed and not yet paid', value: formatMoney(summary.claims.allowedUnpaid) },
+                  ]}
+                />
+              )}
+            </>
+          )}
+        </RecordPanel>
       )}
 
       {/* Tab 3: Beneficiary Schedule */}
@@ -621,27 +634,32 @@ export function ProbateWorkspace() {
 
       {/* Tab 4: Fiduciary Accounting */}
       {activeTab === 'accounting' && (
-        <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm space-y-4">
-          <div>
-            <h2 className="text-lg font-bold text-[#06244B]">Estate Inventory Valuation &amp; Fiduciary Accounting</h2>
-            <p className="text-xs text-[#667085]">Live recorded estate valuation from <code>ProbateCase</code> and <code>ProbateAsset</code>.</p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 bg-[#F8F9FC] border border-[#EAECF0] rounded-xl">
-              <span className="text-xs text-[#667085]">Sum of Recorded Inventory Assets</span>
-              <p className="text-xl font-bold font-mono text-[#101828] mt-1">${activeCase.probateAssetsValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
-            </div>
-            <div className="p-4 bg-[#F8F9FC] border border-[#EAECF0] rounded-xl">
-              <span className="text-xs text-[#667085]">Probate Case Declared Inventory Value</span>
-              <p className="text-xl font-bold font-mono text-[#06244B] mt-1">${activeCase.totalInventoryValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
-            </div>
-          </div>
-
-          <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900">
-            <strong>Fiduciary Transaction Ledger Pending (Backend):</strong> Estate disbursements, court-approved fees, and annual accounting entries require dedicated backend fiduciary ledger endpoints before disbursements can be recorded.
-          </div>
-        </div>
+        <RecordPanel
+          path={`/probate/matter/${activeCase.id}/account-entries`}
+          summaryPath={`/probate/matter/${activeCase.id}/accounting`}
+          {...ESTATE_ACCOUNT}
+          describe={(row) => row.description}
+          columns={[
+            ...ESTATE_ACCOUNT.columns,
+            { name: 'balance', label: 'Balance', money: true, render: (row, summary) => formatMoney(summary?.entries.find((e) => e.id === row.id)?.runningBalance) },
+          ]}
+        >
+          {(rows, summary) => summary && (
+            <>
+              <TotalTiles
+                tiles={[
+                  { label: 'Money in', value: formatMoney(summary.totals.moneyIn) },
+                  { label: 'Money out', value: formatMoney(summary.totals.moneyOut) },
+                  { label: 'Balance', value: formatMoney(summary.totals.balance), note: `Principal ${formatMoney(summary.totals.byAllocation.PRINCIPAL)} · Income ${formatMoney(summary.totals.byAllocation.INCOME)}` },
+                  { label: 'Inventory value', value: formatMoney(summary.inventoryValue), note: `Declared on the case: ${formatMoney(activeCase.totalInventoryValue)}` },
+                ]}
+              />
+              {summary.warnings.map((w) => (
+                <p key={w} className="p-3 bg-amber-50 border border-amber-300 rounded-lg text-xs text-amber-950">{w}</p>
+              ))}
+            </>
+          )}
+        </RecordPanel>
       )}
 
       {/* Modal: Edit Probate Case */}

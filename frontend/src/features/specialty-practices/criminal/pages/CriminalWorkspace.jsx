@@ -12,7 +12,10 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../components/ui/Toast';
 import { useMatters } from '../../../../context/MatterContext';
+import { useCaseChoice } from '../../../../hooks/useCaseChoice';
 import { specialtyService } from '../../../../services/specialtyService';
+import { RecordPanel } from '../../../../components/shared/RecordPanel';
+import { PLEA_OFFERS } from '../../../../data/practiceRecords';
 
 export function CriminalWorkspace() {
   const navigate = useNavigate();
@@ -51,7 +54,7 @@ export function CriminalWorkspace() {
     () => (matters || []).filter((m) => m.practiceAreaName?.toLowerCase().includes('criminal')),
     [matters]
   );
-  const [selectedCaseId, setSelectedCaseId] = useState(() => criminalMatters[0]?.id || '');
+  const [selectedCaseId, setSelectedCaseId] = useCaseChoice(criminalMatters);
   const [activeTab, setActiveTab] = useState('charges');
 
   const loadCriminalData = React.useCallback(async (targetId) => {
@@ -513,9 +516,7 @@ export function CriminalWorkspace() {
       {/* Tab 3: Plea Offer */}
       {activeTab === 'plea' && (
         <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm space-y-6">
-          <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 text-xs text-amber-900">
-            <strong>Backend Contract Pending:</strong> Dedicated plea-offer tracking columns/endpoints are not yet defined in CriminalCase schema. Record plea negotiations and mitigation notes in <strong>Edit Case Details</strong> Notes below.
-          </div>
+          <RecordPanel path={`/criminal/matter/${activeCase.id}/plea-offers`} {...PLEA_OFFERS} describe={(row) => row.offerTerms} />
 
           <div className="p-4 bg-[#F8F9FC] border border-[#EAECF0] rounded-xl space-y-2">
             <span className="text-xs font-semibold uppercase text-[#667085]">Saved Case Notes &amp; Strategy:</span>

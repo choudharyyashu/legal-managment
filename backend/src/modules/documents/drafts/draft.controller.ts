@@ -1,5 +1,6 @@
 import { Response, NextFunction } from 'express';
 import { DraftService } from './draft.service.js';
+import { DraftEnclosureService } from './draft-enclosures.service.js';
 import { AuthenticatedRequest } from '../../auth/auth.types.js';
 
 export class DraftController {
@@ -87,6 +88,32 @@ export class DraftController {
       res.setHeader('Content-Type', contentType);
       res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
       res.setHeader('X-Draft-Code', draftCode);
+      res.status(200).send(buffer);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async setEnclosures(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const draft = await DraftEnclosureService.set(req.params.id, req.body.documentIds, req.user!, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.status(200).json({ success: true, message: `${draft.enclosures.length} enclosure(s) saved with '${draft.draftCode}'.`, data: { draft } });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async downloadPackage(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { buffer, fileName } = await DraftEnclosureService.package(req.params.id, req.user!, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
       res.status(200).send(buffer);
     } catch (err) {
       next(err);

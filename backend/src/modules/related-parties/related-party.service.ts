@@ -96,19 +96,28 @@ export function isMissingTableError(err: unknown, tableHint?: string): boolean {
   return false;
 }
 
+/** Separates what a person wrote in a summary from the questionnaire answers the intake form keeps in the same text. */
 export function stripPiMetadataBlock(text: string | null | undefined): {
   cleanSummary: string;
+  /** Injury questionnaire. */
   piData: Record<string, any> | null;
+  /** Questionnaire of any other practice area: the answers are fields of that area's case record. */
+  answers: { practiceAreaId: string; values: Record<string, any> } | null;
 } {
-  let raw = String(text || '');
-  let piData: Record<string, any> | null = null;
+  const pi = takeBlock(String(text || ''), PI_TAG);
+  const other = takeBlock(pi.text, ANSWERS_TAG);
+  const answers = other.data?.practiceAreaId && other.data.values && typeof other.data.values === 'object' ? (other.data as any) : null;
+  return { cleanSummary: other.text.trim(), piData: pi.data, answers };
+}
 
-  for (let start = raw.indexOf(PI_TAG); start !== -1; start = raw.indexOf(PI_TAG)) {
-    const end = findPiBlockEnd(raw, start + PI_TAG.length);
+function takeBlock(raw: string, tag: string): { text: string; data: Record<string, any> | null } {
+  let data: Record<string, any> | null = null;
+  for (let start = raw.indexOf(tag); start !== -1; start = raw.indexOf(tag)) {
+    const end = findPiBlockEnd(raw, start + tag.length);
     if (end) {
       try {
         const parsed = JSON.parse(raw.slice(end.jsonStart, end.jsonEnd));
-        if (parsed && typeof parsed === 'object') piData = parsed;
+        if (parsed && typeof parsed === 'object') data = parsed;
       } catch {
         // Damaged block: removed below so it is never shown as text.
       }
@@ -116,10 +125,11 @@ export function stripPiMetadataBlock(text: string | null | undefined): {
     // The form always writes the block last, so a damaged one runs to the end of the text.
     raw = `${raw.slice(0, start)}${end ? raw.slice(end.blockEnd) : ''}`;
   }
-  return { cleanSummary: raw.trim(), piData };
+  return { text: raw, data };
 }
 
 const PI_TAG = '[PI_INTAKE_DATA:';
+const ANSWERS_TAG = '[INTAKE_ANSWERS:';
 
 /** Walks the JSON object (so a ']' or '}' typed inside an answer does not end it early). */
 function findPiBlockEnd(

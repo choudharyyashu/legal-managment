@@ -4,6 +4,7 @@ import {
   FileText,
   Search,
   Eye,
+  EyeOff,
   Download,
   ShieldCheck,
   CheckCircle2,
@@ -146,6 +147,7 @@ export function DocumentsList() {
             uploadedAt: d.createdAt ? new Date(d.createdAt).toISOString().split('T')[0] : '',
             uploadedByName: d.versions?.[0]?.uploadedByName || 'Firm Staff',
             isPrivileged: Boolean(d.isPrivileged),
+            clientVisible: Boolean(d.clientVisible),
             privilegeType: d.privilegeType || null,
             ocrText: d.ocrContent || '',
             isDbRecord: true,
@@ -408,6 +410,18 @@ export function DocumentsList() {
       addToast(`Document "${doc.fileName || doc.title}" downloaded.`, 'success');
     } catch (err) {
       addToast(err?.message || 'Failed to download document from vault.', 'error');
+    }
+  };
+
+  const handleToggleClientVisibility = async (doc) => {
+    const visible = !doc.clientVisible;
+    if (visible && !window.confirm(`Show "${doc.title}" to ${doc.clientName} in the client portal?`)) return;
+    try {
+      await documentService.setClientVisibility(doc.id, visible);
+      addToast(visible ? `${doc.clientName} can now open "${doc.title}" in the portal.` : `"${doc.title}" is hidden from the client again.`, 'success');
+      await loadDocuments();
+    } catch (err) {
+      addToast(err?.message || 'The portal setting could not be changed.', 'error');
     }
   };
 
@@ -727,6 +741,19 @@ export function DocumentsList() {
                         {doc.isPrivileged ? <Lock className="w-3 h-3 text-amber-700" /> : <Unlock className="w-3 h-3 text-slate-400" />}
                         {doc.isPrivileged ? 'Privileged (RPC 1.6)' : 'Standard / Court'}
                       </button>
+                      {!doc.isPrivileged && (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleClientVisibility(doc)}
+                          className={`mt-1 flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold border cursor-pointer ${
+                            doc.clientVisible ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100' : 'bg-white text-[#475467] border-slate-200 hover:bg-slate-100'
+                          }`}
+                          title={doc.clientVisible ? 'The client sees this in the portal. Click to hide it.' : 'Click to show this to the client in the portal.'}
+                        >
+                          {doc.clientVisible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                          {doc.clientVisible ? 'Client can see' : 'Hidden from client'}
+                        </button>
+                      )}
                     </td>
                     <td className="py-3 px-3">
                       <span className="text-[11px] px-2.5 py-0.5 rounded-md bg-slate-100 text-[#344054] font-medium border">

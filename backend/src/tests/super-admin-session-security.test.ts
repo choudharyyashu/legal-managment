@@ -126,7 +126,7 @@ async function runTests() {
   usersById.set(paralegal.id, paralegal);
 
   // Mock Prisma operations (including atomic $transaction)
-  (prisma as any).auditLog = { create: async () => ({ id: 'audit-mock' }) };
+  (prisma as any).auditLog = { create: async () => ({ id: 'audit-mock' }), findFirst: async () => null };
   (prisma as any).user = {
     findUnique: async ({ where }: any) => {
       if (where?.id) return usersById.get(where.id) || null;

@@ -3,6 +3,7 @@ import { FileText, Download, Printer, CheckCircle, Copy, HelpCircle } from 'luci
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { useToast } from '../../../components/ui/Toast';
 import { bankruptcyService } from '../../../services/bankruptcyService';
 
@@ -12,7 +13,7 @@ export function CreditorMatrixGenerator() {
     () => (matters || []).filter((m) => m.practiceAreaId === 'pa-bk' || m.practiceAreaName?.toLowerCase().includes('bankruptcy')),
     [matters]
   );
-  const [selectedCaseId, setSelectedCaseId] = useState(() => bankruptcyMatters[0]?.id || '');
+  const [selectedCaseId, setSelectedCaseId] = useCaseChoice(bankruptcyMatters);
   const [dbCreditors, setDbCreditors] = useState([]);
   const { addToast } = useToast();
 
@@ -63,12 +64,9 @@ export function CreditorMatrixGenerator() {
         <div className="flex items-center gap-2">
           <FileText className="w-4 h-4 text-slate-600 shrink-0" />
           <span>
-            <strong>District of Utah Creditor Mailing Matrix:</strong> Complies with District of Utah Bankruptcy Clerk of Court ASCII formatting standards (left-aligned, 5 lines maximum per creditor block).
+            <strong>District of Utah Creditor Mailing Matrix:</strong> Plain ASCII text, left-aligned, 5 lines maximum per creditor block. Check the clerk's current format before uploading.
           </span>
         </div>
-        <span className="bg-[#06244B] text-white font-medium px-2 py-0.5 rounded text-[10px]">
-          D. UTAH COMPLIANT
-        </span>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-4">

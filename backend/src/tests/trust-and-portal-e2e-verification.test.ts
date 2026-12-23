@@ -25,6 +25,9 @@ async function runTests() {
   const prevStorageRoot = process.env.STORAGE_ROOT;
   process.env.STORAGE_ROOT = tempStorageRoot;
 
+  // The clients below exist only in this test, so their passwords go to the encrypted file, not to the table.
+  (prisma as any).portalCredential = undefined;
+
   try {
     // -------------------------------------------------------------------------
     // PART E: THREE-WAY TRUST RECONCILIATION & COSMOLEX BOUNDARY

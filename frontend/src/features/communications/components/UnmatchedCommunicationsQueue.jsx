@@ -375,7 +375,7 @@ export function UnmatchedCommunicationsQueue({
             {isEmail && viewingItem.attachments?.length > 0 && (
               <div className="p-2.5 bg-[#F5F0E5]/50 border border-[#D9D6CF] rounded space-y-1">
                 <span className="text-[10px] font-bold uppercase text-[#667085] block">
-                  Attachments (Demo Metadata)
+                  Attachments
                 </span>
                 <div className="flex flex-wrap gap-2">
                   {viewingItem.attachments.map((att, idx) => (

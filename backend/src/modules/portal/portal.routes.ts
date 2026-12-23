@@ -116,7 +116,7 @@ export async function requireClientPortalAuth(
 
     // Setting a new password ends every session opened with the old one.
     // Sessions from before this check carry no version (1), so their start time is compared instead.
-    const version = PortalCredentialService.credentialVersion(liveClient.id);
+    const version = await PortalCredentialService.credentialVersion(liveClient.id);
     const startedAt = Number((payload as any).iat || 0) * 1000;
     const isCurrent = (payload.tokenVersion ?? 1) > 1 ? payload.tokenVersion === version : startedAt + 1000 > version;
     if (!isCurrent) {

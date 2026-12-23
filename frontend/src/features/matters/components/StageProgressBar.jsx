@@ -17,17 +17,14 @@ import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
 import { useTasks } from '../../../context/TaskContext';
-import { useAuth } from '../../../hooks/useAuth';
 import { getWorkflowForPracticeArea } from '../../../data/practiceAreaWorkflows';
 import { normalizePracticeAreaId } from '../../../data/practiceAreas';
 import { workflowService } from '../../../services/workflowService';
-import { calendarService } from '../../../services/calendarService';
 
 export function StageProgressBar({ matter, onStageAdvance }) {
   const { updateMatterStatus } = useMatters();
-  const { addTask } = useTasks();
+  const { refreshTasks } = useTasks();
   const { addToast } = useToast();
-  const { allUsers, currentUser } = useAuth();
 
   const fallbackStages = React.useMemo(
     () => getWorkflowForPracticeArea(matter.practiceAreaId || matter.practiceAreaName, matter.practiceAreaName),
@@ -36,6 +33,8 @@ export function StageProgressBar({ matter, onStageAdvance }) {
 
   const [dbStages, setDbStages] = useState(null);
   const [advancing, setAdvancing] = useState(false);
+  const [rules, setRules] = useState([]);
+  const [branchTargetId, setBranchTargetId] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -68,6 +67,10 @@ export function StageProgressBar({ matter, onStageAdvance }) {
       .catch(() => {
         if (active) setDbStages(null);
       });
+    workflowService
+      .getRules(paId)
+      .then((rows) => active && setRules(rows))
+      .catch(() => active && setRules([]));
     return () => {
       active = false;
     };
@@ -86,6 +89,11 @@ export function StageProgressBar({ matter, onStageAdvance }) {
 
   const currentStage = stages[currentStageIndex] || stages[0];
   const nextStage = currentStageIndex < stages.length - 1 ? stages[currentStageIndex + 1] : null;
+  // Branches the firm has set let a matter go straight to a later stage.
+  const branches = rules.filter((r) => r.ruleType === 'BRANCH' && r.isActive && r.stageId === currentStage?.id);
+  const branch = branches.find((r) => r.config?.targetStageId === branchTargetId);
+  const targetStage = (branch && stages.find((s) => s.id === branchTargetId)) || nextStage;
+  const parallelTasks = rules.filter((r) => r.ruleType === 'PARALLEL_TASK' && r.isActive && r.stageId === targetStage?.id);
 
   const [isAdvanceModalOpen, setIsAdvanceModalOpen] = useState(false);
   const [completedRequirements, setCompletedRequirements] = useState({});
@@ -188,7 +196,7 @@ export function StageProgressBar({ matter, onStageAdvance }) {
   };
 
   const handleAdvanceStage = async () => {
-    if (!nextStage || advancing) return;
+    if (!targetStage || advancing) return;
     if (!isDbStagesLoaded) {
       addToast('Database workflow stages could not be loaded for this practice area. Refresh before advancing.', 'error');
       return;
@@ -196,77 +204,16 @@ export function StageProgressBar({ matter, onStageAdvance }) {
     setAdvancing(true);
 
     try {
-      const nextStatus = resolveMatterStatusForStage(nextStage.name, currentStageIndex + 1);
+      const status = resolveMatterStatusForStage(targetStage.name, stages.indexOf(targetStage));
+      const updated = await updateMatterStatus(matter.id, status, targetStage.id, { createStageTasks: true });
+      const { created = [], failed = [] } = updated?.stageTasks || {};
+      await refreshTasks?.();
+      if (onStageAdvance) await onStageAdvance(targetStage.name);
 
-      // 1. Persist valid Matter Status + currentStageId in database
-      await updateMatterStatus(matter.id, nextStatus, nextStage.id);
-
-      if (onStageAdvance) {
-        await onStageAdvance(nextStage.name);
-      }
-
-      // 2. Automatically spawn practice-area specific workflow tasks & milestone deadline
-      let spawnedCount = 0;
-      if (nextStage.autoTasks && nextStage.autoTasks.length > 0) {
-        const attorneyUser = allUsers?.find(u => u.role === 'attorney' || u.role === 'super_admin') || currentUser;
-        const billingUser = allUsers?.find(u => u.role === 'billing') || attorneyUser;
-        const paralegalUser = allUsers?.find(u => u.role === 'paralegal') || attorneyUser;
-
-        const taskPromises = nextStage.autoTasks.map((taskTpl) => {
-          const dueDate = new Date();
-          dueDate.setDate(dueDate.getDate() + (taskTpl.dueDays || 7));
-          const roleKey = String(taskTpl.role || '').toLowerCase();
-
-          const assignee = roleKey === 'attorney'
-            ? (matter.responsibleAttorneyId ? allUsers?.find(u => u.id === matter.responsibleAttorneyId) || attorneyUser : attorneyUser)
-            : (roleKey === 'billing' ? billingUser : paralegalUser);
-
-          const assignedUserId = assignee?.id || matter.responsibleAttorneyId || currentUser?.id;
-          const assignedUserName = assignee?.name || matter.responsibleAttorneyName || currentUser?.name || 'Staff Member';
-
-          return addTask({
-            title: taskTpl.title,
-            matterId: matter.id,
-            matterTitle: matter.title,
-            clientId: matter.clientId,
-            clientName: matter.clientName,
-            assignedToId: assignedUserId,
-            assignedToUserId: assignedUserId,
-            assignedToName: assignedUserName,
-            dueDate: dueDate.toISOString().split('T')[0],
-            priority: taskTpl.priority || 'High',
-            status: 'Not Started',
-            description: `Auto-generated upon advancing to "${nextStage.name}" (${matter.practiceAreaName || 'Legal Workflow'}).`,
-          });
-        });
-
-        const firstDueDays = Math.min(...nextStage.autoTasks.map((t) => Number(t.dueDays) || 7));
-        const deadlineDate = new Date();
-        deadlineDate.setDate(deadlineDate.getDate() + firstDueDays);
-        const deadlineIsoDate = deadlineDate.toISOString().split('T')[0];
-
-        const [taskResults] = await Promise.all([
-          Promise.allSettled(taskPromises),
-          calendarService
-            .createEvent({
-              matterId: matter.id,
-              title: `${nextStage.name} Milestone`,
-              eventType: 'Filing Deadline',
-              startTime: `${deadlineIsoDate}T09:00:00.000Z`,
-              endTime: `${deadlineIsoDate}T09:30:00.000Z`,
-              location: matter.courtName || 'Matter Workflow Milestone',
-              isCourtAppearance: false,
-            })
-            .catch(() => null),
-        ]);
-        spawnedCount = taskResults.filter((r) => r.status === 'fulfilled').length;
-      }
-
-      addToast(
-        `Matter advanced to "${nextStage.name}" (${nextStatus}). ${spawnedCount} workflow task(s) created automatically.`,
-        'success'
-      );
+      addToast(`Matter moved to "${targetStage.name}" (${status}). ${created.length} task(s) were created.`, 'success');
+      if (failed.length) addToast(`These tasks could not be created, please add them yourself: ${failed.join(', ')}`, 'error');
       setIsAdvanceModalOpen(false);
+      setBranchTargetId('');
     } catch (err) {
       addToast(err?.message || 'Failed to advance workflow stage.', 'error');
     } finally {
@@ -359,7 +306,7 @@ export function StageProgressBar({ matter, onStageAdvance }) {
         <Modal
           isOpen={isAdvanceModalOpen}
           onClose={() => setIsAdvanceModalOpen(false)}
-          title={`Advance Matter: "${currentStage.name}" → "${nextStage.name}"`}
+          title={`Advance Matter: "${currentStage.name}" → "${targetStage.name}"`}
           size="md"
         >
           <div className="space-y-4 text-xs text-[#202A35]">
@@ -368,10 +315,24 @@ export function StageProgressBar({ matter, onStageAdvance }) {
               <div>
                 <p className="font-semibold text-[#06244B]">Stage-Gate Compliance Validation:</p>
                 <p className="text-[11px] text-[#667085] leading-relaxed mt-0.5">
-                  Under Utah law practice standards, proceeding to <strong>{nextStage.name}</strong> requires all predecessor conditions for <strong>{currentStage.name}</strong> to be satisfied.
+                  Under Utah law practice standards, proceeding to <strong>{targetStage.name}</strong> requires all predecessor conditions for <strong>{currentStage.name}</strong> to be satisfied.
                 </p>
               </div>
             </div>
+
+            {branches.length > 0 && (
+              <div>
+                <label htmlFor="stage-target" className="block font-semibold text-[#06244B] mb-1">Move to</label>
+                <select id="stage-target" value={branchTargetId} onChange={(e) => setBranchTargetId(e.target.value)} className="w-full p-2 border border-[#D9D6CF] rounded bg-white">
+                  <option value="">{nextStage.name} (next stage)</option>
+                  {branches.map((r) => {
+                    const target = stages.find((s) => s.id === r.config?.targetStageId);
+                    return target && <option key={r.id} value={target.id}>{target.name} – {r.name}</option>;
+                  })}
+                </select>
+                {branch?.config?.action && <p className="mt-1 text-[11px] text-[#667085]">{branch.config.action}</p>}
+              </div>
+            )}
 
             {/* Required Checklist Items */}
             <div className="space-y-2">
@@ -412,12 +373,13 @@ export function StageProgressBar({ matter, onStageAdvance }) {
             <div className="p-3 bg-blue-50/60 rounded border border-blue-200 text-blue-900 space-y-1 text-[11px]">
               <span className="font-bold flex items-center gap-1">
                 <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                <span>Automated Workflow Engine Actions Triggered upon Advancement:</span>
+                <span>What happens when you confirm:</span>
               </span>
               <ul className="list-disc pl-4 space-y-0.5 text-[10px] text-blue-800">
-                <li>Update master matter stage index to <strong>"{nextStage.name}"</strong></li>
-                <li>Spawn statutory discovery &amp; expert disclosure tasks for assigned staff</li>
-                <li>Record timestamped transition in firm audit logs</li>
+                <li>The matter moves to <strong>"{targetStage.name}"</strong>, and the audit log records it</li>
+                {[...targetStage.autoTasks.map((t) => t.title), ...parallelTasks.map((r) => r.name)].map((title) => (
+                  <li key={title}>Task: {title}</li>
+                ))}
               </ul>
             </div>
 

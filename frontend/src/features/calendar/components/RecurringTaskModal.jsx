@@ -1,34 +1,48 @@
-import React, { useState, useEffect } from 'react';
-import { Repeat, Calendar, Clock, CheckCircle2, Bell, AlertTriangle, ShieldCheck } from 'lucide-react';
+import React, { useState } from 'react';
+import { Repeat, Clock, CheckCircle2, Bell, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
+import { MAX_OCCURRENCES, occurrences, weekdayOf } from '../../../utils/recurrence';
 
-export function RecurringTaskModal({ isOpen, onClose, onTaskCreated }) {
+const dayFromNow = (days) => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const WORKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+
+/** onTaskCreated gets the form and `dates`, every date of the series; it saves one record for each. */
+export function RecurringTaskModal({ isOpen, onClose, onTaskCreated, withReminder = false }) {
   const { addToast } = useToast();
   const { matters = [] } = useMatters();
   const [taskTitle, setTaskTitle] = useState('');
-  const [matterId, setMatterId] = useState(() => matters[0]?.id || '');
+  const [pickedMatterId, setMatterId] = useCaseChoice(matters);
+  const matterId = pickedMatterId || matters[0]?.id || '';
   const [category, setCategory] = useState('Court Filing');
   const [frequency, setFrequency] = useState('Weekly');
   const [dayOfWeek, setDayOfWeek] = useState('Friday');
-  const [startDate, setStartDate] = useState('2026-11-15');
-  const [endDate, setEndDate] = useState('2027-05-15');
+  const [startDate, setStartDate] = useState(() => dayFromNow(0));
+  const [endDate, setEndDate] = useState(() => dayFromNow(180));
+  const [saving, setSaving] = useState(false);
   const [reminderDays, setReminderDays] = useState('3');
   const [excludeWeekends, setExcludeWeekends] = useState(true);
   const [syncToOutlook] = useState(false);
 
-  useEffect(() => {
-    if (matters.length > 0 && (!matterId || !matters.some(m => m.id === matterId))) {
-      setMatterId(matters[0].id);
-    }
-  }, [matters]);
+  const dates = occurrences({ frequency, dayOfWeek, startDate, endDate, excludeWeekends });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
     if (!taskTitle.trim()) {
       addToast('Please provide a task or deadline description.', 'error');
+      return;
+    }
+    if (dates.length === 0 || dates.length > MAX_OCCURRENCES) {
+      addToast(dates.length ? `This series has more than ${MAX_OCCURRENCES} dates. Choose an earlier end date.` : 'No date falls between the first date and the end date.', 'error');
       return;
     }
 
@@ -43,15 +57,16 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated }) {
       reminderDays,
       excludeWeekends,
       syncToOutlook,
-      nextDueDate: startDate,
-      status: 'Active Recurring'
+      dates,
     };
 
-    if (onTaskCreated) {
-      await onTaskCreated(newTask);
+    setSaving(true);
+    try {
+      await onTaskCreated?.(newTask);
+      onClose();
+    } finally {
+      setSaving(false);
     }
-
-    onClose();
   };
 
   return (
@@ -59,7 +74,7 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated }) {
       isOpen={isOpen}
       onClose={onClose}
       title="Schedule Recurring Task & Docket Deadline"
-      subtitle="Automated interval scheduling with weekend roll-over logic (Utah URCP Rule 6)"
+      subtitle="Every date of the series is saved as its own entry"
       maxWidth="max-w-xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
@@ -170,7 +185,11 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated }) {
               <input
                 type="date"
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                onChange={(e) => {
+                  setStartDate(e.target.value);
+                  const day = weekdayOf(e.target.value);
+                  if (WORKDAYS.includes(day)) setDayOfWeek(day);
+                }}
                 className="w-full text-xs p-2 rounded border border-[#D9D6CF] bg-white"
               />
             </div>
@@ -189,9 +208,9 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated }) {
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <div>
+          <div className={withReminder ? '' : 'hidden'}>
             <label className="block text-xs font-semibold text-[#202A35] uppercase mb-1">
-              Automated Advance Alert
+              Reminder
             </label>
             <select
               value={reminderDays}
@@ -214,7 +233,7 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated }) {
                 onChange={(e) => setExcludeWeekends(e.target.checked)}
                 className="rounded border-[#D9D6CF] text-[#06244B]"
               />
-              <span className="font-semibold text-[#202A35]">Utah URCP Rule 6 Weekend Rollover</span>
+              <span className="font-semibold text-[#202A35]">Move weekend dates to Monday (holidays are not checked)</span>
             </label>
             <label
               className="flex items-center gap-2 opacity-60 cursor-not-allowed"
@@ -237,7 +256,9 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated }) {
         <div className="p-2.5 bg-blue-50 border border-blue-200 rounded text-[11px] text-blue-900 flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0" />
           <span>
-            <strong>Utah URCP Rule 6 Docket Schedule:</strong> Persists the scheduled deadline or task to the LegalPro database only. Recurring rules do not sync to Outlook.
+            {dates.length > MAX_OCCURRENCES
+              ? `More than ${MAX_OCCURRENCES} dates. Choose an earlier end date.`
+              : `${dates.length} date(s) will be saved in LegalPro${dates.length ? `, from ${dates[0]} to ${dates[dates.length - 1]}` : ''}. To change the series later, change or remove the single entries. They are not sent to Outlook.`}
           </span>
         </div>
 
@@ -245,8 +266,8 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated }) {
           <Button size="sm" variant="outline" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button size="sm" variant="primary" type="submit" icon={Repeat}>
-            Save Recurring Schedule
+          <Button size="sm" variant="primary" type="submit" icon={Repeat} disabled={saving}>
+            {saving ? 'Saving…' : `Save ${dates.length} Date(s)`}
           </Button>
         </div>
       </form>

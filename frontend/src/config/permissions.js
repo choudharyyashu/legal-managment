@@ -149,7 +149,7 @@ export const PERMISSION_GROUPS = [
       { key: PERMISSIONS.COMMUNICATIONS_VIEW, label: 'View Attorney-Client Communications', action: PERMISSION_ACTIONS.VIEW },
       { key: PERMISSIONS.COMMUNICATIONS_MANAGE, label: 'Log New Communication Entries', action: PERMISSION_ACTIONS.MANAGE },
 
-      { key: PERMISSIONS.PORTAL_PREVIEW, label: 'Simulate Client Portal Preview', action: PERMISSION_ACTIONS.VIEW },
+      { key: PERMISSIONS.PORTAL_PREVIEW, label: 'Preview Client Portal', action: PERMISSION_ACTIONS.VIEW },
     ],
   },
   {

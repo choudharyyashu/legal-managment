@@ -1,12 +1,18 @@
 import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { PasswordService } from './password.service.js';
-import { TokenService } from './token.service.js';
+import { TokenService, MfaPurpose } from './token.service.js';
+import { MfaService } from './mfa.service.js';
+import { BrandingService } from '../settings/branding.service.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { MailerService } from '../../utils/mailer.js';
 import { LoginInput, ResetPasswordInput } from './auth.validation.js';
-import { LoginResult, SafeUser } from './auth.types.js';
+import { LoginResult, MfaChallenge, SafeUser } from './auth.types.js';
 import { config } from '../../config/env.js';
+
+const WITH_PERMISSIONS = {
+  roleRel: { include: { permissions: { select: { permissionKey: true } } } },
+} as const;
 
 export class AuthService {
   /**
@@ -51,12 +57,12 @@ export class AuthService {
   }
 
   /**
-   * Authenticates user with email and password
+   * Checks email and password. Accounts with an authenticator get a challenge instead of a session.
    */
   static async login(
     input: LoginInput,
     context: { ipAddress?: string; userAgent?: string }
-  ): Promise<LoginResult> {
+  ): Promise<LoginResult | MfaChallenge> {
     const normalizedEmail = input.email.trim().toLowerCase();
 
     // 1. Fetch user by email including role relations
@@ -122,8 +128,71 @@ export class AuthService {
       );
     }
 
-    // 4. Extract permissions
-    const permissions = user.roleRel?.permissions.map((p) => p.permissionKey) || [];
+    // 4. The password alone opens no session when the account has an authenticator or the firm requires one
+    if (MfaService.isEnrolled(user)) {
+      return { mfaRequired: true, mfaToken: TokenService.generateMfaToken(user.id, user.tokenVersion ?? 1, 'MFA_LOGIN') };
+    }
+    if (await BrandingService.isMfaRequired()) {
+      return { mfaSetupRequired: true, mfaToken: TokenService.generateMfaToken(user.id, user.tokenVersion ?? 1, 'MFA_ENROLL') };
+    }
+
+    return this.issueSession(user, context, { rememberMe: input.rememberMe });
+  }
+
+  /** Second step of a sign-in: the code from the authenticator app. */
+  static async completeMfaLogin(
+    mfaToken: string,
+    code: string,
+    context: { ipAddress?: string; userAgent?: string }
+  ): Promise<LoginResult> {
+    const user = await this.userForMfaToken(mfaToken, 'MFA_LOGIN');
+    await MfaService.assertCode(user, code, context);
+    await this.useMfaToken(mfaToken, user.id);
+    return this.issueSession(user, context, { mfa: true });
+  }
+
+  /** First sign-in under a firm policy that requires an authenticator: gives the key to add to the app. */
+  static async startMfaEnrollment(mfaToken: string) {
+    const user = await this.userForMfaToken(mfaToken, 'MFA_ENROLL');
+    return MfaService.initiateSetup(user.id);
+  }
+
+  static async completeMfaEnrollment(
+    mfaToken: string,
+    code: string,
+    context: { ipAddress?: string; userAgent?: string }
+  ): Promise<LoginResult> {
+    const user = await this.userForMfaToken(mfaToken, 'MFA_ENROLL');
+    if (MfaService.isEnrolled(user)) {
+      throw AppError.unauthorized('This sign-in has expired. Please enter your password again.', 'MFA_SIGN_IN_EXPIRED');
+    }
+    await MfaService.verifyAndEnable(user.id, code, context);
+    await this.useMfaToken(mfaToken, user.id);
+    return this.issueSession({ ...user, mfaEnabled: true }, context, { mfa: true });
+  }
+
+  private static async useMfaToken(mfaToken: string, userId: string): Promise<void> {
+    if (!(await TokenService.consumeOnce(mfaToken, userId))) {
+      throw AppError.unauthorized('This sign-in was already completed. Please enter your password again.', 'MFA_SIGN_IN_EXPIRED');
+    }
+  }
+
+  private static async userForMfaToken(mfaToken: string, purpose: MfaPurpose) {
+    const { userId, tokenVersion } = await TokenService.verifyMfaToken(mfaToken, purpose);
+    const user = await prisma.user.findUnique({ where: { id: userId }, include: WITH_PERMISSIONS });
+    if (!user || user.status !== 'Active' || (user.tokenVersion ?? 1) !== tokenVersion) {
+      throw AppError.unauthorized('This sign-in has expired. Please enter your password again.', 'MFA_SIGN_IN_EXPIRED');
+    }
+    return user;
+  }
+
+  /** Issues the session once every required step is done. */
+  private static issueSession(
+    user: any,
+    context: { ipAddress?: string; userAgent?: string },
+    how: { rememberMe?: boolean; mfa?: boolean }
+  ): LoginResult {
+    const permissions: string[] = user.roleRel?.permissions.map((p: any) => p.permissionKey) || [];
 
     // 5. Update lastLoginAt asynchronously in background for rapid response
     const now = new Date();
@@ -164,7 +233,7 @@ export class AuthService {
       details: {
         email: user.email,
         role: user.role,
-        rememberMe: input.rememberMe,
+        ...how,
       },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
@@ -214,6 +283,10 @@ export class AuthService {
         'Your session has expired because your password or security settings changed. Please log in again.',
         'SESSION_INVALIDATED'
       );
+    }
+
+    if (!MfaService.isEnrolled(user) && (await BrandingService.isMfaRequired())) {
+      throw AppError.unauthorized('Your firm now requires an authenticator app. Please sign in again to set it up.', 'MFA_SETUP_REQUIRED');
     }
 
     // Invalidate old refresh token (Token Rotation Safeguard)
