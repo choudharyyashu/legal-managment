@@ -2364,7 +2364,7 @@ model CriminalDiscoveryItem {
   itemTitle      String    @map("item_title") @db.VarChar(255)
   category       String    @db.VarChar(100) // Police Report, Body Cam, Lab Report, Witness List, Brady/Giglio, Alibi Notice, Other
   batesRange     String?   @map("bates_range") @db.VarChar(100)
-  disclosedBy    String    @db.VarChar(50) // Prosecution | Defense
+  disclosedBy    String    @map("disclosed_by") @db.VarChar(50) // Prosecution | Defense
   disclosureDate DateTime? @map("disclosure_date") @db.Date
   status         String    @default("Received") @db.VarChar(50) // Requested, Received, Produced, Reviewed, Disputed
   notes          String?   @db.Text
@@ -2382,7 +2382,7 @@ model LitigationJudgment {
   id                   String    @id @default(uuid()) @db.VarChar(36)
   litigationCaseId     String    @map("litigation_case_id") @db.VarChar(36)
   judgmentTitle        String    @map("judgment_title") @db.VarChar(255)
-  judgmentType         String    @db.VarChar(100) // Jury Verdict, Bench Judgment, Summary Judgment, Default Judgment, Stipulated Judgment
+  judgmentType         String    @map("judgment_type") @db.VarChar(100) // Jury Verdict, Bench Judgment, Summary Judgment, Default Judgment, Stipulated Judgment
   prevailingParty      String    @map("prevailing_party") @db.VarChar(200)
   judgmentAmount       Decimal   @default(0.00) @map("judgment_amount") @db.Decimal(14, 2)
   judgmentDate         DateTime  @map("judgment_date") @db.Date
