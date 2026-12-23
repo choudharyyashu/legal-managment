@@ -37,11 +37,11 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
       setFormData({
         matterId: demandPackage.matterId || defaultCaseId || cases[0]?.id || '',
         matterTitle: demandPackage.matterTitle || '',
-        demandAmount: demandPackage.demandAmount || 350000,
+        demandAmount: demandPackage.demandAmount ?? demandPackage.demandedAmount ?? '',
         policyLimitsDemand: demandPackage.policyLimitsDemand || false,
         datePrepared: demandPackage.datePrepared || '',
         responseDeadline: demandPackage.responseDeadline || '',
-        carrierRecipient: demandPackage.carrierRecipient || '',
+        carrierRecipient: demandPackage.carrierRecipient || demandPackage.recipientCarrier || '',
         packageStatus: demandPackage.packageStatus || 'In Progress',
         attorneyReviewStatus: demandPackage.attorneyReviewStatus || 'Under Partner Review',
         checklist: demandPackage.checklist || {
@@ -63,26 +63,26 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
       setFormData({
         matterId: selectedCase?.id || '',
         matterTitle: selectedCase?.matterTitle || '',
-        demandAmount: 250000,
+        demandAmount: '',
         policyLimitsDemand: false,
         datePrepared: new Date().toISOString().split('T')[0],
         responseDeadline: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
-        carrierRecipient: 'Travelers Commercial Property & Casualty (Attn: Cynthia Vance)',
+        carrierRecipient: '',
         packageStatus: 'Drafting Package',
         attorneyReviewStatus: 'Draft',
         checklist: {
-          incidentReport: true,
-          liabilityEvidence: true,
+          incidentReport: false,
+          liabilityEvidence: false,
           witnessStatements: false,
-          medicalRecords: true,
-          medicalBills: true,
+          medicalRecords: false,
+          medicalBills: false,
           lostWageDocuments: false,
-          insuranceInformation: true,
-          medicalChronology: true,
-          supportingPhotographs: true,
+          insuranceInformation: false,
+          medicalChronology: false,
+          supportingPhotographs: false,
           otherSupportingEvidence: false,
         },
-        narrative: 'RE: Formal Settlement Demand Under Utah Law\n\nPlease find attached the comprehensive damages dossier regarding the subject collision...',
+        narrative: '',
       });
     }
   }, [demandPackage, cases, defaultCaseId, isOpen]);
@@ -120,7 +120,7 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
 
     const carrierName = formData.carrierRecipient || 'Adverse Liability Carrier';
     const deadlineVal = formData.responseDeadline || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-    const amountVal = Number(formData.demandAmount) || 350000;
+    const amountVal = Number(formData.demandAmount) || 0;
     const titleVal = selectedMatter?.matterTitle
       ? `Settlement Demand Letter - ${selectedMatter.matterTitle}`
       : `Settlement Demand Letter - ${carrierName}`;
