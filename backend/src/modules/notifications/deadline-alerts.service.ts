@@ -83,6 +83,116 @@ export class DeadlineAlertService {
         }
       }
     }
+
+    if (channels.includes('email')) {
+      const digest = await this.sendDailyDigests(now);
+      result.sent += digest.sent;
+      result.failed += digest.failed;
+    }
+
+    return result;
+  }
+
+  /** Sends at most one daily morning summary email per firm calendar day to active users with dailyDigestEmail enabled. */
+  static async sendDailyDigests(now: Date = new Date()): Promise<{ sent: number; failed: number }> {
+    const gateway = NotificationService.getGatewayStatus();
+    const result = { sent: 0, failed: 0 };
+    if (!gateway.deadlineEmails || !gateway.emailConfigured) return result;
+
+    const firmHour = Number(
+      new Intl.DateTimeFormat('en-US', { timeZone: FIRM_TIME_ZONE, hour: 'numeric', hour12: false }).format(now)
+    );
+    if (firmHour < 8) return result;
+
+    const subscribers = await prisma.user.findMany({
+      where: { status: 'Active', notificationPreference: { dailyDigestEmail: true } },
+      select: { id: true, name: true, role: true, email: true },
+    });
+    if (subscribers.length === 0) return result;
+
+    const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone: FIRM_TIME_ZONE }).format(now);
+    const horizon = new Date(now.getTime() + 48 * HOUR);
+    const dayHorizon = new Date(firmDay(now).getTime() + 48 * HOUR);
+
+    for (const user of subscribers) {
+      const digestKey = `daily-digest:${dayKey}:${user.id}`;
+      if (!(await TokenService.consumeOnce(digestKey, user.id, 10 * 60 * 1000, 'alert'))) continue;
+
+      const [dueTasks, upcomingEvents] = await Promise.all([
+        prisma.task.findMany({
+          where: {
+            assignedToUserId: user.id,
+            status: { not: 'Completed' },
+            dueDate: { lte: dayHorizon },
+          },
+          include: { matter: { select: { matterNumber: true } } },
+          orderBy: { dueDate: 'asc' },
+          take: 25,
+        }),
+        prisma.calendarEvent.findMany({
+          where: {
+            startTime: { gte: now, lte: horizon },
+            matter: {
+              OR: [
+                { responsibleAttorneyId: user.id },
+                { staffAssignments: { some: { userId: user.id } } },
+              ],
+            },
+          },
+          include: { matter: { select: { matterNumber: true } } },
+          orderBy: { startTime: 'asc' },
+          take: 25,
+        }),
+      ]);
+
+      if (dueTasks.length === 0 && upcomingEvents.length === 0) {
+        await TokenService.revoke(digestKey, 24 * HOUR, { tokenType: 'alert', userId: user.id });
+        continue;
+      }
+
+      const lines: string[] = [
+        `Hello ${user.name},`,
+        '',
+        `Daily LegalPro Practice Digest (${dayKey}):`,
+        '',
+        `Upcoming Court & Calendar Events (${upcomingEvents.length}):`,
+        ...(upcomingEvents.length > 0
+          ? upcomingEvents.map((e) => `- ${e.title} (${e.matter?.matterNumber || 'Firm'}) at ${e.startTime.toISOString()}`)
+          : ['- None in the next 48 hours']),
+        '',
+        `Tasks Due or Overdue (${dueTasks.length}):`,
+        ...(dueTasks.length > 0
+          ? dueTasks.map((t) => `- [${t.status}] ${t.title} (${t.matter?.matterNumber || 'No matter'}) due ${t.dueDate.toISOString().split('T')[0]}`)
+          : ['- None due within 48 hours']),
+        '',
+        'Manage these alerts in Settings > Notifications.',
+      ];
+
+      const mail = await MailerService.sendEmail({
+        to: user.email,
+        subject: `LegalPro Daily Practice Digest - ${dayKey}`,
+        text: lines.join('\n'),
+      });
+
+      if (!mail.sent) {
+        logger.warn('Daily digest email failed', { userId: user.id, error: mail.error });
+        result.failed += 1;
+        continue;
+      }
+
+      await TokenService.revoke(digestKey, 24 * HOUR, { tokenType: 'alert', userId: user.id });
+      await createAuditLog({
+        userId: user.id,
+        userName: user.name,
+        userRole: user.role,
+        action: 'DAILY_DIGEST_SENT',
+        resourceType: 'NOTIFICATION',
+        resourceId: user.id,
+        details: { dayKey, taskCount: dueTasks.length, eventCount: upcomingEvents.length },
+      });
+      result.sent += 1;
+    }
+
     return result;
   }
 

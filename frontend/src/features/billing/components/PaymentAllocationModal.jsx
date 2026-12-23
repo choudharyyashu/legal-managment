@@ -8,8 +8,9 @@ import { useTime } from '../../../context/TimeContext';
 
 export function PaymentAllocationModal({ isOpen, onClose, clientId = '' }) {
   const { addToast } = useToast();
-  const { invoices: contextInvoices, recordPayment } = useTime();
+  const { invoices: contextInvoices, allocatePayments } = useTime();
   const [totalPayment, setTotalPayment] = useState(0);
+  const [paymentMethod, setPaymentMethod] = useState('ACH / Wire');
   const [submitting, setSubmitting] = useState(false);
 
   // Derive unique clients that have open invoices
@@ -102,19 +103,21 @@ export function PaymentAllocationModal({ isOpen, onClose, clientId = '' }) {
 
     setSubmitting(true);
     try {
-      for (const alloc of activeAllocations) {
-        const amt = Number(((Number(alloc.allocatedFees) || 0) + (Number(alloc.allocatedCosts) || 0)).toFixed(2));
-        if (amt > 0) {
-          await recordPayment(
-            alloc.rawId,
-            amt,
-            'Allocation',
-            `ALLOC-${Date.now().toString().slice(-5)}`
-          );
-        }
-      }
+      const allocations = activeAllocations
+        .map((alloc) => ({
+          invoiceId: alloc.rawId,
+          amount: Number(((Number(alloc.allocatedFees) || 0) + (Number(alloc.allocatedCosts) || 0)).toFixed(2)),
+        }))
+        .filter((a) => a.amount > 0);
+
+      await allocatePayments({
+        clientId: selectedClientId || undefined,
+        allocations,
+        paymentMethod,
+        transactionReference: `ALLOC-${Date.now().toString().slice(-5)}`,
+      });
       addToast(
-        `Payment of ${formatCurrency(allocatedTotal)} posted across ${activeAllocations.length} invoice(s) for ${clientDisplay}.`,
+        `Payment of ${formatCurrency(allocatedTotal)} atomically posted across ${allocations.length} invoice(s) for ${clientDisplay}.`,
         'success'
       );
       onClose();
@@ -134,8 +137,8 @@ export function PaymentAllocationModal({ isOpen, onClose, clientId = '' }) {
       maxWidth="max-w-2xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-        {/* Client Selector & Received Remittance */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 border border-[#D9D6CF] rounded-lg">
+        {/* Client Selector, Payment Method & Received Remittance */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 bg-slate-50 border border-[#D9D6CF] rounded-lg">
           <div>
             <label className="text-[10px] text-[#667085] uppercase font-bold block mb-1">
               Payer Client Account
@@ -162,6 +165,22 @@ export function PaymentAllocationModal({ isOpen, onClose, clientId = '' }) {
                 No active billing clients found
               </div>
             )}
+          </div>
+
+          <div>
+            <label className="text-[10px] text-[#667085] uppercase font-bold block mb-1">
+              Payment Method
+            </label>
+            <select
+              value={paymentMethod}
+              onChange={(e) => setPaymentMethod(e.target.value)}
+              className="w-full text-xs font-semibold text-[#06244B] bg-white border border-[#D9D6CF] rounded p-1.5"
+            >
+              <option value="ACH / Wire">ACH / Wire</option>
+              <option value="Check">Check</option>
+              <option value="Credit Card">Credit Card</option>
+              <option value="Cash">Cash</option>
+            </select>
           </div>
 
           <div>

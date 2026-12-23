@@ -126,6 +126,7 @@ export interface CaseConfig {
   /** Extra rule on the whole record as it will be stored. */
   check?: (record: any) => void;
   auditDetails: (record: any) => Record<string, any>;
+  afterSave?: (record: any, parent: any, user: AuthenticatedUser) => void;
 }
 
 const MATTER_SUMMARY = {
@@ -239,6 +240,7 @@ export interface EntryConfig {
   orderBy: Record<string, 'asc' | 'desc'>;
   check?: (record: any) => void;
   auditDetails: (record: any) => Record<string, any>;
+  afterSave?: (record: any, parent: any, user: AuthenticatedUser) => void;
 }
 
 /** A list of records under a case: beneficiaries, hearings, creditors, charges and so on. */
@@ -261,6 +263,7 @@ export class EntryStore {
     const parent = await this.parent.forEntry(matterId);
     const saved = await this.unique(() => this.table.create({ data: { [this.config.parentKey]: parent.id, ...values } }));
     await this.audit('CREATED', saved, user, { matterId: parent.matterId, ...this.config.auditDetails(saved) });
+    this.config.afterSave?.(saved, parent, user);
     return saved;
   }
 
@@ -271,6 +274,7 @@ export class EntryStore {
     const saved = await this.unique(() => this.table.update({ where: { id: entry.id }, data: values }));
     const before = Object.fromEntries(Object.keys(values).map((key) => [key, entry[key]]));
     await this.audit('UPDATED', saved, user, { matterId: parent.matterId, before, after: values });
+    this.config.afterSave?.(saved, parent, user);
     return saved;
   }
 

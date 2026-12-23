@@ -4,6 +4,7 @@
  */
 
 import { AuthenticatedUser } from '../auth/auth.types.js';
+import { DocumentEventBus } from '../documents/events/event-bus.js';
 import { CaseStore, date, DEFAULTED, EntryStore, longText, REQUIRED, text } from '../practice-areas/practice-records.js';
 
 export const immigrationCases = new CaseStore({
@@ -74,7 +75,15 @@ export class ImmigrationService {
   }
 
   static async saveImmigrationCase(matterId: string, data: any, currentUser: AuthenticatedUser) {
-    return immigrationCases.save(matterId, data, currentUser);
+    const saved = await immigrationCases.save(matterId, data, currentUser);
+    if (['Approved', 'Denied', 'Decision', 'Decision Issued', 'RFE Issued'].includes(String(saved?.status || ''))) {
+      DocumentEventBus.emitAsync(
+        'catalog.decision_reviewed',
+        { matterId: saved.matterId, customOverrides: { decision: saved.status } },
+        { user: currentUser }
+      );
+    }
+    return saved;
   }
 
   static getReceipts(matterId: string) {

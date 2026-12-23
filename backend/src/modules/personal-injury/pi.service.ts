@@ -1657,6 +1657,15 @@ export class PersonalInjuryService {
       { user: currentUser }
     );
 
+    if (['attorney', 'super_admin', 'supervisor'].includes(currentUser.role)) {
+      // CAT-145: client settlement approval & payment authorization when attorney approves closing figures
+      DocumentEventBus.emitAsync(
+        'catalog.closing_figures_approved_by_attorney',
+        { matterId: matter.id },
+        { user: currentUser }
+      );
+    }
+
     return targetSettlement;
   }
 

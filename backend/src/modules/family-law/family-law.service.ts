@@ -140,6 +140,9 @@ export class FamilyLawService {
   static async saveFamilyLawCase(matterId: string, data: any, currentUser: AuthenticatedUser) {
     const saved = await familyLawCases.save(matterId, data, currentUser);
     DocumentEventBus.emitAsync('catalog.family_matter_opened', { matterId: saved.matterId }, { user: currentUser });
+    if (data?.monthlyChildSupport !== undefined || data?.monthlyAlimony !== undefined) {
+      DocumentEventBus.emitAsync('catalog.financial_records_verified', { matterId: saved.matterId }, { user: currentUser });
+    }
     return saved;
   }
 

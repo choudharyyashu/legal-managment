@@ -368,6 +368,41 @@ export function TimeProvider({ children }) {
     }
   };
 
+  const allocatePayments = async ({ clientId, allocations, paymentMethod = 'ACH / Wire', transactionReference }) => {
+    const payload = {
+      ...(clientId ? { clientId } : {}),
+      paymentMethod,
+      destinationAccount: paymentMethod === 'Trust Transfer' ? 'Trust Account (1020)' : 'Operating Account (1010)',
+      ...(transactionReference ? { transactionReference } : {}),
+      receivedDate: new Date().toISOString().split('T')[0],
+      allocations: allocations.map((a) => ({
+        invoiceId: a.invoiceId,
+        amount: Number(Number(a.amount).toFixed(2)),
+      })),
+    };
+
+    const result = await billingService.allocatePayments(payload);
+    const createdPayments = Array.isArray(result?.payments) ? result.payments : [];
+    const updatedInvoices = Array.isArray(result?.invoices) ? result.invoices : [];
+
+    if (createdPayments.length > 0) {
+      const normalized = createdPayments.map(normalizePayment);
+      const ids = new Set(normalized.map((p) => p.id));
+      setPayments((prev) => [...normalized, ...prev.filter((p) => !ids.has(p.id))]);
+    }
+    if (updatedInvoices.length > 0) {
+      const byId = new Map(updatedInvoices.map((inv) => {
+        const norm = normalizeInvoice(inv);
+        return [norm.id, norm];
+      }));
+      setInvoices((prev) => prev.map((inv) => (byId.has(inv.id) ? { ...inv, ...byId.get(inv.id) } : inv)));
+    }
+    if (createdPayments.length === 0 || updatedInvoices.length === 0) {
+      await Promise.all([refreshInvoices(), refreshPayments()]);
+    }
+    return result;
+  };
+
   const exportApprovedToCosmoLex = () => {
     throw new Error('Local mock CosmoLex export is disabled. Use the CosmoLex integration workflow with configured server credentials.');
   };
@@ -387,6 +422,7 @@ export function TimeProvider({ children }) {
         addInvoice,
         payments,
         recordPayment,
+        allocatePayments,
         refreshPayments,
         cosmoLexExports,
         exportApprovedToCosmoLex,

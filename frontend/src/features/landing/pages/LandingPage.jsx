@@ -345,14 +345,14 @@ export function LandingPage() {
                   </div>
                 </div>
 
-                {/* CosmoLex Sync Status Indicator */}
+                {/* Native Accounting Status Indicator */}
                 <div className="p-2.5 rounded bg-[#06244B] border border-[#0B356D] flex items-center justify-between text-[11px]">
                   <div className="flex items-center gap-2">
                     <Database className="w-3.5 h-3.5 text-[#A4432B]" />
-                    <span className="text-[#F5F0E5]">CosmoLex Bridge</span>
+                    <span className="text-[#F5F0E5]">Native IOLTA &amp; GL</span>
                   </div>
                   <span className="text-[#287A55] font-semibold text-[10px] flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3" /> Synchronized
+                    <CheckCircle2 className="w-3 h-3" /> Three-Way Ready
                   </span>
                 </div>
 

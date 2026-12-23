@@ -85,6 +85,25 @@ export class BillingController {
     }
   }
 
+  static async allocatePayments(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await BillingService.allocatePayments(req.body, {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+
+      res.status(201).json({
+        success: true,
+        message: `Payment of $${result.totalAllocated.toFixed(2)} atomically allocated across ${result.allocationCount} invoice(s).`,
+        data: result,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async getPayments(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const payments = await BillingService.getPayments(req.user!);

@@ -69,6 +69,36 @@ export const recordPaymentSchema = z.object({
   receivedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'receivedDate must be YYYY-MM-DD'),
 });
 
+export const allocatePaymentsSchema = z.object({
+  clientId: z.string().uuid().optional(),
+  paymentMethod: z.enum(['Check', 'Credit Card', 'ACH / Wire', 'Trust Transfer', 'Cash']).default('ACH / Wire'),
+  destinationAccount: z.enum([
+    'Operating Account (1010)',
+    'Trust Account (1020)',
+    'Operating Account (1000)',
+    'Trust Account (1010)',
+  ]).default('Operating Account (1010)'),
+  transactionReference: z.string().max(100).optional(),
+  receivedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'receivedDate must be YYYY-MM-DD'),
+  allocations: z.array(z.object({
+    invoiceId: z.string().uuid(),
+    amount: z.number().positive(),
+  })).min(1, 'At least one invoice allocation is required'),
+}).superRefine((data, ctx) => {
+  const seen = new Set<string>();
+  for (const alloc of data.allocations) {
+    if (seen.has(alloc.invoiceId)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Duplicate invoice reference '${alloc.invoiceId}' in allocation batch.`,
+        path: ['allocations'],
+      });
+      break;
+    }
+    seen.add(alloc.invoiceId);
+  }
+});
+
 export const invoiceQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(20),
@@ -82,4 +112,5 @@ export const invoiceQuerySchema = z.object({
 export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;
 export type UpdateInvoiceStatusInput = z.infer<typeof updateInvoiceStatusSchema>;
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
+export type AllocatePaymentsInput = z.infer<typeof allocatePaymentsSchema>;
 

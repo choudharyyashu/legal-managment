@@ -103,6 +103,15 @@ export const section521Items = new EntryStore(bankruptcyCases, {
     if (i.receivedDate && i.filedDate && i.filedDate < i.receivedDate) throw invalidField('filedDate', 'cannot be before it was received');
   },
   auditDetails: (i) => ({ documentTitle: i.documentTitle, status: i.status }),
+  afterSave: (saved, parent, user) => {
+    if (saved.status === 'Verified & Filed') {
+      DocumentEventBus.emitAsync(
+        'catalog.trustee_production_approved',
+        { matterId: parent.matterId, customOverrides: { documentTitle: saved.documentTitle } },
+        { user }
+      );
+    }
+  },
 });
 
 const PLAN_FIELDS: FieldSpecs = {
