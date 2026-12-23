@@ -2,6 +2,8 @@ import { prisma } from '../../config/database.js';
 import { Prisma } from '@prisma/client';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { AuthenticatedUser } from '../auth/auth.types.js';
+import { assertMatterAccess } from '../../middleware/matterAccess.js';
 import { CreateJournalInput, CreateAccountInput, ChartOfAccountQueryInput } from './ledger.validation.js';
 import { ChartOfAccountResponse, GeneralLedgerJournalResponse, TrialBalanceResponse, JournalQueryInput } from './ledger.types.js';
 
