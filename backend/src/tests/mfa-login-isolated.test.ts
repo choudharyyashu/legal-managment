@@ -176,6 +176,7 @@ async function main() {
     const p = await person(true);
     const { mfaToken } = await signIn(p);
     const { accessToken } = await AuthService.completeMfaLogin(mfaToken, codeFor(p.secret), {});
+    assert.equal((await api('GET', '/auth/me', accessToken)).status, 200, 'in use, so the server may remember it');
     for (const role of ['attorney', 'paralegal', 'billing'] as const) {
       assert.equal((await api('POST', `/users/${p.id}/mfa/reset`, tokens[role])).status, 403, role);
     }
@@ -192,6 +193,7 @@ async function main() {
     const admin = await person(false, 'super_admin');
     const member = await person(false);
     const before = await signIn(member);
+    assert.equal((await api('GET', '/auth/me', before.accessToken)).status, 200);
     const AT = (await signIn(admin)).accessToken;
     const tooEarly = await api('PUT', '/settings/security', AT, { mfaRequired: true });
     assert.equal(tooEarly.code, 'MFA_SETUP_FIRST', 'an admin may not lock themselves out');

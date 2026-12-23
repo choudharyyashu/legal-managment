@@ -335,8 +335,7 @@ export function TimeProvider({ children }) {
         receivedDate: new Date().toISOString().split('T')[0],
       };
 
-<<<<<<< HEAD
-      const { sentForApproval } =
+      const { sentForApproval, result } =
         method === 'Trust Transfer'
           ? await trustService.payOrRequest(() => billingService.recordPayment(payload), {
               requestType: 'INVOICE_PAYMENT',
@@ -345,10 +344,9 @@ export function TimeProvider({ children }) {
               ...(reference ? { sourceReference: reference } : {}),
             })
           : { sentForApproval: false, result: await billingService.recordPayment(payload) };
-      await Promise.all([refreshInvoices(), refreshPayments()]);
-      return { sentForApproval };
-=======
-      const result = await billingService.recordPayment(payload);
+      // Only a request was made: no payment exists yet, so nothing on the screen changes
+      if (sentForApproval) return { sentForApproval };
+
       const payment = result?.payment || result;
       const updatedInvoice = result?.updatedInvoice;
       if (payment?.id) {
@@ -363,7 +361,7 @@ export function TimeProvider({ children }) {
       if (!payment?.id || !updatedInvoice?.id) {
         await Promise.all([refreshInvoices(), refreshPayments()]);
       }
->>>>>>> 1cb8779988a6fbeb8bee7aaeff6d432dff3e7b43
+      return { sentForApproval };
     } catch (err) {
       console.warn('Failed to record payment on API:', err?.message);
       throw err;

@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { prisma } from '../../config/database.js';
+import { invalidateAllAuthUserCache } from '../../utils/authCache.js';
 import { CredentialVaultService } from '../integrations/credential-vault.service.js';
 import { FirmBrandingConfig, UpdateBrandingContext } from './branding.types.js';
 import { UpdateFirmBrandingInput } from './branding.validation.js';
@@ -309,6 +310,7 @@ export class BrandingService {
         where: { OR: [{ mfaEnabled: false }, { mfaSecret: null }] },
         data: { tokenVersion: { increment: 1 } },
       });
+      invalidateAllAuthUserCache();
     }
 
     try {

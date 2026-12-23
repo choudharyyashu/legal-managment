@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { invalidateAuthUserCache } from '../../utils/authCache.js';
 import { TokenService } from './token.service.js';
 
 const MAX_CODE_ATTEMPTS = 5;
@@ -341,6 +342,7 @@ export class MfaService {
       where: { id: target.id },
       data: { mfaEnabled: false, mfaSecret: null, tokenVersion: { increment: 1 } },
     });
+    invalidateAuthUserCache(target.id);
     await createAuditLog({
       userId: admin.id,
       userName: actor?.name,
