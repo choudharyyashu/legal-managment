@@ -10,6 +10,10 @@ export const specialtyService = {
     const res = await apiClient.post(`/appeals/matter/${matterId}`, data);
     return res?.data;
   },
+  async calculateAppealsDeadlines(matterId, data) {
+    const res = await apiClient.post(`/appeals/matter/${matterId}/calculate-deadlines`, data);
+    return res?.data;
+  },
 
   // Criminal
   async getCriminalCase(matterId) {

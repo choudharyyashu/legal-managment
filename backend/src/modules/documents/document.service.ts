@@ -341,7 +341,7 @@ export class DocumentService {
     // Automatically run OCR & heuristic document classification on uploaded content
     const ocrExtraction = await OcrService.extract(buffer, safeFileName, input.fileType);
     const classification = ocrExtraction.text
-      ? OcrService.classifyDocument(ocrExtraction.text, safeFileName)
+      ? OcrService.classifyDocument(ocrExtraction.text)
       : null;
 
     const fileSizeBytes = BigInt(input.fileSizeBytes ?? stored.fileSizeBytes);
@@ -384,7 +384,7 @@ export class DocumentService {
         sha256: stored.sha256Checksum,
         ocrMethod: ocrExtraction.method,
         ocrWords: ocrExtraction.wordCount,
-        ...(classification ? { ocrDocumentType: classification.documentType, ocrConfidence: classification.confidence } : {}),
+        ...(classification ? { ocrDocumentType: classification.category, ocrConfidence: classification.confidence } : {}),
       },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,

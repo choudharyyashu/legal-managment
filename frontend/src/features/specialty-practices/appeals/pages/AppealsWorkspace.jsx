@@ -133,6 +133,28 @@ export function AppealsWorkspace() {
     setShowEditModal(true);
   };
 
+  const handleAutoCalculateDeadlines = async () => {
+    if (!activeCase?.id || saving) return;
+    if (!caseForm.noticeOfAppealDate) {
+      addToast('Enter a Notice of Appeal / Trigger Order Date first to calculate Utah R. App. P. deadlines.', 'error');
+      return;
+    }
+    try {
+      const schedule = await specialtyService.calculateAppealsDeadlines(activeCase.id, {
+        orderDate: caseForm.noticeOfAppealDate,
+        noticeFilingDate: caseForm.noticeOfAppealDate,
+      });
+      setCaseForm((prev) => ({
+        ...prev,
+        recordDueDeadline: schedule?.recordTransmissionEstimate || prev.recordDueDeadline,
+        openingBriefDeadline: schedule?.appellantBriefDeadline || prev.openingBriefDeadline,
+      }));
+      addToast('Calculated Record Transmission and Opening Brief deadlines per Utah R. App. P. 4/11/26.', 'success');
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || 'Failed to calculate appellate deadlines.', 'error');
+    }
+  };
+
   const handleSaveAppealsCase = async (e) => {
     e.preventDefault();
     if (!activeCase?.id || saving) return;
@@ -339,7 +361,16 @@ export function AppealsWorkspace() {
                   <input type="text" required value={caseForm.status} onChange={(e) => setCaseForm({ ...caseForm, status: e.target.value })} placeholder="e.g. Notice Filed, Record Pending, Briefing" className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#344054]">Notice of Appeal Date</label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="font-semibold text-[#344054]">Notice of Appeal Date</label>
+                    <button
+                      type="button"
+                      onClick={handleAutoCalculateDeadlines}
+                      className="text-[11px] font-semibold text-[#06244B] hover:underline"
+                    >
+                      Auto-Calculate Rule 4/11/26 Deadlines
+                    </button>
+                  </div>
                   <input type="date" value={caseForm.noticeOfAppealDate} onChange={(e) => setCaseForm({ ...caseForm, noticeOfAppealDate: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
                 </div>
                 <div>

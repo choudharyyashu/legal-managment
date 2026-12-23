@@ -368,48 +368,8 @@ export function TimeProvider({ children }) {
     }
   };
 
-  const exportApprovedToCosmoLex = (entryIds, userName = 'Billing Staff') => {
-    const selectedEntries = timeEntries.filter((t) => entryIds.includes(t.id) && t.status === 'Approved');
-    if (selectedEntries.length === 0) return null;
-
-    const batchId = `COSMO-2026-${Date.now().toString().slice(-4)}`;
-    const totalHours = selectedEntries.reduce((sum, e) => sum + (e.hours || 0), 0);
-    const totalAmount = selectedEntries.reduce((sum, e) => sum + (e.amount || 0), 0);
-
-    const newBatch = {
-      batchId,
-      exportedAt: new Date().toLocaleString('en-US', {
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      }),
-      exportedBy: userName,
-      entriesCount: selectedEntries.length,
-      totalHours: Number(totalHours.toFixed(1)),
-      totalAmount: Number(totalAmount.toFixed(2)),
-      status: 'Staged (Awaiting Server Credentials)',
-      syncReference: 'STAGED_LOCAL_MANIFEST',
-    };
-
-    setTimeEntries((prev) =>
-      prev.map((t) => {
-        if (entryIds.includes(t.id)) {
-          return {
-            ...t,
-            status: 'Exported',
-            exportedToCosmoLex: true,
-            exportBatchId: batchId,
-          };
-        }
-        return t;
-      })
-    );
-
-    setCosmoLexExports((prev) => [newBatch, ...prev]);
-    return newBatch;
+  const exportApprovedToCosmoLex = () => {
+    throw new Error('Local mock CosmoLex export is disabled. Use the CosmoLex integration workflow with configured server credentials.');
   };
 
   return (

@@ -16,3 +16,4 @@ appealsRouter.param('matterId', guardMatterParam);
 
 appealsRouter.get('/matter/:matterId', requirePermission('matters:view'), AppealsController.getAppealsCase);
 appealsRouter.post('/matter/:matterId', requirePermission('matters:edit'), AppealsController.saveAppealsCase);
+appealsRouter.post('/matter/:matterId/calculate-deadlines', requirePermission('matters:view'), AppealsController.calculateDeadlines);

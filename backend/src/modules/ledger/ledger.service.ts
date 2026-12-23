@@ -2,6 +2,8 @@ import { prisma } from '../../config/database.js';
 import { Prisma } from '@prisma/client';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { AuthenticatedUser } from '../auth/auth.types.js';
+import { assertMatterAccess, getScreenedMatterIds } from '../../middleware/matterAccess.js';
 import { CreateJournalInput, CreateAccountInput, ChartOfAccountQueryInput } from './ledger.validation.js';
 import { ChartOfAccountResponse, GeneralLedgerJournalResponse, TrialBalanceResponse, JournalQueryInput } from './ledger.types.js';
 
@@ -247,11 +249,18 @@ export class LedgerService {
     };
   }
 
-  static async getJournals(query?: JournalQueryInput): Promise<{
+  static async getJournals(query?: JournalQueryInput, currentUser?: AuthenticatedUser): Promise<{
     journals: GeneralLedgerJournalResponse[];
     pagination: { total: number; page: number; limit: number; totalPages: number };
   }> {
     const where: any = {};
+
+    if (currentUser && currentUser.role !== 'super_admin') {
+      const screened = await getScreenedMatterIds(currentUser);
+      if (screened.length > 0) {
+        where.NOT = { entries: { some: { matterId: { in: screened } } } };
+      }
+    }
 
     if (query?.startDate || query?.endDate) {
       where.transactionDate = {};

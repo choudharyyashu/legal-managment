@@ -13,6 +13,7 @@ import { contestedMatters, setLitigationContested } from '../../utils/late-colum
 import { WorkflowRulesService } from '../workflows/workflow-rules.service.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { normalizePracticeAreaId } from '../../utils/practiceAreaCanonical.js';
+import { logger } from '../../utils/logger.js';
 import { isMissingTableError } from '../related-parties/related-party.service.js';
 import { DocumentEventBus, buildDomainEventContext } from '../documents/events/event-bus.js';
 import { invalidateScreenedMatterCache } from '../../utils/screenedMatterCache.js';
@@ -429,7 +430,7 @@ export class MatterService {
       input.currentStageId
         ? prisma.workflowStage.findFirst({
             where: { id: input.currentStageId, practiceAreaId: canonicalPracticeAreaId, isActive: true },
-            select: { id: true },
+            select: { id: true, stageName: true, autoTasks: true },
           })
         : Promise.resolve(null),
       input.currentStageId
@@ -437,7 +438,7 @@ export class MatterService {
         : prisma.workflowStage.findFirst({
             where: { practiceAreaId: canonicalPracticeAreaId, isActive: true },
             orderBy: { stageOrder: 'asc' },
-            select: { id: true },
+            select: { id: true, stageName: true, autoTasks: true },
           }),
     ]);
 
@@ -652,6 +653,19 @@ export class MatterService {
     const paEvent = practiceOpenedEvents[newMatter.practiceAreaId];
     if (paEvent) {
       DocumentEventBus.emitAsync(paEvent, { matterId: newMatter.id }, eventContext);
+    }
+    const resolvedStage = explicitStage || initialStage;
+    if (resolvedStage) {
+      WorkflowRulesService.createStageTasks(newMatter.id, resolvedStage, {
+        userId: creatorContext.userId,
+        userRole: creatorContext.userRole,
+      }).catch((err) => {
+        logger.error('Stage 1 autoTasks initialization failed', {
+          matterId: newMatter.id,
+          stageId: resolvedStage.id,
+          error: String(err),
+        });
+      });
     }
     };
     if (options.tx) options.afterCommit?.push(emitOpened);
