@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -16,6 +16,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { useMatters } from '../../../context/MatterContext';
+import { piService } from '../../../services/piService';
 
 export const PI_NAV_ITEMS = [
   { label: 'PI Dashboard', path: '/personal-injury/dashboard', icon: LayoutDashboard },
@@ -52,6 +53,33 @@ export function PINavigationHeader({
 
   const effectiveCaseId = activeCaseId || (activeMatter ? cases.find(c => c.id === activeMatter.id || c.matterNumber === activeMatter.matterNumber)?.id : 'ALL');
   const selectedCase = cases.find(c => c.id === effectiveCaseId) || cases[0];
+
+  // The matters list has no accident date, so it is read from the matter's incident record.
+  const [fetchedIncident, setFetchedIncident] = useState({ matterId: null, date: '', location: '' });
+  const selectedCaseId = selectedCase?.id;
+  const caseHasDate = Boolean(selectedCase?.incidentDate || selectedCase?.dateOfLoss);
+  useEffect(() => {
+    if (!selectedCaseId || effectiveCaseId === 'ALL' || caseHasDate) return undefined;
+    let alive = true;
+    piService
+      .getIncident(selectedCaseId)
+      .then((res) => {
+        if (!alive) return;
+        const inc = res?.incident ?? res;
+        setFetchedIncident({
+          matterId: selectedCaseId,
+          date: inc?.incidentDate ? String(inc.incidentDate).split('T')[0] : '',
+          location: inc?.incidentLocation || '',
+        });
+      })
+      .catch(() => {
+        if (alive) setFetchedIncident({ matterId: selectedCaseId, date: '', location: '' });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [selectedCaseId, effectiveCaseId, caseHasDate]);
+  const incidentFor = fetchedIncident.matterId === selectedCaseId ? fetchedIncident : { date: '', location: '' };
 
   const handleCaseSelect = (val) => {
     onCaseChange?.(val);
@@ -121,8 +149,8 @@ export function PINavigationHeader({
             <div>
               <span className="text-slate-400 block">Accident Date &amp; Location:</span>
               <span className="font-semibold text-white truncate block">
-                {selectedCase.incidentDate || selectedCase.dateOfLoss || 'Incident Date Pending'}
-                {selectedCase.incidentLocation ? ` • ${selectedCase.incidentLocation.split(',')[0]}` : ''}
+                {selectedCase.incidentDate || selectedCase.dateOfLoss || incidentFor.date || 'Not entered yet'}
+                {(selectedCase.incidentLocation || incidentFor.location) ? ` • ${(selectedCase.incidentLocation || incidentFor.location).split(',')[0]}` : ''}
               </span>
             </div>
             <div>

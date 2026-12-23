@@ -197,6 +197,11 @@ export class DraftEngine {
     if (!xml) return docxBuffer;
     const mark = `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="B42318"/></w:rPr><w:t>${DRAFT_MARK}</w:t></w:r></w:p>`;
     zip.file('word/document.xml', xml.replace(/<w:body>/, () => `<w:body>${mark}`));
+    // The PDF says "not approved" on every page; the Word file now does too, in its footer.
+    const footer = zip.file('word/footer1.xml')?.asText();
+    if (footer && !footer.includes(DRAFT_MARK)) {
+      zip.file('word/footer1.xml', footer.replace('<w:t xml:space="preserve">Page </w:t>', () => `<w:t xml:space="preserve">${DRAFT_MARK} - Page </w:t>`));
+    }
     return zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer;
   }
 
