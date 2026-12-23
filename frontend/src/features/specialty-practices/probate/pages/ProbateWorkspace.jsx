@@ -38,21 +38,23 @@ export function ProbateWorkspace() {
   const [selectedCaseId, setSelectedCaseId] = useState('');
   const [activeTab, setActiveTab] = useState('inventory'); // inventory, claims, beneficiaries, accounting
   const [showAddAssetModal, setShowAddAssetModal] = useState(false);
-  const [newAsset, setNewAsset] = useState({ assetType: 'Real Property', description: '', estimatedValue: '', appraisalValue: '' });
+  const [editingAssetId, setEditingAssetId] = useState(null);
+  const [newAsset, setNewAsset] = useState({ assetType: 'Real Property', description: '', estimatedValue: '', appraisalValue: '', isDisposed: false });
   const [showAddBeneficiaryModal, setShowAddBeneficiaryModal] = useState(false);
-  const [newBeneficiary, setNewBeneficiary] = useState({ name: '', relationship: 'Child', sharePercent: '', specificGift: '', isNoticeSent: false });
+  const [editingBeneficiaryId, setEditingBeneficiaryId] = useState(null);
+  const [newBeneficiary, setNewBeneficiary] = useState({ name: '', relationship: '', sharePercent: '', specificGift: '', isNoticeSent: false });
   const [showEditCaseModal, setShowEditCaseModal] = useState(false);
   const [caseForm, setCaseForm] = useState({
     decedentName: '',
     dateOfDeath: '',
     countyJurisdiction: '',
     courtCaseNumber: '',
-    probateType: 'Informal Probate',
-    hasWill: true,
+    probateType: '',
+    hasWill: false,
     personalRepName: '',
-    personalRepRole: 'Personal Representative',
+    personalRepRole: '',
     inventoryValue: '',
-    status: 'Initiated',
+    status: '',
     noticeDeadline: '',
     notes: '',
   });
@@ -150,16 +152,16 @@ export function ProbateWorkspace() {
   const openEditCaseModal = () => {
     if (!activeCase) return;
     setCaseForm({
-      decedentName: probateRecord?.decedentName || activeCase.decedent || '',
+      decedentName: probateRecord?.decedentName || '',
       dateOfDeath: formatDateInput(probateRecord?.dateOfDeath),
-      countyJurisdiction: probateRecord?.countyJurisdiction || activeCase.court || '',
-      courtCaseNumber: probateRecord?.courtCaseNumber || activeCase.caseNumber || '',
-      probateType: probateRecord?.probateType || 'Informal Probate',
-      hasWill: probateRecord?.hasWill ?? true,
+      countyJurisdiction: probateRecord?.countyJurisdiction || '',
+      courtCaseNumber: probateRecord?.courtCaseNumber || '',
+      probateType: probateRecord?.probateType || '',
+      hasWill: Boolean(probateRecord?.hasWill),
       personalRepName: probateRecord?.personalRepName || '',
-      personalRepRole: probateRecord?.personalRepRole || 'Personal Representative',
-      inventoryValue: probateRecord?.inventoryValue !== undefined && probateRecord?.inventoryValue !== null ? String(probateRecord.inventoryValue) : String(activeCase.probateAssetsValue || 0),
-      status: probateRecord?.status || 'Initiated',
+      personalRepRole: probateRecord?.personalRepRole || '',
+      inventoryValue: probateRecord?.inventoryValue !== undefined && probateRecord?.inventoryValue !== null ? String(probateRecord.inventoryValue) : '',
+      status: probateRecord?.status || '',
       noticeDeadline: formatDateInput(probateRecord?.noticeDeadline),
       notes: probateRecord?.notes || '',
     });
@@ -190,7 +192,7 @@ export function ProbateWorkspace() {
   const handleAddAsset = async (e) => {
     e.preventDefault();
     if (saving || !activeCase?.id) return;
-    if (!newAsset.description.trim() || !newAsset.estimatedValue) {
+    if (!newAsset.description.trim() || newAsset.estimatedValue === '') {
       addToast('Please fill all required asset fields.', 'error');
       return;
     }
@@ -201,18 +203,41 @@ export function ProbateWorkspace() {
     }
     setSaving(true);
     try {
-      await probateService.createAsset(activeCase.id, {
+      const payload = {
         assetType: newAsset.assetType,
         description: newAsset.description.trim(),
         estimatedValue: val,
-        appraisalValue: newAsset.appraisalValue !== '' ? Number(newAsset.appraisalValue) : undefined,
-      });
+        appraisalValue: newAsset.appraisalValue !== '' ? Number(newAsset.appraisalValue) : null,
+        isDisposed: Boolean(newAsset.isDisposed),
+      };
+      if (editingAssetId) {
+        await probateService.updateAsset(activeCase.id, editingAssetId, payload);
+        addToast('Asset updated in database.', 'success');
+      } else {
+        await probateService.createAsset(activeCase.id, payload);
+        addToast('Asset saved to Estate Inventory in database.', 'success');
+      }
       await loadProbateWorkspaceData(activeCase.id);
       setShowAddAssetModal(false);
-      setNewAsset({ assetType: 'Real Property', description: '', estimatedValue: '', appraisalValue: '' });
-      addToast('Asset saved to Estate Inventory in database.', 'success');
+      setEditingAssetId(null);
+      setNewAsset({ assetType: 'Real Property', description: '', estimatedValue: '', appraisalValue: '', isDisposed: false });
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || 'Failed to save asset to database', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteAsset = async (assetId) => {
+    if (!activeCase?.id || saving) return;
+    if (!window.confirm('Delete this estate inventory asset? It will remain in the audit log.')) return;
+    setSaving(true);
+    try {
+      await probateService.deleteAsset(activeCase.id, assetId);
+      await loadProbateWorkspaceData(activeCase.id);
+      addToast('Asset removed from Estate Inventory.', 'success');
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || 'Failed to delete asset.', 'error');
     } finally {
       setSaving(false);
     }
@@ -227,19 +252,41 @@ export function ProbateWorkspace() {
     }
     setSaving(true);
     try {
-      await probateService.createBeneficiary(activeCase.id, {
+      const payload = {
         name: newBeneficiary.name.trim(),
         relationship: newBeneficiary.relationship.trim(),
-        sharePercent: newBeneficiary.sharePercent !== '' ? Number(newBeneficiary.sharePercent) : undefined,
-        specificGift: newBeneficiary.specificGift.trim() || undefined,
+        sharePercent: newBeneficiary.sharePercent !== '' ? Number(newBeneficiary.sharePercent) : null,
+        specificGift: newBeneficiary.specificGift.trim() || null,
         isNoticeSent: Boolean(newBeneficiary.isNoticeSent),
-      });
+      };
+      if (editingBeneficiaryId) {
+        await probateService.updateBeneficiary(activeCase.id, editingBeneficiaryId, payload);
+        addToast('Beneficiary updated in database.', 'success');
+      } else {
+        await probateService.createBeneficiary(activeCase.id, payload);
+        addToast('Beneficiary added and saved to database.', 'success');
+      }
       await loadProbateWorkspaceData(activeCase.id);
       setShowAddBeneficiaryModal(false);
-      setNewBeneficiary({ name: '', relationship: 'Child', sharePercent: '', specificGift: '', isNoticeSent: false });
-      addToast('Beneficiary added and saved to database.', 'success');
+      setEditingBeneficiaryId(null);
+      setNewBeneficiary({ name: '', relationship: '', sharePercent: '', specificGift: '', isNoticeSent: false });
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || 'Failed to save beneficiary.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteBeneficiary = async (beneficiaryId) => {
+    if (!activeCase?.id || saving) return;
+    if (!window.confirm('Delete this beneficiary record? It will remain in the audit log.')) return;
+    setSaving(true);
+    try {
+      await probateService.deleteBeneficiary(activeCase.id, beneficiaryId);
+      await loadProbateWorkspaceData(activeCase.id);
+      addToast('Beneficiary removed from Estate Roster.', 'success');
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || 'Failed to delete beneficiary.', 'error');
     } finally {
       setSaving(false);
     }
@@ -379,7 +426,11 @@ export function ProbateWorkspace() {
               <p className="text-xs text-[#667085]">Persisted estate inventory items with estimated and appraised valuations.</p>
             </div>
             <button
-              onClick={() => setShowAddAssetModal(true)}
+              onClick={() => {
+                setEditingAssetId(null);
+                setNewAsset({ assetType: 'Real Property', description: '', estimatedValue: '', appraisalValue: '', isDisposed: false });
+                setShowAddAssetModal(true);
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors shadow-sm shrink-0"
             >
               <Plus className="w-4 h-4 text-[#A4432B]" />
@@ -388,7 +439,7 @@ export function ProbateWorkspace() {
           </div>
 
           <div className="bg-white border border-[#E4E7EC] rounded-xl overflow-hidden shadow-sm overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-xs text-[#344054]">
+            <table className="w-full min-w-[700px] text-left text-xs text-[#344054]">
               <thead className="bg-[#F8F9FC] text-[#475467] font-semibold border-b border-[#EAECF0] uppercase text-[10px] tracking-wider">
                 <tr>
                   <th className="py-3 px-4">Asset Type</th>
@@ -396,12 +447,13 @@ export function ProbateWorkspace() {
                   <th className="py-3 px-4 text-right">Estimated Value</th>
                   <th className="py-3 px-4 text-right">Appraisal Value</th>
                   <th className="py-3 px-4">Disposition Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F2F4F7]">
                 {activeCase.inventory.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-[#98A2B3]">No probate assets recorded in database yet.</td>
+                    <td colSpan={6} className="py-8 text-center text-[#98A2B3]">No probate assets recorded in database yet.</td>
                   </tr>
                 ) : (
                   activeCase.inventory.map((item) => (
@@ -418,6 +470,32 @@ export function ProbateWorkspace() {
                         <span className="text-[11px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 font-medium">
                           {item.status}
                         </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingAssetId(item.id);
+                            setNewAsset({
+                              assetType: item.category || 'Real Property',
+                              description: item.description || '',
+                              estimatedValue: String(item.estimatedValue ?? ''),
+                              appraisalValue: item.appraisalValue !== null && item.appraisalValue !== undefined ? String(item.appraisalValue) : '',
+                              isDisposed: Boolean(item.isDisposed),
+                            });
+                            setShowAddAssetModal(true);
+                          }}
+                          className="text-xs font-semibold text-[#06244B] hover:underline"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAsset(item.id)}
+                          className="text-xs font-semibold text-rose-700 hover:underline"
+                        >
+                          Delete
+                        </button>
                       </td>
                     </tr>
                   ))
@@ -452,7 +530,11 @@ export function ProbateWorkspace() {
             </div>
             <div className="flex items-center gap-2">
               <button
-                onClick={() => setShowAddBeneficiaryModal(true)}
+                onClick={() => {
+                  setEditingBeneficiaryId(null);
+                  setNewBeneficiary({ name: '', relationship: '', sharePercent: '', specificGift: '', isNoticeSent: false });
+                  setShowAddBeneficiaryModal(true);
+                }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors"
               >
                 <Plus className="w-4 h-4 text-[#A4432B]" />
@@ -467,6 +549,19 @@ export function ProbateWorkspace() {
               </button>
             </div>
           </div>
+
+          {(() => {
+            const totalShare = activeCase.beneficiaries.reduce((sum, b) => sum + Number(b.sharePercent || 0), 0);
+            if (totalShare > 100.001) {
+              return (
+                <div className="p-3 bg-amber-50 border border-amber-300 rounded-lg text-xs text-amber-950 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span><strong>SHARES_EXCEED_100:</strong> Combined beneficiary shares currently total <strong>{totalShare.toFixed(2)}%</strong> (exceeds 100%). Confirm contingent vs primary heirs before distribution.</span>
+                </div>
+              );
+            }
+            return null;
+          })()}
 
           {activeCase.beneficiaries.length === 0 ? (
             <div className="bg-white border border-[#E4E7EC] rounded-xl p-8 text-center text-xs text-[#98A2B3]">
@@ -490,6 +585,32 @@ export function ProbateWorkspace() {
                   <div className="p-3 bg-[#F8F9FC] rounded-lg border border-[#EAECF0] text-xs font-mono text-[#344054] space-y-1">
                     <div>Share: {ben.sharePercent !== null && ben.sharePercent !== undefined ? `${Number(ben.sharePercent)}%` : 'Residuary / Specific'}</div>
                     {ben.specificGift && <div className="text-[11px] font-sans text-[#475467]">Gift: {ben.specificGift}</div>}
+                  </div>
+                  <div className="flex justify-end gap-3 pt-1 border-t border-[#F2F4F7]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingBeneficiaryId(ben.id);
+                        setNewBeneficiary({
+                          name: ben.name || '',
+                          relationship: ben.relationship || '',
+                          sharePercent: ben.sharePercent !== null && ben.sharePercent !== undefined ? String(ben.sharePercent) : '',
+                          specificGift: ben.specificGift || '',
+                          isNoticeSent: Boolean(ben.isNoticeSent),
+                        });
+                        setShowAddBeneficiaryModal(true);
+                      }}
+                      className="text-xs font-semibold text-[#06244B] hover:underline"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteBeneficiary(ben.id)}
+                      className="text-xs font-semibold text-rose-700 hover:underline"
+                    >
+                      Delete
+                    </button>
                   </div>
                 </div>
               ))}
@@ -549,6 +670,7 @@ export function ProbateWorkspace() {
                 <div>
                   <label className="font-semibold text-[#344054]">Probate Type</label>
                   <select value={caseForm.probateType} onChange={(e) => setCaseForm({ ...caseForm, probateType: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg">
+                    <option value="">Select probate type...</option>
                     <option value="Informal Probate">Informal Probate</option>
                     <option value="Formal Probate">Formal Probate</option>
                     <option value="Small Estate">Small Estate Affidavit</option>
@@ -558,6 +680,7 @@ export function ProbateWorkspace() {
                 <div>
                   <label className="font-semibold text-[#344054]">Administration Status</label>
                   <select value={caseForm.status} onChange={(e) => setCaseForm({ ...caseForm, status: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg">
+                    <option value="">Select status...</option>
                     <option value="Initiated">Initiated</option>
                     <option value="Notice Active">Notice Period Active</option>
                     <option value="Inventory Filed">Inventory Filed</option>
@@ -599,7 +722,7 @@ export function ProbateWorkspace() {
       {showAddBeneficiaryModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4">
-            <h3 className="text-lg font-bold text-[#06244B]">Add Estate Beneficiary / Heir</h3>
+            <h3 className="text-lg font-bold text-[#06244B]">{editingBeneficiaryId ? 'Edit Estate Beneficiary / Heir' : 'Add Estate Beneficiary / Heir'}</h3>
             <form onSubmit={handleAddBeneficiary} className="space-y-3 text-xs">
               <div>
                 <label className="font-semibold text-[#344054]">Full Name *</label>
@@ -636,7 +759,7 @@ export function ProbateWorkspace() {
       {showAddAssetModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl max-w-lg w-full p-6 shadow-2xl space-y-4">
-            <h3 className="text-lg font-bold text-[#06244B]">Add Asset to Estate Inventory</h3>
+            <h3 className="text-lg font-bold text-[#06244B]">{editingAssetId ? 'Edit Estate Inventory Asset' : 'Add Asset to Estate Inventory'}</h3>
             <form onSubmit={handleAddAsset} className="space-y-4 text-xs">
               <div>
                 <label className="font-semibold text-[#344054]">Asset Type *</label>

@@ -21,6 +21,11 @@ export const piService = {
     return res?.data;
   },
 
+  async updateProvider(matterId, providerId, data) {
+    const res = await apiClient.patch(`/pi/matters/${matterId}/providers/${providerId}`, data);
+    return res?.data;
+  },
+
   async getInsurance(matterId) {
     const res = await apiClient.get(`/pi/matters/${matterId}/insurance`);
     return res?.data;
@@ -31,6 +36,11 @@ export const piService = {
     return res?.data;
   },
 
+  async updateInsurance(matterId, policyId, data) {
+    const res = await apiClient.patch(`/pi/matters/${matterId}/insurance/${policyId}`, data);
+    return res?.data;
+  },
+
   async getDemands(matterId) {
     const res = await apiClient.get(`/pi/matters/${matterId}/demands`);
     return res?.data;
@@ -38,6 +48,11 @@ export const piService = {
 
   async createDemand(matterId, data) {
     const res = await apiClient.post(`/pi/matters/${matterId}/demands`, data);
+    return res?.data;
+  },
+
+  async updateDemand(matterId, demandId, data) {
+    const res = await apiClient.patch(`/pi/matters/${matterId}/demands/${demandId}`, data);
     return res?.data;
   },
 
@@ -89,8 +104,38 @@ export const piService = {
     return res?.data;
   },
 
+  async updateDamage(matterId, damageId, data) {
+    const res = await apiClient.patch(`/pi/matters/${matterId}/damages/${damageId}`, data);
+    return res?.data;
+  },
+
   async deleteDamage(matterId, damageId) {
     const res = await apiClient.delete(`/pi/matters/${matterId}/damages/${damageId}`);
+    return res?.data;
+  },
+
+  async getTreatmentBills(matterId) {
+    const res = await apiClient.get(`/pi/matters/${matterId}/treatment-bills`);
+    return res?.data;
+  },
+
+  async createTreatmentBill(matterId, data) {
+    const res = await apiClient.post(`/pi/matters/${matterId}/treatment-bills`, data);
+    return res?.data;
+  },
+
+  async updateTreatmentBill(matterId, billId, data) {
+    const res = await apiClient.patch(`/pi/matters/${matterId}/treatment-bills/${billId}`, data);
+    return res?.data;
+  },
+
+  async addTreatmentBillPayment(matterId, billId, data) {
+    const res = await apiClient.post(`/pi/matters/${matterId}/treatment-bills/${billId}/payments`, data);
+    return res?.data;
+  },
+
+  async reverseTreatmentBillPayment(matterId, billId, paymentId, reason) {
+    const res = await apiClient.post(`/pi/matters/${matterId}/treatment-bills/${billId}/payments/${paymentId}/reverse`, { reason });
     return res?.data;
   },
 

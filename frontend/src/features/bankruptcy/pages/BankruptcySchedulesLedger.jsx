@@ -23,10 +23,15 @@ export function BankruptcySchedulesLedger() {
   const [schedulesMap, setSchedulesMap] = useState({});
   const [isAddCreditorOpen, setIsAddCreditorOpen] = useState(false);
   const [isAddAssetOpen, setIsAddAssetOpen] = useState(false);
+  const [assetScheduleCode, setAssetScheduleCode] = useState('A/B');
   const [assetDesc, setAssetDesc] = useState('');
   const [assetVal, setAssetVal] = useState('');
   const [assetExempt, setAssetExempt] = useState('');
   const [assetLaw, setAssetLaw] = useState('Utah Code § 78B-5-505');
+  const [isAddIJOpen, setIsAddIJOpen] = useState(false);
+  const [ijCode, setIjCode] = useState('I');
+  const [ijDesc, setIjDesc] = useState('');
+  const [ijAmount, setIjAmount] = useState('');
   const [isAmendModalOpen, setIsAmendModalOpen] = useState(false);
 
   const loadBankruptcySchedules = React.useCallback(async (matterId) => {
@@ -34,18 +39,27 @@ export function BankruptcySchedulesLedger() {
     try {
       const bkCase = await bankruptcyService.getBankruptcyCase(matterId);
       if (bkCase) {
-        const scheduleAB = (bkCase.schedules || []).filter(s => s.scheduleCode === 'A/B').map(s => ({
-          id: s.id,
-          category: s.scheduleCode || 'A/B',
-          description: s.description,
-          value: Number(s.valueAmount || 0),
-          exemptAmount: Number(s.exemptAmount || 0),
-          law: s.statutoryExemptionLaw || 'Utah Code § 78B-5-505',
-        }));
+        const rawSchedules = Array.isArray(bkCase.schedules) ? bkCase.schedules : [];
+        const scheduleAB = rawSchedules
+          .filter((s) => ['A/B', 'C', 'G', 'H'].includes(s.scheduleCode))
+          .map((s) => ({
+            id: s.id,
+            category: s.scheduleCode || 'A/B',
+            description: s.description,
+            value: Number(s.valueAmount || 0),
+            exemptAmount: Number(s.exemptAmount || 0),
+            law: s.statutoryExemptionLaw || 'Utah Code § 78B-5-505',
+          }));
+        const scheduleIItems = rawSchedules
+          .filter((s) => s.scheduleCode === 'I')
+          .map((s) => ({ id: s.id, description: s.description, amount: Number(s.valueAmount || 0) }));
+        const scheduleJItems = rawSchedules
+          .filter((s) => s.scheduleCode === 'J')
+          .map((s) => ({ id: s.id, description: s.description, amount: Number(s.valueAmount || 0) }));
         const allCreditors = Array.isArray(bkCase.creditors) ? bkCase.creditors : [];
         const scheduleD = allCreditors
-          .filter(c => String(c.claimType || '').toLowerCase().includes('secured') && !String(c.claimType || '').toLowerCase().includes('unsecured'))
-          .map(c => {
+          .filter((c) => c.scheduleCode === 'D' || (String(c.claimType || '').toLowerCase().includes('secured') && !String(c.claimType || '').toLowerCase().includes('unsecured')))
+          .map((c) => {
             const total = Number(c.claimAmount || 0);
             const colVal = Number(c.collateralValue || total);
             const securedPortion = Math.min(total, colVal);
@@ -61,8 +75,8 @@ export function BankruptcySchedulesLedger() {
             };
           });
         const scheduleEF = allCreditors
-          .filter(c => !String(c.claimType || '').toLowerCase().includes('secured') || String(c.claimType || '').toLowerCase().includes('unsecured'))
-          .map(c => ({
+          .filter((c) => c.scheduleCode === 'E/F' || (!String(c.claimType || '').toLowerCase().includes('secured') || String(c.claimType || '').toLowerCase().includes('unsecured')))
+          .map((c) => ({
             id: c.id,
             priority: c.claimType || 'Non-Priority General Unsecured',
             creditor: c.creditorName,
@@ -72,14 +86,21 @@ export function BankruptcySchedulesLedger() {
             claimAmount: Number(c.claimAmount || 0),
             isNoticeOnly: c.isNoticeOnly,
           }));
-        setSchedulesMap(prev => ({
+        const totalIncome = scheduleIItems.reduce((sum, x) => sum + x.amount, 0);
+        const totalExpenses = scheduleJItems.reduce((sum, x) => sum + x.amount, 0);
+        setSchedulesMap((prev) => ({
           ...prev,
           [matterId]: {
+            recordedTotals: bkCase.recordedTotals || null,
             scheduleAB,
             scheduleD,
             scheduleEF,
-            scheduleIJ: [],
-          }
+            scheduleIItems,
+            scheduleJItems,
+            totalIncome,
+            totalExpenses,
+            netDisposable: totalIncome - totalExpenses,
+          },
         }));
       }
     } catch {
@@ -95,18 +116,17 @@ export function BankruptcySchedulesLedger() {
   }, [activeMatterId, selectedCaseId, loadBankruptcySchedules]);
 
   const caseData = bankruptcyMatters.find(c => c.id === activeMatterId) || bankruptcyMatters[0] || null;
-  // Schedules I/J (income/expenses) are not returned by the API yet; default every figure to 0
-  // so the cash-flow card and the I/J tab render instead of crashing on undefined.
-  const EMPTY_SCHEDULE_I = { monthlyGrossWages: 0, payrollDeductionTax: 0, payrollDeductionInsurance: 0, payrollDeduction401k: 0, netMonthlyTakeHomePay: 0 };
-  const EMPTY_SCHEDULE_J = { rentOrMortgage: 0, utilitiesElectricGas: 0, foodAndGroceries: 0, transportationGasMaintenance: 0, autoInsurance: 0, totalMonthlyLivingExpenses: 0, netMonthlyDisposableIncome: 0 };
   const loadedSchedules = schedulesMap[activeMatterId] || {};
   const schedules = {
+    recordedTotals: loadedSchedules.recordedTotals || null,
     scheduleAB: loadedSchedules.scheduleAB || [],
     scheduleD: loadedSchedules.scheduleD || [],
     scheduleEF: loadedSchedules.scheduleEF || [],
-    scheduleIJ: loadedSchedules.scheduleIJ || [],
-    scheduleI: { ...EMPTY_SCHEDULE_I, ...(loadedSchedules.scheduleI || {}) },
-    scheduleJ: { ...EMPTY_SCHEDULE_J, ...(loadedSchedules.scheduleJ || {}) },
+    scheduleIItems: loadedSchedules.scheduleIItems || [],
+    scheduleJItems: loadedSchedules.scheduleJItems || [],
+    totalIncome: loadedSchedules.totalIncome || 0,
+    totalExpenses: loadedSchedules.totalExpenses || 0,
+    netDisposable: loadedSchedules.netDisposable || 0,
   };
 
   const handleAddCreditor = async (newCreditor) => {
@@ -130,20 +150,62 @@ export function BankruptcySchedulesLedger() {
     if (!activeMatterId || !assetDesc.trim()) return;
     try {
       await bankruptcyService.createScheduleItem(activeMatterId, {
-        scheduleCode: 'A/B',
+        scheduleCode: assetScheduleCode || 'A/B',
         description: assetDesc.trim(),
         valueAmount: Number(assetVal) || 0,
         exemptAmount: Number(assetExempt) || 0,
         statutoryExemptionLaw: assetLaw.trim() || 'Utah Code § 78B-5-505',
       });
       await loadBankruptcySchedules(activeMatterId);
-      addToast('Schedule A/B asset/exemption saved to database.', 'success');
+      addToast(`Schedule ${assetScheduleCode} item saved to database.`, 'success');
       setIsAddAssetOpen(false);
       setAssetDesc('');
       setAssetVal('');
       setAssetExempt('');
     } catch (err) {
-      addToast(err?.message || 'Failed to save Schedule A/B asset.', 'error');
+      addToast(err?.message || 'Failed to save schedule item.', 'error');
+    }
+  };
+
+  const handleAddIJEntry = async (e) => {
+    e.preventDefault();
+    if (!activeMatterId || !ijDesc.trim()) return;
+    try {
+      await bankruptcyService.createScheduleItem(activeMatterId, {
+        scheduleCode: ijCode,
+        description: ijDesc.trim(),
+        valueAmount: Number(ijAmount) || 0,
+        exemptAmount: 0,
+      });
+      await loadBankruptcySchedules(activeMatterId);
+      addToast(`Schedule ${ijCode} entry saved to database.`, 'success');
+      setIsAddIJOpen(false);
+      setIjDesc('');
+      setIjAmount('');
+    } catch (err) {
+      addToast(err?.message || `Failed to save Schedule ${ijCode} entry.`, 'error');
+    }
+  };
+
+  const handleDeleteScheduleEntry = async (entryId) => {
+    if (!activeMatterId || !window.confirm('Delete this schedule entry?')) return;
+    try {
+      await bankruptcyService.deleteScheduleItem(activeMatterId, entryId);
+      await loadBankruptcySchedules(activeMatterId);
+      addToast('Schedule entry removed.', 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to delete schedule entry.', 'error');
+    }
+  };
+
+  const handleDeleteCreditorEntry = async (creditorId) => {
+    if (!activeMatterId || !window.confirm('Delete this creditor claim?')) return;
+    try {
+      await bankruptcyService.deleteCreditor(activeMatterId, creditorId);
+      await loadBankruptcySchedules(activeMatterId);
+      addToast('Creditor removed.', 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to delete creditor.', 'error');
     }
   };
 
@@ -208,33 +270,33 @@ export function BankruptcySchedulesLedger() {
         <div className="bg-white p-4 rounded-lg border border-[#D9D6CF] shadow-sm">
           <span className="text-xs text-[#667085] uppercase font-bold block">Total Schedule A/B Assets</span>
           <span className="text-xl font-bold text-[#06244B] mt-1 block">
-            ${schedules.scheduleAB.reduce((sum, item) => sum + item.value, 0).toLocaleString()}
+            ${(schedules.recordedTotals?.assets ?? schedules.scheduleAB.reduce((sum, item) => sum + item.value, 0)).toLocaleString()}
           </span>
           <span className="text-[11px] text-[#667085]">Real Estate &amp; Personal Belongings</span>
         </div>
         <div className="bg-white p-4 rounded-lg border border-[#D9D6CF] shadow-sm">
           <span className="text-xs text-[#667085] uppercase font-bold block">Total Secured Debt (Sched D)</span>
           <span className="text-xl font-bold text-red-700 mt-1 block">
-            ${schedules.scheduleD.reduce((sum, item) => sum + item.claimAmount, 0).toLocaleString()}
+            ${(schedules.recordedTotals?.secured ?? schedules.scheduleD.reduce((sum, item) => sum + item.claimAmount, 0)).toLocaleString()}
           </span>
           <span className="text-[11px] text-[#667085]">Mortgages &amp; Vehicle Liens</span>
         </div>
         <div className="bg-white p-4 rounded-lg border border-[#D9D6CF] shadow-sm">
           <span className="text-xs text-[#667085] uppercase font-bold block">Total Unsecured Debt (Sched E/F)</span>
           <span className="text-xl font-bold text-amber-700 mt-1 block">
-            ${schedules.scheduleEF.reduce((sum, item) => sum + item.claimAmount, 0).toLocaleString()}
+            ${((schedules.recordedTotals?.priority ?? 0) + (schedules.recordedTotals?.unsecured ?? schedules.scheduleEF.reduce((sum, item) => sum + item.claimAmount, 0))).toLocaleString()}
           </span>
           <span className="text-[11px] text-[#667085]">Taxes, Credit Cards &amp; Medical</span>
         </div>
         <div className="bg-white p-4 rounded-lg border border-[#D9D6CF] shadow-sm">
           <span className="text-xs text-[#667085] uppercase font-bold block">Net Monthly Cash Flow (I - J)</span>
           <span className="text-xl font-bold text-emerald-700 mt-1 block">
-            ${schedules.scheduleJ.netMonthlyDisposableIncome?.toLocaleString() || 0}
+            ${schedules.netDisposable.toLocaleString()}
           </span>
           <span className="text-[11px] text-emerald-800 font-semibold">
-            {schedules.scheduleJ.netMonthlyDisposableIncome > 0
+            {schedules.netDisposable > 0
               ? 'Disposable Income for Plan'
-              : 'Zero Net Disposable Income'}
+              : 'Zero / Negative Net Disposable Income'}
           </span>
         </div>
       </div>
@@ -279,6 +341,7 @@ export function BankruptcySchedulesLedger() {
                   <th className="p-2.5">Fair Market Value</th>
                   <th className="p-2.5">Exempt Amount Claimed</th>
                   <th className="p-2.5">Statutory Exemption Citation</th>
+                  <th className="p-2.5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#D9D6CF]">
@@ -289,6 +352,9 @@ export function BankruptcySchedulesLedger() {
                     <td className="p-2.5 font-bold">${item.value.toLocaleString()}</td>
                     <td className="p-2.5 font-bold text-emerald-700">${item.exemptAmount.toLocaleString()}</td>
                     <td className="p-2.5 text-[11px] text-[#667085]">{item.law}</td>
+                    <td className="p-2.5 text-right">
+                      <button type="button" onClick={() => handleDeleteScheduleEntry(item.id)} className="text-rose-700 font-semibold hover:underline">Delete</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -310,6 +376,7 @@ export function BankruptcySchedulesLedger() {
                   <th className="p-2.5">Total Claim</th>
                   <th className="p-2.5">Secured Portion</th>
                   <th className="p-2.5">Unsecured Deficiency</th>
+                  <th className="p-2.5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#D9D6CF]">
@@ -324,6 +391,9 @@ export function BankruptcySchedulesLedger() {
                     <td className="p-2.5 font-bold text-red-700">${item.claimAmount.toLocaleString()}</td>
                     <td className="p-2.5 font-semibold">${item.securedPortion.toLocaleString()}</td>
                     <td className="p-2.5 font-semibold text-amber-700">${item.unsecuredPortion.toLocaleString()}</td>
+                    <td className="p-2.5 text-right">
+                      <button type="button" onClick={() => handleDeleteCreditorEntry(item.id)} className="text-rose-700 font-semibold hover:underline">Delete</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -354,6 +424,7 @@ export function BankruptcySchedulesLedger() {
                   <th className="p-2.5">Account #</th>
                   <th className="p-2.5">Nature of Debt</th>
                   <th className="p-2.5">Claim Amount</th>
+                  <th className="p-2.5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#D9D6CF]">
@@ -367,6 +438,9 @@ export function BankruptcySchedulesLedger() {
                     <td className="p-2.5 font-mono">{item.accountNum}</td>
                     <td className="p-2.5">{item.natureOfDebt}</td>
                     <td className="p-2.5 font-bold text-[#06244B]">${item.claimAmount.toLocaleString()}</td>
+                    <td className="p-2.5 text-right">
+                      <button type="button" onClick={() => handleDeleteCreditorEntry(item.id)} className="text-rose-700 font-semibold hover:underline">Delete</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -377,62 +451,62 @@ export function BankruptcySchedulesLedger() {
 
       {activeTab === 'IJ' && (
         <div className="space-y-4">
-          <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 text-xs text-amber-900">
-            <strong>Backend Contract Pending:</strong> Line-item Schedules I &amp; J (income/living budget breakdown) do not yet have dedicated persistence endpoints in the Bankruptcy API. Aggregate household income is tracked in the Means Test &amp; Case Drawer.
+          <div className="bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-800">
+            <span>
+              <strong>Persisted Schedule I &amp; J Line Items:</strong> Add monthly income (<code>I</code>) and expense (<code>J</code>) entries directly to <code>BankruptcyScheduleItem</code>.
+            </span>
+            <div className="flex gap-2">
+              <Button size="sm" variant="primary" icon={Plus} onClick={() => { setIjCode('I'); setIsAddIJOpen(true); }}>
+                Add Income (I)
+              </Button>
+              <Button size="sm" variant="outline" icon={Plus} onClick={() => { setIjCode('J'); setIsAddIJOpen(true); }}>
+                Add Expense (J)
+              </Button>
+            </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="bg-white rounded-lg border border-[#D9D6CF] p-4 space-y-3">
-            <h4 className="font-bold text-sm text-[#06244B] border-b border-[#D9D6CF] pb-2">Schedule I: Debtor Monthly Income</h4>
+            <h4 className="font-bold text-sm text-[#06244B] border-b border-[#D9D6CF] pb-2">Schedule I: Debtor Monthly Income ({schedules.scheduleIItems.length})</h4>
             <div className="space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span>Gross Monthly Wages:</span>
-                <span className="font-bold">${schedules.scheduleI.monthlyGrossWages.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-[#667085]">
-                <span>Payroll Taxes &amp; Social Security:</span>
-                <span>-${schedules.scheduleI.payrollDeductionTax.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-[#667085]">
-                <span>Health Insurance Premium:</span>
-                <span>-${schedules.scheduleI.payrollDeductionInsurance.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-[#667085]">
-                <span>401(k) Retirement Contribution:</span>
-                <span>-${schedules.scheduleI.payrollDeduction401k.toLocaleString()}</span>
-              </div>
+              {schedules.scheduleIItems.length === 0 ? (
+                <p className="text-[#667085]">No Schedule I income entries saved yet.</p>
+              ) : (
+                schedules.scheduleIItems.map((it) => (
+                  <div key={it.id} className="flex items-center justify-between gap-2">
+                    <span>{it.description}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-emerald-700">${it.amount.toLocaleString()}</span>
+                      <button type="button" onClick={() => handleDeleteScheduleEntry(it.id)} className="text-rose-700 hover:underline">Del</button>
+                    </div>
+                  </div>
+                ))
+              )}
               <div className="pt-2 border-t border-[#D9D6CF] flex justify-between font-bold text-[#06244B]">
-                <span>Net Monthly Take-Home Pay:</span>
-                <span className="text-emerald-700">${schedules.scheduleI.netMonthlyTakeHomePay.toLocaleString()}</span>
+                <span>Total Monthly Income:</span>
+                <span className="text-emerald-700">${schedules.totalIncome.toLocaleString()}</span>
               </div>
             </div>
           </div>
 
           <div className="bg-white rounded-lg border border-[#D9D6CF] p-4 space-y-3">
-            <h4 className="font-bold text-sm text-[#06244B] border-b border-[#D9D6CF] pb-2">Schedule J: Itemized Household Living Expenses</h4>
+            <h4 className="font-bold text-sm text-[#06244B] border-b border-[#D9D6CF] pb-2">Schedule J: Itemized Household Living Expenses ({schedules.scheduleJItems.length})</h4>
             <div className="space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span>Rent / Mortgage Payment:</span>
-                <span>${schedules.scheduleJ.rentOrMortgage.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Utilities (Electric, Gas, Water):</span>
-                <span>${schedules.scheduleJ.utilitiesElectricGas.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Food &amp; Groceries:</span>
-                <span>${schedules.scheduleJ.foodAndGroceries.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Transportation, Gas &amp; Auto Maintenance:</span>
-                <span>${schedules.scheduleJ.transportationGasMaintenance.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Auto &amp; Health Insurance Out-of-Pocket:</span>
-                <span>${schedules.scheduleJ.autoInsurance.toLocaleString()}</span>
-              </div>
+              {schedules.scheduleJItems.length === 0 ? (
+                <p className="text-[#667085]">No Schedule J expense entries saved yet.</p>
+              ) : (
+                schedules.scheduleJItems.map((it) => (
+                  <div key={it.id} className="flex items-center justify-between gap-2">
+                    <span>{it.description}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-rose-700">${it.amount.toLocaleString()}</span>
+                      <button type="button" onClick={() => handleDeleteScheduleEntry(it.id)} className="text-rose-700 hover:underline">Del</button>
+                    </div>
+                  </div>
+                ))
+              )}
               <div className="pt-2 border-t border-[#D9D6CF] flex justify-between font-bold text-[#06244B]">
-                <span>Total Monthly Living Budget:</span>
-                <span>${schedules.scheduleJ.totalMonthlyLivingExpenses.toLocaleString()}</span>
+                <span>Total Monthly Expenses:</span>
+                <span>${schedules.totalExpenses.toLocaleString()}</span>
               </div>
             </div>
           </div>
@@ -442,9 +516,18 @@ export function BankruptcySchedulesLedger() {
 
       {/* Add Schedule A/B Asset Modal */}
       {isAddAssetOpen && (
-        <Modal isOpen={isAddAssetOpen} onClose={() => setIsAddAssetOpen(false)} title="Add Schedule A/B Asset & Exemption" maxWidth="max-w-md">
+        <Modal isOpen={isAddAssetOpen} onClose={() => setIsAddAssetOpen(false)} title="Add Schedule Item (A/B, C, G, H)" maxWidth="max-w-md">
           <form onSubmit={handleAddScheduleAsset} className="space-y-3 text-xs">
-            <Input label="Asset Description *" value={assetDesc} onChange={(e) => setAssetDesc(e.target.value)} placeholder="e.g. Primary Residence / Checking Account" required />
+            <div>
+              <label className="text-xs font-semibold text-[#06244B] block mb-1">Schedule Code</label>
+              <select value={assetScheduleCode} onChange={(e) => setAssetScheduleCode(e.target.value)} className="w-full p-2 border border-[#D9D6CF] rounded-lg">
+                <option value="A/B">Schedule A/B (Real & Personal Property)</option>
+                <option value="C">Schedule C (Exemptions)</option>
+                <option value="G">Schedule G (Executory Contracts/Leases)</option>
+                <option value="H">Schedule H (Codebtors)</option>
+              </select>
+            </div>
+            <Input label="Description *" value={assetDesc} onChange={(e) => setAssetDesc(e.target.value)} placeholder="e.g. Primary Residence / Checking Account" required />
             <div className="grid grid-cols-2 gap-3">
               <Input label="Fair Market Value ($) *" type="number" step="0.01" value={assetVal} onChange={(e) => setAssetVal(e.target.value)} required />
               <Input label="Exempt Amount ($)" type="number" step="0.01" value={assetExempt} onChange={(e) => setAssetExempt(e.target.value)} />
@@ -452,7 +535,20 @@ export function BankruptcySchedulesLedger() {
             <Input label="Statutory Exemption Citation" value={assetLaw} onChange={(e) => setAssetLaw(e.target.value)} />
             <div className="flex justify-end gap-2 pt-2 border-t">
               <Button size="sm" variant="outline" type="button" onClick={() => setIsAddAssetOpen(false)}>Cancel</Button>
-              <Button size="sm" variant="primary" type="submit">Save Asset</Button>
+              <Button size="sm" variant="primary" type="submit">Save Entry</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {isAddIJOpen && (
+        <Modal isOpen={isAddIJOpen} onClose={() => setIsAddIJOpen(false)} title={`Add Schedule ${ijCode} Entry`} maxWidth="max-w-md">
+          <form onSubmit={handleAddIJEntry} className="space-y-3 text-xs">
+            <Input label="Item Description *" value={ijDesc} onChange={(e) => setIjDesc(e.target.value)} placeholder={ijCode === 'I' ? 'e.g. Monthly Net Wages' : 'e.g. Monthly Rent / Utilities'} required />
+            <Input label="Monthly Amount ($) *" type="number" step="0.01" value={ijAmount} onChange={(e) => setIjAmount(e.target.value)} required />
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button size="sm" variant="outline" type="button" onClick={() => setIsAddIJOpen(false)}>Cancel</Button>
+              <Button size="sm" variant="primary" type="submit">Save Schedule {ijCode} Entry</Button>
             </div>
           </form>
         </Modal>

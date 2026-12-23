@@ -230,7 +230,7 @@ export function WorkflowManager() {
         },
       };
     });
-    addToast('Conditional branch routing state updated.', 'info');
+    addToast('Preview updated in session only (Conditional Branches backend persistence pending from Claude).', 'warning');
   };
 
   const handleAddBranch = (newBranch) => {
@@ -247,7 +247,7 @@ export function WorkflowManager() {
         },
       };
     });
-    addToast('Conditional workflow branch added.', 'success');
+    addToast('Branch added to preview only (backend persistence pending from Claude).', 'warning');
   };
 
   const handleCycleParallelTaskStatus = (taskId) => {
@@ -268,7 +268,7 @@ export function WorkflowManager() {
         },
       };
     });
-    addToast('Parallel task status updated.', 'info');
+    addToast('Parallel task updated in preview only (backend persistence pending from Claude).', 'warning');
   };
 
   const handleAddParallelTask = (newTask) => {
@@ -285,7 +285,7 @@ export function WorkflowManager() {
         },
       };
     });
-    addToast('Parallel workflow task added.', 'success');
+    addToast('Parallel task added to preview only (backend persistence pending from Claude).', 'warning');
   };
 
   const handleUpdateEscalationStatus = (ruleId, nextStatus) => {
@@ -302,8 +302,8 @@ export function WorkflowManager() {
       };
     });
     addToast(
-      `Escalation rule status updated to ${nextStatus}.`,
-      nextStatus === 'Escalated' ? 'warning' : 'success'
+      `Escalation status (${nextStatus}) updated in preview only (backend persistence pending from Claude).`,
+      'warning'
     );
   };
 
@@ -321,7 +321,7 @@ export function WorkflowManager() {
         },
       };
     });
-    addToast('Escalation rule added.', 'success');
+    addToast('Escalation rule added to preview only (backend persistence pending from Claude).', 'warning');
   };
 
   const handleRestoreVersion = (versionId) => {

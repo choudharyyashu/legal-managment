@@ -21,6 +21,16 @@ export const immigrationService = {
     return res?.data;
   },
 
+  async updateReceipt(matterId, entryId, data) {
+    const res = await apiClient.patch(`/immigration/matter/${matterId}/receipts/${entryId}`, data);
+    return res?.data;
+  },
+
+  async deleteReceipt(matterId, entryId) {
+    const res = await apiClient.delete(`/immigration/matter/${matterId}/receipts/${entryId}`);
+    return res?.data;
+  },
+
   async getParties(matterId) {
     const res = await apiClient.get(`/immigration/matter/${matterId}/parties`);
     return res?.data;
@@ -33,6 +43,11 @@ export const immigrationService = {
 
   async updateParty(matterId, partyId, data) {
     const res = await apiClient.patch(`/immigration/matter/${matterId}/parties/${partyId}`, data);
+    return res?.data;
+  },
+
+  async deleteParty(matterId, entryId) {
+    const res = await apiClient.delete(`/immigration/matter/${matterId}/parties/${entryId}`);
     return res?.data;
   },
 };

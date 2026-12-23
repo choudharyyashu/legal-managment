@@ -92,7 +92,27 @@ export function InsuranceManagement() {
 
   const handleSavePolicy = async (savedRecord) => {
     if (selectedPolicy?.id) {
-      addToast('Updating existing insurance policies requires a backend PATCH endpoint (pending from Claude).', 'warning');
+      const targetMatterId = savedRecord.matterId || selectedPolicy.matterId || activeCaseId;
+      try {
+        const res = await piService.updateInsurance(targetMatterId, selectedPolicy.id, {
+          coverageType: savedRecord.coverageType || savedRecord.insuranceType,
+          insuranceCompany: savedRecord.insuranceCompany,
+          policyNumber: savedRecord.policyNumber || null,
+          claimNumber: savedRecord.claimNumber || null,
+          adjusterName: savedRecord.adjusterName || null,
+          adjusterPhone: savedRecord.adjusterPhone || null,
+          adjusterEmail: savedRecord.adjusterEmail || null,
+          adjusterFax: savedRecord.adjusterFax || null,
+          insuredName: savedRecord.insuredName || null,
+          policyLimits: savedRecord.policyLimits || null,
+          status: savedRecord.status || savedRecord.claimStatus || undefined,
+        });
+        const updated = { ...selectedPolicy, ...savedRecord, ...res };
+        setPolicies((prev) => prev.map((p) => (p.id === selectedPolicy.id ? updated : p)));
+        addToast('Insurance policy updated (pending drafts marked out of date).', 'success');
+      } catch (err) {
+        addToast(err?.message || 'Failed to update insurance policy.', 'error');
+      }
       return;
     }
     try {

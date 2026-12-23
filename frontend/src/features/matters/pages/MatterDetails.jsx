@@ -58,7 +58,7 @@ import { communicationService } from '../../../services/communicationService';
 import { trustService } from '../../../services/trustService';
 import { piService } from '../../../services/piService';
 import { expenseService } from '../../../services/expenseService';
-import { calculateSettlement } from '../../../utils/settlementCalculations';
+import { calculateSettlement, mapMatterExpensesForSettlement, mapMatterLiensForSettlement } from '../../../utils/settlementCalculations';
 import { StageProgressBar } from '../components/StageProgressBar';
 import { RelatedPartiesTab } from '../components/RelatedPartiesTab';
 import { RelativeDeadlineCalculator } from '../../calendar/components/RelativeDeadlineCalculator';
@@ -335,22 +335,9 @@ export function MatterDetails() {
       ]);
       const latestVer = Array.isArray(settlements) ? settlements[0]?.versions?.[0] : null;
       const rawExpenses = expRes?.expenses || expRes?.data || (Array.isArray(expRes) ? expRes : []);
-      const caseExpenses = rawExpenses
-        .filter((e) => !['DRAFT', 'VOID', 'VOIDED', 'REJECTED', 'DELETED'].includes(String(e?.status || '').toUpperCase()))
-        .map((e) => ({
-          id: e.id,
-          description: e.vendorName ? `${e.category || 'Expense'}: ${e.vendorName}` : (e.category || 'Case Expense'),
-          amount: Number(e.amount || 0),
-        }));
+      const caseExpenses = mapMatterExpensesForSettlement(rawExpenses);
       const rawLiens = Array.isArray(dbLiens) ? dbLiens : (dbLiens?.data || []);
-      const medicalLiens = rawLiens
-        .filter((l) => !['REJECTED', 'DISPUTED', 'VOID', 'UNAPPROVED', 'EXCLUDED'].includes(String(l?.status || '').toUpperCase()))
-        .map((l) => ({
-          id: l.id,
-          holder: l.lienholderName || l.provider?.providerName || 'Medical Provider',
-          negotiatedAmount: Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0),
-          amount: Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0),
-        }));
+      const medicalLiens = mapMatterLiensForSettlement(rawLiens, 'Medical Provider');
 
       const calc = calculateSettlement({
         grossRecovery: Number(latestVer?.grossSettlementAmount ?? matter.budget ?? 0),
@@ -397,7 +384,7 @@ export function MatterDetails() {
     { id: 'notes', label: 'Work Product & Notes', icon: Scale },
   ];
 
-  const handleCreateTask = (e) => {
+  const handleCreateTask = async (e) => {
     e.preventDefault();
     if (!newTaskTitle.trim()) return;
 
@@ -405,22 +392,26 @@ export function MatterDetails() {
     const assignedUserId = paralegalUser?.id || matter.responsibleAttorneyId || currentUser?.id;
     const assignedUserName = paralegalUser?.name || currentUser?.name || 'Assigned Counsel';
 
-    addTask({
-      title: newTaskTitle,
-      matterId: matter.id,
-      matterTitle: matter.title,
-      clientId: matter.clientId,
-      clientName: matter.clientName,
-      assignedToId: assignedUserId,
-      assignedToUserId: assignedUserId,
-      assignedToName: assignedUserName,
-      dueDate: newTaskDue,
-      priority: newTaskPriority,
-      status: 'Not Started',
-    });
+    try {
+      await addTask({
+        title: newTaskTitle,
+        matterId: matter.id,
+        matterTitle: matter.title,
+        clientId: matter.clientId,
+        clientName: matter.clientName,
+        assignedToId: assignedUserId,
+        assignedToUserId: assignedUserId,
+        assignedToName: assignedUserName,
+        dueDate: newTaskDue,
+        priority: newTaskPriority,
+        status: 'Not Started',
+      });
 
-    setNewTaskTitle('');
-    setIsNewTaskModalOpen(false);
+      setNewTaskTitle('');
+      setIsNewTaskModalOpen(false);
+    } catch (err) {
+      addToast(err?.message || 'Failed to create task for matter.', 'error');
+    }
   };
 
   // --- Handlers for Matter Command Panels & Litigation Switch ---

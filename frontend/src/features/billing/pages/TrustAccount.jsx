@@ -126,12 +126,34 @@ export function TrustAccount() {
     return result;
   }, [ledgers, matters, clients]);
 
+  const [transactions, setTransactions] = useState([]);
+  const [txLoading, setTxLoading] = useState(false);
+  const [reverseTarget, setReverseTarget] = useState(null);
+  const [reverseReason, setReverseReason] = useState('');
   const [isDepositOpen, setIsDepositOpen] = useState(false);
   const [isDisburseOpen, setIsDisburseOpen] = useState(false);
   const [selectedLedgerId, setSelectedLedgerId] = useState('');
   const [amount, setAmount] = useState(1000);
   const [reference, setReference] = useState('');
+  const [purposeInput, setPurposeInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const loadTransactions = async () => {
+    try {
+      setTxLoading(true);
+      const txRes = await trustService.getTransactions({ limit: 50 });
+      const list = Array.isArray(txRes) ? txRes : (txRes?.transactions || txRes?.data || []);
+      setTransactions(Array.isArray(list) ? list : []);
+    } catch {
+      setTransactions([]);
+    } finally {
+      setTxLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadTransactions();
+  }, []);
 
   useEffect(() => {
     if (!selectedLedgerId && combinedLedgers.length > 0) {
@@ -143,6 +165,23 @@ export function TrustAccount() {
   // Only sub-ledgers that exist in the trust database count as accounts; matters without one are shown as placeholders
   const activeLedgerCount = combinedLedgers.filter((l) => !l.isPlaceholder).length;
 
+  const submitDeposit = async (target, extraFlags = {}) => {
+    const payload = {
+      matterId: target.matterId,
+      amount: Number(amount),
+      ...(reference.trim() ? { sourceReference: reference.trim() } : {}),
+      purpose: purposeInput.trim() || 'Retainer deposit to trust account',
+      ...extraFlags,
+    };
+    await trustService.deposit(payload);
+    await Promise.all([loadLedgers(), loadTransactions()]);
+    addToast(`Client trust deposit of ${formatCurrency(amount)} recorded successfully.`, 'success');
+    setIsDepositOpen(false);
+    setAmount(1000);
+    setReference('');
+    setPurposeInput('');
+  };
+
   const handleDeposit = async (e) => {
     e.preventDefault();
     if (submitting || amount <= 0) return;
@@ -153,22 +192,41 @@ export function TrustAccount() {
     }
     setSubmitting(true);
     try {
-      await trustService.deposit({
-        matterId: target.matterId,
-        amount: Number(amount),
-        sourceReference: reference || 'Wire Transfer / Client Retainer',
-        purpose: 'Retainer deposit to trust account',
-      });
-      await loadLedgers();
-      addToast(`Client trust deposit of ${formatCurrency(amount)} recorded successfully.`, 'success');
-      setIsDepositOpen(false);
-      setAmount(1000);
-      setReference('');
+      await submitDeposit(target);
     } catch (err) {
+      if (err?.code === 'DUPLICATE_TRUST_TRANSACTION') {
+        const confirmed = window.confirm(`${err.message}\n\nClick OK to confirm this is an intentional second deposit and submit anyway.`);
+        if (confirmed) {
+          try {
+            await submitDeposit(target, { confirmDuplicate: true });
+            return;
+          } catch (retryErr) {
+            addToast(retryErr?.message || 'Failed to confirm duplicate deposit.', 'error');
+            return;
+          }
+        }
+      }
       addToast(err?.response?.data?.message || err?.message || 'Failed to deposit trust funds', 'error');
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const submitDisbursement = async (target, extraFlags = {}) => {
+    const payload = {
+      matterId: target.matterId,
+      amount: Number(amount),
+      ...(reference.trim() ? { sourceReference: reference.trim() } : {}),
+      purpose: purposeInput.trim() || 'Transfer earned fees to operating account',
+      ...extraFlags,
+    };
+    await trustService.disburse(payload);
+    await Promise.all([loadLedgers(), loadTransactions()]);
+    addToast(`Trust disbursement of ${formatCurrency(amount)} recorded.`, 'success');
+    setIsDisburseOpen(false);
+    setAmount(1000);
+    setReference('');
+    setPurposeInput('');
   };
 
   const handleDisburse = async (e) => {
@@ -185,19 +243,52 @@ export function TrustAccount() {
     }
     setSubmitting(true);
     try {
-      await trustService.disburse({
-        matterId: target.matterId,
-        amount: Number(amount),
-        sourceReference: reference || 'Earned Fee Transfer',
-        purpose: 'Transfer earned fees to operating account',
-      });
-      await loadLedgers();
-      addToast(`Earned fee disbursement of ${formatCurrency(amount)} transferred to Operating Account.`, 'success');
-      setIsDisburseOpen(false);
-      setAmount(1000);
-      setReference('');
+      await submitDisbursement(target);
     } catch (err) {
+      const code = err?.code;
+      if (code === 'DUPLICATE_TRUST_TRANSACTION' || code === 'OPEN_INVOICE_USE_PAYMENT') {
+        const promptMsg =
+          code === 'OPEN_INVOICE_USE_PAYMENT'
+            ? `${err.message}\n\nOpen Invoices should normally be paid via Billing → Invoices. Click OK only if you intentionally want a direct trust disbursement (confirmNotInvoiced).`
+            : `${err.message}\n\nClick OK to confirm this is an intentional second disbursement.`;
+        if (window.confirm(promptMsg)) {
+          try {
+            await submitDisbursement(
+              target,
+              code === 'OPEN_INVOICE_USE_PAYMENT' ? { confirmNotInvoiced: true } : { confirmDuplicate: true }
+            );
+            return;
+          } catch (retryErr) {
+            addToast(retryErr?.message || 'Failed to confirm disbursement.', 'error');
+            return;
+          }
+        }
+      }
       addToast(err?.response?.data?.message || err?.message || 'Failed to disburse trust funds', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmReverse = async (e) => {
+    e.preventDefault();
+    if (!reverseTarget?.id || submitting) return;
+    if (reverseReason.trim().length < 10) {
+      addToast('Correction reason must be at least 10 characters.', 'error');
+      return;
+    }
+    if (!window.confirm(`Reverse trust transaction (${reverseTarget.transactionType} — ${formatCurrency(reverseTarget.amount)})? This will post opposite ledger entries and preserve the original record.`)) {
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await trustService.reverseTransaction(reverseTarget.id, reverseReason.trim());
+      await Promise.all([loadLedgers(), loadTransactions()]);
+      setReverseTarget(null);
+      setReverseReason('');
+      addToast('Trust transaction reversed with opposing ledger entries.', 'success');
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || 'Failed to reverse trust transaction.', 'error');
     } finally {
       setSubmitting(false);
     }
@@ -364,6 +455,102 @@ export function TrustAccount() {
           </table>
         </div>
       </div>
+
+      {/* Recent Trust Transactions & Reversal Controls */}
+      <div className="bg-white rounded-lg border border-[#D9D6CF] shadow-sm overflow-hidden">
+        <div className="p-4 border-b border-[#D9D6CF] flex items-center justify-between">
+          <div>
+            <h3 className="font-bold text-sm text-[#06244B]">Recent Trust Transactions &amp; Reversal Controls</h3>
+            <p className="text-[11px] text-[#667085]">Immutable ledger history. Mistakes are corrected via opposing reversal entries with a mandatory audit reason (10+ chars).</p>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-[#F5F0E5] text-[#06244B] font-bold">
+              <tr>
+                <th className="p-3">Date</th>
+                <th className="p-3">Type</th>
+                <th className="p-3">Reference</th>
+                <th className="p-3">Purpose</th>
+                <th className="p-3 text-right">Amount</th>
+                <th className="p-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#D9D6CF]">
+              {txLoading ? (
+                <tr><td colSpan={6} className="p-4 text-center text-[#667085]">Loading trust transactions...</td></tr>
+              ) : transactions.length === 0 ? (
+                <tr><td colSpan={6} className="p-4 text-center text-[#667085]">No trust transactions recorded yet.</td></tr>
+              ) : (
+                transactions.map((tx) => {
+                  const typeLower = String(tx.transactionType || '').toLowerCase();
+                  const isReversal = typeLower.includes('reversal');
+                  return (
+                    <tr key={tx.id} className="hover:bg-slate-50">
+                      <td className="p-3 font-mono text-[#667085]">{tx.createdAt ? String(tx.createdAt).split('T')[0] : '—'}</td>
+                      <td className="p-3 font-semibold text-[#06244B]">{tx.transactionType}</td>
+                      <td className="p-3 font-mono text-[11px]">{tx.sourceReference || '—'}</td>
+                      <td className="p-3 text-[#202A35]">{tx.purpose || '—'}</td>
+                      <td className="p-3 text-right font-mono font-bold text-[#06244B]">{formatCurrency(Number(tx.amount || 0))}</td>
+                      <td className="p-3 text-right">
+                        {!isReversal ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReverseTarget(tx);
+                              setReverseReason('');
+                            }}
+                            className="text-xs font-semibold text-rose-700 hover:underline"
+                          >
+                            Reverse Entry
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-[#667085]">Reversal Entry</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Reversal Modal */}
+      <Modal
+        isOpen={Boolean(reverseTarget)}
+        onClose={() => setReverseTarget(null)}
+        title="Reverse Trust Transaction"
+        subtitle="Posts opposing trust & general ledger entries (minimum 10 character audit reason required)"
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleConfirmReverse} className="space-y-4 text-xs">
+          {reverseTarget && (
+            <div className="p-3 bg-slate-50 border border-[#D9D6CF] rounded space-y-1">
+              <div><strong>Type:</strong> {reverseTarget.transactionType}</div>
+              <div><strong>Amount:</strong> {formatCurrency(Number(reverseTarget.amount || 0))}</div>
+              <div><strong>Reference:</strong> {reverseTarget.sourceReference || 'None'}</div>
+            </div>
+          )}
+          <div>
+            <label className="block font-semibold text-[#202A35] mb-1">Correction / Reversal Reason (min 10 chars) *</label>
+            <textarea
+              rows={3}
+              required
+              minLength={10}
+              value={reverseReason}
+              onChange={(e) => setReverseReason(e.target.value)}
+              placeholder="Explain why this entry is being reversed..."
+              className="w-full p-2 border border-[#D9D6CF] rounded text-xs"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
+            <Button size="sm" variant="outline" type="button" disabled={submitting} onClick={() => setReverseTarget(null)}>Cancel</Button>
+            <Button size="sm" variant="primary" type="submit" disabled={submitting}>{submitting ? 'Reversing...' : 'Confirm Reversal'}</Button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Deposit Modal */}
       <Modal

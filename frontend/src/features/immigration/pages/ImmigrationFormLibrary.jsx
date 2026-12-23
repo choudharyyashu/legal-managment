@@ -31,32 +31,17 @@ export function ImmigrationFormLibrary() {
   };
 
   const handleExecuteDiagnostic = () => {
-    const isSuccess = diagnosticForm.code !== 'I-485';
-    if (isSuccess) {
-      setDiagnosticResult({
-        status: 'Pass',
-        message: 'Checklist review complete for draft preparation. Confirm current USCIS form edition dates and filing fees directly on uscis.gov before filing.',
-        details: [
-          'Edition Date field listed (confirm current edition at uscis.gov)',
-          'Client Form G-28 attorney representation signature item',
-          'Reference Filing Fee ($' + diagnosticForm.filingFee + ') — verify against current USCIS G-1055 schedule',
-          'Primary civil identity documentation item'
-        ]
-      });
-      addToast('Draft checklist review completed. Verify current USCIS fees before filing.', 'info');
-    } else {
-      setDiagnosticResult({
-        status: 'Deficiency',
-        message: 'Pre-filing checklist items missing. Resolve before attorney sign-off.',
-        details: [
-          'Edition Date field listed (confirm current edition at uscis.gov)',
-          'MISSING: Sealed Form I-693 Report of Medical Examination',
-          'MISSING: Form I-864 joint sponsor tax return transcript',
-          'Reference Filing Fee ($1,440) — verify against current USCIS G-1055 schedule'
-        ]
-      });
-      addToast('Missing checklist items noted. Review before filing.', 'warning');
-    }
+    setDiagnosticResult({
+      status: 'Reference Checklist',
+      message: `Static USCIS filing checklist for ${diagnosticForm.code}. Confirm current form edition dates and filing fees directly on uscis.gov before submission; live receipt status is tracked under USCIS Receipt Tracker.`,
+      details: [
+        `Target Form: ${diagnosticForm.code} (${diagnosticForm.title})`,
+        `Reference Filing Fee listed: $${diagnosticForm.filingFee} (verify against current USCIS Form G-1055 fee schedule)`,
+        'Signed Form G-28 Notice of Entry of Appearance required for attorney representation',
+        'Note: Live automated USCIS form-packet validation is not connected; attorney review required',
+      ],
+    });
+    addToast('Reference checklist loaded from static USCIS catalog. Verify current editions at uscis.gov.', 'info');
   };
 
   const columns = [

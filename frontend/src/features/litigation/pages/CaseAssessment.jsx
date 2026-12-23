@@ -353,19 +353,21 @@ export function CaseAssessment() {
           </div>
 
           <div className="p-3 bg-white rounded border border-[#D9D6CF] space-y-1">
-            <span className="font-bold text-[#06244B] block">Statute of Limitations</span>
+            <span className="font-bold text-[#06244B] block">Statute of Limitations / Matter Deadline</span>
             <p className="text-[11px] text-[#667085]">
-              4 years under Utah Code § 78B-2-307 (Written Contract). Breach occurred Nov 2025.
+              {currentCase.statuteOfLimitations
+                ? `Tracked SOL / Cutoff: ${String(currentCase.statuteOfLimitations).split('T')[0]}`
+                : 'No statute of limitations date recorded on matter file.'}
             </p>
-            <span className="text-[10px] text-emerald-700 font-bold block">3+ Years Remaining ✓</span>
+            <span className="text-[10px] text-[#06244B] font-bold block">Verify Statutory Accrual on Matter Record</span>
           </div>
 
           <div className="p-3 bg-white rounded border border-[#D9D6CF] space-y-1">
-            <span className="font-bold text-[#06244B] block">Pre-Litigation ADR Clause</span>
+            <span className="font-bold text-[#06244B] block">Litigation Stage &amp; ADR Posture</span>
             <p className="text-[11px] text-[#667085]">
-              Agreement Section 14 mandates 30-day executive mediation before lawsuit filing.
+              Current Stage: {currentCase.litigationStage || 'Pre-Litigation / Active Docket'}
             </p>
-            <span className="text-[10px] text-amber-800 font-bold block">Mediation Concluded (Impasse) ✓</span>
+            <span className="text-[10px] text-[#667085] font-bold block">Update via Edit Case Details or Hearings Tab</span>
           </div>
         </div>
       </div>

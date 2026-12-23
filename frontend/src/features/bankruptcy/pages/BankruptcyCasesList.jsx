@@ -60,13 +60,7 @@ export function BankruptcyCasesList() {
             bk = null;
           }
 
-          const chapter =
-            bk?.chapter ||
-            (m.title?.includes('13')
-              ? 'Chapter 13'
-              : m.title?.includes('11')
-              ? 'Chapter 11'
-              : 'Chapter 7');
+          const chapter = bk?.chapter || 'Not recorded';
 
           const meeting341Date = formatIsoDate(bk?.meeting341Date);
           const filingDate = formatIsoDate(bk?.filingDate) || formatIsoDate(m.openDate);

@@ -26,16 +26,17 @@ export function FamilyLawWorkspace() {
   const [savingCase, setSavingCase] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showOrderModal, setShowOrderModal] = useState(false);
+  const [editingOrderId, setEditingOrderId] = useState(null);
   const [caseForm, setCaseForm] = useState({
-    caseType: 'Divorce / Dissolution',
+    caseType: '',
     courtDocketNumber: '',
     marriageDate: '',
     separationDate: '',
     hasMinorChildren: false,
     custodyArrangement: '',
-    monthlyChildSupport: 0,
-    monthlyAlimony: 0,
-    status: 'Active',
+    monthlyChildSupport: '',
+    monthlyAlimony: '',
+    status: '',
     mediationDate: '',
     notes: '',
   });
@@ -117,17 +118,17 @@ export function FamilyLawWorkspace() {
   const openEditModal = () => {
     if (!activeCase) return;
     setCaseForm({
-      caseType: activeCase.caseType || 'Divorce / Dissolution',
-      courtDocketNumber: activeCase.courtDocketNumber || '',
-      marriageDate: activeCase.marriageDate || '',
-      separationDate: activeCase.separationDate || '',
-      hasMinorChildren: Boolean(activeCase.hasMinorChildren),
-      custodyArrangement: activeCase.custodyArrangement === 'Not recorded' ? '' : activeCase.custodyArrangement,
-      monthlyChildSupport: activeCase.monthlyChildSupport || 0,
-      monthlyAlimony: activeCase.monthlyAlimony || 0,
-      status: activeCase.status || 'Active',
-      mediationDate: activeCase.mediationDate || '',
-      notes: activeCase.notes || '',
+      caseType: dbCase?.caseType || '',
+      courtDocketNumber: dbCase?.courtDocketNumber || '',
+      marriageDate: dbCase?.marriageDate ? String(dbCase.marriageDate).split('T')[0] : '',
+      separationDate: dbCase?.separationDate ? String(dbCase.separationDate).split('T')[0] : '',
+      hasMinorChildren: Boolean(dbCase?.hasMinorChildren),
+      custodyArrangement: dbCase?.custodyArrangement || '',
+      monthlyChildSupport: dbCase?.monthlyChildSupport !== undefined && dbCase?.monthlyChildSupport !== null ? String(dbCase.monthlyChildSupport) : '',
+      monthlyAlimony: dbCase?.monthlyAlimony !== undefined && dbCase?.monthlyAlimony !== null ? String(dbCase.monthlyAlimony) : '',
+      status: dbCase?.status || '',
+      mediationDate: dbCase?.mediationDate ? String(dbCase.mediationDate).split('T')[0] : '',
+      notes: dbCase?.notes || '',
     });
     setShowEditModal(true);
   };
@@ -139,8 +140,8 @@ export function FamilyLawWorkspace() {
     try {
       const saved = await specialtyService.saveFamilyLawCase(activeCase.id, {
         ...caseForm,
-        monthlyChildSupport: Number(caseForm.monthlyChildSupport) || 0,
-        monthlyAlimony: Number(caseForm.monthlyAlimony) || 0,
+        monthlyChildSupport: caseForm.monthlyChildSupport !== '' ? Number(caseForm.monthlyChildSupport) : null,
+        monthlyAlimony: caseForm.monthlyAlimony !== '' ? Number(caseForm.monthlyAlimony) : null,
         marriageDate: caseForm.marriageDate || null,
         separationDate: caseForm.separationDate || null,
         mediationDate: caseForm.mediationDate || null,
@@ -182,13 +183,22 @@ export function FamilyLawWorkspace() {
     if (!activeCase || !orderForm.orderTitle.trim()) return;
     setSavingCase(true);
     try {
-      const created = await specialtyService.createFamilyLawOrder(activeCase.id, {
+      const payload = {
         ...orderForm,
         entryDate: orderForm.entryDate || null,
         effectiveDate: orderForm.effectiveDate || null,
-      });
-      setDbOrders((prev) => [...prev, created]);
+      };
+      if (editingOrderId) {
+        const updated = await specialtyService.updateFamilyLawOrder(activeCase.id, editingOrderId, payload);
+        setDbOrders((prev) => prev.map((o) => (o.id === editingOrderId ? updated : o)));
+        addToast('Court order updated.', 'success');
+      } else {
+        const created = await specialtyService.createFamilyLawOrder(activeCase.id, payload);
+        setDbOrders((prev) => [...prev, created]);
+        addToast('Court order saved to matter record.', 'success');
+      }
       setShowOrderModal(false);
+      setEditingOrderId(null);
       setOrderForm({
         orderTitle: '',
         orderType: 'Temporary Order',
@@ -198,9 +208,23 @@ export function FamilyLawWorkspace() {
         status: 'Entered',
         summaryTerms: '',
       });
-      addToast('Court order saved to matter record.', 'success');
     } catch (err) {
       addToast(err?.message || 'Failed to save court order.', 'error');
+    } finally {
+      setSavingCase(false);
+    }
+  };
+
+  const handleDeleteOrder = async (orderId) => {
+    if (!activeCase || savingCase) return;
+    if (!window.confirm('Delete this court order record? It will remain in the audit log.')) return;
+    setSavingCase(true);
+    try {
+      await specialtyService.deleteFamilyLawOrder(activeCase.id, orderId);
+      setDbOrders((prev) => prev.filter((o) => o.id !== orderId));
+      addToast('Court order removed.', 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to delete court order.', 'error');
     } finally {
       setSavingCase(false);
     }
@@ -521,7 +545,11 @@ export function FamilyLawWorkspace() {
               </div>
               <div className="flex gap-2">
                 <button
-                  onClick={() => setShowOrderModal(true)}
+                  onClick={() => {
+                    setEditingOrderId(null);
+                    setOrderForm({ orderTitle: '', orderType: 'Temporary Order', entryDate: '', effectiveDate: '', signedByJudge: '', status: 'Entered', summaryTerms: '' });
+                    setShowOrderModal(true);
+                  }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors"
                 >
                   <Plus className="w-4 h-4 text-[#A4432B]" />
@@ -550,6 +578,7 @@ export function FamilyLawWorkspace() {
                       <th className="py-2.5 px-4">Entry Date</th>
                       <th className="py-2.5 px-4">Judge</th>
                       <th className="py-2.5 px-4">Status</th>
+                      <th className="py-2.5 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F2F4F7]">
@@ -566,6 +595,34 @@ export function FamilyLawWorkspace() {
                           <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
                             {o.status || 'Entered'}
                           </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-right whitespace-nowrap space-x-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingOrderId(o.id);
+                              setOrderForm({
+                                orderTitle: o.orderTitle || '',
+                                orderType: o.orderType || 'Temporary Order',
+                                entryDate: o.entryDate ? String(o.entryDate).split('T')[0] : '',
+                                effectiveDate: o.effectiveDate ? String(o.effectiveDate).split('T')[0] : '',
+                                signedByJudge: o.signedByJudge || '',
+                                status: o.status || 'Entered',
+                                summaryTerms: o.summaryTerms || '',
+                              });
+                              setShowOrderModal(true);
+                            }}
+                            className="text-xs font-semibold text-[#06244B] hover:underline"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteOrder(o.id)}
+                            className="text-xs font-semibold text-rose-700 hover:underline"
+                          >
+                            Delete
+                          </button>
                         </td>
                       </tr>
                     ))}

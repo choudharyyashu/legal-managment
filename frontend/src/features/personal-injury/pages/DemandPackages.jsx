@@ -96,7 +96,26 @@ export function DemandPackages() {
 
   const handleSaveDemand = async (savedRecord) => {
     if (selectedDemand?.id) {
-      addToast('Updating existing demand packages requires a backend PATCH endpoint (pending from Claude). Create a new demand version instead.', 'warning');
+      const targetMatterId = savedRecord.matterId || selectedDemand.matterId || activeCaseId;
+      try {
+        const res = await piService.updateDemand(targetMatterId, selectedDemand.id, {
+          demandTitle: savedRecord.demandTitle || 'Settlement Demand Letter',
+          recipientCarrier: savedRecord.recipientCarrier || savedRecord.carrierRecipient,
+          claimNumber: savedRecord.claimNumber || null,
+          demandedAmount: Number(savedRecord.demandedAmount || savedRecord.demandAmount),
+          policyLimitAmount: savedRecord.policyLimitAmount ? Number(savedRecord.policyLimitAmount) : null,
+          isPolicyLimitDemand: Boolean(savedRecord.isPolicyLimitDemand ?? savedRecord.policyLimitsDemand),
+          status: savedRecord.status || savedRecord.packageStatus || undefined,
+          sentDate: savedRecord.sentDate || null,
+          deadlineDate: savedRecord.deadlineDate || savedRecord.responseDeadline,
+          notes: savedRecord.narrative || null,
+        });
+        const updated = { ...selectedDemand, ...savedRecord, ...res };
+        setDemandPackages((prev) => prev.map((d) => (d.id === selectedDemand.id ? updated : d)));
+        addToast('Demand package updated (pending drafts marked out of date).', 'success');
+      } catch (err) {
+        addToast(err?.message || 'Failed to update demand package.', 'error');
+      }
       return;
     }
     try {

@@ -20,9 +20,14 @@ async function portalRequest(path, options = {}, onUnauthorized) {
   }
   const res = await fetch(`${base}${path}`, { ...options, headers });
   if (res.status === 401) {
+    let msg = 'Session expired. Please sign in again.';
+    try {
+      const errJson = await res.json();
+      msg = errJson?.error?.message || errJson?.message || msg;
+    } catch {}
     clearPortalSessionStorage();
-    if (onUnauthorized) onUnauthorized();
-    throw new Error('Session expired. Please sign in again.');
+    if (onUnauthorized) onUnauthorized(msg);
+    throw new Error(msg);
   }
   return res;
 }

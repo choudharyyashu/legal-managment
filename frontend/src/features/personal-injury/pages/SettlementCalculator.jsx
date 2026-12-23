@@ -21,7 +21,7 @@ import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { formatCurrency } from '../../../utils/formatCurrency';
-import { calculateSettlement } from '../../../utils/settlementCalculations';
+import { calculateSettlement, mapMatterExpensesForSettlement, mapMatterLiensForSettlement } from '../../../utils/settlementCalculations';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
@@ -121,56 +121,13 @@ export function SettlementCalculator() {
         if (cancelled) return;
         const latestVersion = Array.isArray(settlements) ? settlements[0]?.versions?.[0] : null;
 
-        // 1. Authoritative itemized posted expenses from billing records
+        // 1. Authoritative itemized posted expenses from billing records (excludes DRAFT/VOID/REIMBURSED)
         const rawExpenses = expRes?.expenses || expRes?.data || (Array.isArray(expRes) ? expRes : []);
-        const eligibleExpenses = rawExpenses.filter((e) => {
-          const s = String(e?.status || '').toUpperCase();
-          return s !== 'DRAFT' && s !== 'VOID' && s !== 'VOIDED' && s !== 'REJECTED' && s !== 'DELETED';
-        });
-        const mappedExpenses = eligibleExpenses.map((e) => {
-          const name = e.vendorName ? `${e.category || 'Expense'}: ${e.vendorName}` : (e.category || 'Case Expense');
-          return {
-            id: e.id,
-            description: name,
-            label: name,
-            category: e.category,
-            vendor: e.vendorName,
-            amount: Number(e.amount || 0),
-            status: e.status || 'POSTED',
-          };
-        });
+        const mappedExpenses = mapMatterExpensesForSettlement(rawExpenses);
 
-        // 2. Authoritative approved liens from lien register
+        // 2. Authoritative approved liens from lien register (negotiated -> final -> amount -> verified -> asserted -> original)
         const rawLiens = Array.isArray(dbLiens) ? dbLiens : (dbLiens?.data || []);
-        const eligibleLiens = rawLiens.filter((l) => {
-          const s = String(l?.status || '').toUpperCase();
-          return (
-            s !== 'WAIVED' &&
-            s !== 'REJECTED' &&
-            s !== 'DISPUTED' &&
-            s !== 'VOID' &&
-            s !== 'UNAPPROVED' &&
-            s !== 'EXCLUDED'
-          );
-        });
-        const mappedLiens = eligibleLiens.map((l) => {
-          const s = String(l?.status || '').toUpperCase();
-          const hasExplicitPayoff =
-            (s === 'NEGOTIATED' || s === 'SETTLED') &&
-            (l.finalPayoffAmount !== undefined && l.finalPayoffAmount !== null ||
-              l.negotiatedAmount !== undefined && l.negotiatedAmount !== null);
-          const resolvedPayoff = hasExplicitPayoff
-            ? Number(l.finalPayoffAmount ?? l.negotiatedAmount ?? 0)
-            : Number(l.finalPayoffAmount || l.negotiatedAmount || l.assertedAmount || 0);
-          return {
-            id: l.id,
-            holder: l.lienholderName || l.provider?.providerName || 'Medical Provider',
-            originalAmount: Number(l.assertedAmount || l.originalAmount || 0),
-            negotiatedAmount: resolvedPayoff,
-            amount: resolvedPayoff,
-            status: l.status || 'APPROVED',
-          };
-        });
+        const mappedLiens = mapMatterLiensForSettlement(rawLiens, 'Medical Provider');
 
         // Populate itemized costs: prefer database posted expenses over draft summary
         if (mappedExpenses.length > 0) {
@@ -212,8 +169,12 @@ export function SettlementCalculator() {
           setFeeRate(savedPct);
           setFeeRateOption(isExact ? 'exact' : 'standard');
 
-          const savedOther = Number(latestVersion.otherDeductions ?? 0) + Number(latestVersion.totalClientAdvances ?? 0);
-          setOtherDeductions(savedOther > 0 ? [{ description: 'Saved Other Deductions', amount: savedOther }] : []);
+          const savedAdvances = Number(latestVersion.totalClientAdvances ?? 0);
+          const savedOtherOnly = Number(latestVersion.otherDeductions ?? 0);
+          const loadedOtherItems = [];
+          if (savedAdvances > 0) loadedOtherItems.push({ description: 'Client Advance', isAdvance: true, amount: savedAdvances });
+          if (savedOtherOnly > 0) loadedOtherItems.push({ description: 'Other Deduction', isAdvance: false, amount: savedOtherOnly });
+          setOtherDeductions(loadedOtherItems);
           const loadedGross = savedGross > 0 ? savedGross : (Number(selected?.budget) || 0);
           const loadedCalc = calculateSettlement({
             grossRecovery: loadedGross,
@@ -221,7 +182,8 @@ export function SettlementCalculator() {
             feeRateOption: isExact ? 'exact' : 'standard',
             caseExpenses: mappedExpenses.length > 0 ? mappedExpenses : (Number(latestVersion.totalLitigationCosts ?? 0) > 0 ? [{ amount: Number(latestVersion.totalLitigationCosts) }] : []),
             medicalLiens: mappedLiens.length > 0 ? mappedLiens : (Number(latestVersion.totalMedicalLiens ?? 0) > 0 ? [{ amount: Number(latestVersion.totalMedicalLiens) }] : []),
-            otherDeductions: savedOther > 0 ? [{ amount: savedOther }] : [],
+            clientAdvances: savedAdvances > 0 ? [{ amount: savedAdvances }] : [],
+            otherDeductions: savedOtherOnly > 0 ? [{ amount: savedOtherOnly }] : [],
           });
           setSavedSignature(JSON.stringify({
             activeCaseId,
@@ -229,7 +191,7 @@ export function SettlementCalculator() {
             fee: loadedCalc.contingencyFeeAmount,
             expenses: loadedCalc.totalCaseExpenses,
             liens: loadedCalc.totalMedicalLiens,
-            other: loadedCalc.totalOtherDeductions,
+            other: loadedCalc.totalClientAdvances + loadedCalc.totalOtherDeductions,
           }));
         } else {
           setSavedSignature('');
@@ -243,11 +205,15 @@ export function SettlementCalculator() {
   }, [activeCaseId, cases.length]);
 
   // Dynamic Calculations (exact cent-level precision, distinguishing 33.33% from exact 1/3):
+  const advanceDeductionsList = otherDeductions.filter((d) => d.isAdvance);
+  const nonAdvanceDeductionsList = otherDeductions.filter((d) => !d.isAdvance);
+
   const {
     numericGross,
     contingencyFeeAmount,
     totalCaseExpenses,
     totalMedicalLiens,
+    totalClientAdvances,
     totalOtherDeductions,
     netClientProceeds,
     feeRateDisplay,
@@ -259,12 +225,14 @@ export function SettlementCalculator() {
     feeRateOption,
     caseExpenses,
     medicalLiens,
-    otherDeductions,
+    clientAdvances: advanceDeductionsList,
+    otherDeductions: nonAdvanceDeductionsList,
   });
 
+  const combinedOtherAndAdvances = totalClientAdvances + totalOtherDeductions;
   const clientSharePercentage = numericGross > 0 ? (netClientProceeds / numericGross) * 100 : 0;
   const attorneySharePercentage = numericGross > 0 ? (contingencyFeeAmount / numericGross) * 100 : 0;
-  const costsLiensPercentage = numericGross > 0 ? ((totalCaseExpenses + totalMedicalLiens + totalOtherDeductions) / numericGross) * 100 : 0;
+  const costsLiensPercentage = numericGross > 0 ? ((totalCaseExpenses + totalMedicalLiens + combinedOtherAndAdvances) / numericGross) * 100 : 0;
 
   // Add new expense handler (persists to Billing DB when a specific matter is selected)
   const handleAddExpense = async (e) => {
@@ -318,10 +286,11 @@ export function SettlementCalculator() {
   const handleAddOtherDeduction = (e) => {
     e.preventDefault();
     if (!newOtherDesc || !newOtherAmt) return;
-    setOtherDeductions(prev => [...prev, { description: newOtherDesc, amount: Number(newOtherAmt) }]);
+    const isAdv = /advance/i.test(newOtherDesc);
+    setOtherDeductions(prev => [...prev, { description: newOtherDesc, isAdvance: isAdv, amount: Number(newOtherAmt) }]);
     setNewOtherDesc('');
     setNewOtherAmt('');
-    addToast('Client advance / other deduction added.', 'success');
+    addToast(isAdv ? 'Client advance added.' : 'Other deduction added.', 'success');
   };
 
   const handleRemoveOther = (index) => {
@@ -395,7 +364,7 @@ export function SettlementCalculator() {
     fee: contingencyFeeAmount,
     expenses: totalCaseExpenses,
     liens: totalMedicalLiens,
-    other: totalOtherDeductions,
+    other: combinedOtherAndAdvances,
   });
   const hasUnsavedChanges = Boolean(activeCaseId && activeCaseId !== 'ALL' && savedSignature !== currentSignature);
 
@@ -413,8 +382,9 @@ export function SettlementCalculator() {
     totalCaseExpenses,
     medicalLiens,
     totalMedicalLiens,
+    clientAdvances: totalClientAdvances,
     otherDeductions,
-    totalOtherDeductions,
+    totalOtherDeductions: combinedOtherAndAdvances,
     netClientProceeds,
     statementDate: new Date().toISOString().split('T')[0],
   };
@@ -432,6 +402,7 @@ export function SettlementCalculator() {
           calculatedAttorneyFee: contingencyFeeAmount,
           totalLitigationCosts: totalCaseExpenses,
           totalMedicalLiens,
+          totalClientAdvances,
           otherDeductions: totalOtherDeductions,
           netClientRecovery: netClientProceeds,
           notes: feeRateOption === 'exact' ? 'Fee Basis: 1/3 (Exact)' : `Fee Basis: ${feeRateDisplay}`,
@@ -445,7 +416,18 @@ export function SettlementCalculator() {
           setActiveSettlementVersionId(savedVersionObj.id);
           setExecutedRecord(savedVersionObj.executionRecord || null);
         }
-        setSavedSignature(currentSignature);
+        if (savedVersionObj) {
+          setSavedSignature(JSON.stringify({
+            activeCaseId,
+            gross: Number(savedVersionObj.grossSettlementAmount ?? numericGross),
+            fee: Number(savedVersionObj.calculatedAttorneyFee ?? contingencyFeeAmount),
+            expenses: Number(savedVersionObj.totalLitigationCosts ?? totalCaseExpenses),
+            liens: Number(savedVersionObj.totalMedicalLiens ?? totalMedicalLiens),
+            other: Number(savedVersionObj.totalClientAdvances ?? 0) + Number(savedVersionObj.otherDeductions ?? 0),
+          }));
+        } else {
+          setSavedSignature(currentSignature);
+        }
         addToast('Settlement disbursement calculation saved to database.', 'success');
       } else {
         addToast('Please select a specific matter to save this settlement.', 'warning');
@@ -548,7 +530,7 @@ export function SettlementCalculator() {
           <div className="bg-[#041833] p-4 rounded border border-[#0B356D] space-y-1 text-xs">
             <span className="text-[#B8C0C4] block font-medium">Costs, Liens &amp; Deductions:</span>
             <span className="text-lg font-serif font-bold text-red-400 block">
-              {formatCurrency(totalCaseExpenses + totalMedicalLiens + totalOtherDeductions)}
+              {formatCurrency(totalCaseExpenses + totalMedicalLiens + combinedOtherAndAdvances)}
             </span>
             <span className="text-[11px] text-slate-400">Trust Account Payoffs</span>
           </div>
@@ -797,7 +779,7 @@ export function SettlementCalculator() {
               </p>
             </div>
             <span className="text-xs font-bold text-[#B42318]">
-              {formatCurrency(totalMedicalLiens + totalOtherDeductions)}
+              {formatCurrency(totalMedicalLiens + combinedOtherAndAdvances)}
             </span>
           </div>
 

@@ -25,7 +25,7 @@ export function formatFeeRateDisplay(feeRate, feeRateOption = 'standard') {
   return `${numericRate.toFixed(2)}%`;
 }
 
-const INELIGIBLE_EXPENSE_STATUSES = new Set(['DRAFT', 'VOID', 'VOIDED', 'REJECTED', 'DELETED']);
+const INELIGIBLE_EXPENSE_STATUSES = new Set(['DRAFT', 'VOID', 'VOIDED', 'REJECTED', 'DELETED', 'REIMBURSED']);
 const INELIGIBLE_LIEN_STATUSES = new Set(['WAIVED', 'REJECTED', 'DISPUTED', 'VOID', 'UNAPPROVED', 'EXCLUDED']);
 
 /**
@@ -80,7 +80,7 @@ export function resolveEligibleExpenseCents(expense) {
   // Status check if present
   if (expense.status) {
     const s = String(expense.status).toUpperCase();
-    if (s === 'DRAFT' || s === 'VOID' || s === 'VOIDED' || s === 'REJECTED' || s === 'DELETED') {
+    if (s === 'DRAFT' || s === 'VOID' || s === 'VOIDED' || s === 'REJECTED' || s === 'DELETED' || s === 'REIMBURSED') {
       return 0;
     }
   }
@@ -155,6 +155,7 @@ export function calculateSettlement({
   feeRateOption = 'standard',
   caseExpenses = [],
   medicalLiens = [],
+  clientAdvances = [],
   otherDeductions = [],
 }) {
   const grossCents = Math.max(0, toCents(grossRecovery));
@@ -186,6 +187,17 @@ export function calculateSettlement({
     return sum + resolveApprovedLienCents(item);
   }, 0);
 
+  const seenAdvanceIds = new Set();
+  const advancesCents = Array.isArray(clientAdvances)
+    ? clientAdvances.reduce((sum, item) => {
+        if (item && item.id) {
+          if (seenAdvanceIds.has(item.id)) return sum;
+          seenAdvanceIds.add(item.id);
+        }
+        return sum + toCents(item?.amount ?? item);
+      }, 0)
+    : toCents(clientAdvances);
+
   const seenOtherIds = new Set();
   const otherCents = (otherDeductions || []).reduce((sum, item) => {
     if (item && item.id) {
@@ -195,7 +207,7 @@ export function calculateSettlement({
     return sum + toCents(item?.amount ?? item);
   }, 0);
 
-  const totalNonFeeDeductionsCents = expensesCents + liensCents + otherCents;
+  const totalNonFeeDeductionsCents = expensesCents + liensCents + advancesCents + otherCents;
   const totalDeductionsCents = feeCents + totalNonFeeDeductionsCents;
   const netClientCents = Math.max(0, grossCents - totalDeductionsCents);
 
@@ -205,6 +217,7 @@ export function calculateSettlement({
     contingencyFeeAmount: centsToDollars(feeCents),
     totalCaseExpenses: centsToDollars(expensesCents),
     totalMedicalLiens: centsToDollars(liensCents),
+    totalClientAdvances: centsToDollars(advancesCents),
     totalOtherDeductions: centsToDollars(otherCents),
     totalNonFeeDeductions: centsToDollars(totalNonFeeDeductionsCents),
     totalDeductions: centsToDollars(totalDeductionsCents),
