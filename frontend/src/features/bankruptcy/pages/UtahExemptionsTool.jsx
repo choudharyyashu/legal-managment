@@ -3,7 +3,7 @@ import { Landmark, ShieldCheck, AlertTriangle, Calculator, DollarSign, CheckCirc
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
-import { UTAH_EXEMPTION_CATEGORIES, calculateExemptionEquity } from '../../../data/mockUtahExemptions';
+import { UTAH_EXEMPTION_CATEGORIES, calculateExemptionEquity } from '../../../data/utahExemptionsHelper';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
 import { useCaseChoice } from '../../../hooks/useCaseChoice';

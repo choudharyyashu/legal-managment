@@ -5,7 +5,7 @@ import { DataTable } from '../../../components/ui/DataTable';
 import { Button } from '../../../components/ui/Button';
 import { SearchBar } from '../../../components/shared/SearchBar';
 import { Modal } from '../../../components/ui/Modal';
-import { USCIS_STANDARD_FORMS } from '../../../data/mockUSCISForms';
+import { USCIS_STANDARD_FORMS } from '../../../data/uscisFormCatalog';
 import { useToast } from '../../../components/ui/Toast';
 
 export function ImmigrationFormLibrary() {

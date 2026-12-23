@@ -473,8 +473,8 @@ export class RegenerationService {
 
     return {
       success: true,
-      supersededDraft: updatedPrevious,
-      acceptedDraft: updatedCandidate,
+      supersededDraft: DraftService.withoutKeptFile(updatedPrevious),
+      acceptedDraft: DraftService.withoutKeptFile(updatedCandidate),
     };
   }
 
@@ -529,8 +529,8 @@ export class RegenerationService {
 
     return {
       success: true,
-      retainedDraft: updatedPrevious,
-      rejectedDraft: updatedCandidate,
+      retainedDraft: DraftService.withoutKeptFile(updatedPrevious),
+      rejectedDraft: DraftService.withoutKeptFile(updatedCandidate),
     };
   }
 
@@ -563,7 +563,7 @@ export class RegenerationService {
       userAgent: context.userAgent,
     });
 
-    return updated;
+    return DraftService.withoutKeptFile(updated);
   }
 }
 

@@ -123,6 +123,33 @@ export class DraftService {
     return Object.keys(flat).length ? [...others, { type: 'RESOLVED_SNAPSHOT', data: flat }] : others;
   }
 
+  /**
+   * The Word file exactly as it was made is kept with the draft. A server update can empty the disk, and a file made
+   * again from today's records would not be the document that was drafted. The catalog documents are 2 to 3 KB. A much
+   * larger file is left to the disk alone, so that lists of drafts stay light for MySQL to sort and send.
+   */
+  private static readonly KEPT_FILE_MAX_BYTES = 8 * 1024;
+
+  private static withKeptFile(flags: any[], docx: Buffer): any[] {
+    const others = (flags || []).filter((x: any) => x?.type !== 'KEPT_FILE');
+    if (docx.length > this.KEPT_FILE_MAX_BYTES) {
+      logger.warn('Draft file is too large to keep with its record; only the stored file holds it', { bytes: docx.length });
+      return others;
+    }
+    return [...others, { type: 'KEPT_FILE', docx: docx.toString('base64') }];
+  }
+
+  private static getKeptFile(rawFlags: unknown): Buffer | null {
+    const entry = this.parseFlags(rawFlags).find((x: any) => x?.type === 'KEPT_FILE');
+    return typeof entry?.docx === 'string' && entry.docx ? Buffer.from(entry.docx, 'base64') : null;
+  }
+
+  /** A draft record as it may leave the server: the kept file has no draft mark, so it never goes out with it. */
+  static withoutKeptFile<T extends { missingFieldsFlags?: unknown } | null>(draft: T): T {
+    if (!draft) return draft;
+    return { ...draft, missingFieldsFlags: this.parseFlags(draft.missingFieldsFlags).filter((x: any) => x?.type !== 'KEPT_FILE') };
+  }
+
   /** Legal wording typed into a draft counts as the firm's only when an attorney supplies it. */
   static assertMaySupplyWording(overrides: Record<string, any> | undefined, user: AuthenticatedUser): void {
     if (overrides?.approvedWording && !['attorney', 'super_admin'].includes(user.role)) {
@@ -257,7 +284,7 @@ export class DraftService {
       missingDataCount: blocking.filter((x) => !isWording(x)).length,
       pendingWording: blocking.filter(isWording).map((x) => ({ key: x.sourceField, label: x.label || x.sourceField })),
       submittedForReview: request ? { byName: request.submittedByName || null, at: request.submittedAt, notes: request.notes || null } : null,
-      missingFieldsFlags: missingFlags.filter((x: any) => !['DRAFT_INPUTS', 'REVIEW_REQUEST', 'ENCLOSURES', 'RESOLVED_SNAPSHOT'].includes(x?.type)),
+      missingFieldsFlags: missingFlags.filter((x: any) => !['DRAFT_INPUTS', 'REVIEW_REQUEST', 'ENCLOSURES', 'RESOLVED_SNAPSHOT', 'KEPT_FILE'].includes(x?.type)),
       enclosures: enclosuresOf(missingFlags),
       generatedByUserId: draft.generatedByUserId,
       generatedByName: draft.generatedByUser?.name || null,
@@ -542,12 +569,15 @@ export class DraftService {
     const pdfInfoFor = (draftCode: string) =>
       this.pdfInfo({ title, draftCode, templateCode: template.templateCode, matterNumber: matter.matterNumber, clientName: matter.client?.name });
     // Extra flags are added to the missing fields; they never replace them.
-    const initialFlags: any = this.withSnapshot(
-      this.withInputs(
-        [...(resolved.missingFields as any[]), ...(Array.isArray(input.missingFieldsFlags) ? input.missingFieldsFlags : [])],
-        input.customOverrides
+    const initialFlags: any = this.withKeptFile(
+      this.withSnapshot(
+        this.withInputs(
+          [...(resolved.missingFields as any[]), ...(Array.isArray(input.missingFieldsFlags) ? input.missingFieldsFlags : [])],
+          input.customOverrides
+        ),
+        resolved.resolvedData
       ),
-      resolved.resolvedData
+      generatedBuffer
     );
 
     const resolvedVersionNumRaw =
@@ -915,8 +945,8 @@ export class DraftService {
   }
 
   /**
-   * Reads a draft's DOCX binary from storage, or transparently regenerates it
-   * from the matter + template version if the file is missing (e.g. ephemeral cloud disk).
+   * Reads a draft's DOCX binary from storage. If the file is missing (e.g. ephemeral cloud disk), the copy kept with
+   * the draft is put back. Only a draft older than those copies is made again from the matter + template version.
    */
   private static async ensureDraftDocxBuffer(
     draft: any,
@@ -938,29 +968,11 @@ export class DraftService {
       },
     });
 
-    if (!dbDraft?.templateVersion) {
+    if (!dbDraft) {
       throw AppError.notFound('Draft physical document file could not be read from disk.', 'FILE_NOT_FOUND');
     }
 
-    const templateBuffer = await this.readTemplateFile(dbDraft.templateVersion, dbDraft.template?.templateCode).catch(() => {
-      throw AppError.notFound('Draft physical document file could not be read from disk.', 'FILE_NOT_FOUND');
-    });
-
-    const matter = await this.loadMatterForDraftResolution(dbDraft.matterId, currentUser);
-    const versionOverrides: Record<string, any> = { ...this.getDraftInputs(dbDraft.missingFieldsFlags) };
-    if (dbDraft.settlementVersionId) {
-      versionOverrides.settlementVersionId = dbDraft.settlementVersionId;
-    }
-    if (dbDraft.settlementVersionNumber !== null && dbDraft.settlementVersionNumber !== undefined) {
-      versionOverrides.settlementVersionNumber = dbDraft.settlementVersionNumber;
-    }
-    const resolved = DraftDataResolver.resolve(
-      matter,
-      { ...(dbDraft.templateVersion as any), templateCode: draft.templateCode },
-      versionOverrides,
-      dbDraft.createdAt
-    );
-    const regeneratedBuffer = DraftEngine.generateDocx(templateBuffer, resolved.resolvedData);
+    const regeneratedBuffer = this.getKeptFile(dbDraft.missingFieldsFlags) ?? (await this.remakeDocx(dbDraft, draft.templateCode, currentUser));
 
     // An approved document is what the attorney read. A rebuilt file counts only if it is identical to that one.
     if (dbDraft.finalDocumentId) {
@@ -985,6 +997,33 @@ export class DraftService {
     }
 
     return regeneratedBuffer;
+  }
+
+  /** Makes a lost file again from the records as they are now, for a draft that has no kept copy. */
+  private static async remakeDocx(dbDraft: any, templateCode: string, currentUser: AuthenticatedUser): Promise<Buffer> {
+    if (!dbDraft.templateVersion) {
+      throw AppError.notFound('Draft physical document file could not be read from disk.', 'FILE_NOT_FOUND');
+    }
+
+    const templateBuffer = await this.readTemplateFile(dbDraft.templateVersion, dbDraft.template?.templateCode).catch(() => {
+      throw AppError.notFound('Draft physical document file could not be read from disk.', 'FILE_NOT_FOUND');
+    });
+
+    const matter = await this.loadMatterForDraftResolution(dbDraft.matterId, currentUser);
+    const versionOverrides: Record<string, any> = { ...this.getDraftInputs(dbDraft.missingFieldsFlags) };
+    if (dbDraft.settlementVersionId) {
+      versionOverrides.settlementVersionId = dbDraft.settlementVersionId;
+    }
+    if (dbDraft.settlementVersionNumber !== null && dbDraft.settlementVersionNumber !== undefined) {
+      versionOverrides.settlementVersionNumber = dbDraft.settlementVersionNumber;
+    }
+    const resolved = DraftDataResolver.resolve(
+      matter,
+      { ...(dbDraft.templateVersion as any), templateCode },
+      versionOverrides,
+      dbDraft.createdAt
+    );
+    return DraftEngine.generateDocx(templateBuffer, resolved.resolvedData);
   }
 
   static async downloadDraft(
@@ -1546,7 +1585,7 @@ export class DraftService {
     }
     return parsedFlags.filter((f: any) => {
       const t = String(f?.type || '');
-      return !['REJECTION_NOTICE', 'TRANSMISSION_EVIDENCE', 'SIGNATURE_EVIDENCE', 'STALE_SOURCE_NOTICE', 'DRAFT_INPUTS', 'REVIEW_REQUEST', 'ENCLOSURES', 'RESOLVED_SNAPSHOT'].includes(t);
+      return !['REJECTION_NOTICE', 'TRANSMISSION_EVIDENCE', 'SIGNATURE_EVIDENCE', 'STALE_SOURCE_NOTICE', 'DRAFT_INPUTS', 'REVIEW_REQUEST', 'ENCLOSURES', 'RESOLVED_SNAPSHOT', 'KEPT_FILE'].includes(t);
     });
   }
 

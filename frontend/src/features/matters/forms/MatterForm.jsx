@@ -391,7 +391,7 @@ export function MatterForm({ initialData = null, defaultClientId = null, initial
         {formData.billingType === 'Hourly' ? (
           <div>
             <Input
-              label="Standard Hourly Rate ($/hr)"
+              label="Standard Hourly Rate ($/hr) *"
               type="number"
               placeholder="e.g. 350"
               value={formData.hourlyRate}
