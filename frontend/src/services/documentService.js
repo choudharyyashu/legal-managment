@@ -236,6 +236,21 @@ export const documentService = {
     return res?.data;
   },
 
+  async dispatchDocuSignEnvelope(payload) {
+    const res = await apiClient.post('/integrations/docusign/sandbox/envelope', payload);
+    return res?.data || res;
+  },
+
+  async getDocuSignEnvelopeStatus(envelopeId) {
+    const res = await apiClient.get(`/integrations/docusign/sandbox/envelopes/${encodeURIComponent(envelopeId)}/status`);
+    return res?.data || res;
+  },
+
+  async recordWetInkExecution(payload) {
+    const res = await apiClient.post('/documents/signatures/wet-ink', payload);
+    return res?.data || res;
+  },
+
   // Regeneration & Version Diff endpoints
   async getOutdatedDrafts(matterId = undefined) {
     const res = await apiClient.get('/documents/drafts/outdated', matterId ? { matterId } : {});

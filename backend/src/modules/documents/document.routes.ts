@@ -71,6 +71,15 @@ documentRouter.post(
   DocumentController.uploadNewDocument
 );
 
+// Persisted wet-ink / offline execution recording (draft/document/matter vault)
+documentRouter.post(
+  '/signatures/wet-ink',
+  requirePermission('documents:upload'),
+  optionalMultipartOrJson,
+  guardMatterReference,
+  DocumentController.recordWetInkExecution
+);
+
 documentRouter.get(
   '/',
   requirePermission('documents:view'),

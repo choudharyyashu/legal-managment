@@ -426,6 +426,8 @@ export class IntegrationsController {
         documentTitle: req.body.documentTitle || 'Retainer Agreement',
         pdfBuffer,
         userId: user?.id,
+        draftId: req.body?.draftId || undefined,
+        documentId: req.body?.documentId || undefined,
       });
       res.json({ success: true, data });
     } catch (err) {
