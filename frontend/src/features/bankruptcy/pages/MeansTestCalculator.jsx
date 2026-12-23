@@ -3,7 +3,7 @@ import { Calculator, CheckCircle2, AlertTriangle, Scale, DollarSign, Info, Save 
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
-import { evaluateMeansTest } from '../../../data/mockUtahMedianIncome';
+import { evaluateMeansTest } from '../../../data/utahMeansTestHelper';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
 import { useCaseChoice } from '../../../hooks/useCaseChoice';

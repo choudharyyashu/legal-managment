@@ -5,7 +5,7 @@ import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
-import { BILINGUAL_QUESTIONNAIRE_SECTIONS } from '../../../data/mockQuestionnaires';
+import { BILINGUAL_QUESTIONNAIRE_SECTIONS } from '../../../data/bilingualQuestionnaires';
 import { immigrationService } from '../../../services/immigrationService';
 
 const BIODATA_MARKER = '[BIODATA_VAULT_JSON]';

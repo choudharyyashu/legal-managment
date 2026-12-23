@@ -25,8 +25,8 @@ import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../components/ui/Toast';
 import { matterService } from '../../../services/matterService';
 import { bankruptcyService } from '../../../services/bankruptcyService';
-import { evaluateMeansTest } from '../../../data/mockUtahMedianIncome';
-import { calculateExemptionEquity } from '../../../data/mockUtahExemptions';
+import { evaluateMeansTest } from '../../../data/utahMeansTestHelper';
+import { calculateExemptionEquity } from '../../../data/utahExemptionsHelper';
 
 export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
   const { clients } = useClients();
