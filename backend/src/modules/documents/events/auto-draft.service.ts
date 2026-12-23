@@ -295,13 +295,21 @@ export class AutoDraftService {
    */
   private static async verifyPIMatter(matterId: string, user: AuthenticatedUser): Promise<any> {
     try {
-      const matter = await MatterService.getMatterByIdOrNumber(matterId, user);
-      if (!matter) return null;
-
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(matterId);
+      // Single query tree replaces the previous double lookup (formatted matter + second full include)
+      // while still enforcing the Utah RPC 1.10 Ethical Wall check.
       const fullMatter = await prisma.matter.findFirst({
-        where: { OR: [{ id: matterId }, { matterNumber: matterId }] },
-        include: { practiceArea: true, client: true, responsibleAttorney: true },
+        where: isUuid ? { id: matterId } : { matterNumber: matterId },
+        include: {
+          practiceArea: true,
+          client: true,
+          responsibleAttorney: true,
+          staffAssignments: { select: { userId: true } },
+        },
       });
+
+      if (!fullMatter) return null;
+      if (!MatterService.isUserAuthorizedForMatter(fullMatter, user)) return null;
 
       return fullMatter;
     } catch {

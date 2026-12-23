@@ -11,6 +11,10 @@ import { prisma } from '../config/database.js';
 import { AppError } from '../errors/AppError.js';
 import { AuthenticatedRequest, AuthenticatedUser } from '../modules/auth/auth.types.js';
 import { MatterService } from '../modules/matters/matter.service.js';
+import {
+  getCachedScreenedMatterIds,
+  setCachedScreenedMatterIds,
+} from '../utils/screenedMatterCache.js';
 
 /** Returns the matter id a record belongs to, or null/undefined when it has none or does not exist. */
 export type MatterIdLoader = (recordId: string) => Promise<string | null | undefined>;
@@ -21,16 +25,6 @@ const ACCESS_SELECT = {
   responsibleAttorneyId: true,
   staffAssignments: { select: { userId: true } },
 };
-
-// Short-lived cache of screened matter ids per user. Ethical-wall lists change only when a matter is
-// created/updated, and those code paths call invalidateScreenedMatterCache() so changes apply immediately.
-const parsedScreenedTtl = Number(process.env.SCREENED_MATTER_CACHE_TTL_MS);
-const SCREENED_MATTER_CACHE_TTL_MS = Number.isFinite(parsedScreenedTtl) ? parsedScreenedTtl : 10000;
-const screenedMatterCache = new Map<string, { ids: string[]; expiresAt: number }>();
-
-export function invalidateScreenedMatterCache(): void {
-  screenedMatterCache.clear();
-}
 
 /**
  * Throws 403 when the user is screened from the matter (given by id or matter number).
@@ -57,24 +51,15 @@ export async function getScreenedMatterIds(user: AuthenticatedUser): Promise<str
   if (user.role === 'super_admin') return [];
 
   const cacheKey = `${user.id}|${user.role}`;
-  if (SCREENED_MATTER_CACHE_TTL_MS > 0) {
-    const cached = screenedMatterCache.get(cacheKey);
-    if (cached) {
-      if (cached.expiresAt > Date.now()) return cached.ids;
-      screenedMatterCache.delete(cacheKey);
-    }
-  }
+  const cachedIds = getCachedScreenedMatterIds(cacheKey);
+  if (cachedIds) return cachedIds;
 
   const walled = await prisma.matter.findMany({
     where: { description: { contains: '[ETHICAL_WALL:ENABLED' } },
     select: ACCESS_SELECT,
   });
   const ids = walled.filter((m) => !MatterService.isUserAuthorizedForMatter(m, user)).map((m) => m.id);
-
-  if (SCREENED_MATTER_CACHE_TTL_MS > 0) {
-    if (screenedMatterCache.size > 2000) screenedMatterCache.clear();
-    screenedMatterCache.set(cacheKey, { ids, expiresAt: Date.now() + SCREENED_MATTER_CACHE_TTL_MS });
-  }
+  setCachedScreenedMatterIds(cacheKey, ids);
   return ids;
 }
 

@@ -775,11 +775,18 @@ export class IntakeService {
     input: ConvertToIntakeClientInput,
     context: { userId: string; userName?: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<{ client: any; intake: IntakeResponse; reusedExistingClient: boolean; possibleDuplicates: any[] }> {
-    const { id: intakeId } = await this.getIntakeByIdOrNumber(id);
-
     return prisma.$transaction(
       async (tx: any) => {
-        const intake = await this.lockIntake(tx, intakeId);
+        // Resolve the intake id inside the transaction (single tiny query) instead of pre-loading the
+        // full intake with all relations only to throw it away.
+        const ref = await tx.intake.findFirst({
+          where: { OR: [{ id }, { intakeNumber: id }] },
+          select: { id: true },
+        });
+        if (!ref) {
+          throw AppError.notFound(`Intake record '${id}' not found.`, 'INTAKE_NOT_FOUND');
+        }
+        const intake = await this.lockIntake(tx, ref.id);
         if (intake.convertedToClient && intake.convertedClientId) {
           throw AppError.conflict('Intake has already been converted to a client.', 'ALREADY_CONVERTED');
         }
@@ -834,14 +841,22 @@ export class IntakeService {
     input: ConvertToIntakeMatterInput,
     context: { userId: string; userName?: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<{ matter: any; intake: IntakeResponse; warnings: Array<{ code: string; message: string }> }> {
-    const { id: intakeId } = await this.getIntakeByIdOrNumber(id);
     const { PersonalInjuryService } = await import('../personal-injury/pi.service.js');
     const afterCommit: Array<() => void> = [];
     const warnings: Array<{ code: string; message: string }> = [];
 
     const done = await prisma.$transaction(
       async (tx: any) => {
-        const intake = await this.lockIntake(tx, intakeId);
+        // Resolve the intake id inside the transaction (single tiny query) instead of pre-loading the
+        // full intake with all relations only to throw it away.
+        const ref = await tx.intake.findFirst({
+          where: { OR: [{ id }, { intakeNumber: id }] },
+          select: { id: true },
+        });
+        if (!ref) {
+          throw AppError.notFound(`Intake record '${id}' not found.`, 'INTAKE_NOT_FOUND');
+        }
+        const intake = await this.lockIntake(tx, ref.id);
         if (intake.convertedMatterId) {
           throw AppError.conflict(
             `Intake '${intake.intakeNumber}' has already been converted to a matter.`,

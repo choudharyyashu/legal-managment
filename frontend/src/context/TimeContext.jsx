@@ -334,8 +334,21 @@ export function TimeProvider({ children }) {
         receivedDate: new Date().toISOString().split('T')[0],
       };
 
-      await billingService.recordPayment(payload);
-      await Promise.all([refreshInvoices(), refreshPayments()]);
+      const result = await billingService.recordPayment(payload);
+      const payment = result?.payment || result;
+      const updatedInvoice = result?.updatedInvoice;
+      if (payment?.id) {
+        const normalizedPayment = normalizePayment(payment);
+        setPayments((prev) => [normalizedPayment, ...prev.filter((p) => p.id !== normalizedPayment.id)]);
+      }
+      if (updatedInvoice?.id) {
+        const normalizedInvoice = normalizeInvoice(updatedInvoice);
+        setInvoices((prev) => prev.map((inv) => (inv.id === normalizedInvoice.id ? { ...inv, ...normalizedInvoice } : inv)));
+      }
+      // Fallback to a full refresh only when the mutation response did not include payment/invoice data
+      if (!payment?.id || !updatedInvoice?.id) {
+        await Promise.all([refreshInvoices(), refreshPayments()]);
+      }
     } catch (err) {
       console.warn('Failed to record payment on API:', err?.message);
       throw err;

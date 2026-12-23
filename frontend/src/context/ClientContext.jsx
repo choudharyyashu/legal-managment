@@ -175,25 +175,46 @@ export function ClientProvider({ children }) {
     return result;
   };
 
+  const applyIntakeUpdate = useCallback((updatedIntake) => {
+    if (!updatedIntake?.id) return;
+    const normalized = normalizeIntake(updatedIntake);
+    setIntakes((prev) => {
+      const exists = prev.some(
+        (i) => i.id === normalized.id || i.intakeNumber === normalized.intakeNumber || i.id === updatedIntake.id
+      );
+      if (!exists) return prev;
+      return prev.map((i) =>
+        i.id === normalized.id || i.intakeNumber === normalized.intakeNumber || i.id === updatedIntake.id
+          ? { ...i, ...normalized }
+          : i
+      );
+    });
+  }, []);
+
   const convertIntakeToClient = async (intakeId, data = {}) => {
     const result = await intakeService.convertToClient(intakeId, data);
     if (result?.client) {
       const normalized = normalizeClient(result.client);
       setClients((prev) => [normalized, ...prev.filter((c) => c.id !== normalized.id)]);
     }
-    await Promise.all([refreshClients(), refreshIntakes()]);
+    // The conversion response already contains the updated intake -> targeted update instead of full re-fetch
+    if (result?.intake) {
+      applyIntakeUpdate(result.intake);
+    }
     return result;
   };
 
   const convertIntakeToMatter = async (intakeId, data = {}) => {
     const result = await intakeService.convertToMatter(intakeId, data);
-    await Promise.all([refreshClients(), refreshIntakes()]);
+    if (result?.intake) {
+      applyIntakeUpdate(result.intake);
+    }
     return result;
   };
 
   const linkIntakeConversion = async (intakeId, data = {}) => {
     const result = await intakeService.linkConversion(intakeId, data);
-    await Promise.all([refreshClients(), refreshIntakes()]);
+    applyIntakeUpdate(result?.updatedRecord || result?.intake);
     return result;
   };
 
@@ -209,6 +230,7 @@ export function ClientProvider({ children }) {
         getClient,
         intakes,
         refreshIntakes,
+        applyIntakeUpdate,
         addIntake,
         updateIntake,
         updateConflictCheck,

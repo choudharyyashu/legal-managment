@@ -814,6 +814,7 @@ async function main() {
     const prevBase = process.env.COSMOLEX_API_BASE_URL;
 
     const origFindMany = (prisma.timeEntry as any).findMany;
+    const origFindFirst = (prisma.timeEntry as any).findFirst;
     const origUpdate = (prisma.timeEntry as any).update;
     const origTx = (prisma as any).$transaction;
     const origAuditCreate = (prisma.auditLog as any).create;
@@ -841,6 +842,7 @@ async function main() {
       if (where?.id?.in) return [entryRow];
       return [];
     };
+    (prisma.timeEntry as any).findFirst = async () => null;
     (prisma.timeEntry as any).update = async ({ data }: any) => {
       updatedCount++;
       return { ...entryRow, ...data };
@@ -879,6 +881,7 @@ async function main() {
       assert.equal(updatedCount, 1, 'Configured credentials should allow staging export');
     } finally {
       (prisma.timeEntry as any).findMany = origFindMany;
+      (prisma.timeEntry as any).findFirst = origFindFirst;
       (prisma.timeEntry as any).update = origUpdate;
       (prisma as any).$transaction = origTx;
       (prisma.auditLog as any).create = origAuditCreate;

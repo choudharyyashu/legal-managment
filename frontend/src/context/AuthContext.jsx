@@ -32,6 +32,16 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  // Merge a single created/updated user into the roster without re-fetching the entire user list
+  const applyUserToRoster = useCallback((user) => {
+    if (!user?.id) return;
+    setAllUsers((prev) => {
+      const exists = prev.some((u) => u.id === user.id);
+      if (!exists) return [user, ...prev];
+      return prev.map((u) => (u.id === user.id ? { ...u, ...user } : u));
+    });
+  }, []);
+
   // Validate session on mount or token change
   useEffect(() => {
     let isMounted = true;
@@ -50,17 +60,24 @@ export function AuthProvider({ children }) {
           if (Array.isArray(user.permissions)) {
             setRolePermissions((prev) => ({ ...prev, [user.role]: user.permissions }));
           }
-          await refreshUsers(user.role);
-          if (user.role === 'super_admin' || (Array.isArray(user.permissions) && user.permissions.includes('roles:view'))) {
-            try {
-              const dbRoles = await userService.getRoles();
-              if (dbRoles && Object.keys(dbRoles).length > 0) {
-                setRolePermissions((prev) => ({ ...prev, ...dbRoles }));
-              }
-            } catch {
-              // Keep baseline permissions if user lacks roles:view
-            }
-          }
+          // Staff roster and (when permitted) role matrix are independent -> fetch concurrently
+          const canViewRoles =
+            user.role === 'super_admin' || (Array.isArray(user.permissions) && user.permissions.includes('roles:view'));
+          await Promise.all([
+            refreshUsers(user.role),
+            canViewRoles
+              ? userService
+                  .getRoles()
+                  .then((dbRoles) => {
+                    if (isMounted && dbRoles && Object.keys(dbRoles).length > 0) {
+                      setRolePermissions((prev) => ({ ...prev, ...dbRoles }));
+                    }
+                  })
+                  .catch(() => {
+                    // Keep baseline permissions if user lacks roles:view
+                  })
+              : Promise.resolve(),
+          ]);
         }
       } catch (err) {
         console.warn('Session verification error:', err?.message);
@@ -170,7 +187,8 @@ export function AuthProvider({ children }) {
         billingRate: parseFloat(userData.rate || userData.billingRate) || 0,
         status: userData.status || 'Active',
       });
-      await refreshUsers();
+      applyUserToRoster(created);
+      refreshUsers().catch(() => {});
       return { success: true, user: created };
     } catch (err) {
       return { success: false, message: err?.message || 'Failed to create user' };
@@ -185,7 +203,9 @@ export function AuthProvider({ children }) {
         payload.billingRate = parseFloat(payload.rate) || 0;
       }
       const updated = await userService.updateUser(userId, payload);
-      await refreshUsers();
+      // Targeted state update from the mutation response (no blocking full-list re-fetch)
+      applyUserToRoster(updated);
+      refreshUsers().catch(() => {});
       if (userId === currentUser?.id) {
         setCurrentUser((prev) => ({ ...prev, ...updated }));
       }
@@ -208,7 +228,8 @@ export function AuthProvider({ children }) {
       const target = allUsers.find((u) => u.id === userId);
       const newStatus = target?.status === 'Active' ? 'Inactive' : 'Active';
       const updated = await userService.updateStatus(userId, newStatus);
-      await refreshUsers();
+      applyUserToRoster(updated || { id: userId, status: updated?.status || newStatus });
+      refreshUsers().catch(() => {});
       return { success: true, status: updated?.status || newStatus };
     } catch (err) {
       return { success: false, message: err?.message || 'Failed to update user status' };
@@ -226,7 +247,8 @@ export function AuthProvider({ children }) {
 
     try {
       const updated = await userService.deleteUser(userId);
-      await refreshUsers();
+      applyUserToRoster(updated || { id: userId, status: 'Inactive' });
+      refreshUsers().catch(() => {});
       return { success: true, user: updated };
     } catch (err) {
       return { success: false, message: err?.message || 'Failed to deactivate user' };
