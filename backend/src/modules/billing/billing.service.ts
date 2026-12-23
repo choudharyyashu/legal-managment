@@ -7,7 +7,7 @@ import { createAuditLog } from '../../utils/auditLogger.js';
 import { TrustApprovalPolicy } from '../trust/trust-approval-policy.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import { TRUST_JOURNAL_SOURCE } from '../trust/trust.service.js';
-import { CreateInvoiceInput, UpdateInvoiceStatusInput, RecordPaymentInput } from './billing.validation.js';
+import { CreateInvoiceInput, UpdateInvoiceStatusInput, RecordPaymentInput, AllocatePaymentsInput } from './billing.validation.js';
 import { InvoiceResponse, InvoiceListQuery, PaymentRecordResponse } from './billing.types.js';
 import { DocumentEventBus, buildDomainEventContext } from '../documents/events/event-bus.js';
 
@@ -591,6 +591,88 @@ export class BillingService {
     if (input.paymentMethod === 'Trust Transfer') await TrustApprovalPolicy.assertDirectPaymentAllowed(input.amount);
     const applied = await prisma.$transaction((tx) => this.applyPayment(input, context, tx));
     return this.reportPayment(applied, input, context);
+  }
+
+  /** Atomically splits a single client remittance across multiple open invoices inside one transaction. */
+  static async allocatePayments(
+    input: AllocatePaymentsInput,
+    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ): Promise<{
+    payments: PaymentRecordResponse[];
+    invoices: InvoiceResponse[];
+    totalAllocated: number;
+    allocationCount: number;
+  }> {
+    const totalAllocated = Number(
+      input.allocations.reduce((sum, item) => sum + Number(item.amount || 0), 0).toFixed(2)
+    );
+    if (totalAllocated <= 0) {
+      throw AppError.badRequest('Total allocated amount must be positive.', 'INVALID_PAYMENT_AMOUNT');
+    }
+    if (input.paymentMethod === 'Trust Transfer') {
+      await TrustApprovalPolicy.assertDirectPaymentAllowed(totalAllocated);
+    }
+
+    const appliedBatch = await prisma.$transaction(async (tx) => {
+      const targetInvoices = await tx.invoice.findMany({
+        where: { id: { in: input.allocations.map((a) => a.invoiceId) } },
+        select: { id: true, clientId: true },
+      });
+      if (targetInvoices.length !== input.allocations.length) {
+        const foundIds = new Set(targetInvoices.map((i) => i.id));
+        const missingId = input.allocations.find((a) => !foundIds.has(a.invoiceId))?.invoiceId;
+        throw AppError.notFound(`Referenced invoice '${missingId}' not found.`, 'INVOICE_NOT_FOUND');
+      }
+
+      const distinctClients = new Set(targetInvoices.map((i) => i.clientId));
+      if (distinctClients.size > 1) {
+        throw AppError.badRequest('All allocated invoices in a single remittance must belong to the same client.', 'INVOICE_CLIENT_MISMATCH');
+      }
+      if (input.clientId && !distinctClients.has(input.clientId)) {
+        throw AppError.badRequest('Allocated invoices do not belong to the specified client.', 'INVOICE_CLIENT_MISMATCH');
+      }
+
+      const resolvedClientId = input.clientId || targetInvoices[0]?.clientId;
+      const results: Array<{
+        applied: { payment: any; updatedInvoice: any; paymentReference: string; trustTransactionId: string | null };
+        itemInput: RecordPaymentInput;
+      }> = [];
+
+      for (let i = 0; i < input.allocations.length; i++) {
+        const alloc = input.allocations[i];
+        const itemInput: RecordPaymentInput = {
+          invoiceId: alloc.invoiceId,
+          clientId: resolvedClientId,
+          amount: Number(Number(alloc.amount).toFixed(2)),
+          paymentMethod: input.paymentMethod,
+          destinationAccount: input.destinationAccount,
+          transactionReference: input.transactionReference
+            ? input.allocations.length > 1
+              ? `${input.transactionReference}-${i + 1}`.slice(0, 100)
+              : input.transactionReference
+            : undefined,
+          receivedDate: input.receivedDate,
+        };
+        const applied = await this.applyPayment(itemInput, context, tx);
+        results.push({ applied, itemInput });
+      }
+      return results;
+    });
+
+    const payments: PaymentRecordResponse[] = [];
+    const invoices: InvoiceResponse[] = [];
+    for (const entry of appliedBatch) {
+      const reported = await this.reportPayment(entry.applied, entry.itemInput, context);
+      payments.push(reported.payment);
+      invoices.push(reported.invoice);
+    }
+
+    return {
+      payments,
+      invoices,
+      totalAllocated,
+      allocationCount: payments.length,
+    };
   }
 
   /** Records the payment, its journal and (for a trust transfer) the trust transaction, inside the caller's transaction. */

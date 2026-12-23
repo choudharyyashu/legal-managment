@@ -272,12 +272,12 @@ export function NotificationsSettings() {
               <div className="space-y-0.5 pr-4">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-[#06244B] text-sm">Daily Morning Practice Digest</span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">
-                    Not sent yet
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#06244B]/10 text-[#06244B] font-medium">
+                    Requires DEADLINE_ALERTS=email
                   </span>
                 </div>
                 <span className="text-[#667085] block">
-                  Compile daily summary of morning tasks, court conferences, and unreviewed time entries at 8:00 AM MT. This e-mail is not available yet: your choice is saved, but nothing is sent.
+                  Compile daily morning summary of upcoming court appearances, due tasks, and overdue items when firm email alerts are enabled on the server.
                 </span>
               </div>
               <input

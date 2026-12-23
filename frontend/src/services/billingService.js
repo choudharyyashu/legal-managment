@@ -32,4 +32,9 @@ export const billingService = {
     // Returns the full payload ({ payment, updatedInvoice, paymentReference }) so callers can update state
     return res?.data || { payment: res?.data?.payment };
   },
+
+  async allocatePayments(data) {
+    const res = await apiClient.post('/billing/payments/allocate', data);
+    return res?.data || {};
+  },
 };

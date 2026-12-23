@@ -368,48 +368,43 @@ export function TimeProvider({ children }) {
     }
   };
 
-  const exportApprovedToCosmoLex = (entryIds, userName = 'Billing Staff') => {
-    const selectedEntries = timeEntries.filter((t) => entryIds.includes(t.id) && t.status === 'Approved');
-    if (selectedEntries.length === 0) return null;
-
-    const batchId = `COSMO-2026-${Date.now().toString().slice(-4)}`;
-    const totalHours = selectedEntries.reduce((sum, e) => sum + (e.hours || 0), 0);
-    const totalAmount = selectedEntries.reduce((sum, e) => sum + (e.amount || 0), 0);
-
-    const newBatch = {
-      batchId,
-      exportedAt: new Date().toLocaleString('en-US', {
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      }),
-      exportedBy: userName,
-      entriesCount: selectedEntries.length,
-      totalHours: Number(totalHours.toFixed(1)),
-      totalAmount: Number(totalAmount.toFixed(2)),
-      status: 'Staged (Awaiting Server Credentials)',
-      syncReference: 'STAGED_LOCAL_MANIFEST',
+  const allocatePayments = async ({ clientId, allocations, paymentMethod = 'ACH / Wire', transactionReference }) => {
+    const payload = {
+      ...(clientId ? { clientId } : {}),
+      paymentMethod,
+      destinationAccount: paymentMethod === 'Trust Transfer' ? 'Trust Account (1020)' : 'Operating Account (1010)',
+      ...(transactionReference ? { transactionReference } : {}),
+      receivedDate: new Date().toISOString().split('T')[0],
+      allocations: allocations.map((a) => ({
+        invoiceId: a.invoiceId,
+        amount: Number(Number(a.amount).toFixed(2)),
+      })),
     };
 
-    setTimeEntries((prev) =>
-      prev.map((t) => {
-        if (entryIds.includes(t.id)) {
-          return {
-            ...t,
-            status: 'Exported',
-            exportedToCosmoLex: true,
-            exportBatchId: batchId,
-          };
-        }
-        return t;
-      })
-    );
+    const result = await billingService.allocatePayments(payload);
+    const createdPayments = Array.isArray(result?.payments) ? result.payments : [];
+    const updatedInvoices = Array.isArray(result?.invoices) ? result.invoices : [];
 
-    setCosmoLexExports((prev) => [newBatch, ...prev]);
-    return newBatch;
+    if (createdPayments.length > 0) {
+      const normalized = createdPayments.map(normalizePayment);
+      const ids = new Set(normalized.map((p) => p.id));
+      setPayments((prev) => [...normalized, ...prev.filter((p) => !ids.has(p.id))]);
+    }
+    if (updatedInvoices.length > 0) {
+      const byId = new Map(updatedInvoices.map((inv) => {
+        const norm = normalizeInvoice(inv);
+        return [norm.id, norm];
+      }));
+      setInvoices((prev) => prev.map((inv) => (byId.has(inv.id) ? { ...inv, ...byId.get(inv.id) } : inv)));
+    }
+    if (createdPayments.length === 0 || updatedInvoices.length === 0) {
+      await Promise.all([refreshInvoices(), refreshPayments()]);
+    }
+    return result;
+  };
+
+  const exportApprovedToCosmoLex = () => {
+    throw new Error('Local mock CosmoLex export is disabled. Use the CosmoLex integration workflow with configured server credentials.');
   };
 
   return (
@@ -427,6 +422,7 @@ export function TimeProvider({ children }) {
         addInvoice,
         payments,
         recordPayment,
+        allocatePayments,
         refreshPayments,
         cosmoLexExports,
         exportApprovedToCosmoLex,

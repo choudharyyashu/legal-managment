@@ -206,6 +206,11 @@ export function EvictionsWorkspace() {
 
   const handleSaveBalanceLedger = async () => {
     if (!activeCase?.id || saving) return;
+    if (!dbCase) {
+      addToast('Save the eviction property, tenant, landlord, and monthly rent first using Edit Eviction Case before updating the ledger balance.', 'error');
+      openEditModal();
+      return;
+    }
     const bal = parseFloat(balanceInput);
     if (!Number.isFinite(bal) || bal < 0) {
       addToast('Enter a valid non-negative outstanding balance.', 'error');

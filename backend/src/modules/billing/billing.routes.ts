@@ -9,6 +9,7 @@ import {
   createInvoiceSchema,
   updateInvoiceStatusSchema,
   recordPaymentSchema,
+  allocatePaymentsSchema,
   invoiceQuerySchema,
 } from './billing.validation.js';
 
@@ -62,6 +63,30 @@ billingRouter.post(
     }
   },
   BillingController.recordPayment
+);
+
+billingRouter.post(
+  '/payments/allocate',
+  requirePermission('payments:record'),
+  validateRequest({ body: allocatePaymentsSchema }),
+  async (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
+    try {
+      const invoiceIds = Array.from(new Set((req.body.allocations || []).map((a: any) => a.invoiceId))) as string[];
+      if (invoiceIds.length > 0) {
+        const invoices = await prisma.invoice.findMany({
+          where: { id: { in: invoiceIds } },
+          select: { id: true, matterId: true },
+        });
+        for (const inv of invoices) {
+          if (inv.matterId) await assertMatterAccess(inv.matterId, req.user!);
+        }
+      }
+      next();
+    } catch (err) {
+      next(err);
+    }
+  },
+  BillingController.allocatePayments
 );
 
 billingRouter.get(
