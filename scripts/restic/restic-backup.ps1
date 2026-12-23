@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # HEUGLY & BLUDWORTH, LLC - ATTORNEYS AT LAW
 # Automated Restic Encrypted Backup Script (Windows Server PowerShell)
 #
