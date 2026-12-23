@@ -454,6 +454,7 @@ export class SandboxProvidersService {
     }
 
     const pdfBuffer = Buffer.from(await res.arrayBuffer());
+    const sha256Checksum = crypto.createHash('sha256').update(pdfBuffer).digest('hex');
     const safeFileName = `signed_${params.envelopeId.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
     const root = StorageService.getStorageRoot();
     const dir = path.resolve(root, 'vault', params.matterId);
@@ -469,11 +470,51 @@ export class SandboxProvidersService {
         clientId: matter.clientId,
         title: params.documentTitle || `Signed DocuSign Envelope ${params.envelopeId}`,
         category: 'Executed Agreement',
+        currentVersion: 'v1.0',
       },
     });
 
+    if ((prisma as any).documentVersion?.create && (matter as any).responsibleAttorneyId) {
+      await (prisma as any).documentVersion
+        .create({
+          data: {
+            documentId: doc.id,
+            versionLabel: 'v1.0',
+            fileName: safeFileName,
+            fileType: 'application/pdf',
+            fileSizeBytes: BigInt(pdfBuffer.length),
+            s3StorageKey: storagePath,
+            sha256Checksum,
+            uploadedByUserId: (matter as any).responsibleAttorneyId,
+            revisionNotes: `Executed via DocuSign Envelope ${params.envelopeId}`,
+          },
+        })
+        .catch(() => {});
+    }
+
     let draftUpdated = false;
     if (params.draftId) {
+      const existingDraft = await (prisma as any).documentDraft?.findUnique?.({
+        where: { id: params.draftId },
+        select: { missingFieldsFlags: true },
+      }).catch(() => null);
+      let flags: any[] = [];
+      try {
+        const rawFlags = existingDraft?.missingFieldsFlags;
+        flags = typeof rawFlags === 'string' ? JSON.parse(rawFlags) : Array.isArray(rawFlags) ? rawFlags : [];
+      } catch {
+        flags = [];
+      }
+      flags.push({
+        type: 'SIGNATURE_EVIDENCE',
+        executionMethod: 'DOCUSIGN',
+        envelopeId: params.envelopeId,
+        documentId: doc.id,
+        versionLabel: 'v1.0',
+        sha256Checksum,
+        signedAt: new Date().toISOString(),
+        recordedAt: new Date().toISOString(),
+      });
       await prisma.documentDraft
         .update({
           where: { id: params.draftId },
@@ -481,6 +522,7 @@ export class SandboxProvidersService {
             status: 'Signed',
             finalDocumentId: doc.id,
             pdfStorageKey: storagePath,
+            missingFieldsFlags: flags as any,
           },
         })
         .then(() => {

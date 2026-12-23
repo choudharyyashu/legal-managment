@@ -2,7 +2,9 @@ import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { logger } from '../../utils/logger.js';
+import { getScreenedMatterIds } from '../../middleware/matterAccess.js';
 import { MatterService } from '../matters/matter.service.js';
+import { AuthenticatedUser } from '../auth/auth.types.js';
 
 export const RELATED_PARTY_ROLE_LABELS: Record<string, string> = {
   opposing_party: 'Opposing Party',
@@ -311,18 +313,21 @@ function matchFields(
 }
 
 export class RelatedPartyService {
-  static async scanConflicts(options: {
-    rawQuery?: string;
-    names?: Array<string | null | undefined>;
-    emails?: Array<string | null | undefined>;
-    phones?: Array<string | null | undefined>;
-    excludeIntakeId?: string;
-    excludeClientId?: string;
-    excludeMatterId?: string;
-    /** The intake's own client and matter records, which would otherwise match themselves. */
-    ownClientIds?: string[];
-    ownMatterIds?: string[];
-  }): Promise<ConflictScanResult> {
+  static async scanConflicts(
+    options: {
+      rawQuery?: string;
+      names?: Array<string | null | undefined>;
+      emails?: Array<string | null | undefined>;
+      phones?: Array<string | null | undefined>;
+      excludeIntakeId?: string;
+      excludeClientId?: string;
+      excludeMatterId?: string;
+      /** The intake's own client and matter records, which would otherwise match themselves. */
+      ownClientIds?: string[];
+      ownMatterIds?: string[];
+    },
+    currentUser?: AuthenticatedUser
+  ): Promise<ConflictScanResult> {
     const terms = buildSearchTerms({
       rawQuery: options.rawQuery,
       additionalStrings: options.names,
@@ -351,14 +356,32 @@ export class RelatedPartyService {
 
     const ownClients = new Set(options.ownClientIds || []);
     const ownMatters = new Set(options.ownMatterIds || []);
+    const screenedMatterSet = new Set(
+      currentUser ? await getScreenedMatterIds(currentUser).catch(() => []) : []
+    );
 
     const addMatch = (m: ConflictMatchEvidence) => {
       if (m.entityType === 'Client' && ownClients.has(m.recordId)) return;
       if (m.entityType !== 'Client' && m.matterId && ownMatters.has(m.matterId)) return;
-      const key = `${m.entityType}:${m.recordId}:${m.matchedField}:${m.matchedValue.toLowerCase()}`;
+      let sanitized = m;
+      if (m.matterId && screenedMatterSet.has(m.matterId)) {
+        sanitized = {
+          entityType: 'Matter',
+          recordId: `screened-${m.entityType.toLowerCase()}`,
+          displayName: 'Confidential / Ethical-Wall Screened Matter',
+          roleOrType: 'Ethical Wall Conflict Hit (Utah RPC 1.10)',
+          queriedTerm: m.queriedTerm,
+          matchedField: 'redacted',
+          matchedValue: '[Redacted — Escalate conflict check to Managing Partner]',
+          matterId: null,
+          clientId: null,
+          intakeId: null,
+        };
+      }
+      const key = `${sanitized.entityType}:${sanitized.recordId}:${sanitized.matchedField}:${sanitized.matchedValue.toLowerCase()}`;
       if (!seenKeys.has(key)) {
         seenKeys.add(key);
-        matches.push(m);
+        matches.push(sanitized);
       }
     };
 
@@ -561,6 +584,7 @@ export class RelatedPartyService {
               phone: true,
               adverseParties: true,
               conflictStatus: true,
+              convertedMatterId: true,
             },
           });
         },
@@ -586,6 +610,7 @@ export class RelatedPartyService {
                 displayName: i.prospectiveClient,
                 roleOrType: `Prospective / Prior Intake (${i.conflictStatus || 'Intake'})`,
                 intakeId: i.id,
+                matterId: i.convertedMatterId || null,
                 ...hit,
               });
             }

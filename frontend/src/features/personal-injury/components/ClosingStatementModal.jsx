@@ -25,6 +25,12 @@ export function ClosingStatementModal({
   const [draftsByCode, setDraftsByCode] = useState({ 'CAT-143': null, 'CAT-150': null });
   const [busyAction, setBusyAction] = useState(null);
   const [modalError, setModalError] = useState('');
+  const [remainingObligations, setRemainingObligations] = useState(
+    'None — all known case liens, litigation costs, and client net proceeds are accounted for upon disbursement.'
+  );
+  const [recordsInstructions, setRecordsInstructions] = useState(
+    'Complete closing file and copies of final disbursement records retained per firm retention schedule; contact our office anytime for copies.'
+  );
 
   const canApproveDocuments = Boolean(
     currentUser?.role === 'super_admin' ||
@@ -82,14 +88,23 @@ export function ClosingStatementModal({
     try {
       const label = templateCode === 'CAT-143' ? 'Settlement Disbursement Statement' : 'PI Closing Letter & Final Recovery Summary';
       const resolvedVersionNum = settlementVersionNumber ?? model?.settlementVersionNumber ?? null;
+      const customOverrides = {
+        ...(resolvedVersionNum !== null && resolvedVersionNum !== undefined
+          ? { settlementVersionNumber: resolvedVersionNum }
+          : {}),
+        ...(templateCode === 'CAT-150'
+          ? {
+              remaining_obligations: remainingObligations.trim() || 'None remaining.',
+              records_instructions: recordsInstructions.trim() || 'File retained per firm retention policy.',
+            }
+          : {}),
+      };
       const createdRes = await documentService.generateDraft({
         templateId: templateCode,
         matterId,
         allowIncomplete: false,
         title: `${label} (${templateCode}) - ${matterNumber || model.matterTitle || 'PI Matter'}${resolvedVersionNum ? ` (v${resolvedVersionNum})` : ''}`,
-        ...(resolvedVersionNum !== null && resolvedVersionNum !== undefined
-          ? { customOverrides: { settlementVersionNumber: resolvedVersionNum } }
-          : {}),
+        ...(Object.keys(customOverrides).length > 0 ? { customOverrides } : {}),
       });
       const createdDraft = createdRes?.draft || createdRes?.data?.draft || null;
       if (createdDraft) {
@@ -330,6 +345,30 @@ export function ClosingStatementModal({
                 {modalError}
               </div>
             )}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 bg-white border border-slate-200 rounded p-2.5">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                  CAT-150 Remaining Obligations
+                </label>
+                <input
+                  type="text"
+                  value={remainingObligations}
+                  onChange={(e) => setRemainingObligations(e.target.value)}
+                  className="w-full text-xs px-2 py-1.5 border border-slate-300 rounded"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                  CAT-150 Records &amp; File Retention Instructions
+                </label>
+                <input
+                  type="text"
+                  value={recordsInstructions}
+                  onChange={(e) => setRecordsInstructions(e.target.value)}
+                  className="w-full text-xs px-2 py-1.5 border border-slate-300 rounded"
+                />
+              </div>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {['CAT-143', 'CAT-150'].map((code) => {
                 const draft = draftsByCode[code];

@@ -173,6 +173,7 @@ router.get('/auth/me', ClientPortalController.getMe as any);
 router.get('/matters', ClientPortalController.getMatters as any);
 router.get('/matters/:matterId', ClientPortalController.getMatterDetail as any);
 router.get('/matters/:matterId/documents', ClientPortalController.getMatterDocuments as any);
+router.get('/matters/:matterId/document-requests', ClientPortalController.getMatterDocumentRequests as any);
 router.post(
   '/matters/:matterId/documents/upload',
   portalUpload.single('file'),

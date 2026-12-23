@@ -13,10 +13,16 @@ set -euo pipefail
 
 # Configuration Defaults (can be overridden via environment or .env)
 export RESTIC_REPOSITORY="${RESTIC_REPOSITORY:-/var/backups/legal-pro-restic}"
-export RESTIC_PASSWORD="${RESTIC_PASSWORD:-FirmSuperSecretKey2026!}"
+if [ -z "${RESTIC_PASSWORD:-}" ]; then
+    echo "ERROR: RESTIC_PASSWORD must be set in environment." >&2
+    exit 1
+fi
+export RESTIC_PASSWORD
 APP_DIR="${APP_DIR:-/opt/legal-pro}"
 STORAGE_DIR="${STORAGE_DIR:-${APP_DIR}/storage}"
-DOCS_DIR="${STORAGE_DIR}/documents"
+VAULT_DIR="${STORAGE_DIR}/vault"
+DRAFTS_DIR="${STORAGE_DIR}/drafts"
+TEMPLATES_DIR="${STORAGE_DIR}/templates"
 DB_BACKUPS_TMP="${STORAGE_DIR}/backups/staging"
 TIMESTAMP="$(date -u +%Y%m%d_%H%M%SZ)"
 LOG_FILE="/var/log/legal-pro-restic.log"
@@ -64,7 +70,9 @@ restic backup \
     --tag "legal-pro" \
     --tag "utah-rpc-1.6" \
     "${DB_BACKUPS_TMP}" \
-    "${DOCS_DIR}"
+    "${VAULT_DIR}" \
+    "${DRAFTS_DIR}" \
+    "${TEMPLATES_DIR}"
 
 # 5. Remove temporary DB dump file after encryption
 rm -f "${DUMP_FILE}"

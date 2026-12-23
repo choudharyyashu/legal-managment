@@ -217,10 +217,10 @@ export function IntakeList() {
           setSelectedIntake(updated);
         }
         addToast(
-          updated?.conflictStatus === 'Pending'
+          ['Pending', 'Not Started'].includes(updated?.conflictStatus)
             ? `Intake updated (${updated.intakeNumber || ''}). Conflict clearance reset per Utah RPC 1.7 after identity/party edit.`
             : `Intake updated (${updated?.intakeNumber || formData.prospectiveClient}).`,
-          updated?.conflictStatus === 'Pending' ? 'warning' : 'success'
+          ['Pending', 'Not Started'].includes(updated?.conflictStatus) ? 'warning' : 'success'
         );
       } else {
         const created = await addIntake(payload);

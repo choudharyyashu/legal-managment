@@ -262,7 +262,7 @@ async function scenario(label: string, lienPayoff: number, net: number) {
     assert.equal(settlements[0].versions[0].executionRecord.totalDisbursed, 100000);
     assert.equal(PersonalInjuryService.computeTotalDisbursed(state.executions[0]), 100000);
   });
-  await t(`${label}: GL journals balance; trust 1020/2100 net 0; operating 1010 Dr $33k vs Cr 4000 $33k (4000 expense mapping confirmed as blocked observation)`, async () => {
+  await t(`${label}: GL journals balance; trust 1020/2100 net 0; operating 1010 Dr $33k vs Cr 4000 $30k & Cr 5000 $3k`, async () => {
     for (const j of state.journals) {
       assert.equal(round(sum(j.entries, (e) => e.debit)), round(sum(j.entries, (e) => e.credit)));
     }
@@ -270,9 +270,8 @@ async function scenario(label: string, lienPayoff: number, net: number) {
     assert.equal(acct(1020, 'debit'), 100000); assert.equal(acct(1020, 'credit'), 100000);
     assert.equal(acct(2100, 'debit'), 100000); assert.equal(acct(2100, 'credit'), 100000);
     assert.equal(acct(1010, 'debit'), 33000);
-    // Current unconfirmed behavior (Finding 2 BLOCKED pending Dusten confirmation): both fee ($30k) and costs ($3k) credit 4000.
-    assert.equal(acct(4000, 'credit'), 33000);
-    assert.equal(acct(5000, 'credit'), 0);
+    assert.equal(acct(4000, 'credit'), 30000);
+    assert.equal(acct(5000, 'credit'), 3000);
   });
   await t(`${label}: repeat execution returns idempotent:true with derived totalDisbursed and no new records`, async () => {
     const before = { tt: state.trustTx.length, j: state.journals.length, ex: state.executions.length, a: auditCalls };

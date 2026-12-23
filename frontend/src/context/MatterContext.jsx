@@ -57,9 +57,14 @@ export function MatterProvider({ children }) {
 
   // Verify whether the currently authenticated user is locked out by Utah RPC 1.10 Ethical Wall
   const isEthicalWallRestricted = useCallback((matter) => {
-    if (!matter || !currentUser) return false;
-    if (matter.isEthicalWallEnabled && matter.ethicalWallExcludedRole && currentUser.role === matter.ethicalWallExcludedRole) {
-      return true;
+    if (!matter || !currentUser || !matter.isEthicalWallEnabled || currentUser.role === 'super_admin') return false;
+    const excluded = String(matter.ethicalWallExcludedRole || '').toLowerCase();
+    const role = String(currentUser.role || '').toLowerCase();
+    if (!excluded) return false;
+    if (excluded === role) return true;
+    if (excluded.includes('paralegal') && role === 'paralegal') return true;
+    if (excluded.includes('non-assigned') || excluded.includes('attorney')) {
+      return matter.responsibleAttorneyId !== currentUser.id;
     }
     return false;
   }, [currentUser]);

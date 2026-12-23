@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { ClientPortalService } from './portal.service.js';
 import { AuthenticatedRequest } from '../auth/auth.types.js';
+import { TokenService } from '../auth/token.service.js';
 
 export class ClientPortalController {
   static async getBranding(_req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -30,7 +31,15 @@ export class ClientPortalController {
           ? authHeader.split(' ')[1]
           : req.cookies?.portalAccessToken || '';
 
-      await ClientPortalService.logoutClient(token, req.user?.id);
+      let resolvedClientId = req.user?.id;
+      if (!resolvedClientId && token) {
+        const decoded = await TokenService.verifyAccessToken(token).catch(() => null);
+        if (decoded?.role === 'client' && decoded.userId) {
+          resolvedClientId = decoded.userId;
+        }
+      }
+
+      await ClientPortalService.logoutClient(token, resolvedClientId);
       res.clearCookie('portalAccessToken', { path: '/' });
       res.json({ success: true, message: 'Signed out of Client Portal.' });
     } catch (err) {
@@ -102,6 +111,16 @@ export class ClientPortalController {
       const clientId = req.user?.id || (req.user as any)?.clientId;
       const docs = await ClientPortalService.getMatterDocuments(clientId, req.params.matterId);
       res.json({ success: true, data: docs });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getMatterDocumentRequests(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const clientId = req.user?.id || (req.user as any)?.clientId;
+      const requests = await ClientPortalService.getMatterDocumentRequests(clientId, req.params.matterId);
+      res.json({ success: true, data: requests });
     } catch (err) {
       next(err);
     }

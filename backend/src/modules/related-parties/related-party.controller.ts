@@ -34,12 +34,15 @@ export class RelatedPartyController {
   static async conflictSearch(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const q = String(req.query.q || '');
-      const result = await RelatedPartyService.scanConflicts({
-        rawQuery: q,
-        excludeIntakeId: req.query.excludeIntakeId as string | undefined,
-        excludeClientId: req.query.excludeClientId as string | undefined,
-        excludeMatterId: req.query.excludeMatterId as string | undefined,
-      });
+      const result = await RelatedPartyService.scanConflicts(
+        {
+          rawQuery: q,
+          excludeIntakeId: req.query.excludeIntakeId as string | undefined,
+          excludeClientId: req.query.excludeClientId as string | undefined,
+          excludeMatterId: req.query.excludeMatterId as string | undefined,
+        },
+        req.user
+      );
 
       res.status(200).json({
         success: true,

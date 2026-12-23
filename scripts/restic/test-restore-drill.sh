@@ -7,7 +7,11 @@
 set -euo pipefail
 
 RESTIC_REPOSITORY="${RESTIC_REPOSITORY:-/var/backups/legal-pro-restic}"
-RESTIC_PASSWORD="${RESTIC_PASSWORD:-FirmSuperSecretKey2026!}"
+if [ -z "${RESTIC_PASSWORD:-}" ]; then
+    echo "ERROR: RESTIC_PASSWORD must be set in environment." >&2
+    exit 1
+fi
+export RESTIC_REPOSITORY RESTIC_PASSWORD
 RESTORE_TARGET_DIR="/tmp/legal-pro-restore-drill-$(date +%s)"
 
 echo "================================================================="

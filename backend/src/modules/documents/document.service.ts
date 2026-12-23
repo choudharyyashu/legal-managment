@@ -338,8 +338,11 @@ export class DocumentService {
     const relativeKey = `vault/${doc.matterId}/${doc.documentCode}/${versionLabel}_${safeFileName}`;
     const stored = await StorageService.writeFile(relativeKey, buffer);
 
-    // Automatically run OCR & text extraction on uploaded content
+    // Automatically run OCR & heuristic document classification on uploaded content
     const ocrExtraction = await OcrService.extract(buffer, safeFileName, input.fileType);
+    const classification = ocrExtraction.text
+      ? OcrService.classifyDocument(ocrExtraction.text, safeFileName)
+      : null;
 
     const fileSizeBytes = BigInt(input.fileSizeBytes ?? stored.fileSizeBytes);
 
@@ -381,6 +384,7 @@ export class DocumentService {
         sha256: stored.sha256Checksum,
         ocrMethod: ocrExtraction.method,
         ocrWords: ocrExtraction.wordCount,
+        ...(classification ? { ocrDocumentType: classification.documentType, ocrConfidence: classification.confidence } : {}),
       },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
@@ -389,6 +393,7 @@ export class DocumentService {
     return {
       ...this.formatVersion(version),
       ocrExtraction,
+      ...(classification ? { classification } : {}),
     };
   }
 

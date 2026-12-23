@@ -86,7 +86,7 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
       .getAutomations({
         practiceAreaId: currentPracticeAreaId || undefined,
         search: catalogSearch || undefined,
-        limit: 100,
+        limit: 300,
       })
       .then((res) => {
         setCatalogItems(res?.items || []);

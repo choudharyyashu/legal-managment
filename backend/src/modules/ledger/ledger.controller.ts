@@ -49,7 +49,7 @@ export class LedgerController {
 
   static async getJournals(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = await LedgerService.getJournals(req.query as any);
+      const result = await LedgerService.getJournals(req.query as any, req.user);
       res.status(200).json({
         success: true,
         data: result.journals,
@@ -62,7 +62,7 @@ export class LedgerController {
 
   static async getJournalById(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const journal = await LedgerService.getJournalById(req.params.id);
+      const journal = await LedgerService.getJournalById(req.params.id, req.user);
       res.status(200).json({
         success: true,
         data: { journal },

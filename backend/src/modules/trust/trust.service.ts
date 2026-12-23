@@ -333,7 +333,7 @@ export class TrustService {
     input: CreateTrustDisbursementInput,
     context: { userId: string },
     tx: Prisma.TransactionClient,
-    options: { checkDuplicate?: boolean } = {}
+    options: { checkDuplicate?: boolean; operatingCreditAccountNumber?: number } = {}
   ): Promise<{ transaction: any; updatedLedger: any; newBalance: number }> {
     const disburseAmount = new Prisma.Decimal(input.amount).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
     if (disburseAmount.lessThanOrEqualTo(0) || disburseAmount.isNaN()) {
@@ -417,6 +417,9 @@ export class TrustService {
     ];
 
     if (isOperatingTransfer(input)) {
+      const creditAccountNumber =
+        options.operatingCreditAccountNumber ??
+        (/expense\s*reimburse|cost\s*reimburse/i.test(String(input.purpose || '')) ? 5000 : 4000);
       entries.push(
         {
           accountNumber: 1010, // Operating Cash Account
@@ -425,7 +428,7 @@ export class TrustService {
           matterId: input.matterId,
         },
         {
-          accountNumber: 4000, // Legal Fee Revenue
+          accountNumber: creditAccountNumber, // 4000 Legal Fee Revenue OR 5000 Expense Recovery Offset
           debit: 0.0,
           credit: disburseAmount.toNumber(),
           matterId: input.matterId,

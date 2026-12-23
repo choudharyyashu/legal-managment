@@ -989,4 +989,46 @@ export class ClientPortalService {
       status: 'Recorded',
     }));
   }
+
+  /**
+   * Lists open attorney document requests ([DOC_REQ] tasks) for an authorized client matter.
+   */
+  static async getMatterDocumentRequests(
+    clientId: string,
+    matterId: string
+  ): Promise<
+    Array<{
+      id: string;
+      taskCode: string;
+      title: string;
+      description: string;
+      dueDate: string;
+      priority: string;
+      status: string;
+    }>
+  > {
+    await this.verifyMatterOwnership(clientId, matterId);
+
+    const tasks = await prisma.task.findMany({
+      where: {
+        matterId,
+        status: { not: 'Completed' },
+        OR: [
+          { description: { contains: '[DOC_REQ]' } },
+          { title: { contains: 'Document Request' } },
+        ],
+      },
+      orderBy: { dueDate: 'asc' },
+    });
+
+    return tasks.map((t) => ({
+      id: t.id,
+      taskCode: t.taskCode,
+      title: t.title.replace(/^\[?DOC_REQ\]?\s*:?\s*/i, ''),
+      description: (t.description || '').replace(/\[DOC_REQ\]\s*/gi, '').trim(),
+      dueDate: t.dueDate.toISOString().split('T')[0],
+      priority: t.priority,
+      status: t.status,
+    }));
+  }
 }

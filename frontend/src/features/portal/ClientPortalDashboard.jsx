@@ -26,6 +26,7 @@ export function ClientPortalDashboard() {
   const [matterDetail, setMatterDetail] = useState(null);
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'documents' | 'messages' | 'invoices' | 'payments'
   const [documents, setDocuments] = useState([]);
+  const [documentRequests, setDocumentRequests] = useState([]);
   const [messages, setMessages] = useState([]);
   const [newMessage, setNewMessage] = useState('');
   const [sendingMessage, setSendingMessage] = useState(false);
@@ -118,9 +119,18 @@ export function ClientPortalDashboard() {
   const fetchDocuments = useCallback(
     async (matterId) => {
       try {
-        const res = await portalFetch(`/portal/matters/${matterId}/documents`);
+        const [res, reqRes] = await Promise.all([
+          portalFetch(`/portal/matters/${matterId}/documents`),
+          portalFetch(`/portal/matters/${matterId}/document-requests`).catch(() => null),
+        ]);
         const data = await res.json();
         if (data.success) setDocuments(data.data || []);
+        if (reqRes && reqRes.ok) {
+          const reqData = await reqRes.json();
+          if (reqData?.success) setDocumentRequests(reqData.data || []);
+        } else {
+          setDocumentRequests([]);
+        }
       } catch (err) {
         setErrorBanner(err.message || 'Failed to load documents');
       }
@@ -182,6 +192,7 @@ export function ClientPortalDashboard() {
     if (selectedMatter?.id) {
       setMatterDetail(null);
       setDocuments([]);
+      setDocumentRequests([]);
       setMessages([]);
       fetchMatterDetail(selectedMatter.id);
       fetchDocuments(selectedMatter.id);
@@ -664,6 +675,42 @@ export function ClientPortalDashboard() {
                         {uploading ? 'Uploading...' : 'Submit Upload to Attorney'}
                       </button>
                     </form>
+                  )}
+
+                  {documentRequests.length > 0 && (
+                    <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
+                      <div className="text-xs font-bold text-amber-900">
+                        Requested Documents from Your Legal Team ({documentRequests.length})
+                      </div>
+                      <div className="space-y-2">
+                        {documentRequests.map((reqItem) => (
+                          <div
+                            key={reqItem.id}
+                            className="p-2.5 bg-white border border-amber-200/80 rounded flex flex-wrap items-center justify-between gap-2 text-xs"
+                          >
+                            <div>
+                              <div className="font-semibold text-[#06244B]">{reqItem.title}</div>
+                              {reqItem.description && (
+                                <div className="text-[#667085] mt-0.5">{reqItem.description}</div>
+                              )}
+                              <div className="text-[11px] text-amber-800 mt-0.5">
+                                Due: {reqItem.dueDate} • Priority: {reqItem.priority}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setUploadTitle(reqItem.title);
+                                setShowUploadForm(true);
+                              }}
+                              className="px-2.5 py-1 bg-[#A4432B] hover:bg-[#8D3823] text-white rounded text-xs font-semibold cursor-pointer"
+                            >
+                              Upload Now
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   )}
 
                   {documents.length === 0 ? (

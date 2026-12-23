@@ -328,6 +328,11 @@ export class UserService {
       }
     }
 
+    const shouldRevokeSessions =
+      (input.role !== undefined && input.role !== user.role) ||
+      (input.email !== undefined && input.email.trim().toLowerCase() !== user.email) ||
+      (input.status !== undefined && input.status !== user.status && input.status === 'Inactive');
+
     const updatedUser = await prisma.user.update({
       where: { id },
       data: {
@@ -340,6 +345,7 @@ export class UserService {
         ...(input.department !== undefined ? { department: input.department } : {}),
         ...(rateVal !== undefined ? { billingRate: rateVal } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
+        ...(shouldRevokeSessions ? { tokenVersion: { increment: 1 } } : {}),
       },
     });
     // Role/status changes must be reflected immediately for any cached auth snapshot of this user

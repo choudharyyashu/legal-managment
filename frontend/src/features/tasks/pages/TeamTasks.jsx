@@ -31,6 +31,7 @@ export function TeamTasks() {
   const [priorityFilter, setPriorityFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [isDelegateModalOpen, setIsDelegateModalOpen] = useState(false);
+  const [isSubmittingTask, setIsSubmittingTask] = useState(false);
 
   // New task form state
   const [title, setTitle] = useState('');
@@ -81,6 +82,7 @@ export function TeamTasks() {
 
   const handleCreateTask = async (e) => {
     e.preventDefault();
+    if (isSubmittingTask) return;
     if (!canCreateTask) {
       addToast('You do not have permission to assign team tasks.', 'error');
       return;
@@ -93,6 +95,7 @@ export function TeamTasks() {
     const matter = matters.find(m => m.id === matterId);
     const assignee = allUsers.find(u => u.id === assignedToId);
 
+    setIsSubmittingTask(true);
     try {
       await addTask({
         title,
@@ -116,6 +119,8 @@ export function TeamTasks() {
       setDescription('');
     } catch (err) {
       addToast(err?.message || 'Failed to assign team task.', 'error');
+    } finally {
+      setIsSubmittingTask(false);
     }
   };
 
@@ -366,11 +371,11 @@ export function TeamTasks() {
           </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-[#D9D6CF]">
-            <Button size="sm" variant="outline" type="button" onClick={() => setIsDelegateModalOpen(false)}>
+            <Button size="sm" variant="outline" type="button" disabled={isSubmittingTask} onClick={() => setIsDelegateModalOpen(false)}>
               Cancel
             </Button>
-            <Button size="sm" variant="primary" type="submit">
-              Assign Task
+            <Button size="sm" variant="primary" type="submit" disabled={isSubmittingTask}>
+              {isSubmittingTask ? 'Assigning...' : 'Assign Task'}
             </Button>
           </div>
         </form>

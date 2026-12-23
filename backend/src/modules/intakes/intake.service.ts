@@ -409,10 +409,15 @@ export class IntakeService {
 
   /** The stand-in client and matter that intake drafts are attached to before conversion. */
   private static async findPlaceholders(db: any, intakeNumber: string): Promise<{ client: any; matter: any }> {
-    const [client, matter] = await Promise.all([
-      db.client.findFirst({ where: { clientNumber: `CLT-INT-${intakeNumber}` } }),
-      db.matter.findFirst({ where: { matterNumber: `INTAKE-${intakeNumber}` } }),
-    ]);
+    const read = () =>
+      Promise.all([
+        db.client.findFirst({ where: { clientNumber: `CLT-INT-${intakeNumber}` } }),
+        db.matter.findFirst({ where: { matterNumber: `INTAKE-${intakeNumber}` } }),
+      ]);
+    let [client, matter] = await read();
+    // Both are saved in one transaction. Seeing only one means they were saved between the two reads: read again,
+    // or the intake would be reported as a conflict with its own stand-in.
+    if (Boolean(client) !== Boolean(matter)) [client, matter] = await read();
     return {
       client: client?.clientNumber === `CLT-INT-${intakeNumber}` ? client : null,
       matter: matter?.matterNumber === `INTAKE-${intakeNumber}` ? matter : null,
@@ -764,6 +769,22 @@ export class IntakeService {
     }
   }
 
+  /**
+   * Looks up only the id. Call it BEFORE the transaction: a plain read inside the transaction, ahead of
+   * lockIntake(), fixes MySQL's snapshot, so a second request would not see the first one's conversion
+   * and would open a duplicate client and matter.
+   */
+  private static async resolveIntakeId(idOrNumber: string): Promise<string> {
+    const ref = await prisma.intake.findFirst({
+      where: { OR: [{ id: idOrNumber }, { intakeNumber: idOrNumber }] },
+      select: { id: true },
+    });
+    if (!ref) {
+      throw AppError.notFound(`Intake record '${idOrNumber}' not found.`, 'INTAKE_NOT_FOUND');
+    }
+    return ref.id;
+  }
+
   /** Finds or creates the client for a locked intake. Every write uses the caller's transaction. */
   private static async provisionClient(
     tx: any,
@@ -832,18 +853,11 @@ export class IntakeService {
     input: ConvertToIntakeClientInput,
     context: { userId: string; userName?: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<{ client: any; intake: IntakeResponse; reusedExistingClient: boolean; possibleDuplicates: any[] }> {
+    const intakeId = await this.resolveIntakeId(id);
+
     return prisma.$transaction(
       async (tx: any) => {
-        // Resolve the intake id inside the transaction (single tiny query) instead of pre-loading the
-        // full intake with all relations only to throw it away.
-        const ref = await tx.intake.findFirst({
-          where: { OR: [{ id }, { intakeNumber: id }] },
-          select: { id: true },
-        });
-        if (!ref) {
-          throw AppError.notFound(`Intake record '${id}' not found.`, 'INTAKE_NOT_FOUND');
-        }
-        const intake = await this.lockIntake(tx, ref.id);
+        const intake = await this.lockIntake(tx, intakeId);
         if (intake.convertedToClient && intake.convertedClientId) {
           throw AppError.conflict('Intake has already been converted to a client.', 'ALREADY_CONVERTED');
         }
@@ -898,22 +912,14 @@ export class IntakeService {
     input: ConvertToIntakeMatterInput,
     context: { userId: string; userName?: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<{ matter: any; intake: IntakeResponse; warnings: Array<{ code: string; message: string }> }> {
+    const intakeId = await this.resolveIntakeId(id);
     const { PersonalInjuryService } = await import('../personal-injury/pi.service.js');
     const afterCommit: Array<() => void> = [];
     const warnings: Array<{ code: string; message: string }> = [];
 
     const done = await prisma.$transaction(
       async (tx: any) => {
-        // Resolve the intake id inside the transaction (single tiny query) instead of pre-loading the
-        // full intake with all relations only to throw it away.
-        const ref = await tx.intake.findFirst({
-          where: { OR: [{ id }, { intakeNumber: id }] },
-          select: { id: true },
-        });
-        if (!ref) {
-          throw AppError.notFound(`Intake record '${id}' not found.`, 'INTAKE_NOT_FOUND');
-        }
-        const intake = await this.lockIntake(tx, ref.id);
+        const intake = await this.lockIntake(tx, intakeId);
         if (intake.convertedMatterId) {
           throw AppError.conflict(
             `Intake '${intake.intakeNumber}' has already been converted to a matter.`,

@@ -29,11 +29,16 @@ async function verifyRestore() {
   console.log(`Temporary Test DB:  ${RESTORE_TEST_DB} (Isolated sandbox)`);
   console.log('----------------------------------------------------------------');
 
+  const rootHost = process.env.LOCAL_TEST_DB_HOST || '127.0.0.1';
+  const rootPort = Number(process.env.LOCAL_TEST_DB_PORT || 3399);
+  const rootUser = process.env.LOCAL_TEST_DB_USER || 'root';
+  const rootPassword = process.env.LOCAL_TEST_DB_PASSWORD || '';
+
   const rootConn = await mysql.createConnection({
-    host: 'localhost',
-    port: 3306,
-    user: 'root',
-    password: '',
+    host: rootHost,
+    port: rootPort,
+    user: rootUser,
+    password: rootPassword,
   });
 
   try {
@@ -44,10 +49,10 @@ async function verifyRestore() {
 
     // Connect directly to the restore test database
     const restoreConn = await mysql.createConnection({
-      host: 'localhost',
-      port: 3306,
-      user: 'root',
-      password: '',
+      host: rootHost,
+      port: rootPort,
+      user: rootUser,
+      password: rootPassword,
       database: RESTORE_TEST_DB,
     });
 

@@ -311,7 +311,7 @@ export class LedgerService {
     };
   }
 
-  static async getJournalById(id: string): Promise<GeneralLedgerJournalResponse> {
+  static async getJournalById(id: string, currentUser?: AuthenticatedUser): Promise<GeneralLedgerJournalResponse> {
     const journal = await prisma.generalLedgerJournal.findUnique({
       where: { id },
       include: {
@@ -328,6 +328,16 @@ export class LedgerService {
     if (!journal) {
       throw AppError.notFound(`Journal '${id}' not found.`, 'JOURNAL_NOT_FOUND');
     }
+
+    if (currentUser && currentUser.role !== 'super_admin') {
+      const matterIds = Array.from(
+        new Set((journal.entries || []).map((e: any) => e.matterId).filter(Boolean))
+      ) as string[];
+      for (const mId of matterIds) {
+        await assertMatterAccess(mId, currentUser);
+      }
+    }
+
     return this.formatResponse(journal);
   }
 

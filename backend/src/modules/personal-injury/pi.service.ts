@@ -1894,7 +1894,7 @@ export class PersonalInjuryService {
         });
       }
 
-      // 3. Litigation Cost Reimbursement -> Operating (Dr 2100/Cr 1020 + Dr 1010/Cr 4000)
+      // 3. Litigation Cost Reimbursement -> Operating (Dr 2100/Cr 1020 + Dr 1010/Cr 5000)
       if (costs > 0) {
         const costDisb = await TrustService.executeDisbursementOperation(
           {
@@ -1905,7 +1905,8 @@ export class PersonalInjuryService {
             destinationAccount: 'Operating Account (1010)',
           },
           txContext,
-          tx
+          tx,
+          { operatingCreditAccountNumber: 5000 }
         );
         linesData.push({
           lineIdentifier: 'LITIGATION_COSTS',
@@ -2201,6 +2202,18 @@ export class PersonalInjuryService {
           { user: currentUser, ipAddress: context?.ipAddress, userAgent: context?.userAgent }
         );
       }
+
+      // CAT-150: trigger PI closing letter and recovery summary review once execution completes.
+      DocumentEventBus.emitAsync(
+        DOCUMENT_EVENT.PI_CLOSURE_REVIEWED,
+        {
+          matterId: matter.id,
+          settlementVersionId: version.id,
+          settlementVersionNumber: version.versionNumber,
+          totalDisbursed: result.totalDisbursed,
+        },
+        { user: currentUser, ipAddress: context?.ipAddress, userAgent: context?.userAgent }
+      );
     }
 
     return {
@@ -2305,6 +2318,7 @@ export class PersonalInjuryService {
         medicalProviders: {
           include: { recordRequests: true },
         },
+        medicalBillingSummaries: true,
         demandPackages: true,
         liens: true,
       },
@@ -2318,10 +2332,17 @@ export class PersonalInjuryService {
     let pendingInsuranceCount = 0;
 
     const caseSummaries = piMatters.map((m) => {
-      // Calculate total medical bills from medicalProviders
-      const totalMedicalBills = (m.medicalProviders || []).reduce((sum, p) => {
-        return sum + (Number((p as any).totalBilled) || 0);
-      }, 0);
+      // Calculate total medical bills from authoritative MedicalBillingSummary rows (fallback to provider totalBilled if legacy)
+      const summaryBillsTotal = (m.medicalBillingSummaries || []).reduce(
+        (sum, b) => sum + (Number(b.totalBilled) || 0),
+        0
+      );
+      const totalMedicalBills =
+        summaryBillsTotal > 0
+          ? summaryBillsTotal
+          : (m.medicalProviders || []).reduce((sum, p) => {
+              return sum + (Number((p as any).totalBilled) || 0);
+            }, 0);
 
       // Check verified insurance policies
       const hasVerifiedInsurance = (m.insurancePolicies || []).length > 0 &&

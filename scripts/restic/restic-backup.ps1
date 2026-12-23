@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # HEUGLY & BLUDWORTH, LLC - ATTORNEYS AT LAW
 # Automated Restic Encrypted Backup Script (Windows Server PowerShell)
 #
@@ -8,24 +8,30 @@
 [CmdletBinding()]
 param(
     [string]$Repository = "$PSScriptRoot\..\..\storage\restic-repo",
-    [string]$Password = "FirmSuperSecretKey2026!",
+    [string]$Password = $env:RESTIC_PASSWORD,
     [switch]$RunDrill
 )
 
 $ErrorActionPreference = "Stop"
+
+if (-not $Password) {
+    throw "RESTIC_PASSWORD environment variable or -Password parameter is required (never hardcode repository passwords)."
+}
 
 $env:RESTIC_REPOSITORY = $Repository
 $env:RESTIC_PASSWORD = $Password
 
 $baseDir = Resolve-Path "$PSScriptRoot\..\.."
 $storageDir = Join-Path $baseDir "storage"
-$docsDir = Join-Path $storageDir "documents"
+$vaultDir = Join-Path $storageDir "vault"
+$draftsDir = Join-Path $storageDir "drafts"
+$templatesDir = Join-Path $storageDir "templates"
 $stagingDir = Join-Path $storageDir "backups\staging"
 
 Write-Host "=================================================================" -ForegroundColor Cyan
 Write-Host "HEUGLY & BLUDWORTH - Automated Restic Encrypted Backup Execution" -ForegroundColor Cyan
 Write-Host "Repository: $Repository"
-Write-Host "Target Docs: $docsDir"
+Write-Host "Target Vault: $vaultDir"
 Write-Host "================================================================="
 
 if (-not (Test-Path $stagingDir)) {
@@ -50,7 +56,8 @@ if (Get-Command restic -ErrorAction SilentlyContinue) {
     }
 
     Write-Host "[3/4] Creating encrypted snapshot with tags..." -ForegroundColor Yellow
-    restic backup --tag "automated" --tag "daily" --tag "utah-rpc-1.6" $stagingDir $docsDir
+    $backupTargets = @($stagingDir, $vaultDir, $draftsDir, $templatesDir) | Where-Object { Test-Path $_ }
+    restic backup --tag "automated" --tag "daily" --tag "utah-rpc-1.6" @backupTargets
 
     Write-Host "[4/4] Applying 30-day WORM retention policy and checking integrity..." -ForegroundColor Yellow
     restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --keep-yearly 7 --prune

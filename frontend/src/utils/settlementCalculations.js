@@ -26,7 +26,7 @@ export function formatFeeRateDisplay(feeRate, feeRateOption = 'standard') {
 }
 
 const INELIGIBLE_EXPENSE_STATUSES = new Set(['DRAFT', 'VOID', 'VOIDED', 'REJECTED', 'DELETED', 'REIMBURSED']);
-const INELIGIBLE_LIEN_STATUSES = new Set(['WAIVED', 'REJECTED', 'DISPUTED', 'VOID', 'UNAPPROVED', 'EXCLUDED']);
+const INELIGIBLE_LIEN_STATUSES = new Set(['WAIVED', 'REJECTED', 'DISPUTED', 'VOID', 'UNAPPROVED', 'EXCLUDED', 'PAID', 'PAID & SATISFACTION RELEASED']);
 
 /**
  * Filter and normalize matter billing expense records for settlement calculation.
