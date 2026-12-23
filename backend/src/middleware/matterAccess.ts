@@ -11,6 +11,10 @@ import { prisma } from '../config/database.js';
 import { AppError } from '../errors/AppError.js';
 import { AuthenticatedRequest, AuthenticatedUser } from '../modules/auth/auth.types.js';
 import { MatterService } from '../modules/matters/matter.service.js';
+import {
+  getCachedScreenedMatterIds,
+  setCachedScreenedMatterIds,
+} from '../utils/screenedMatterCache.js';
 
 /** Returns the matter id a record belongs to, or null/undefined when it has none or does not exist. */
 export type MatterIdLoader = (recordId: string) => Promise<string | null | undefined>;
@@ -46,11 +50,17 @@ export async function assertMatterAccess(idOrNumber: string, user: Authenticated
 export async function getScreenedMatterIds(user: AuthenticatedUser): Promise<string[]> {
   if (user.role === 'super_admin') return [];
 
+  const cacheKey = `${user.id}|${user.role}`;
+  const cachedIds = getCachedScreenedMatterIds(cacheKey);
+  if (cachedIds) return cachedIds;
+
   const walled = await prisma.matter.findMany({
     where: { description: { contains: '[ETHICAL_WALL:ENABLED' } },
     select: ACCESS_SELECT,
   });
-  return walled.filter((m) => !MatterService.isUserAuthorizedForMatter(m, user)).map((m) => m.id);
+  const ids = walled.filter((m) => !MatterService.isUserAuthorizedForMatter(m, user)).map((m) => m.id);
+  setCachedScreenedMatterIds(cacheKey, ids);
+  return ids;
 }
 
 /**
@@ -94,6 +104,8 @@ export function guardRecordParam(loadMatterId: MatterIdLoader) {
   return async (req: AuthenticatedRequest, _res: Response, next: NextFunction, value: string): Promise<void> => {
     try {
       const user = requireUser(req);
+      // Super Admin is never screened (RPC 5.1 supervisory authority) -> skip the lookup entirely
+      if (user.role === 'super_admin') return next();
       const matterId = await loadMatterId(value);
       if (matterId) await assertMatterAccess(matterId, user);
       next();

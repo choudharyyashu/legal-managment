@@ -4,6 +4,7 @@ import { config } from '../config/env.js';
 import { TokenService } from '../modules/auth/token.service.js';
 import { AuthenticatedRequest } from '../modules/auth/auth.types.js';
 import { AppError } from '../errors/AppError.js';
+import { getCachedAuthUser, cacheAuthUser } from '../utils/authCache.js';
 
 /**
  * Authentication Middleware: Validates Bearer Access Token with Immediate Status & Permission Refresh
@@ -30,41 +31,59 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
     }
 
     // Immediate Revocation, Account Status, and Live Role Permission Check
-    // Includes auto-recovery on cloud proxy socket timeout
-    let liveUser;
-    const userQuery = {
-      where: { id: payload.userId },
-      select: {
-        id: true,
-        email: true,
-        status: true,
-        role: true,
-        tokenVersion: true,
-        roleRel: {
-          select: {
-            permissions: {
-              select: { permissionKey: true },
+    // Includes auto-recovery on cloud proxy socket timeout.
+    // A short-lived in-process snapshot avoids 3-4 sequential remote MySQL round trips per request
+    // while every check below (status, tokenVersion, authoritative role permissions) is still enforced.
+    let liveUser = getCachedAuthUser(payload.userId);
+
+    if (!liveUser) {
+      const userQuery = {
+        where: { id: payload.userId },
+        select: {
+          id: true,
+          email: true,
+          status: true,
+          role: true,
+          tokenVersion: true,
+          roleRel: {
+            select: {
+              permissions: {
+                select: { permissionKey: true },
+              },
             },
           },
         },
-      },
-    };
-    try {
-      liveUser = await prisma.user.findUnique(userQuery);
-    } catch (dbErr: any) {
-      if (dbErr?.message?.includes('closed the connection') || dbErr?.code === 'P2024') {
-        try {
-          await prisma.$disconnect();
-          await prisma.$connect();
-        } catch {}
-        liveUser = await prisma.user.findUnique(userQuery);
-      } else {
-        throw dbErr;
+      };
+      let userRecord;
+      try {
+        userRecord = await prisma.user.findUnique(userQuery);
+      } catch (dbErr: any) {
+        if (dbErr?.message?.includes('closed the connection') || dbErr?.code === 'P2024') {
+          try {
+            await prisma.$disconnect();
+            await prisma.$connect();
+          } catch {}
+          userRecord = await prisma.user.findUnique(userQuery);
+        } else {
+          throw dbErr;
+        }
       }
-    }
 
-    if (!liveUser) {
-      throw AppError.unauthorized('User account associated with this token no longer exists.', 'USER_NOT_FOUND');
+      if (!userRecord) {
+        throw AppError.unauthorized('User account associated with this token no longer exists.', 'USER_NOT_FOUND');
+      }
+
+      liveUser = {
+        email: userRecord.email,
+        status: userRecord.status,
+        role: userRecord.role,
+        tokenVersion: userRecord.tokenVersion,
+        permissions: userRecord.roleRel?.permissions
+          ? userRecord.roleRel.permissions.map((p) => p.permissionKey)
+          : null,
+      };
+      // Only positive (existing-user) snapshots are cached; missing users are always re-checked.
+      cacheAuthUser(payload.userId, liveUser);
     }
 
     if (liveUser.status !== 'Active') {
@@ -82,8 +101,7 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
     }
 
     // Always prefer authoritative DB role permissions when roleRel exists, eliminating stale JWT permission claims
-    const freshPermissions =
-      liveUser.roleRel?.permissions?.map((p) => p.permissionKey) ?? payload.permissions ?? [];
+    const freshPermissions = liveUser.permissions ?? payload.permissions ?? [];
 
     req.user = {
       id: payload.userId,

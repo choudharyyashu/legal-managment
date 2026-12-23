@@ -29,6 +29,7 @@ export const billingService = {
 
   async recordPayment(data) {
     const res = await apiClient.post('/billing/payments', data);
-    return res?.data?.payment;
+    // Returns the full payload ({ payment, updatedInvoice, paymentReference }) so callers can update state
+    return res?.data || { payment: res?.data?.payment };
   },
 };

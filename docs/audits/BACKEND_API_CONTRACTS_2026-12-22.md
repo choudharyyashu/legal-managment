@@ -1,6 +1,6 @@
 # Backend API contracts for the frontend (22 December 2026)
 
-Sections 1 to 10 are on `main`. Section 11 was added on 23 December 2026 and is not committed yet. The live backend was still running older code when checked on 23 December 2026, so test against a local backend.
+Sections 1 to 10 are on `main`. Sections 11 and 12 were added on 23 December 2026 and are not committed yet. The live backend was still running older code when checked on 23 December 2026, so test against a local backend.
 
 ## Rules that apply everywhere
 
@@ -243,6 +243,34 @@ With the rule on, a direct payment from trust answers `TRUST_APPROVAL_REQUIRED`;
 - On convert, the answers of the practice area's questionnaire are copied to the case details. Warning `QUESTIONNAIRE_NOT_COPIED` if that fails.
 
 Tests: `practice-records-isolated.test.ts`, `trust-approvals-isolated.test.ts`, `workflow-rules-isolated.test.ts`, `client-sharing-isolated.test.ts`
+
+## 12. Sign-in codes and court deadline reminders
+
+**Sign-in with an authenticator app.** Deploy the backend and the frontend together: an older frontend cannot finish the second step.
+
+| Call | Notes |
+|---|---|
+| `POST /auth/login` | Without an authenticator: the session, as before. With one: only `{ mfaRequired: true, mfaToken }`. If the firm requires one and the account has none: `{ mfaSetupRequired: true, mfaToken }` |
+| `POST /auth/mfa/login` | `{ mfaToken, code }`. Returns the same session as `/auth/login`. The token is valid for 10 minutes and opens nothing else |
+| `POST /auth/mfa/enroll` | `{ mfaToken }` after `mfaSetupRequired`. Returns `{ secret, otpauthUrl }` |
+| `POST /auth/mfa/enroll/confirm` | `{ mfaToken, code }`. Turns the authenticator on and returns the session |
+| `POST /auth/mfa/disable` | Now needs `{ code }` |
+| `POST /users/:id/mfa/reset` (Super Admin) | For a lost phone. Ends that person's sessions. Not for your own account: 400 `MFA_RESET_SELF` |
+| `GET` and `PUT /settings/security` | `mfaRequired`, off by default. 400 `MFA_SETUP_FIRST` until the person who turns it on has an authenticator. Turning it on signs out everybody without one |
+
+Errors: 400 `INVALID_MFA_CODE`, `MFA_CODE_ALREADY_USED`; 401 `MFA_SIGN_IN_EXPIRED` (ask for the password again); 409 `MFA_ALREADY_ENABLED`, `MFA_SECRET_UNREADABLE`; 429 `MFA_TOO_MANY_ATTEMPTS` (5 attempts, then 15 minutes).
+
+- Keep `MFA_ENCRYPTION_KEY` the same once people have set up their app. If it changes, a Super Admin must reset every account.
+- Have at least two Super Admins. Nobody else can reset the authenticator of the only one.
+
+**Court deadline reminders.** Nothing is sent until the server has `DEADLINE_ALERTS` set to `email`, `sms` or `email,sms`, and mail or Twilio is configured. Set it on one server only. `gatewayStatus.deadlineEmails` and `deadlineSms` in `GET /notifications/preferences` tell the settings screen whether it is on.
+
+- Checked every 15 minutes: hearings, trials, depositions, filing deadlines and other court appearances in the calendar, and open tasks with a court rule reference.
+- Events go to the responsible attorney and the staff of the matter, tasks to the person they are assigned to. Each person's own settings and lead time count.
+- One message per person, channel and date. An event that moves is announced again. The text message has no client name, title or place.
+- The daily digest e-mail is still not built. The settings screen says so.
+
+Tests: `mfa-login-isolated.test.ts`, `deadline-alerts-isolated.test.ts`
 
 ## Asked for in the frontend handover, not built
 

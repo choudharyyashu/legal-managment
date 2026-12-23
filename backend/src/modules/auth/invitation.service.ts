@@ -4,6 +4,7 @@ import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { MailerService } from '../../utils/mailer.js';
 import { PasswordService } from './password.service.js';
+import { invalidateAuthUserCache } from '../../utils/authCache.js';
 
 export type InvitationEmailDeliveryStatus = 'DELIVERED' | 'NOT_CONFIGURED' | 'FAILED';
 
@@ -311,6 +312,8 @@ export class InvitationService {
         },
       });
     });
+    // tokenVersion incremented inside the transaction -> drop any cached snapshot for this user
+    invalidateAuthUserCache(invitation.userId);
 
     await createAuditLog({
       userId: invitation.user.id,

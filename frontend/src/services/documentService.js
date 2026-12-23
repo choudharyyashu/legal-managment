@@ -46,6 +46,15 @@ export const documentService = {
     return [];
   },
 
+  // Lightweight count for dashboards: asks for a single row and reads pagination.total
+  async getDocumentsCount() {
+    const res = await apiClient.get('/documents', { limit: 1, page: 1 });
+    if (typeof res?.pagination?.total === 'number') return res.pagination.total;
+    if (typeof res?.data?.pagination?.total === 'number') return res.data.pagination.total;
+    if (Array.isArray(res?.data)) return res.data.length;
+    return 0;
+  },
+
   async getDocumentById(id) {
     const res = await apiClient.get(`/documents/${id}`);
     return res?.data?.document || res?.data;

@@ -52,8 +52,8 @@ import { communicationService } from '../../../services/communicationService';
 export function ClientDetails() {
   const { clientId } = useParams();
   const navigate = useNavigate();
-  const { clients, intakes = [], refreshClients, refreshIntakes } = useClients();
-  const { getMattersByClient, refreshMatters } = useMatters();
+  const { clients, intakes = [], refreshClients } = useClients();
+  const { getMattersByClient } = useMatters();
   const permissions = usePermissions();
   const { addToast } = useToast();
 
@@ -835,9 +835,9 @@ export function ClientDetails() {
           onSuccess={(created) => {
             setIsNewMatterModalOpen(false);
             setSearchParams({}, { replace: true });
+            // Matter + intake state already updated in context from the mutation response;
+            // only refresh clients (totalMatters count) in the background.
             refreshClients();
-            refreshIntakes();
-            refreshMatters();
             if (created?.id) {
               navigate(`/matters/${created.id}`);
             } else {

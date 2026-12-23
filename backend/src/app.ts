@@ -151,8 +151,10 @@ app.get('/', (req: Request, res: Response) => {
 // Health Check Endpoint
 app.get('/api/v1/health', async (req: Request, res: Response) => {
   const startTime = Date.now();
-  const dbStatus = await testDirectMySqlConnection();
-  const prismaStatus = await testPrismaConnection();
+  const [dbStatus, prismaStatus] = await Promise.all([
+    testDirectMySqlConnection(),
+    testPrismaConnection(),
+  ]);
   const dbLatencyMs = Date.now() - startTime;
 
   const isHealthy = dbStatus.connected || prismaStatus.connected;

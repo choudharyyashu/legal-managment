@@ -13,7 +13,7 @@ import { piService } from '../../../services/piService';
 
 export function MatterForm({ initialData = null, defaultClientId = null, initialIntake = null, onSuccess, onCancel }) {
   const { addMatter, convertIntakeToMatter, updateMatter } = useMatters();
-  const { clients, refreshClients, refreshIntakes } = useClients();
+  const { clients, refreshClients, refreshIntakes, applyIntakeUpdate } = useClients();
   const { allUsers } = useAuth();
   const { addToast } = useToast();
 
@@ -233,7 +233,12 @@ export function MatterForm({ initialData = null, defaultClientId = null, initial
         }
         const result = await convertIntakeToMatter(initialIntake.id, payload);
         const created = result?.matter;
-        await refreshIntakes();
+        // The conversion response already carries the updated intake -> targeted state update, no full re-fetch
+        if (result?.intake) {
+          applyIntakeUpdate(result.intake);
+        } else {
+          refreshIntakes().catch(() => {});
+        }
         addToast(`Intake converted to Matter "${formData.title}" (${created?.matterNumber || ''}).`, 'success');
         if (onSuccess) onSuccess(created);
       } else {

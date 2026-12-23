@@ -15,6 +15,7 @@ import { AuthenticatedUser } from '../auth/auth.types.js';
 import { normalizePracticeAreaId } from '../../utils/practiceAreaCanonical.js';
 import { isMissingTableError } from '../related-parties/related-party.service.js';
 import { DocumentEventBus, buildDomainEventContext } from '../documents/events/event-bus.js';
+import { invalidateScreenedMatterCache } from '../../utils/screenedMatterCache.js';
 
 export class MatterService {
   /**
@@ -89,11 +90,8 @@ export class MatterService {
 
     let candidate = `${prefix}${String(nextSeq).padStart(4, '0')}`;
 
-    while (await prisma.matter.findUnique({ where: { matterNumber: candidate } })) {
-      nextSeq++;
-      candidate = `${prefix}${String(nextSeq).padStart(4, '0')}`;
-    }
-
+    // Collision safety is enforced by the unique constraint plus the retry loop in createMatter();
+    // a pre-flight existence lookup per candidate would add an extra remote round trip on every create.
     return candidate;
   }
 
@@ -391,50 +389,9 @@ export class MatterService {
     options: { tx?: any; promoteMatterId?: string; afterCommit?: Array<() => void> } = {}
   ): Promise<MatterResponse> {
     const db: typeof prisma = options.tx ?? prisma;
-    // 1. Verify Client existence & active state
-    const client = await db.client.findUnique({
-      where: { id: input.clientId },
-      select: { id: true, clientNumber: true, name: true, status: true },
-    });
-
-    if (!client) {
-      throw AppError.notFound('Client entity not found.', 'CLIENT_NOT_FOUND');
-    }
-    if (client.status === 'Inactive') {
-      throw AppError.badRequest(
-        `Cannot open a matter for inactive client '${client.name}'. Please reactivate client first.`,
-        'CLIENT_INACTIVE'
-      );
-    }
-
-    // 2. Verify Practice Area (normalizing legacy aliases)
     const canonicalPracticeAreaId = normalizePracticeAreaId(input.practiceAreaId) || input.practiceAreaId;
-    const practiceArea = await prisma.practiceArea.findUnique({
-      where: { id: canonicalPracticeAreaId },
-      select: { id: true, name: true, code: true, brandColor: true },
-    });
 
-    if (!practiceArea) {
-      throw AppError.badRequest(`Practice Area '${input.practiceAreaId}' does not exist.`, 'INVALID_PRACTICE_AREA');
-    }
-
-    // 3. Verify Responsible Attorney (Utah RPC 5.1 & Practice Rules)
-    const attorney = await prisma.user.findUnique({
-      where: { id: input.responsibleAttorneyId },
-      select: { id: true, name: true, role: true, status: true },
-    });
-
-    if (!attorney || attorney.status !== 'Active') {
-      throw AppError.badRequest('Assigned lead attorney is invalid or inactive.', 'INVALID_ATTORNEY');
-    }
-    if (!['attorney', 'super_admin'].includes(attorney.role)) {
-      throw AppError.badRequest(
-        `Assigned responsible attorney must have an Attorney or Super Admin role. User '${attorney.name}' has role '${attorney.role}'.`,
-        'INVALID_ATTORNEY_ROLE'
-      );
-    }
-
-    // 4. Resolve secondary staff IDs if provided
+    // Resolve secondary staff IDs if provided
     const staffIdsToAssign: string[] = [];
     if (input.assignedStaffId) {
       staffIdsToAssign.push(input.assignedStaffId);
@@ -447,22 +404,81 @@ export class MatterService {
       }
     }
 
+    // 1-4. Client, practice area, attorney, staff and workflow-stage lookups are independent.
+    // Run them in one parallel batch (1 round trip instead of up to 6 sequential remote queries).
+    const [client, practiceArea, attorney, staffUsers, explicitStage, initialStage] = await Promise.all([
+      db.client.findUnique({
+        where: { id: input.clientId },
+        select: { id: true, clientNumber: true, name: true, status: true },
+      }),
+      prisma.practiceArea.findUnique({
+        where: { id: canonicalPracticeAreaId },
+        select: { id: true, name: true, code: true, brandColor: true },
+      }),
+      prisma.user.findUnique({
+        where: { id: input.responsibleAttorneyId },
+        select: { id: true, name: true, role: true, status: true },
+      }),
+      staffIdsToAssign.length > 0
+        ? Promise.all(
+            staffIdsToAssign.map((sid) =>
+              prisma.user.findUnique({ where: { id: sid }, select: { id: true, status: true } })
+            )
+          )
+        : Promise.resolve([] as Array<{ id: string; status: string } | null>),
+      input.currentStageId
+        ? prisma.workflowStage.findFirst({
+            where: { id: input.currentStageId, practiceAreaId: canonicalPracticeAreaId, isActive: true },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+      input.currentStageId
+        ? Promise.resolve(null)
+        : prisma.workflowStage.findFirst({
+            where: { practiceAreaId: canonicalPracticeAreaId, isActive: true },
+            orderBy: { stageOrder: 'asc' },
+            select: { id: true },
+          }),
+    ]);
+
+    // 1. Verify Client existence & active state
+    if (!client) {
+      throw AppError.notFound('Client entity not found.', 'CLIENT_NOT_FOUND');
+    }
+    if (client.status === 'Inactive') {
+      throw AppError.badRequest(
+        `Cannot open a matter for inactive client '${client.name}'. Please reactivate client first.`,
+        'CLIENT_INACTIVE'
+      );
+    }
+
+    // 2. Verify Practice Area (normalizing legacy aliases)
+    if (!practiceArea) {
+      throw AppError.badRequest(`Practice Area '${input.practiceAreaId}' does not exist.`, 'INVALID_PRACTICE_AREA');
+    }
+
+    // 3. Verify Responsible Attorney (Utah RPC 5.1 & Practice Rules)
+    if (!attorney || attorney.status !== 'Active') {
+      throw AppError.badRequest('Assigned lead attorney is invalid or inactive.', 'INVALID_ATTORNEY');
+    }
+    if (!['attorney', 'super_admin'].includes(attorney.role)) {
+      throw AppError.badRequest(
+        `Assigned responsible attorney must have an Attorney or Super Admin role. User '${attorney.name}' has role '${attorney.role}'.`,
+        'INVALID_ATTORNEY_ROLE'
+      );
+    }
+
     // Verify staff IDs
-    for (const sid of staffIdsToAssign) {
-      const staffUser = await prisma.user.findUnique({ where: { id: sid }, select: { id: true, status: true } });
+    for (let i = 0; i < staffIdsToAssign.length; i++) {
+      const sid = staffIdsToAssign[i];
+      const staffUser = staffUsers[i];
       if (!staffUser || staffUser.status !== 'Active') {
         throw AppError.badRequest(`Assigned staff user '${sid}' is invalid or inactive.`, 'INVALID_STAFF');
       }
     }
 
-    if (input.currentStageId) {
-      const stage = await prisma.workflowStage.findFirst({
-        where: { id: input.currentStageId, practiceAreaId: practiceArea.id, isActive: true },
-        select: { id: true },
-      });
-      if (!stage) {
-        throw AppError.badRequest('This stage is not an active stage of the matter\'s practice area.', 'INVALID_STAGE');
-      }
+    if (input.currentStageId && !explicitStage) {
+      throw AppError.badRequest('This stage is not an active stage of the matter\'s practice area.', 'INVALID_STAGE');
     }
 
     // 5. Serialize Ethical Wall metadata into description
@@ -481,18 +497,8 @@ export class MatterService {
         const matterNumber = await this.generateMatterNumber(practiceArea.code);
 
         const write = async (tx: any) => {
-          // Resolve initial workflow stage for the practice area if not explicitly supplied
-          let initialStageId = input.currentStageId || null;
-          if (!initialStageId) {
-            const firstStage = await tx.workflowStage.findFirst({
-              where: { practiceAreaId: practiceArea.id, isActive: true },
-              orderBy: { stageOrder: 'asc' },
-              select: { id: true },
-            });
-            if (firstStage) {
-              initialStageId = firstStage.id;
-            }
-          }
+          // Initial workflow stage was resolved in the parallel lookup batch above
+          const initialStageId = input.currentStageId || initialStage?.id || null;
 
           const matterData = {
               matterNumber,
@@ -515,9 +521,15 @@ export class MatterService {
               caseDocketNumber: input.caseDocketNumber?.trim() || null,
               description: serializedDescription,
           };
+          const matterInclude = {
+            client: { select: { id: true, clientNumber: true, name: true } },
+            practiceArea: { select: { id: true, name: true, code: true, brandColor: true } },
+            responsibleAttorney: { select: { id: true, name: true, title: true, role: true } },
+          };
+          // Include relations on the write itself -> removes the extra post-write findUnique (4 queries)
           const m = options.promoteMatterId
-            ? await tx.matter.update({ where: { id: options.promoteMatterId }, data: matterData })
-            : await tx.matter.create({ data: matterData });
+            ? await tx.matter.update({ where: { id: options.promoteMatterId }, data: matterData, include: matterInclude })
+            : await tx.matter.create({ data: matterData, include: matterInclude });
 
           // If an initial stage is assigned, record initial stage history entry
           if (initialStageId) {
@@ -531,30 +543,52 @@ export class MatterService {
             });
           }
 
-          // Insert staff assignments
-          for (const sid of staffIdsToAssign) {
-            await tx.matterStaffAssignment.create({
-              data: {
-                matterId: m.id,
-                userId: sid,
-                assignmentRole: input.assignedStaffRole || 'paralegal',
+          // Insert staff assignments (single createMany when available -> 1 query instead of N)
+          if (staffIdsToAssign.length > 0) {
+            const assignmentRole = input.assignedStaffRole || 'paralegal';
+            if (typeof tx.matterStaffAssignment?.createMany === 'function') {
+              await tx.matterStaffAssignment.createMany({
+                data: staffIdsToAssign.map((sid) => ({
+                  matterId: m.id,
+                  userId: sid,
+                  assignmentRole,
+                })),
+              });
+            } else {
+              for (const sid of staffIdsToAssign) {
+                await tx.matterStaffAssignment.create({
+                  data: {
+                    matterId: m.id,
+                    userId: sid,
+                    assignmentRole,
+                  },
+                });
+              }
+            }
+
+            // Attach newly-created assignments with their user details (only the assignments relation is re-read)
+            const staffInclude = {
+              include: {
+                user: { select: { id: true, userCode: true, name: true, role: true, title: true } },
               },
-            });
+            };
+            let staffAssignments: any[] | undefined;
+            if (typeof tx.matterStaffAssignment?.findMany === 'function') {
+              staffAssignments = await tx.matterStaffAssignment.findMany({
+                where: { matterId: m.id },
+                ...staffInclude,
+              });
+            } else if (typeof tx.matter.findUnique === 'function') {
+              const withStaff = await tx.matter.findUnique({
+                where: { id: m.id },
+                include: { staffAssignments: staffInclude },
+              });
+              staffAssignments = withStaff?.staffAssignments;
+            }
+            return { ...m, staffAssignments: staffAssignments ?? m.staffAssignments ?? [] };
           }
 
-          return tx.matter.findUnique({
-            where: { id: m.id },
-            include: {
-              client: { select: { id: true, clientNumber: true, name: true } },
-              practiceArea: { select: { id: true, name: true, code: true, brandColor: true } },
-              responsibleAttorney: { select: { id: true, name: true, title: true, role: true } },
-              staffAssignments: {
-                include: {
-                  user: { select: { id: true, userCode: true, name: true, role: true, title: true } },
-                },
-              },
-            },
-          });
+          return { ...m, staffAssignments: m.staffAssignments ?? [] };
         };
         newMatter = options.tx
           ? await write(options.tx)
@@ -573,6 +607,9 @@ export class MatterService {
     if (!newMatter) {
       throw AppError.internal('Failed to generate unique matter record.');
     }
+
+    // A new matter may carry an Ethical Wall header -> refresh the screened-matter cache used by list endpoints
+    invalidateScreenedMatterCache();
 
     await createAuditLog({
       userId: creatorContext.userId,
@@ -784,6 +821,8 @@ export class MatterService {
       ipAddress: updaterContext.ipAddress,
       userAgent: updaterContext.userAgent,
     });
+    // Ethical Wall metadata or ownership may have changed -> refresh screened-matter cache
+    invalidateScreenedMatterCache();
 
     if (input.status === 'Concluded') {
       DocumentEventBus.emitAsync(
@@ -865,6 +904,7 @@ export class MatterService {
       ipAddress: updaterContext.ipAddress,
       userAgent: updaterContext.userAgent,
     });
+    invalidateScreenedMatterCache();
 
     const forward = stageMove && (!stageMove.from || stageMove.to.stageOrder > stageMove.from.stageOrder);
     const stageTasks =

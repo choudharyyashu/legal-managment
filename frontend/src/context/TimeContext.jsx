@@ -335,6 +335,7 @@ export function TimeProvider({ children }) {
         receivedDate: new Date().toISOString().split('T')[0],
       };
 
+<<<<<<< HEAD
       const { sentForApproval } =
         method === 'Trust Transfer'
           ? await trustService.payOrRequest(() => billingService.recordPayment(payload), {
@@ -346,6 +347,23 @@ export function TimeProvider({ children }) {
           : { sentForApproval: false, result: await billingService.recordPayment(payload) };
       await Promise.all([refreshInvoices(), refreshPayments()]);
       return { sentForApproval };
+=======
+      const result = await billingService.recordPayment(payload);
+      const payment = result?.payment || result;
+      const updatedInvoice = result?.updatedInvoice;
+      if (payment?.id) {
+        const normalizedPayment = normalizePayment(payment);
+        setPayments((prev) => [normalizedPayment, ...prev.filter((p) => p.id !== normalizedPayment.id)]);
+      }
+      if (updatedInvoice?.id) {
+        const normalizedInvoice = normalizeInvoice(updatedInvoice);
+        setInvoices((prev) => prev.map((inv) => (inv.id === normalizedInvoice.id ? { ...inv, ...normalizedInvoice } : inv)));
+      }
+      // Fallback to a full refresh only when the mutation response did not include payment/invoice data
+      if (!payment?.id || !updatedInvoice?.id) {
+        await Promise.all([refreshInvoices(), refreshPayments()]);
+      }
+>>>>>>> 1cb8779988a6fbeb8bee7aaeff6d432dff3e7b43
     } catch (err) {
       console.warn('Failed to record payment on API:', err?.message);
       throw err;

@@ -37,12 +37,8 @@ export class ClientService {
 
     let candidate = `CLI-${nextNumber}`;
 
-    // Extra safety: loop check if candidate already exists
-    while (await prisma.client.findUnique({ where: { clientNumber: candidate } })) {
-      nextNumber++;
-      candidate = `CLI-${nextNumber}`;
-    }
-
+    // Collision safety is enforced by the unique constraint plus the retry loop in createClient();
+    // a pre-flight existence lookup per candidate would add an extra remote round trip on every create.
     return candidate;
   }
 
@@ -281,8 +277,9 @@ export class ClientService {
       throw AppError.badRequest('Client type is required.', 'CLIENT_TYPE_REQUIRED');
     }
 
-    // Validate assigned attorney if provided
-    if (input.assignedAttorneyId) {
+    // Validate assigned attorney and generate the next client number concurrently
+    const validateAttorney = async (): Promise<void> => {
+      if (!input.assignedAttorneyId) return;
       const attorney = await prisma.user.findUnique({
         where: { id: input.assignedAttorneyId },
         select: { id: true, name: true, role: true, status: true },
@@ -294,7 +291,7 @@ export class ClientService {
           'INVALID_ATTORNEY'
         );
       }
-    }
+    };
 
     // Generate unique clientNumber with collision retry mechanism
     let attempts = 0;
@@ -302,7 +299,7 @@ export class ClientService {
 
     while (attempts < 3) {
       try {
-        const clientNumber = await this.generateClientNumber();
+        const [clientNumber] = await Promise.all([this.generateClientNumber(), validateAttorney()]);
 
         const data = {
           clientNumber,
@@ -370,15 +367,18 @@ export class ClientService {
     input: UpdateClientInput,
     updaterContext: { userId: string; userName: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<ClientResponse> {
-    const existing = await this.getClientByIdOrNumber(idOrNumber);
+    // Resolve existing client and (if provided) validate the new assigned attorney concurrently
+    const [existing, attorney] = await Promise.all([
+      this.getClientByIdOrNumber(idOrNumber),
+      input.assignedAttorneyId
+        ? prisma.user.findUnique({
+            where: { id: input.assignedAttorneyId },
+            select: { id: true, name: true, status: true },
+          })
+        : Promise.resolve(null),
+    ]);
 
-    // Validate attorney if updating assigned attorney
     if (input.assignedAttorneyId) {
-      const attorney = await prisma.user.findUnique({
-        where: { id: input.assignedAttorneyId },
-        select: { id: true, name: true, status: true },
-      });
-
       if (!attorney || attorney.status !== 'Active') {
         throw AppError.badRequest(
           'Assigned attorney account was not found or is currently inactive.',
@@ -511,7 +511,7 @@ export class ClientService {
       currentUser?.role === 'super_admin' || currentUser?.permissions?.includes('audit_logs:view')
     );
 
-    const [communications, documents, invoices, trustLedgers, intakes, auditLogs] = await Promise.all([
+    const [communications, documents, invoices, trustLedgers, intakes, auditLogs, relatedPartiesResult] = await Promise.all([
       prisma.communication.findMany({
         where: {
           AND: [
@@ -599,40 +599,38 @@ export class ClientService {
             take: 50,
           })
         : Promise.resolve([]),
-    ]);
-
-    let relatedParties: any[] = [];
-    let relatedPartiesMigrationPending = false;
-    const rpDelegate = (prisma as any).relatedParty;
-    if (rpDelegate?.findMany) {
-      try {
-        relatedParties = await rpDelegate.findMany({
-          where: {
-            AND: [
-              {
-                OR: [
-                  { clientId: client.id },
-                  ...(visibleMatterIds.length ? [{ matterId: { in: visibleMatterIds } }] : []),
-                ],
-              },
-              nullableMatterExclusion,
-            ],
-          },
-          include: {
-            matter: { select: { id: true, matterNumber: true, title: true } },
-          },
-          orderBy: { createdAt: 'desc' },
-        });
-      } catch (err) {
-        if (isMissingTableError(err, 'related_parties')) {
-          relatedPartiesMigrationPending = true;
-        } else {
+      // Fetch related parties in the same parallel batch (was an extra sequential round trip)
+      (async (): Promise<{ rows: any[]; pending: boolean }> => {
+        const rpDelegate = (prisma as any).relatedParty;
+        if (!rpDelegate?.findMany) return { rows: [], pending: true };
+        try {
+          const rows = await rpDelegate.findMany({
+            where: {
+              AND: [
+                {
+                  OR: [
+                    { clientId: client.id },
+                    ...(visibleMatterIds.length ? [{ matterId: { in: visibleMatterIds } }] : []),
+                  ],
+                },
+                nullableMatterExclusion,
+              ],
+            },
+            include: {
+              matter: { select: { id: true, matterNumber: true, title: true } },
+            },
+            orderBy: { createdAt: 'desc' },
+          });
+          return { rows, pending: false };
+        } catch (err) {
+          if (isMissingTableError(err, 'related_parties')) return { rows: [], pending: true };
           throw err;
         }
-      }
-    } else {
-      relatedPartiesMigrationPending = true;
-    }
+      })(),
+    ]);
+
+    const relatedParties: any[] = relatedPartiesResult.rows;
+    const relatedPartiesMigrationPending = relatedPartiesResult.pending;
 
     const totalBilled = invoices.reduce((sum, inv) => sum + Number(inv.totalAmount || 0), 0);
     const totalPaid = invoices.reduce((sum, inv) => sum + Number(inv.paidAmount || 0), 0);

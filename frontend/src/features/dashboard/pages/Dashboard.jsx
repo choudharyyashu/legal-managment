@@ -104,12 +104,12 @@ export function Dashboard() {
       });
 
     // Roles without documents:view (e.g. billing) get a 403 from this API, so skip the call for them
-    if (permissions.hasPermission('documents:view')) documentService.getDocuments({ limit: 50 })
-      .then((docs) => {
-        if (isMounted && Array.isArray(docs)) {
-          setRecentDocumentsCount(docs.length);
+    if (permissions.hasPermission('documents:view')) documentService.getDocumentsCount()
+      .then((count) => {
+        if (isMounted && typeof count === 'number') {
+          setRecentDocumentsCount(count);
           try {
-            localStorage.setItem('hb_cached_recent_docs_count', String(docs.length));
+            localStorage.setItem('hb_cached_recent_docs_count', String(count));
           } catch {}
         }
       })
