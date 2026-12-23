@@ -387,9 +387,9 @@ export function ClientPortalDashboard() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3">
-            <div className="text-right">
-              <div className="text-xs sm:text-sm font-semibold text-white">{user?.name}</div>
+          <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3 w-full sm:w-auto">
+            <div className="text-left sm:text-right mr-auto sm:mr-0 min-w-0">
+              <div className="text-xs sm:text-sm font-semibold text-white truncate">{user?.name}</div>
               <div className="text-[11px] font-mono text-[#B8C0C4]">Client ID: {user?.clientNumber}</div>
             </div>
             <button
@@ -415,13 +415,13 @@ export function ClientPortalDashboard() {
       </header>
 
       {notification && (
-        <div className="bg-[#287A55]/10 border-b border-[#287A55]/30 text-[#287A55] px-6 py-2.5 text-xs font-semibold text-center flex items-center justify-center gap-2">
+        <div className="bg-[#287A55]/10 border-b border-[#287A55]/30 text-[#287A55] px-3 sm:px-6 py-2.5 text-xs font-semibold text-center flex items-center justify-center gap-2">
           <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
           <span>{notification}</span>
         </div>
       )}
       {errorBanner && (
-        <div className="bg-[#B42318]/10 border-b border-[#B42318]/30 text-[#B42318] px-6 py-2.5 text-xs font-semibold text-center">
+        <div className="bg-[#B42318]/10 border-b border-[#B42318]/30 text-[#B42318] px-3 sm:px-6 py-2.5 text-xs font-semibold text-center">
           {errorBanner}
         </div>
       )}
@@ -492,7 +492,7 @@ export function ClientPortalDashboard() {
                 </div>
 
                 {/* Section Tabs */}
-                <div className="flex space-x-6 mt-6 text-xs sm:text-sm font-semibold overflow-x-auto">
+                <div className="flex gap-4 sm:gap-6 mt-5 sm:mt-6 text-xs sm:text-sm font-semibold overflow-x-auto no-scrollbar pb-0.5">
                   {[
                     { id: 'overview', label: 'Overview', icon: Briefcase },
                     { id: 'documents', label: `Documents (${documents.length})`, icon: FileText },
@@ -809,7 +809,7 @@ export function ClientPortalDashboard() {
                     )}
                   </div>
 
-                  <form onSubmit={handleSendMessage} className="flex gap-2">
+                  <form onSubmit={handleSendMessage} className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="text"
                       value={newMessage}
@@ -821,7 +821,7 @@ export function ClientPortalDashboard() {
                     <button
                       type="submit"
                       disabled={sendingMessage || !newMessage.trim()}
-                      className="px-4 py-2 bg-[#A4432B] hover:bg-[#8D3823] disabled:opacity-60 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer"
+                      className="px-4 py-2 bg-[#A4432B] hover:bg-[#8D3823] disabled:opacity-60 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer shrink-0"
                     >
                       {sendingMessage ? 'Sending...' : 'Send Message'}
                     </button>

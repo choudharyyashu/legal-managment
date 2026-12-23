@@ -286,7 +286,7 @@ export function BankruptcyCaseDrawer({
     <div className="fixed inset-0 z-50 overflow-hidden bg-black/40 flex justify-end transition-opacity">
       <div className="w-full max-w-4xl bg-white h-full shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-200">
         {/* Drawer Header */}
-        <div className="p-4 bg-[#06244B] text-white flex items-center justify-between">
+        <div className="p-4 bg-[#06244B] text-white flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
               <span className="font-mono text-xs bg-white/10 px-2 py-0.5 rounded font-bold">
@@ -509,8 +509,8 @@ export function BankruptcyCaseDrawer({
               </div>
 
               {/* Creditors List */}
-              <div className="border border-[#D9D6CF] rounded-lg overflow-hidden bg-white">
-                <table className="w-full text-xs text-left">
+              <div className="border border-[#D9D6CF] rounded-lg overflow-x-auto bg-white">
+                <table className="w-full min-w-[600px] text-xs text-left">
                   <thead className="bg-[#F5F0E5] text-[#06244B] font-bold">
                     <tr>
                       <th className="p-2.5">Creditor Name &amp; Notice Address</th>

@@ -736,7 +736,7 @@ export function ExternalIntegrations() {
                 </p>
               </div>
 
-              <div className="p-4 bg-[#F5F0E5]/20 border-t border-[#D9D6CF]/60 flex items-center justify-between text-xs">
+              <div className="p-4 bg-[#F5F0E5]/20 border-t border-[#D9D6CF]/60 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-[#667085] text-[11px]">
                   Last Synced: <strong className="text-[#202A35]">{item.lastSync}</strong>
                 </span>
@@ -858,7 +858,7 @@ export function ExternalIntegrations() {
       {/* Collapsible Optional Gateways */}
       {optionalIntegrations.length > 0 && (
         <div className="pt-2 border-t border-[#D9D6CF]">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
               <h3 className="text-xs font-bold uppercase tracking-wider text-[#06244B]">
                 Additional Optional Gateways ({optionalIntegrations.length})

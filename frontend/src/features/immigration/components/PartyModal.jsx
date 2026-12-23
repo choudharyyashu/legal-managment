@@ -131,7 +131,7 @@ export function PartyModal({ isOpen, onClose, party = null, matters = [], onSave
             </select>
           </div>
         )}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-semibold text-[#202A35] uppercase mb-1">
               Immigration Role
@@ -157,7 +157,7 @@ export function PartyModal({ isOpen, onClose, party = null, matters = [], onSave
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <Input
               label="Full Legal Name"
@@ -177,7 +177,7 @@ export function PartyModal({ isOpen, onClose, party = null, matters = [], onSave
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <Input
               label="Citizenship Status / Country"
@@ -198,7 +198,7 @@ export function PartyModal({ isOpen, onClose, party = null, matters = [], onSave
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <Input
               label="Email Address"

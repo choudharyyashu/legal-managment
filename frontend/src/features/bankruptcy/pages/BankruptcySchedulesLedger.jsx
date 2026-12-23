@@ -635,7 +635,7 @@ export function BankruptcySchedulesLedger() {
               </select>
             </div>
             <Input label="Description *" value={assetDesc} onChange={(e) => setAssetDesc(e.target.value)} placeholder="e.g. Primary Residence / Checking Account" required />
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input label="Fair Market Value ($) *" type="number" step="0.01" value={assetVal} onChange={(e) => setAssetVal(e.target.value)} required />
               <Input label="Exempt Amount ($)" type="number" step="0.01" value={assetExempt} onChange={(e) => setAssetExempt(e.target.value)} />
             </div>

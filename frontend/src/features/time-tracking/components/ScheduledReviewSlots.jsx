@@ -72,7 +72,7 @@ export function ScheduledReviewSlots({
 
                 <p className="text-[11px] text-[#667085] leading-snug">{slot.windowDescription}</p>
 
-                <div className="pt-2 border-t border-[#D9D6CF]/60 grid grid-cols-2 gap-2 text-[11px]">
+                <div className="pt-2 border-t border-[#D9D6CF]/60 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                   <div>
                     <span className="text-[10px] uppercase font-bold text-[#667085] block">
                       Pending Suggestions

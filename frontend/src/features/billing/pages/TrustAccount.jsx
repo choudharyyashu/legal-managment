@@ -425,7 +425,7 @@ export function TrustAccount() {
 
       {/* Segregated Ledgers Table */}
       <div className="bg-white rounded-lg border border-[#D9D6CF] shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-[#D9D6CF] flex items-center justify-between">
+        <div className="p-4 border-b border-[#D9D6CF] flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-bold text-sm text-[#06244B]">
             Client-Level Segregated Trust Sub-Ledgers
           </h3>

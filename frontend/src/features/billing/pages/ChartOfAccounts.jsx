@@ -140,7 +140,7 @@ export function ChartOfAccounts() {
 
       {/* Filter and Search Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="w-72">
+        <div className="w-full sm:w-72">
           <SearchBar
             value={searchQuery}
             onChange={setSearchQuery}
@@ -148,7 +148,7 @@ export function ChartOfAccounts() {
           />
         </div>
 
-        <div className="flex items-center gap-1 bg-[#F5F0E5] p-1 rounded-lg border border-[#D9D6CF] text-xs">
+        <div className="flex flex-wrap items-center gap-1 bg-[#F5F0E5] p-1 rounded-lg border border-[#D9D6CF] text-xs max-w-full">
           {['ALL', 'Asset', 'Liability', 'Equity', 'Revenue', 'Expense'].map((cat) => (
             <button
               key={cat}
@@ -280,7 +280,7 @@ export function ChartOfAccounts() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-semibold text-[#06244B] block mb-1">Financial Classification</label>
               <select

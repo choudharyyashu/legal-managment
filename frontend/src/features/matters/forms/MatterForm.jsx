@@ -27,9 +27,14 @@ export function MatterForm({ initialData = null, defaultClientId = null, initial
   const attorneys = allUsers.filter(u => u.role === 'attorney' || u.role === 'super_admin');
   const staff = allUsers.filter(u => u.role === 'paralegal' || u.role === 'billing');
 
-  const validUuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const validUuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const defaultAttorney = attorneys.find(a => validUuidPattern.test(a.id)) || attorneys[0];
   const defaultStaff = staff.find(s => validUuidPattern.test(s.id)) || staff[0];
+
+  // The default staff member is only a suggestion for a new matter. An existing matter shows its own staff, or none.
+  const isEdit = Boolean(initialData?.id);
+  const savedStaffId = initialData?.assignedStaffIds?.[0] || initialData?.assignedStaff?.[0]?.userId || '';
+  const suggestedStaffId = isEdit ? '' : defaultStaff?.id || '';
 
   // Resolve practice area and intake-carried data
   const intakePaId = normalizePracticeAreaId(initialIntake?.practiceAreaId);
@@ -64,7 +69,7 @@ export function MatterForm({ initialData = null, defaultClientId = null, initial
     clientId: initialData?.clientId || defaultClientId || initialIntake?.convertedClientId || '',
     practiceAreaId: initialPracticeAreaId,
     responsibleAttorneyId: initialData?.responsibleAttorneyId || defaultAttorney?.id || '',
-    assignedStaffId: initialData?.assignedStaffIds?.[0] || defaultStaff?.id || '',
+    assignedStaffId: savedStaffId || suggestedStaffId,
     status: initialData?.status || 'Active',
     billingType: initialBillingType,
     hourlyRate: initialData?.hourlyRate || '',
@@ -84,9 +89,9 @@ export function MatterForm({ initialData = null, defaultClientId = null, initial
     setFormData(prev => ({
       ...prev,
       responsibleAttorneyId: prev.responsibleAttorneyId || defaultAttorney?.id || '',
-      assignedStaffId: prev.assignedStaffId || defaultStaff?.id || '',
+      assignedStaffId: prev.assignedStaffId || suggestedStaffId,
     }));
-  }, [defaultAttorney?.id, defaultStaff?.id]);
+  }, [defaultAttorney?.id, suggestedStaffId]);
 
   // Re-synchronize when initialIntake loads or arrives asynchronously
   useEffect(() => {

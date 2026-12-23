@@ -359,7 +359,7 @@ export function FilingPackageAssemblerModal({
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Input
                       label="Alien # (A-Number)"
                       value={formData.alienNumber}
@@ -374,7 +374,7 @@ export function FilingPackageAssemblerModal({
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Input
                       label="Country of Citizenship"
                       value={formData.countryOfCitizenship}
@@ -389,7 +389,7 @@ export function FilingPackageAssemblerModal({
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Input
                       label="Priority / Entry Date"
                       type="date"
@@ -551,8 +551,8 @@ export function FilingPackageAssemblerModal({
               </span>
             </div>
 
-            <div className="border border-[#D9D6CF] rounded-lg overflow-hidden bg-white shadow-sm">
-              <table className="w-full text-xs text-left">
+            <div className="border border-[#D9D6CF] rounded-lg overflow-x-auto bg-white shadow-sm">
+              <table className="w-full min-w-[420px] text-xs text-left">
                 <thead className="bg-[#F5F0E5] text-[#06244B] font-bold">
                   <tr>
                     <th className="p-3 w-20">Tab ID</th>

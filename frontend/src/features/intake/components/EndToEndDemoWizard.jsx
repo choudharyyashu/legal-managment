@@ -121,7 +121,7 @@ export function EndToEndDemoWizard({ isOpen, onClose }) {
       size="xl"
     >
       <div className="space-y-4 text-xs text-[#202A35]">
-        <div className="grid grid-cols-4 gap-1 border-b border-[#D9D6CF] pb-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 border-b border-[#D9D6CF] pb-3">
           {[
             '1. Prospective Data',
             '2. Reviewer Conflict Check',

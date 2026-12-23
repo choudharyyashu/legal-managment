@@ -190,7 +190,7 @@ export function GeneralLedgerView() {
 
       {/* Filter and Search Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="w-72">
+        <div className="w-full sm:w-72">
           <SearchBar
             value={searchQuery}
             onChange={(val) => {
@@ -300,7 +300,7 @@ export function GeneralLedgerView() {
           </table>
         </div>
         {pagination.totalPages > 1 && (
-          <div className="flex items-center justify-between px-4 py-3 border-t border-[#D9D6CF] bg-[#FAF8F5] text-xs text-[#06244B]">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-[#D9D6CF] bg-[#FAF8F5] text-xs text-[#06244B]">
             <span>
               Page <strong>{pagination.page}</strong> of <strong>{pagination.totalPages}</strong> ({pagination.total} total journal entries)
             </span>

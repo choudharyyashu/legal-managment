@@ -312,7 +312,7 @@ export function TeamTasks() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <Select
                 label="Assign To"
@@ -333,7 +333,7 @@ export function TeamTasks() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <DatePicker
                 label="Due Date"

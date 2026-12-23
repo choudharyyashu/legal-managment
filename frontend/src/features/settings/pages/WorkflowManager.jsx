@@ -247,7 +247,7 @@ export function WorkflowManager() {
   return (
     <div className="space-y-6">
       {/* Filevine Architecture Banner */}
-      <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-lg flex items-center justify-between text-xs text-emerald-950">
+      <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
           <span>
@@ -388,7 +388,7 @@ export function WorkflowManager() {
         {activeStage && (
           <div className="lg:col-span-2 space-y-6">
             {/* Stage Summary Header */}
-            <div className="bg-white p-5 rounded-lg border border-[#D9D6CF] shadow-sm flex items-center justify-between">
+            <div className="bg-white p-5 rounded-lg border border-[#D9D6CF] shadow-sm flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span className="text-[10px] font-mono font-bold text-[#A4432B] uppercase">
                   Active Stage Configuration

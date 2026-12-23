@@ -1079,7 +1079,7 @@ export function MatterDetails() {
             {/* 1. Next Actions Panel */}
             <div className="bg-white p-5 rounded border border-[#D9D6CF] shadow-subtle flex flex-col">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-[#D9D6CF]/60">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <ClipboardList className="w-4 h-4 text-[#A4432B]" />
                   <h3 className="font-serif text-base font-bold text-[#06244B]">
                     Next Actions
@@ -1177,7 +1177,7 @@ export function MatterDetails() {
             {/* 2. Missing Information Panel */}
             <div className="bg-white p-5 rounded border border-[#D9D6CF] shadow-subtle flex flex-col">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-[#D9D6CF]/60">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <FileWarning className="w-4 h-4 text-[#B42318]" />
                   <h3 className="font-serif text-base font-bold text-[#06244B]">
                     Missing Information
@@ -1283,7 +1283,7 @@ export function MatterDetails() {
             {/* 3. Unresolved Requests Panel */}
             <div className="bg-white p-5 rounded border border-[#D9D6CF] shadow-subtle flex flex-col">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-[#D9D6CF]/60">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <BellRing className="w-4 h-4 text-[#A66A16]" />
                   <h3 className="font-serif text-base font-bold text-[#06244B]">
                     Unresolved Requests
@@ -1418,7 +1418,7 @@ export function MatterDetails() {
             {/* 4. Awaiting Attorney Approval Panel */}
             <div className="bg-white p-5 rounded border border-[#D9D6CF] shadow-subtle flex flex-col">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-[#D9D6CF]/60">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-[#06244B]" />
                   <h3 className="font-serif text-base font-bold text-[#06244B]">
                     Awaiting Attorney Approval
@@ -1596,7 +1596,7 @@ export function MatterDetails() {
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <StatusBadge status={t.priority} />
                       <StatusBadge status={t.status} />
                     </div>
@@ -1712,7 +1712,7 @@ export function MatterDetails() {
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
                       size="sm"
                       variant="outline"
@@ -1823,7 +1823,7 @@ export function MatterDetails() {
                 {matterTrustLedger?.ledgerCode ? ` • Ledger ${matterTrustLedger.ledgerCode}` : ''} • CosmoLex Disconnected (External System of Record)
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {isPIMatter && (
                 <Button size="sm" variant="outline" onClick={handleOpenClosingFromMatter}>
                   Closing Statement
@@ -1835,13 +1835,13 @@ export function MatterDetails() {
             </div>
           </div>
 
-          <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle overflow-hidden">
+          <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle overflow-x-auto">
             {matterTrustTransactions.length === 0 ? (
               <div className="p-8 text-center text-xs text-[#667085]">
                 No trust ledger transactions recorded for this matter yet.
               </div>
             ) : (
-              <table className="w-full text-left text-xs">
+              <table className="w-full min-w-[620px] text-left text-xs">
                 <thead className="bg-[#F8F9FC] border-b border-[#D9D6CF] text-[#667085] uppercase text-[11px]">
                   <tr>
                     <th className="py-2.5 px-4">Date</th>
@@ -1948,7 +1948,7 @@ export function MatterDetails() {
               className="w-full text-sm p-2.5 rounded border border-[#D9D6CF] focus:outline-none focus:border-[#06244B]"
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-[#202A35] uppercase mb-1">
                 Due Date
@@ -2161,7 +2161,7 @@ export function MatterDetails() {
               <p className="text-xs text-[#202A35] leading-relaxed">
                 {reviewingApproval.summary}
               </p>
-              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#D9D6CF]/60 text-[11px] text-[#667085]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-[#D9D6CF]/60 text-[11px] text-[#667085]">
                 <span>Submitted By: <strong className="text-[#06244B]">{reviewingApproval.submittedBy}</strong></span>
                 <span>Assigned Attorney: <strong className="text-[#06244B]">{reviewingApproval.assignedAttorney}</strong></span>
               </div>

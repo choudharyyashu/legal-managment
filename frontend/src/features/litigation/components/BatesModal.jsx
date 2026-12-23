@@ -85,8 +85,8 @@ export function BatesModal({ isOpen, onClose, matterId, caseNumber }) {
           <Input label="Digits" type="number" min="3" max="10" value={digits} onChange={(e) => setDigits(e.target.value)} required />
         </div>
 
-        <div className="border border-[#D9D6CF] rounded max-h-72 overflow-y-auto">
-          <table className="w-full text-left">
+        <div className="border border-[#D9D6CF] rounded max-h-72 overflow-auto">
+          <table className="w-full min-w-[480px] text-left">
             <thead className="bg-[#F5F0E5] text-[#06244B] sticky top-0">
               <tr>
                 <th className="p-2">Document</th>

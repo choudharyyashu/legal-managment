@@ -482,7 +482,7 @@ export function IncidentLiability() {
                 <h4 className="font-bold text-[#06244B] uppercase tracking-wider flex items-center gap-1.5">
                   <FileText className="w-4 h-4 text-[#A4432B]" /> Police Report &amp; Citations
                 </h4>
-                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                   <div>
                     <span className="text-slate-500 block">Agency:</span>
                     <span className="font-semibold text-slate-800">

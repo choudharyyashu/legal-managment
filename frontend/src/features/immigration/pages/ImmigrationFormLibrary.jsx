@@ -164,7 +164,7 @@ export function ImmigrationFormLibrary() {
               {selectedForm.description}
             </p>
 
-            <div className="p-3 bg-[#F5F0E5] rounded border border-[#D9D6CF] grid grid-cols-2 gap-3">
+            <div className="p-3 bg-[#F5F0E5] rounded border border-[#D9D6CF] grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <span className="text-[#667085] block text-[10px] uppercase font-bold">Reference Filing Fee (Verify at USCIS):</span>
                 <span className="font-bold text-sm text-[#06244B]">

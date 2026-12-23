@@ -294,7 +294,7 @@ export function ClosingStatementModal({
             )}
 
             {/* Net Client Proceeds Grand Total */}
-            <div className="p-4 bg-emerald-50 border-2 border-emerald-500 rounded-lg flex items-center justify-between">
+            <div className="p-4 bg-emerald-50 border-2 border-emerald-500 rounded-lg flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span className="text-xs font-bold uppercase tracking-wider text-emerald-900 block">
                   VI. FINAL NET PROCEEDS PAYABLE TO CLIENT

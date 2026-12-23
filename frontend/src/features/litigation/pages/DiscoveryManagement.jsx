@@ -224,7 +224,7 @@ export function DiscoveryManagement() {
       {/* Tab 2: Privilege Log */}
       {activeTab === 'privilege' && (
         <div className="bg-white rounded-xl border border-[#D9D6CF] shadow-sm overflow-hidden space-y-4">
-          <div className="p-4 bg-[#06244B] text-white flex items-center justify-between">
+          <div className="p-4 bg-[#06244B] text-white flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="flex items-center gap-2">
                 <Lock className="w-5 h-5 text-amber-300" />
@@ -355,7 +355,7 @@ export function DiscoveryManagement() {
           maxWidth="max-w-xl"
         >
           <form onSubmit={handleAddPrivilegeEntry} className="space-y-4 text-xs">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <Input
                 label="Bates Identifier *"
                 value={privBates}
@@ -370,7 +370,7 @@ export function DiscoveryManagement() {
                 required
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <Input
                 label="Author / Drafter *"
                 value={privAuthor}
@@ -392,7 +392,7 @@ export function DiscoveryManagement() {
                 required
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
                 <label className="block text-[11px] font-semibold text-[#202A35] uppercase mb-1">
                   Privilege Ground Claimed

@@ -561,12 +561,12 @@ export function CriminalWorkspace() {
       {showEditModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-xl max-w-lg w-full p-6 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
               <h3 className="text-lg font-bold text-[#06244B]">Edit Criminal Defense Case</h3>
               <button onClick={() => setShowEditModal(false)} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
             </div>
             <form onSubmit={handleSaveCase} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-[#344054]">Defendant Name *</label>
                   <input type="text" required value={caseForm.defendantName} onChange={(e) => setCaseForm({ ...caseForm, defendantName: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
@@ -630,12 +630,12 @@ export function CriminalWorkspace() {
       {showChargeModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between border-b pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
               <h3 className="text-lg font-bold text-[#06244B]">Add Criminal Charge Count</h3>
               <button onClick={() => setShowChargeModal(false)} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
             </div>
             <form onSubmit={handleCreateCharge} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-[#344054]">Count # *</label>
                   <input type="number" min={1} required value={chargeForm.countNumber} onChange={(e) => setChargeForm({ ...chargeForm, countNumber: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
@@ -649,7 +649,7 @@ export function CriminalWorkspace() {
                 <label className="font-semibold text-[#344054]">Charge Title *</label>
                 <input type="text" required value={chargeForm.chargeTitle} onChange={(e) => setChargeForm({ ...chargeForm, chargeTitle: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-[#344054]">Severity Class *</label>
                   <input type="text" required value={chargeForm.severityClass} onChange={(e) => setChargeForm({ ...chargeForm, severityClass: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />

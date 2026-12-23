@@ -104,7 +104,7 @@ export function OutlookMailBridgeModal({ isOpen, onClose, onFileEmail }) {
       maxWidth="max-w-3xl"
     >
       <div className="space-y-4 text-xs">
-        <div className={`p-3 rounded-lg flex items-center justify-between ${
+        <div className={`p-3 rounded-lg flex flex-wrap items-center justify-between gap-2 ${
           m365Status.oauthConnected
             ? 'bg-emerald-50 border border-emerald-200 text-emerald-900'
             : 'bg-amber-50 border border-amber-200 text-amber-900'

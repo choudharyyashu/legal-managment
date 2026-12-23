@@ -642,7 +642,7 @@ export function SettlementCalculator() {
                 />
                 <span className="text-xs text-[#667085]">% (Signed Fee Agreement Rate)</span>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => { setFeeRate(30.0); setFeeRateOption('standard'); }}
@@ -728,7 +728,7 @@ export function SettlementCalculator() {
 
         {/* Middle Column: Case Expenses Ledger */}
         <div className="bg-white p-5 rounded border border-[#D9D6CF] shadow-subtle space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-[#D9D6CF]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D9D6CF]">
             <div>
               <h3 className="font-serif font-bold text-sm text-[#06244B]">
                 Litigation Case Expenses ({caseExpenses.length})
@@ -767,7 +767,7 @@ export function SettlementCalculator() {
             <span className="text-[11px] font-bold text-[#06244B] uppercase tracking-wider block">
               + Add Reimbursable Cost
             </span>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input
                 type="text"
                 placeholder="Description..."
@@ -792,7 +792,7 @@ export function SettlementCalculator() {
 
         {/* Right Column: Medical Liens & Other Deductions */}
         <div className="bg-white p-5 rounded border border-[#D9D6CF] shadow-subtle space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-[#D9D6CF]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D9D6CF]">
             <div>
               <h3 className="font-serif font-bold text-sm text-[#06244B]">
                 Medical Liens &amp; Deductions
@@ -864,7 +864,7 @@ export function SettlementCalculator() {
               onChange={(e) => setNewLienHolder(e.target.value)}
               className="w-full text-xs p-1.5 rounded border border-[#D9D6CF]"
             />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input
                 type="number"
                 step="0.01"
@@ -892,7 +892,7 @@ export function SettlementCalculator() {
             <span className="text-[11px] font-bold text-[#06244B] uppercase tracking-wider block">
               + Add Client Advance / Other Deduction
             </span>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input
                 type="text"
                 placeholder="Description..."

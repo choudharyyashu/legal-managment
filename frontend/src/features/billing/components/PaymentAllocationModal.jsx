@@ -200,7 +200,7 @@ export function PaymentAllocationModal({ isOpen, onClose, clientId = '' }) {
         </div>
 
         {/* Allocation Balance Summary */}
-        <div className="grid grid-cols-2 gap-3 p-3 bg-[#F5F0E5]/50 border border-[#D9D6CF] rounded-lg">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-[#F5F0E5]/50 border border-[#D9D6CF] rounded-lg">
           <div>
             <span className="text-[10px] text-[#667085] uppercase font-bold block">Total Allocated</span>
             <span className="mt-0.5 font-bold text-sm text-[#06244B] block">{formatCurrency(allocatedTotal)}</span>
@@ -239,7 +239,7 @@ export function PaymentAllocationModal({ isOpen, onClose, clientId = '' }) {
                   </div>
                   <span className="text-xs font-semibold text-[#06244B]">Due: {formatCurrency(inv.due)}</span>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-[10px] text-[#667085] uppercase font-semibold block mb-0.5">
                       Allocate to Professional Fees ($)
