@@ -401,7 +401,7 @@ export function MatterForm({ initialData = null, defaultClientId = null, initial
         ) : formData.billingType === 'Flat Fee' ? (
           <div>
             <Input
-              label="Agreed Flat Fee Amount ($)"
+              label="Agreed Flat Fee Amount ($) *"
               type="number"
               placeholder="e.g. 25000"
               value={formData.flatFeeAmount}

@@ -865,7 +865,9 @@ export function DocumentsList() {
                       !q ||
                       d.title?.toLowerCase().includes(q) ||
                       d.draftCode?.toLowerCase().includes(q) ||
-                      d.templateCode?.toLowerCase().includes(q)
+                      d.templateCode?.toLowerCase().includes(q) ||
+                      d.matterNumber?.toLowerCase().includes(q) ||
+                      d.clientName?.toLowerCase().includes(q)
                     );
                   });
                   if (filteredDrafts.length === 0) {

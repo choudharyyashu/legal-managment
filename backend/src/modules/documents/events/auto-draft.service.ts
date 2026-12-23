@@ -1736,7 +1736,10 @@ export class AutoDraftService {
           queried_terms: (payload.queriedTerms || []).join(', '),
           conflict_status: hasUnresolved ? 'FLAGGED / UNDER REVIEW' : 'CLEARED',
           unresolved_conflict: hasUnresolved,
-          searched_sources: payload.searchedCategories?.join(', '),
+          searched_sources: (payload.searchedCategories || [])
+            .map((c: any) => (typeof c === 'string' ? c : c?.category))
+            .filter(Boolean)
+            .join(', '),
           scan_incomplete: payload.scanComplete === false,
           unread_sources: payload.incompleteCategories?.join(', '),
           match_list:

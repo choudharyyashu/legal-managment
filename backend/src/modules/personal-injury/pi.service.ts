@@ -1239,7 +1239,7 @@ export class PersonalInjuryService {
                 netClientRecovery: updatedNet,
                 versionStatus: 'DRAFT',
                 createdByUserId: currentUser.id,
-                notes: `Auto-updated after Lien Register change (Liens: $${newLiensDec.toFixed(2)}, Net: $${updatedNet.toFixed(2)})`,
+                notes: `Auto-updated after Lien Register change (Liens: $${Number(newLiensDec).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}, Net: $${Number(updatedNet).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`,
               },
             });
             await tx.pISettlementDisbursement.update({

@@ -88,7 +88,7 @@ export function DemandPackages() {
     const matchesSearch =
       searchQuery === '' ||
       d.matterTitle?.toLowerCase().includes(q) ||
-      d.carrierRecipient?.toLowerCase().includes(q) ||
+      (d.carrierRecipient || d.recipientCarrier)?.toLowerCase().includes(q) ||
       d.attorneyReviewStatus?.toLowerCase().includes(q);
     const matchesCase = activeCaseId === 'ALL' || d.matterId === activeCaseId;
     return matchesSearch && matchesCase;
@@ -171,7 +171,7 @@ export function DemandPackages() {
             {d?.matterTitle || val || 'Untitled Matter'}
           </span>
           <span className="text-[11px] text-[#667085] block truncate max-w-sm">
-            {d?.carrierRecipient || 'Carrier Not Specified'}
+            {d?.carrierRecipient || d?.recipientCarrier || 'Carrier Not Specified'}
           </span>
         </div>
       ),
@@ -183,7 +183,7 @@ export function DemandPackages() {
       sortable: true,
       render: (val, d) => (
         <span className="text-sm font-bold text-[#A4432B]">
-          {formatCurrency(d?.demandAmount ?? val ?? 0)}
+          {formatCurrency(Number(d?.demandAmount ?? d?.demandedAmount ?? val ?? 0))}
         </span>
       ),
     },

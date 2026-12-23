@@ -192,7 +192,7 @@ export function ClosingStatementModal({
               HEUGLY &amp; BLUDWORTH, P.C.
             </h2>
             <p className="text-[11px] text-slate-600">
-              Attorneys at Law • 175 South Main Street, Suite 900, Salt Lake City, Utah 84111
+              Attorneys at Law • 136 E South Temple, Suite 1400, Salt Lake City, UT 84111
             </p>
             <p className="text-[11px] text-[#A4432B] font-semibold">
               Client Trust Accounting Disbursement Division
