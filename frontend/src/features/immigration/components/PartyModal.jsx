@@ -18,6 +18,15 @@ export function PartyModal({ isOpen, onClose, party = null, matters = [], onSave
   const [subType, setSubType] = useState('Foreign National Spouse');
   const [alienNumber, setAlienNumber] = useState('');
   const [citizenshipStatus, setCitizenshipStatus] = useState('Citizen of Mexico');
+  const [countryOfBirth, setCountryOfBirth] = useState('');
+  const [nationality, setNationality] = useState('');
+  const [passportNumberLast4, setPassportNumberLast4] = useState('');
+  const [visaCategory, setVisaCategory] = useState('');
+  const [i94Number, setI94Number] = useState('');
+  const [entryDate, setEntryDate] = useState('');
+  const [statusExpirationDate, setStatusExpirationDate] = useState('');
+  const [uscisReceiptNumber, setUscisReceiptNumber] = useState('');
+  const [priorityDate, setPriorityDate] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
@@ -32,6 +41,15 @@ export function PartyModal({ isOpen, onClose, party = null, matters = [], onSave
       setSubType(party.subType || '');
       setAlienNumber(party.alienNumber || '');
       setCitizenshipStatus(party.citizenshipStatus || party.citizenship || '');
+      setCountryOfBirth(party.countryOfBirth || '');
+      setNationality(party.nationality || '');
+      setPassportNumberLast4(party.passportNumberLast4 || '');
+      setVisaCategory(party.visaCategory || '');
+      setI94Number(party.i94Number || '');
+      setEntryDate(party.entryDate ? String(party.entryDate).split('T')[0] : '');
+      setStatusExpirationDate(party.statusExpirationDate ? String(party.statusExpirationDate).split('T')[0] : '');
+      setUscisReceiptNumber(party.uscisReceiptNumber || '');
+      setPriorityDate(party.priorityDate ? String(party.priorityDate).split('T')[0] : '');
       setEmail(party.email || '');
       setPhone(party.phone || '');
       setAddress(party.address || '');
@@ -44,6 +62,15 @@ export function PartyModal({ isOpen, onClose, party = null, matters = [], onSave
       setSubType('Foreign National Applicant');
       setAlienNumber('');
       setCitizenshipStatus('');
+      setCountryOfBirth('');
+      setNationality('');
+      setPassportNumberLast4('');
+      setVisaCategory('');
+      setI94Number('');
+      setEntryDate('');
+      setStatusExpirationDate('');
+      setUscisReceiptNumber('');
+      setPriorityDate('');
       setEmail('');
       setPhone('');
       setAddress('');
@@ -70,6 +97,15 @@ export function PartyModal({ isOpen, onClose, party = null, matters = [], onSave
         name: name.trim(),
         relationshipRole: role,
         citizenship: citizenshipStatus.trim() || null,
+        countryOfBirth: countryOfBirth.trim() || null,
+        nationality: nationality.trim() || null,
+        passportNumberLast4: passportNumberLast4.trim() || null,
+        visaCategory: visaCategory.trim() || null,
+        i94Number: i94Number.trim() || null,
+        entryDate: entryDate || null,
+        statusExpirationDate: statusExpirationDate || null,
+        uscisReceiptNumber: uscisReceiptNumber.trim() || null,
+        priorityDate: priorityDate || null,
         email: email.trim() || null,
         phone: phone.trim() || null,
         address: address.trim() || null,
@@ -195,6 +231,36 @@ export function PartyModal({ isOpen, onClose, party = null, matters = [], onSave
               onChange={(e) => setAnnualIncome(Number(e.target.value))}
               placeholder="Form I-864 evaluation"
             />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <Input label="Country of Birth" value={countryOfBirth} onChange={(e) => setCountryOfBirth(e.target.value)} placeholder="e.g. Mexico" />
+          </div>
+          <div>
+            <Input label="Nationality" value={nationality} onChange={(e) => setNationality(e.target.value)} placeholder="e.g. Mexican" />
+          </div>
+          <div>
+            <Input label="Passport Last 4" value={passportNumberLast4} onChange={(e) => setPassportNumberLast4(e.target.value)} placeholder="1234" maxLength={10} />
+          </div>
+          <div>
+            <Input label="Visa Category" value={visaCategory} onChange={(e) => setVisaCategory(e.target.value)} placeholder="e.g. IR-1, H-1B" />
+          </div>
+          <div>
+            <Input label="I-94 Arrival #" value={i94Number} onChange={(e) => setI94Number(e.target.value)} placeholder="I-94 Number" />
+          </div>
+          <div>
+            <Input label="USCIS Receipt #" value={uscisReceiptNumber} onChange={(e) => setUscisReceiptNumber(e.target.value)} placeholder="IOE / WAC / LIN" />
+          </div>
+          <div>
+            <Input label="Last Entry Date" type="date" value={entryDate} onChange={(e) => setEntryDate(e.target.value)} />
+          </div>
+          <div>
+            <Input label="Status Expires" type="date" value={statusExpirationDate} onChange={(e) => setStatusExpirationDate(e.target.value)} />
+          </div>
+          <div>
+            <Input label="Priority Date" type="date" value={priorityDate} onChange={(e) => setPriorityDate(e.target.value)} />
           </div>
         </div>
 

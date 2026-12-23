@@ -20,6 +20,7 @@ import { useTasks } from '../../context/TaskContext';
 import { useTime } from '../../context/TimeContext';
 import { useNotificationPreferences } from '../../context/NotificationContext';
 import { notificationService } from '../../services/notificationService';
+import { researchService } from '../../services/researchService';
 import { Button } from '../ui/Button';
 
 export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNewMatter }) {
@@ -154,18 +155,47 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
     }
   };
 
-  // Global search filtering
+  // Global search filtering (live cross-module backend search + local instant results)
+  const [remoteSearch, setRemoteSearch] = useState({ clients: [], matters: [], tasks: [], documents: [], communications: [] });
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setRemoteSearch({ clients: [], matters: [], tasks: [], documents: [], communications: [] });
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      researchService
+        .globalSearch(q)
+        .then((res) => {
+          if (!cancelled && res) setRemoteSearch(res);
+        })
+        .catch(() => {});
+    }, 220);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
   const filteredClients = searchQuery.trim()
-    ? clients.filter(c => c.name.toLowerCase().includes(searchQuery.toLowerCase())).slice(0, 3)
+    ? (remoteSearch.clients?.length ? remoteSearch.clients : clients.filter(c => c.name.toLowerCase().includes(searchQuery.toLowerCase()))).slice(0, 4)
     : [];
   const filteredMatters = searchQuery.trim()
-    ? matters.filter(m => m.title.toLowerCase().includes(searchQuery.toLowerCase()) || m.matterNumber.toLowerCase().includes(searchQuery.toLowerCase())).slice(0, 3)
+    ? (remoteSearch.matters?.length ? remoteSearch.matters : matters.filter(m => m.title.toLowerCase().includes(searchQuery.toLowerCase()) || m.matterNumber.toLowerCase().includes(searchQuery.toLowerCase()))).slice(0, 4)
     : [];
   const filteredTasks = searchQuery.trim()
-    ? tasks.filter(t => t.title.toLowerCase().includes(searchQuery.toLowerCase())).slice(0, 3)
+    ? (remoteSearch.tasks?.length ? remoteSearch.tasks : tasks.filter(t => t.title.toLowerCase().includes(searchQuery.toLowerCase()))).slice(0, 4)
     : [];
+  const filteredDocs = searchQuery.trim() ? (remoteSearch.documents || []).slice(0, 4) : [];
+  const filteredComms = searchQuery.trim() ? (remoteSearch.communications || []).slice(0, 4) : [];
 
-  const hasSearchResults = filteredClients.length > 0 || filteredMatters.length > 0 || filteredTasks.length > 0;
+  const hasSearchResults =
+    filteredClients.length > 0 ||
+    filteredMatters.length > 0 ||
+    filteredTasks.length > 0 ||
+    filteredDocs.length > 0 ||
+    filteredComms.length > 0;
 
   const handleSignOut = () => {
     logout();
@@ -297,6 +327,58 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
                             <p className="text-[11px] text-[#667085]">Due: {t.dueDate} • {t.priority}</p>
                           </div>
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100">{t.status}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {filteredDocs.length > 0 && (
+                    <div className="py-1">
+                      <div className="px-3 py-1 text-[10px] font-bold text-[#06244B] uppercase tracking-wider bg-[#F5F0E5]/40">
+                        Documents &amp; OCR Text
+                      </div>
+                      {filteredDocs.map((d) => (
+                        <div
+                          key={d.id}
+                          onClick={() => {
+                            if (d.matterId) navigate(`/matters/${d.matterId}`);
+                            setIsSearchOpen(false);
+                            setSearchQuery('');
+                          }}
+                          className="px-3 py-2 hover:bg-[#F5F0E5] cursor-pointer text-xs flex justify-between items-center"
+                        >
+                          <div>
+                            <p className="font-semibold text-[#06244B]">{d.title}</p>
+                            <p className="text-[11px] text-[#667085]">
+                              {d.documentCode} {d.matterNumber ? `• ${d.matterNumber}` : ''} {d.matchedInOcr ? '• OCR Match' : ''}
+                            </p>
+                          </div>
+                          <ExternalLink className="w-3 h-3 text-[#B8C0C4]" />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {filteredComms.length > 0 && (
+                    <div className="py-1">
+                      <div className="px-3 py-1 text-[10px] font-bold text-[#06244B] uppercase tracking-wider bg-[#F5F0E5]/40">
+                        Communications
+                      </div>
+                      {filteredComms.map((c) => (
+                        <div
+                          key={c.id}
+                          onClick={() => {
+                            navigate(c.matterId ? `/matters/${c.matterId}` : '/communications');
+                            setIsSearchOpen(false);
+                            setSearchQuery('');
+                          }}
+                          className="px-3 py-2 hover:bg-[#F5F0E5] cursor-pointer text-xs flex justify-between items-center"
+                        >
+                          <div>
+                            <p className="font-semibold text-[#06244B]">{c.subject}</p>
+                            <p className="text-[11px] text-[#667085]">{c.type} {c.matterNumber ? `• ${c.matterNumber}` : ''}</p>
+                          </div>
+                          <ExternalLink className="w-3 h-3 text-[#B8C0C4]" />
                         </div>
                       ))}
                     </div>
