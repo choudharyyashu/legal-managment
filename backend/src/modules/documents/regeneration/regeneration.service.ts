@@ -343,15 +343,17 @@ export class RegenerationService {
       candOverrides.settlementVersionNumber = candidateDraft.settlementVersionNumber;
     }
 
-    const prevResolved = DraftDataResolver.resolve(matter, version, prevOverrides);
-    const candResolved = DraftDataResolver.resolve(matter, version, candOverrides);
+    const prevSnapshot = DraftService.getResolvedSnapshot(previousDraft.missingFieldsFlags);
+    const candSnapshot = DraftService.getResolvedSnapshot(candidateDraft.missingFieldsFlags);
+    const prevData = prevSnapshot ?? DraftDataResolver.resolve(matter, version, prevOverrides).resolvedData;
+    const candData = candSnapshot ?? DraftDataResolver.resolve(matter, version, candOverrides).resolvedData;
 
     const diffItems: FieldDiffItem[] = [];
 
     for (const m of mappings) {
       const tag = m.placeholderTag.replace(/^\{\{|\}\}$/g, '');
-      const prevVal = prevResolved.resolvedData[tag] ?? null;
-      const candVal = candResolved.resolvedData[tag] ?? null;
+      const prevVal = prevData[tag] ?? null;
+      const candVal = candData[tag] ?? null;
 
       let changeType: FieldDiffItem['changeType'] = 'UNCHANGED';
       if (prevVal === null && candVal !== null) {

@@ -94,6 +94,35 @@ export class DraftService {
     return Object.keys(kept).length ? [...others, { type: 'DRAFT_INPUTS', inputs: kept }] : others;
   }
 
+  /**
+   * Keeps the exact values rendered into a draft so later candidate comparisons diff against what the draft actually
+   * contained rather than re-resolving the live matter record.
+   */
+  static getResolvedSnapshot(rawFlags: unknown): Record<string, any> | null {
+    let flags: any = rawFlags;
+    if (typeof flags === 'string') {
+      try {
+        flags = JSON.parse(flags);
+      } catch {
+        flags = [];
+      }
+    }
+    const entry = Array.isArray(flags) ? flags.find((x: any) => x?.type === 'RESOLVED_SNAPSHOT') : null;
+    return entry?.data && typeof entry.data === 'object' ? entry.data : null;
+  }
+
+  private static withSnapshot(flags: any[], resolvedData?: Record<string, any>): any[] {
+    const others = (flags || []).filter((x: any) => x?.type !== 'RESOLVED_SNAPSHOT');
+    if (!resolvedData || typeof resolvedData !== 'object') return others;
+    const flat: Record<string, any> = {};
+    for (const [k, v] of Object.entries(resolvedData)) {
+      if (v === null || v === undefined || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+        flat[k] = v;
+      }
+    }
+    return Object.keys(flat).length ? [...others, { type: 'RESOLVED_SNAPSHOT', data: flat }] : others;
+  }
+
   /** Legal wording typed into a draft counts as the firm's only when an attorney supplies it. */
   static assertMaySupplyWording(overrides: Record<string, any> | undefined, user: AuthenticatedUser): void {
     if (overrides?.approvedWording && !['attorney', 'super_admin'].includes(user.role)) {
@@ -228,7 +257,7 @@ export class DraftService {
       missingDataCount: blocking.filter((x) => !isWording(x)).length,
       pendingWording: blocking.filter(isWording).map((x) => ({ key: x.sourceField, label: x.label || x.sourceField })),
       submittedForReview: request ? { byName: request.submittedByName || null, at: request.submittedAt, notes: request.notes || null } : null,
-      missingFieldsFlags: missingFlags.filter((x: any) => !['DRAFT_INPUTS', 'REVIEW_REQUEST', 'ENCLOSURES'].includes(x?.type)),
+      missingFieldsFlags: missingFlags.filter((x: any) => !['DRAFT_INPUTS', 'REVIEW_REQUEST', 'ENCLOSURES', 'RESOLVED_SNAPSHOT'].includes(x?.type)),
       enclosures: enclosuresOf(missingFlags),
       generatedByUserId: draft.generatedByUserId,
       generatedByName: draft.generatedByUser?.name || null,
@@ -513,9 +542,12 @@ export class DraftService {
     const pdfInfoFor = (draftCode: string) =>
       this.pdfInfo({ title, draftCode, templateCode: template.templateCode, matterNumber: matter.matterNumber, clientName: matter.client?.name });
     // Extra flags are added to the missing fields; they never replace them.
-    const initialFlags: any = this.withInputs(
-      [...(resolved.missingFields as any[]), ...(Array.isArray(input.missingFieldsFlags) ? input.missingFieldsFlags : [])],
-      input.customOverrides
+    const initialFlags: any = this.withSnapshot(
+      this.withInputs(
+        [...(resolved.missingFields as any[]), ...(Array.isArray(input.missingFieldsFlags) ? input.missingFieldsFlags : [])],
+        input.customOverrides
+      ),
+      resolved.resolvedData
     );
 
     const resolvedVersionNumRaw =
@@ -1514,7 +1546,7 @@ export class DraftService {
     }
     return parsedFlags.filter((f: any) => {
       const t = String(f?.type || '');
-      return !['REJECTION_NOTICE', 'TRANSMISSION_EVIDENCE', 'SIGNATURE_EVIDENCE', 'STALE_SOURCE_NOTICE', 'DRAFT_INPUTS', 'REVIEW_REQUEST', 'ENCLOSURES'].includes(t);
+      return !['REJECTION_NOTICE', 'TRANSMISSION_EVIDENCE', 'SIGNATURE_EVIDENCE', 'STALE_SOURCE_NOTICE', 'DRAFT_INPUTS', 'REVIEW_REQUEST', 'ENCLOSURES', 'RESOLVED_SNAPSHOT'].includes(t);
     });
   }
 

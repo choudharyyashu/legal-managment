@@ -698,7 +698,7 @@ export function InvoicesList() {
                     {branding?.tagline || 'ATTORNEYS AT LAW'}
                   </p>
                   <p className="text-[10px] text-[#667085] mt-1">
-                    {branding?.address || '250 State Street, Suite 800, Salt Lake City, UT 84111'}<br />
+                    {branding?.address || '136 E South Temple, Suite 1400, Salt Lake City, UT 84111'}<br />
                     Tel: {branding?.primaryPhone || '(801) 555-0100'} • {branding?.primaryEmail || 'contact@utahslawyers.com'}
                   </p>
                 </div>

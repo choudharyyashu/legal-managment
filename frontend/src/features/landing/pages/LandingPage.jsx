@@ -628,7 +628,7 @@ export function LandingPage() {
               <div className="space-y-1 text-xs text-[#B8C0C4]">
                 <p className="flex items-center gap-2">
                   <MapPin className="w-3.5 h-3.5 text-[#A4432B] flex-shrink-0" />
-                  <span>250 State Street, Suite 800, Salt Lake City, UT 84111</span>
+                  <span>136 E South Temple, Suite 1400, Salt Lake City, UT 84111</span>
                 </p>
                 <p className="flex items-center gap-2">
                   <Phone className="w-3.5 h-3.5 text-[#A4432B] flex-shrink-0" />

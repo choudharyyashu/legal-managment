@@ -1,0 +1,4 @@
+# Install LibreOffice Writer + standard fonts so Railway renders DOCX -> PDF
+# with exact Word-matching pagination and footers instead of the PDFKit fallback.
+[phases.setup]
+aptPkgs = ["...", "libreoffice-writer", "fonts-liberation", "fonts-dejavu-core"]

@@ -20,7 +20,7 @@ export const DEFAULT_FIRM_BRANDING: FirmBrandingConfig = {
   tagline: 'ATTORNEYS AT LAW • ESTABLISHED PRACTICE',
   primaryPhone: '(801) 555-0100',
   primaryEmail: 'contact@utahslawyers.com',
-  address: '250 State Street, Suite 800, Salt Lake City, UT 84111',
+  address: '136 E South Temple, Suite 1400, Salt Lake City, UT 84111',
   logoUrl: null,
   primaryColor: '#06244B',
   secondaryColor: '#F5F0E5',

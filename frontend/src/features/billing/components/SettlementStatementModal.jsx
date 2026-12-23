@@ -206,7 +206,7 @@ export function SettlementStatementModal({
         <body>
           <div class="header">
             <div class="firm-name">HEUGLY &amp; BLUDWORTH, P.C.</div>
-            <div class="firm-sub">Attorneys at Law • 175 South Main Street, Suite 900 • Salt Lake City, Utah 84111</div>
+            <div class="firm-sub">Attorneys at Law • 136 E South Temple, Suite 1400 • Salt Lake City, UT 84111</div>
             <div class="cert-title">Contingency Settlement Statement &amp; Disbursement Sheet</div>
             <div class="rule-cite">Required Written Settlement Disclosure Pursuant to Utah Rules of Professional Conduct — Rule 1.5(c)</div>
           </div>

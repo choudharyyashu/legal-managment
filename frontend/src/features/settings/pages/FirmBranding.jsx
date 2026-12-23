@@ -36,7 +36,7 @@ export function FirmBranding() {
     tagline: branding?.tagline || 'ATTORNEYS AT LAW • ESTABLISHED PRACTICE',
     primaryPhone: branding?.primaryPhone || '(801) 555-0100',
     primaryEmail: branding?.primaryEmail || 'contact@utahslawyers.com',
-    address: branding?.address || '250 State Street, Suite 800, Salt Lake City, UT 84111',
+    address: branding?.address || '136 E South Temple, Suite 1400, Salt Lake City, UT 84111',
     logoUrl: branding?.logoUrl || null,
   });
 
@@ -50,7 +50,7 @@ export function FirmBranding() {
         tagline: branding.tagline || 'ATTORNEYS AT LAW • ESTABLISHED PRACTICE',
         primaryPhone: branding.primaryPhone || '(801) 555-0100',
         primaryEmail: branding.primaryEmail || 'contact@utahslawyers.com',
-        address: branding.address || '250 State Street, Suite 800, Salt Lake City, UT 84111',
+        address: branding.address || '136 E South Temple, Suite 1400, Salt Lake City, UT 84111',
         logoUrl: branding.logoUrl || null,
       });
     }
