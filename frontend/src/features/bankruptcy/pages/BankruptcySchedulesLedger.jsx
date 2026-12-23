@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Landmark, FileSpreadsheet, DollarSign, Plus, CheckCircle, AlertTriangle, UserPlus, FileEdit } from 'lucide-react';
+import { Landmark, FileSpreadsheet, DollarSign, Plus, CheckCircle, AlertTriangle, UserPlus, FileEdit, Printer } from 'lucide-react';
 import { PageHeader } from '../../../components/shared/PageHeader';
+import { formatMoney } from '../../../components/shared/RecordPanel';
+import { printList } from '../../../utils/printList';
 import { Button } from '../../../components/ui/Button';
 import { useMatters } from '../../../context/MatterContext';
 import { useCaseChoice } from '../../../hooks/useCaseChoice';
@@ -233,6 +235,44 @@ export function BankruptcySchedulesLedger() {
     }
   };
 
+  const handlePrintSchedules = () => {
+    const opened = printList({
+      title: `Official Bankruptcy Schedules Working Summary (Form 106A/B–106J) — ${caseData?.matterNumber || ''}`,
+      lines: [
+        `Debtor / Matter: ${caseData?.title || 'Matter'}   Docket: ${caseData?.caseNumber || caseData?.matterNumber || 'N/A'}`,
+        `Total Assets (A/B): ${formatMoney(schedules.recordedTotals?.assets ?? schedules.scheduleAB.reduce((s, i) => s + i.value, 0))}   Total Secured (D): ${formatMoney(schedules.recordedTotals?.secured ?? schedules.scheduleD.reduce((s, i) => s + i.claimAmount, 0))}`,
+        `Monthly Income (I): ${formatMoney(schedules.totalIncome)}   Monthly Expenses (J): ${formatMoney(schedules.totalExpenses)}   Net Monthly Disposable (I - J): ${formatMoney(schedules.netDisposable)}`,
+        'Working summary prepared from persisted database records for attorney verification prior to court filing.',
+      ],
+      sections: [
+        {
+          heading: 'Schedule A/B: Real & Personal Property',
+          columns: ['Category', 'Description', 'Value', 'Exempt', 'Exemption Citation'],
+          rows: schedules.scheduleAB.map((i) => [i.category, i.description, formatMoney(i.value), formatMoney(i.exemptAmount), i.law]),
+        },
+        {
+          heading: 'Schedule D: Secured Claims',
+          columns: ['Creditor', 'Address', 'Collateral', 'Claim Amount'],
+          rows: schedules.scheduleD.map((c) => [c.creditor, c.address, c.collateral, formatMoney(c.claimAmount)]),
+        },
+        {
+          heading: 'Schedule E/F: Priority & Nonpriority Unsecured Claims',
+          columns: ['Creditor', 'Priority', 'Nature of Debt', 'Claim Amount'],
+          rows: schedules.scheduleEF.map((c) => [c.creditor, c.priority, c.natureOfDebt, formatMoney(c.claimAmount)]),
+        },
+        {
+          heading: 'Schedule I & J: Monthly Income & Household Expenses',
+          columns: ['Schedule', 'Description', 'Monthly Amount'],
+          rows: [
+            ...schedules.scheduleIItems.map((i) => ['Schedule I (Income)', i.description, formatMoney(i.amount)]),
+            ...schedules.scheduleJItems.map((i) => ['Schedule J (Expense)', i.description, formatMoney(i.amount)]),
+          ],
+        },
+      ],
+    });
+    if (!opened) addToast('Allow pop-ups to print or save the Bankruptcy Schedules PDF.', 'error');
+  };
+
   return (
     <div className="space-y-6">
       <div className="bg-slate-50 border border-slate-200 p-3 rounded-lg flex items-center justify-between text-xs text-slate-800">
@@ -257,6 +297,15 @@ export function BankruptcySchedulesLedger() {
         ]}
         actions={
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+            <Button
+              size="sm"
+              variant="outline"
+              icon={Printer}
+              onClick={handlePrintSchedules}
+              className="text-xs"
+            >
+              Print / Save PDF
+            </Button>
             <Button
               size="sm"
               variant="outline"
