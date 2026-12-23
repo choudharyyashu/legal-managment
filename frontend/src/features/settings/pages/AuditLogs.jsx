@@ -14,9 +14,11 @@ export function AuditLogs() {
   const [activeLogTab, setActiveLogTab] = useState('security'); // 'security' | 'workflow'
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   const fetchLogs = () => {
     setLoading(true);
+    setLoadError('');
     reportService.getAuditLogs({ limit: 100 })
       .then((data) => {
         if (Array.isArray(data)) {
@@ -24,7 +26,9 @@ export function AuditLogs() {
         }
       })
       .catch((err) => {
-        console.warn('Could not load audit logs:', err?.message);
+        const msg = err?.message || 'Could not load audit logs from backend.';
+        setLoadError(msg);
+        addToast(msg, 'error');
         setLogs([]);
       })
       .finally(() => {
@@ -259,6 +263,13 @@ export function AuditLogs() {
           </div>
         }
       />
+
+      {loadError && (
+        <div className="p-3 rounded-lg border border-red-300 bg-red-50 text-xs text-red-900 flex items-center justify-between gap-2">
+          <span><strong>Audit Logs Load Error:</strong> {loadError}</span>
+          <Button size="sm" variant="outline" onClick={fetchLogs}>Retry</Button>
+        </div>
+      )}
 
       <div className="max-w-md">
         <SearchBar

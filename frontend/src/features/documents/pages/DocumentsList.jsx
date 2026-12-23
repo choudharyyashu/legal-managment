@@ -11,7 +11,6 @@ import {
   Unlock,
   Sparkles,
   RotateCcw,
-  AlertTriangle,
   Zap,
   HardDrive,
   ScanText,
@@ -30,6 +29,9 @@ import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { GenerateDraftModal } from '../components/GenerateDraftModal';
 import { DraftReviewModal } from '../components/DraftReviewModal';
+import { CatalogDocumentModal } from '../components/CatalogDocumentModal';
+import { StatusBadge } from '../components/StatusBadge';
+import { REVIEW_STATES, WORDING_STATES, gapsOf, isWordingGap, reviewStateOf } from '../utils/documentStatus';
 import { formatDate } from '../../../utils/formatDate';
 
 const DOCUMENT_CATEGORIES = [
@@ -79,8 +81,12 @@ export function DocumentsList() {
   const [automations, setAutomations] = useState([]);
   const [automationSummary, setAutomationSummary] = useState(null);
   const [automationPracticeArea, setAutomationPracticeArea] = useState('');
+  const [automationCategory, setAutomationCategory] = useState('');
+  const [automationWording, setAutomationWording] = useState('');
+  const [automationError, setAutomationError] = useState('');
+  const [openCatalogId, setOpenCatalogId] = useState(null);
+  const [draftStateFilter, setDraftStateFilter] = useState('');
   const [automationMatterId, setAutomationMatterId] = useState('');
-  const [triggeringCatId, setTriggeringCatId] = useState(null);
   const [automationPage, setAutomationPage] = useState(1);
   const [automationPageSize, setAutomationPageSize] = useState(50);
   const [automationPagination, setAutomationPagination] = useState({
@@ -189,6 +195,8 @@ export function DocumentsList() {
       const [listRes, summaryRes] = await Promise.all([
         documentService.getAutomations({
           practiceAreaId: automationPracticeArea || undefined,
+          category: automationCategory || undefined,
+          reviewStatus: automationWording || undefined,
           search: searchQuery || undefined,
           page: automationPage,
           limit: automationPageSize,
@@ -204,10 +212,12 @@ export function DocumentsList() {
         limit: listRes?.limit ?? automationPageSize,
       });
       setAutomationSummary(summaryRes || null);
-    } catch {
+      setAutomationError('');
+    } catch (err) {
       setAutomations([]);
+      setAutomationError(err?.message || 'The catalog could not be loaded.');
     }
-  }, [automationPracticeArea, searchQuery, automationPage, automationPageSize]);
+  }, [automationPracticeArea, automationCategory, automationWording, searchQuery, automationPage, automationPageSize]);
 
   useEffect(() => {
     loadDocuments();
@@ -389,30 +399,6 @@ export function DocumentsList() {
       addToast(err?.message || 'OCR extraction failed.', 'error');
     } finally {
       setRunningOcr(false);
-    }
-  };
-
-  const handleTriggerCatalogItem = async (item) => {
-    const targetMatterId = automationMatterId || matters[0]?.id;
-    if (!targetMatterId) {
-      addToast('Please select a target matter first.', 'warning');
-      return;
-    }
-    setTriggeringCatId(item.catalogId);
-    try {
-      const res = await documentService.triggerAutomation(item.catalogId, targetMatterId);
-      addToast(
-        res?.isDuplicate
-          ? `Draft ${res?.draft?.draftCode} already active for ${item.catalogId}.`
-          : `Triggered ${item.catalogId}: generated draft ${res?.draft?.draftCode}.`,
-        'success'
-      );
-      await loadDrafts();
-      setViewMode('drafts');
-    } catch (err) {
-      addToast(err?.message || `Failed to trigger ${item.catalogId}.`, 'error');
-    } finally {
-      setTriggeringCatId(null);
     }
   };
 
@@ -820,14 +806,23 @@ export function DocumentsList() {
       {/* View 2: Drafts & Approvals */}
       {viewMode === 'drafts' && (
         <div className="bg-white rounded-xl border border-[#EAECF0] shadow-sm overflow-hidden">
+          <div className="p-3 border-b border-[#EAECF0]">
+            <label className="text-xs text-[#475467] flex items-center gap-2">
+              Review state
+              <select value={draftStateFilter} onChange={(e) => setDraftStateFilter(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-[#D0D5DD] bg-white text-xs">
+                <option value="">All</option>
+                {Object.entries(REVIEW_STATES).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-[#F9FAFB] text-[#475467] uppercase font-semibold text-[11px] border-b border-[#EAECF0]">
                 <tr>
                   <th className="py-3 px-4">Draft Code &amp; Title</th>
                   <th className="py-3 px-3">Template</th>
-                  <th className="py-3 px-3">Status</th>
-                  <th className="py-3 px-3">Missing Fields</th>
+                  <th className="py-3 px-3">Review</th>
+                  <th className="py-3 px-3">Still Needed</th>
                   <th className="py-3 px-4">Linked Matter</th>
                   <th className="py-3 px-3">Generated</th>
                   <th className="py-3 px-4 text-right">Actions</th>
@@ -837,6 +832,7 @@ export function DocumentsList() {
                 {(() => {
                   const filteredDrafts = drafts.filter((d) => {
                     if (!d) return false;
+                    if (draftStateFilter && reviewStateOf(d) !== draftStateFilter) return false;
                     const q = searchQuery.toLowerCase();
                     return (
                       !q ||
@@ -850,16 +846,16 @@ export function DocumentsList() {
                       <tr>
                         <td colSpan={7} className="py-10 text-center text-slate-500">
                           {drafts.length === 0
-                            ? 'No document drafts generated yet. Click "Generate Draft" or trigger one from the 300 Document Automations tab.'
-                            : 'No drafts match the current search query.'}
+                            ? 'No document drafts generated yet. Click "Generate Draft" or open a document in the 300 Document Automations tab.'
+                            : 'No drafts match this search and filter.'}
                         </td>
                       </tr>
                     );
                   }
                   return filteredDrafts.map((d) => {
-                    const missingCount = Array.isArray(d.missingFieldsFlags)
-                      ? d.missingFieldsFlags.filter((f) => f && f.type !== 'TRANSMISSION_EVIDENCE' && f.type !== 'REJECTION_NOTICE').length
-                      : 0;
+                    const gaps = gapsOf(d);
+                    const wordingCount = gaps.filter(isWordingGap).length;
+                    const factCount = gaps.length - wordingCount;
                     return (
                       <tr key={d.id} className="hover:bg-[#F9FAFB]/70">
                         <td className="py-3 px-4">
@@ -876,26 +872,14 @@ export function DocumentsList() {
                         </td>
                         <td className="py-3 px-3 font-mono text-[11px]">{d.templateCode || d.template?.templateCode || 'N/A'}</td>
                         <td className="py-3 px-3">
-                          <span
-                            className={`px-2.5 py-0.5 rounded text-[11px] font-bold border ${
-                              ['Approved', 'Sent'].includes(d.status)
-                                ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                                : d.status === 'Rejected'
-                                ? 'bg-rose-100 text-rose-800 border-rose-200'
-                                : 'bg-amber-100 text-amber-800 border-amber-200'
-                            }`}
-                          >
-                            {d.status}
-                          </span>
+                          <StatusBadge states={REVIEW_STATES} value={reviewStateOf(d)} />
                         </td>
                         <td className="py-3 px-3">
-                          {missingCount > 0 ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                              <AlertTriangle className="w-3 h-3" /> {missingCount} missing
-                            </span>
+                          {gaps.length === 0 ? (
+                            <span className="text-[11px] text-[#667085]">Nothing</span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                              <CheckCircle2 className="w-3 h-3" /> Ready
+                            <span className="text-[11px] font-semibold text-amber-800">
+                              {[factCount && `${factCount} field${factCount > 1 ? 's' : ''}`, wordingCount && `attorney wording (${wordingCount})`].filter(Boolean).join(', ')}
                             </span>
                           )}
                         </td>
@@ -915,7 +899,7 @@ export function DocumentsList() {
                             }}
                             className="text-xs py-1 text-[#06244B] border-[#06244B]"
                           >
-                            Review &amp; Approve
+                            Open
                           </Button>
                         </td>
                       </tr>
@@ -941,12 +925,38 @@ export function DocumentsList() {
                 }}
                 className="px-3 py-1.5 rounded-lg border border-[#D0D5DD] bg-[#F9FAFB] text-xs font-medium"
               >
-                <option value="">All 10 Practice Categories ({automationSummary?.totalAutomations || 300})</option>
+                <option value="">All practice areas ({automationSummary?.totalAutomations || 300})</option>
                 {(automationSummary?.practiceAreas || []).map((pa) => (
                   <option key={pa.practiceArea} value={pa.practiceAreaId}>
                     {pa.practiceArea} ({pa.count})
                   </option>
                 ))}
+              </select>
+
+              <select
+                aria-label="Category"
+                value={automationCategory}
+                onChange={(e) => {
+                  setAutomationCategory(e.target.value);
+                  setAutomationPage(1);
+                }}
+                className="px-3 py-1.5 rounded-lg border border-[#D0D5DD] bg-[#F9FAFB] text-xs font-medium"
+              >
+                <option value="">All categories</option>
+                {(automationSummary?.categories || []).map((c) => <option key={c.category} value={c.category}>{c.category} ({c.count})</option>)}
+              </select>
+
+              <select
+                aria-label="Legal wording"
+                value={automationWording}
+                onChange={(e) => {
+                  setAutomationWording(e.target.value);
+                  setAutomationPage(1);
+                }}
+                className="px-3 py-1.5 rounded-lg border border-[#D0D5DD] bg-[#F9FAFB] text-xs font-medium"
+              >
+                <option value="">Any wording status</option>
+                {Object.entries(WORDING_STATES).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
               </select>
 
               <select
@@ -956,7 +966,7 @@ export function DocumentsList() {
               >
                 {matters.map((m) => (
                   <option key={m.id} value={m.id}>
-                    Target Matter: {m.matterNumber} — {m.title}
+                    Matter: {m.matterNumber} — {m.title}
                   </option>
                 ))}
               </select>
@@ -994,41 +1004,35 @@ export function DocumentsList() {
                     <th className="py-3 px-4">Catalog ID</th>
                     <th className="py-3 px-3">Automation Document</th>
                     <th className="py-3 px-3">Practice Area</th>
-                    <th className="py-3 px-3">Trigger Event</th>
-                    <th className="py-3 px-3">Mapped Fields</th>
-                    <th className="py-3 px-4 text-right">Run Automation</th>
+                    <th className="py-3 px-3">Made When</th>
+                    <th className="py-3 px-3">Legal Wording</th>
+                    <th className="py-3 px-4 text-right">Details &amp; Draft</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EAECF0]">
                   {automations.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-10 text-center text-slate-500">
-                        No document automations match the current practice area or search filter.
+                        {automationError || 'No documents match these filters.'}
                       </td>
                     </tr>
                   ) : (
                     automations.map((item) => (
                       <tr key={item.catalogId} className="hover:bg-[#F9FAFB]">
                         <td className="py-2.5 px-4 font-mono font-bold text-[#06244B] whitespace-nowrap">{item.catalogId}</td>
-                        <td className="py-2.5 px-3 font-semibold text-slate-900">{item.title}</td>
+                        <td className="py-2.5 px-3">
+                          <button type="button" onClick={() => setOpenCatalogId(item.catalogId)} className="font-semibold text-slate-900 text-left hover:text-[#A4432B] cursor-pointer">{item.title}</button>
+                          <span className="block text-[11px] text-slate-600">{item.purpose}</span>
+                        </td>
                         <td className="py-2.5 px-3 text-slate-600">{item.practiceArea}</td>
                         <td className="py-2.5 px-3">
                           <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 text-[11px]">
                             {item.trigger}
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 text-[11px] text-slate-600 max-w-xs truncate">{item.fields}</td>
+                        <td className="py-2.5 px-3"><StatusBadge states={WORDING_STATES} value={item.attorneyReview?.status} /></td>
                         <td className="py-2.5 px-4 text-right">
-                          <Button
-                            size="xs"
-                            variant="primary"
-                            icon={Zap}
-                            loading={triggeringCatId === item.catalogId}
-                            onClick={() => handleTriggerCatalogItem(item)}
-                            className="bg-[#06244B] text-white"
-                          >
-                            Trigger Draft
-                          </Button>
+                          <Button size="xs" variant="secondary" onClick={() => setOpenCatalogId(item.catalogId)}>Open</Button>
                         </td>
                       </tr>
                     ))
@@ -1098,6 +1102,24 @@ export function DocumentsList() {
             )}
           </div>
         </div>
+      )}
+
+      {openCatalogId && (
+        <CatalogDocumentModal
+          key={openCatalogId}
+          catalogId={openCatalogId}
+          matters={matters}
+          defaultMatterId={automationMatterId}
+          onClose={() => setOpenCatalogId(null)}
+          onGenerated={(draft) => {
+            loadDrafts();
+            if (draft) {
+              setSelectedReviewDraft(draft);
+              setIsReviewModalOpen(true);
+            }
+          }}
+          onWordingChanged={loadAutomations}
+        />
       )}
 
       {/* Version History & Upload Revision Modal */}

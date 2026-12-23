@@ -7,6 +7,7 @@ import os from 'os';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import { AppError } from '../../../errors/AppError.js';
+import { FIRM_TIME_ZONE } from './draft.records.js';
 
 const execAsync = promisify(exec);
 
@@ -16,7 +17,21 @@ export interface PdfRenderMetadata {
   matterNumber?: string;
   clientName?: string;
   attorneyName?: string;
+  /** Not approved yet: every page says so. */
+  isDraft?: boolean;
+  /** Court papers carry no firm letterhead. Default: true. */
+  letterhead?: boolean;
 }
+
+const FIRM_LINES = [
+  'HEUGLY & BLUDWORTH, ATTORNEYS AT LAW',
+  '136 E South Temple, Suite 1400, Salt Lake City, UT 84111 • (801) 532-7300',
+];
+export const DRAFT_MARK = 'DRAFT - NOT APPROVED BY AN ATTORNEY';
+/** A fixed file time, so the same content always gives the same file and checksum. */
+const ZIP_DATE = new Date(2026, 0, 1);
+const W_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 
 export class DraftEngine {
   private static cachedSofficePath: string | null | false = null;
@@ -92,24 +107,34 @@ export class DraftEngine {
   /**
    * Builds a valid OpenXML .docx binary from plain text / paragraphs (for inline template creation).
    */
-  static buildDocxFromText(title: string, bodyText: string): Buffer {
+  static buildDocxFromText(title: string, bodyText: string, options: { letterhead?: boolean } = {}): Buffer {
     const lines = (bodyText || '').split(/\r?\n/);
+    const isHeadingLine = (line = '') => line === line.toUpperCase() && line.length > 3 && line.length < 90 && /^[A-Z][^{}_]*$/.test(line);
     const bodyParagraphs = lines
-      .map((line) => {
+      .map((line, i) => {
         const escaped = this.escapeXml(line);
-        const isHeading = line === line.toUpperCase() && line.length > 4 && line.length < 90 && /^[A-Z][^{}_]*$/.test(line);
+        const isHeading = isHeadingLine(line);
         const bold = isHeading ? '<w:rPr><w:b/></w:rPr>' : '';
-        return `<w:p><w:r>${bold}<w:t xml:space="preserve">${escaped}</w:t></w:r></w:p>`;
+        // A heading, and an empty line after it, move to the next page with the text below.
+        const keep = isHeading || (!line && isHeadingLine(lines[i - 1]));
+        return `<w:p>${keep ? '<w:pPr><w:keepNext/></w:pPr>' : ''}<w:r>${bold}<w:t xml:space="preserve">${escaped}</w:t></w:r></w:p>`;
       })
       .join('');
 
+    // The letterhead is on the first page only; the page number is on every page.
+    const { letterhead = false } = options;
+    const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const refs = letterhead
+      ? '<w:headerReference w:type="first" r:id="rId1"/><w:footerReference w:type="first" r:id="rId2"/><w:footerReference w:type="default" r:id="rId2"/>'
+      : '<w:footerReference w:type="default" r:id="rId2"/>';
+
     const contentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${REL}">
   <w:body>
     <w:p><w:r><w:rPr><w:b/><w:sz w:val="30"/></w:rPr><w:t>${this.escapeXml(title)}</w:t></w:r></w:p>
     <w:p><w:r><w:t></w:t></w:r></w:p>
     ${bodyParagraphs}
-    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>
+    <w:sectPr>${refs}<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>${letterhead ? '<w:titlePg/>' : ''}</w:sectPr>
   </w:body>
 </w:document>`;
 
@@ -123,13 +148,55 @@ export class DraftEngine {
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>
+  ${letterhead ? '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' : ''}
 </Types>`;
 
-    const zip = new PizZip();
-    zip.file('word/document.xml', contentXml);
-    zip.file('_rels/.rels', relsXml);
-    zip.file('[Content_Types].xml', contentTypesXml);
+    const centred = (text: string, props: string) =>
+      `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr>${props}</w:rPr><w:t>${this.escapeXml(text)}</w:t></w:r></w:p>`;
+    const small = '<w:sz w:val="17"/>';
+    const field = (code: string) =>
+      `<w:r><w:rPr>${small}</w:rPr><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:rPr>${small}</w:rPr><w:instrText xml:space="preserve"> ${code} </w:instrText></w:r><w:r><w:rPr>${small}</w:rPr><w:fldChar w:fldCharType="end"/></w:r>`;
+    const word = (text: string) => `<w:r><w:rPr>${small}</w:rPr><w:t xml:space="preserve">${text}</w:t></w:r>`;
 
+    const zip = new PizZip();
+    const add = (name: string, xml: string) => zip.file(name, xml, { date: ZIP_DATE, createFolders: false });
+    add('word/document.xml', contentXml);
+    add('_rels/.rels', relsXml);
+    add('[Content_Types].xml', contentTypesXml);
+    add(
+      'word/_rels/document.xml.rels',
+      `${XML_HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${
+        letterhead ? `<Relationship Id="rId1" Type="${REL}/header" Target="header1.xml"/>` : ''
+      }<Relationship Id="rId2" Type="${REL}/footer" Target="footer1.xml"/></Relationships>`
+    );
+    add('word/footer1.xml', `${XML_HEAD}<w:ftr ${W_NS}><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${word('Page ')}${field('PAGE')}${word(' of ')}${field('NUMPAGES')}</w:p></w:ftr>`);
+    if (letterhead) {
+      add('word/header1.xml', `${XML_HEAD}<w:hdr ${W_NS}>${centred(FIRM_LINES[0], '<w:b/><w:sz w:val="26"/>')}${centred(FIRM_LINES[1], small)}</w:hdr>`);
+    }
+
+    return zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer;
+  }
+
+  /** The text of the paragraphs that are bold from start to end. */
+  private static boldParagraphs(docxBuffer: Buffer): Set<string> {
+    const xml: string = new PizZip(docxBuffer).file('word/document.xml')?.asText() || '';
+    const out = new Set<string>();
+    for (const [paragraph] of xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)) {
+      const runs = (paragraph.match(/<w:r[ >][\s\S]*?<\/w:r>/g) || []).filter((r) => /<w:t[ >]/.test(r));
+      if (!runs.length || !runs.every((r) => /<w:b\/>/.test(r))) continue;
+      out.add(this.decodeXml(runs.map((r) => (r.match(/<w:t[ >][\s\S]*?<\/w:t>/g) || []).map((t) => t.replace(/<[^>]+>/g, '')).join('')).join('')).trim());
+    }
+    return out;
+  }
+
+  /** The same document with a line at the top saying it is not approved. The stored file is not changed. */
+  static markDocxAsDraft(docxBuffer: Buffer): Buffer {
+    const zip = new PizZip(docxBuffer);
+    const xml = zip.file('word/document.xml')?.asText();
+    if (!xml) return docxBuffer;
+    const mark = `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="B42318"/></w:rPr><w:t>${DRAFT_MARK}</w:t></w:r></w:p>`;
+    zip.file('word/document.xml', xml.replace(/<w:body>/, () => `<w:body>${mark}`));
     return zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer;
   }
 
@@ -164,7 +231,7 @@ export class DraftEngine {
     const matches = joined.match(/\{\{[^}]+\}\}/g) || [];
     const cleaned = matches
       .map((tag) => tag.trim())
-      .filter((tag) => !tag.startsWith('{{#') && !tag.startsWith('{{/'));
+      .filter((tag) => !/^\{\{[#/^]/.test(tag));
     return Array.from(new Set(cleaned));
   }
 
@@ -230,7 +297,9 @@ export class DraftEngine {
     }
 
     try {
-      const outputBuffer = doc.getZip().generate({
+      const zipped = doc.getZip();
+      for (const file of Object.values(zipped.files) as any[]) file.date = ZIP_DATE;
+      const outputBuffer = zipped.generate({
         type: 'nodebuffer',
         compression: 'DEFLATE',
       }) as Buffer;
@@ -253,6 +322,7 @@ export class DraftEngine {
     metadata?: PdfRenderMetadata
   ): Promise<Buffer> {
     const paragraphs = this.extractTextFromDocx(docxBuffer);
+    const headings = this.boldParagraphs(docxBuffer);
 
     return await new Promise<Buffer>((resolve, reject) => {
       const pdf = new PDFDocument({
@@ -262,7 +332,7 @@ export class DraftEngine {
         info: {
           Title: metadata?.title || baseFileName,
           Author: metadata?.attorneyName || 'Heugly & Bludworth, Attorneys at Law',
-          Subject: metadata?.matterNumber ? `Matter ${metadata.matterNumber}` : 'Legal Instrument',
+          Subject: metadata?.isDraft && metadata.matterNumber ? `Matter ${metadata.matterNumber}` : '',
         },
       });
 
@@ -271,34 +341,27 @@ export class DraftEngine {
       pdf.on('end', () => resolve(Buffer.concat(chunks)));
       pdf.on('error', (err: any) => reject(err));
 
-      // Firm Header
-      pdf
-        .font('Helvetica-Bold')
-        .fontSize(13)
-        .fillColor('#06244B')
-        .text('HEUGLY & BLUDWORTH, ATTORNEYS AT LAW', { align: 'center' });
-      pdf
-        .font('Helvetica')
-        .fontSize(8.5)
-        .fillColor('#475467')
-        .text('136 E South Temple, Suite 1400, Salt Lake City, UT 84111 • (801) 532-7300', { align: 'center' });
-      pdf.moveDown(0.5);
-      pdf
-        .moveTo(60, pdf.y)
-        .lineTo(552, pdf.y)
-        .strokeColor('#06244B')
-        .lineWidth(1)
-        .stroke();
-      pdf.moveDown(0.45);
+      if (metadata?.isDraft) {
+        pdf.font('Helvetica-Bold').fontSize(9.5).fillColor('#B42318').text(DRAFT_MARK, { align: 'center' });
+        pdf.moveDown(0.4);
+      }
 
-      // Metadata block when provided
-      if (metadata && (metadata.draftCode || metadata.matterNumber || metadata.clientName)) {
+      if (metadata?.letterhead !== false) {
+        pdf.font('Helvetica-Bold').fontSize(13).fillColor('#06244B').text(FIRM_LINES[0], { align: 'center' });
+        pdf.font('Helvetica').fontSize(8.5).fillColor('#475467').text(FIRM_LINES[1], { align: 'center' });
+        pdf.moveDown(0.5);
+        pdf.moveTo(60, pdf.y).lineTo(552, pdf.y).strokeColor('#06244B').lineWidth(1).stroke();
+        pdf.moveDown(0.45);
+      }
+
+      // The software's own reference line helps reviewers; it is never printed on an approved document.
+      if (metadata?.isDraft && (metadata.draftCode || metadata.matterNumber || metadata.clientName)) {
         pdf.font('Helvetica').fontSize(9).fillColor('#344054');
         const metaItems = [
           metadata.draftCode ? `Draft Code: ${metadata.draftCode}` : null,
           metadata.matterNumber ? `Matter: ${metadata.matterNumber}` : null,
           metadata.clientName ? `Client: ${metadata.clientName}` : null,
-          `Generated: ${new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}`,
+          `Generated: ${new Date().toLocaleDateString('en-US', { timeZone: FIRM_TIME_ZONE, year: 'numeric', month: 'long', day: 'numeric' })}`,
         ].filter(Boolean);
         pdf.text(metaItems.join('   |   '), { align: 'left' });
         pdf.moveDown(0.45);
@@ -323,11 +386,12 @@ export class DraftEngine {
           continue;
         }
         // Keep signature block together only if fewer than ~45pt remain above bottom margin
-        if (line.startsWith('Client Signature:') && pdf.y > 690) {
+        if (/^(Client |Attorney )?Signature:/i.test(line) && pdf.y > 690) {
           pdf.addPage();
         }
+        // A name in capitals, such as an insurer's, is not a heading. A template with no bold text has only the capitals to go by.
         const isSectionHeader =
-          line === line.toUpperCase() && line.length > 4 && line.length < 90 && /[A-Z]/.test(line);
+          line === line.toUpperCase() && line.length > 3 && line.length < 90 && /[A-Z]/.test(line) && (headings.size < 2 || headings.has(line));
         if (isSectionHeader) {
           pdf.moveDown(0.18);
           pdf.font('Helvetica-Bold').fontSize(9.5).fillColor('#06244B').text(line, { lineGap: 1.5 });
@@ -350,7 +414,7 @@ export class DraftEngine {
           .fontSize(8)
           .fillColor('#667085')
           .text(
-            `CONFIDENTIAL LEGAL INSTRUMENT — Page ${i + 1} of ${range.count}`,
+            `${metadata?.isDraft ? `${DRAFT_MARK} - ` : ''}Page ${i + 1} of ${range.count}`,
             60,
             footerY,
             { align: 'center', width: 492, lineBreak: false }
@@ -379,7 +443,7 @@ export class DraftEngine {
       const tempPdfPath = path.join(tempDir, `${baseFileName}.pdf`);
 
       try {
-        await fs.writeFile(tempDocxPath, docxBuffer);
+        await fs.writeFile(tempDocxPath, metadata?.isDraft ? this.markDocxAsDraft(docxBuffer) : docxBuffer);
         const cmd = `"${soffice}" --headless --convert-to pdf --outdir "${tempDir}" "${tempDocxPath}"`;
         await execAsync(cmd, { timeout: 30000 });
         return await fs.readFile(tempPdfPath);

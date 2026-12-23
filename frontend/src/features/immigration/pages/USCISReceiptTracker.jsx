@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Search, RefreshCw, CheckCircle, Clock, FileText, Plus } from 'lucide-react';
+import { Search, RefreshCw, CheckCircle, Clock, FileText, Plus, Edit3, Trash2 } from 'lucide-react';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
@@ -23,6 +23,15 @@ export function USCISReceiptTracker() {
   const [newCenter, setNewCenter] = useState('National Benefits Center (IOE)');
   const [newFilingDate, setNewFilingDate] = useState(new Date().toISOString().split('T')[0]);
   const [savingNew, setSavingNew] = useState(false);
+
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [editStatus, setEditStatus] = useState('');
+  const [editBiometricsDate, setEditBiometricsDate] = useState('');
+  const [editInterviewDate, setEditInterviewDate] = useState('');
+  const [editRfeDueDate, setEditRfeDueDate] = useState('');
+  const [editDecisionDate, setEditDecisionDate] = useState('');
+  const [editServiceCenter, setEditServiceCenter] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const immigrationMatters = matters.filter((m) =>
     (m.practiceAreaName || m.practiceArea || '').toLowerCase().includes('immigration')
@@ -134,6 +143,54 @@ export function USCISReceiptTracker() {
       addToast(err?.response?.data?.error?.message || err?.message || 'Failed to save USCIS receipt.', 'error');
     } finally {
       setSavingNew(false);
+    }
+  };
+
+  const openEditReceipt = () => {
+    if (!activeTracking) return;
+    setEditStatus(activeTracking.currentStatus || 'Case Was Received');
+    setEditServiceCenter(activeTracking.serviceCenter || '');
+    setEditBiometricsDate(activeTracking.biometricsDate ? String(activeTracking.biometricsDate).slice(0, 10) : '');
+    setEditInterviewDate(activeTracking.interviewDate ? String(activeTracking.interviewDate).slice(0, 10) : '');
+    setEditRfeDueDate(activeTracking.rfeDueDate ? String(activeTracking.rfeDueDate).slice(0, 10) : '');
+    setEditDecisionDate(activeTracking.decisionDate ? String(activeTracking.decisionDate).slice(0, 10) : '');
+    setIsEditOpen(true);
+  };
+
+  const handleUpdateReceipt = async (e) => {
+    e.preventDefault();
+    if (!activeTracking?.matterId || !activeTracking?.id) return;
+    setSavingEdit(true);
+    try {
+      await immigrationService.updateReceipt(activeTracking.matterId, activeTracking.id, {
+        currentStatus: editStatus.trim() || undefined,
+        serviceCenter: editServiceCenter.trim() || undefined,
+        biometricsDate: editBiometricsDate || null,
+        interviewDate: editInterviewDate || null,
+        rfeDueDate: editRfeDueDate || null,
+        decisionDate: editDecisionDate || null,
+      });
+      await loadAllReceipts();
+      setIsEditOpen(false);
+      addToast(`Updated USCIS receipt ${activeTracking.receiptNumber}.`, 'success');
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'Failed to update USCIS receipt.', 'error');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDeleteReceipt = async () => {
+    if (!activeTracking?.matterId || !activeTracking?.id) return;
+    if (!window.confirm(`Delete USCIS receipt ${activeTracking.receiptNumber}?`)) return;
+    try {
+      await immigrationService.deleteReceipt(activeTracking.matterId, activeTracking.id);
+      setActiveTracking(null);
+      setReceiptNumber('');
+      await loadAllReceipts();
+      addToast('USCIS receipt deleted from database.', 'info');
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'Failed to delete USCIS receipt.', 'error');
     }
   };
 
@@ -310,16 +367,55 @@ export function USCISReceiptTracker() {
                 Form <strong>{activeTracking.formType}</strong> • Service Center: <strong>{activeTracking.serviceCenter || 'USCIS'}</strong> • Matter: <strong>{activeTracking.matterNumber}</strong>
               </span>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              icon={RefreshCw}
-              onClick={handleRefresh}
-              disabled={isRefreshing}
-            >
-              {isRefreshing ? 'Refreshing...' : 'Refresh from DB'}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                icon={Edit3}
+                onClick={openEditReceipt}
+              >
+                Edit Status
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                icon={Trash2}
+                onClick={handleDeleteReceipt}
+                className="text-rose-700 border-rose-200 hover:bg-rose-50"
+              >
+                Delete
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                icon={RefreshCw}
+                onClick={handleRefresh}
+                disabled={isRefreshing}
+              >
+                {isRefreshing ? 'Refreshing...' : 'Refresh from DB'}
+              </Button>
+            </div>
           </div>
+
+          {isEditOpen && (
+            <form onSubmit={handleUpdateReceipt} className="p-4 bg-white border-b border-[#D9D6CF] space-y-3 text-xs">
+              <div className="font-bold text-[#06244B]">Update USCIS Receipt Status &amp; Milestones</div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Input label="Current USCIS Status *" value={editStatus} onChange={(e) => setEditStatus(e.target.value)} required />
+                <Input label="Service Center" value={editServiceCenter} onChange={(e) => setEditServiceCenter(e.target.value)} />
+                <Input label="Biometrics Date" type="date" value={editBiometricsDate} onChange={(e) => setEditBiometricsDate(e.target.value)} />
+                <Input label="Interview Date" type="date" value={editInterviewDate} onChange={(e) => setEditInterviewDate(e.target.value)} />
+                <Input label="RFE Due Date" type="date" value={editRfeDueDate} onChange={(e) => setEditRfeDueDate(e.target.value)} />
+                <Input label="Decision Date" type="date" value={editDecisionDate} onChange={(e) => setEditDecisionDate(e.target.value)} />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button size="sm" variant="outline" type="button" onClick={() => setIsEditOpen(false)}>Cancel</Button>
+                <Button size="sm" variant="primary" type="submit" disabled={savingEdit}>
+                  {savingEdit ? 'Saving...' : 'Save Changes'}
+                </Button>
+              </div>
+            </form>
+          )}
 
           <div className="p-5 space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">

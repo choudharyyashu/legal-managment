@@ -1,376 +1,379 @@
 # Document wording the firm must supply
 
-The catalog has 300 documents. 14 are record-based and need no legal text from the firm. **286 need wording approved by a licensed attorney.** Until it is supplied, each one prints `[FIRM-APPROVED WORDING REQUIRED: ...]` and cannot be approved.
+The catalog has 300 documents. 14 print facts from the records only and need no legal text. **286 need wording from a licensed attorney**: 633 sections, of which 428 are the same in every matter and 205 are written for each matter. None is approved yet.
 
-No approved letter or pleading wording was found in the repository, so none was written.
+No wording was written by the software team. Until the attorney supplies it, a draft prints `[FIRM-APPROVED WORDING REQUIRED: ...]` and cannot be approved.
+
+This list is made from `backend/src/modules/documents/catalog/catalog-specs.ts`. The files for the attorney are in `docs/document-templates/`: a Word file to write in and an Excel file with the full inventory.
 
 ## How to supply it
 
-- For one draft: an attorney sends `approvedWording` with the draft's inputs. Other roles are refused.
-- For every future draft: the attorney approves a Word template and uploads it as a new template version. The catalog update keeps firm-made versions.
+- **Same in every matter:** Documents > 300 Document Automations > Open > Legal wording. The attorney saves the text, reads it again and approves it.
+- **Written for each matter:** the attorney writes it in the draft. Other roles are refused.
+- **As a Word template:** an uploaded template for one of these 286 documents waits until the attorney approves it.
 
-For each document the attorney should confirm the text, the governing law and court or form version, the signature or notary block, and the date of approval.
+The section headings are proposals. The attorney may add, remove or rename them.
 
 ## Start with these
 
-| ID | Document | Practice area | Wording needed | Typed in for each draft |
+| ID | Document | Sections to write once | Written for each matter | Typed in for each draft |
 |---|---|---|---|---|
-| CAT-096 | Liability insurer letter of representation | Personal injury | Statement of representation, instructions on contact with the client, and preservation or disclosure requests | Nothing |
-| CAT-112 | Medical authorization packet | Personal injury | Medical records authorization that meets the applicable privacy rules (scope, expiry, right to revoke) | Authorized_scope |
-| CAT-130 | Settlement demand cover letter | Personal injury | Settlement demand, basis of liability, release offered and consequences of no response | Response_instructions |
-| CAT-145 | Client settlement approval and payment authorization | Personal injury | Client approval of the settlement and authorization to pay out the funds | Nothing |
-| CAT-250 | Financial declaration draft | Family law | Current official court form for the financial declaration, including its declaration and signature text | Income, Expenses_detail, Assets, Debts, Supporting_documents |
+| CAT-096 | Liability insurer letter of representation | Statement of representation, Contact with the client, Preservation and disclosure requests | Nothing | Nothing |
+| CAT-112 | Medical authorization packet | Authorization text, Expiry and right to revoke, Notice on further disclosure | Nothing | Records covered |
+| CAT-130 | Settlement demand cover letter | Demand and basis of liability, Release offered, Consequences of no response, Settlement communication label | Nothing | How to respond |
+| CAT-145 | Client settlement approval and payment authorization | Approval of the settlement, Authorization to pay out the funds, Statement that the client understands | Nothing | Nothing |
+| CAT-250 | Financial declaration draft | Official form: edition and source checked, Declaration and signature text | Nothing | Income, Expenses, Assets, Debts, Supporting documents |
 
-## Record-based documents: no wording needed
+## No wording needed
 
-An attorney should still read each one once before it is used.
+An attorney should still read each one once. In CAT-143 and CAT-144, please confirm the existing references to Rules 1.5(c) and 1.15.
 
 | ID | Document | Practice area | Typed in for each draft |
 |---|---|---|---|
-| CAT-001 | Consultation confirmation | Firm intake and finance | Consultation_date, Consultation_time, Consultation_location, Preparation_instructions |
+| CAT-001 | Consultation confirmation | Firm intake and finance | Date, Time, Location, Instructions |
 | CAT-002 | Prospective client questionnaire | Firm intake and finance | Nothing |
-| CAT-003 | Conflict search report | Firm intake and finance | Queried_terms, Searched_sources, Match_list, Conflict_status |
+| CAT-003 | Conflict search report | Firm intake and finance | Terms searched, Sources read, Matches, Result |
 | CAT-010 | Welcome letter and next steps | Firm intake and finance | Nothing |
-| CAT-113 | Medical records request | Personal injury | Requested_components |
-| CAT-116 | Incomplete medical records follow-up | Personal injury | Initial_request_date, Missing_records_summary |
-| CAT-140 | Lien payoff confirmation request | Personal injury | Lienholder, AgreedAmount, ReleaseTerms, PaymentInstructions |
-| CAT-143 | Settlement disbursement statement | Personal injury | Reserves |
-| CAT-144 | Settlement deposit allocation sheet | Personal injury | Payors, Client_allocations, Availability |
-| CAT-146 | Lien payment cover letter and receipt request | Personal injury | Lienholder, AgreedAmount, Lien_claim_reference, Payment_reference, ReleaseTerms |
-| CAT-150 | PI closing letter and final recovery summary | Personal injury | Remaining_obligations, Records_instructions |
-| CAT-180 | Trustee document production cover letter | Bankruptcy | Trustee_request, Request_date, Selected_documents, Exclusions, Delivery_instructions |
-| CAT-220 | Immigration outcome and next steps letter | Immigration | Decision, Decision_date, Validity, Conditions, Remaining_actions, Client_instructions |
-| CAT-300 | Eviction judgment payment and closure letter | Landlord tenant | Tenant_name, Property_address, Possession_outcome, Judgment_amount, Total_collected, Outstanding_balance |
+| CAT-113 | Medical records request | Personal injury | Records requested |
+| CAT-116 | Incomplete medical records follow-up | Personal injury | Request date, Still needed |
+| CAT-140 | Lien payoff confirmation request | Personal injury | Lienholder, Agreed amount, Release terms, Payment instructions |
+| CAT-143 | Settlement disbursement statement | Personal injury | Nothing |
+| CAT-144 | Settlement deposit allocation sheet | Personal injury | Nothing |
+| CAT-146 | Lien payment cover letter and receipt request | Personal injury | Payee, Amount, Claim or account, Payment reference, Release requested |
+| CAT-150 | PI closing letter and final recovery summary | Personal injury | Remaining obligations, Your records |
+| CAT-180 | Trustee document production cover letter | Bankruptcy | Your request, Request date, Documents enclosed, Not included, and why, Delivery |
+| CAT-220 | Immigration outcome and next steps letter | Immigration | Decision, Decision date, Valid until, Conditions, Remaining actions, What you need to do |
+| CAT-300 | Eviction judgment payment and closure letter | Landlord tenant | Tenant, Property, Possession outcome, Judgment amount, Payments received, Balance |
 
 ## Everything else, by practice area
 
 ### Firm intake and finance (26)
 
-| ID | Document | Practice area | Wording needed | Typed in for each draft |
+| ID | Document | Sections to write once | Written for each matter | Typed in for each draft |
 |---|---|---|---|---|
-| CAT-004 | Engagement letter and fee agreement | Firm intake and finance | Engagement letter and fee agreement | Scope, Exclusions |
-| CAT-005 | Contingency fee agreement | Firm intake and finance | Contingency fee agreement | Cost_treatment, Covered_claims |
-| CAT-006 | Limited scope engagement agreement | Firm intake and finance | Limited scope engagement agreement | Included_tasks, Exclusions, Responsibilities, End_condition |
-| CAT-007 | Conflict disclosure and proposed consent | Firm intake and finance | Conflict disclosure and proposed consent | Conflict_facts, Affected_clients, Approved_disclosure_language |
-| CAT-008 | Nonengagement letter | Firm intake and finance | Nonengagement letter | Prospect, Consultation, Decision, Approved_closing_instructions |
-| CAT-009 | Referral letter to another attorney | Firm intake and finance | Referral letter to another attorney | Recipient, Scope, Consent, Records_approved_for_transfer |
-| CAT-011 | Client document request letter | Firm intake and finance | Client document request letter | Recipient, Requested_items, Periods, Response_instructions |
-| CAT-012 | Missing document reminder | Firm intake and finance | Missing document reminder | Outstanding_items, Previous_request, Owner, Follow_up_date |
-| CAT-013 | Client status report | Firm intake and finance | Client status report | Approved_milestones, Upcoming_work, Outstanding_requests |
-| CAT-014 | Appointment and hearing preparation letter | Firm intake and finance | Appointment and hearing preparation letter | Event, Place, Attendance_method, Required_preparation |
-| CAT-015 | Client authority confirmation | Firm intake and finance | Client authority confirmation | Decision_terms, Material_conditions, Approval_method |
-| CAT-016 | Scope amendment letter | Firm intake and finance | Scope amendment letter | Original_agreement, New_tasks, Fee_changes, Effective_date |
-| CAT-017 | Substitution of counsel consent packet | Firm intake and finance | Substitution of counsel consent packet | Outgoing_and_incoming_counsel, Proceeding |
-| CAT-018 | Client file transfer inventory and receipt | Firm intake and finance | Client file transfer inventory and receipt | Selected_records, Versions, Recipient, Delivery_evidence |
-| CAT-019 | Closing letter | Firm intake and finance | Closing letter | Outcome, Remaining_duties, Originals, Retention_instructions |
-| CAT-020 | File retention review notice | Firm intake and finance | File retention review notice | Policy, Holds, Proposed_disposition, Reviewer |
-| CAT-021 | Draft invoice | Firm intake and finance | Draft invoice | Time, Expenses, Adjustments |
-| CAT-022 | Account statement | Firm intake and finance | Account statement | Payments, Credits, Balances, Dates |
-| CAT-023 | Payment receipt | Firm intake and finance | Payment receipt | Payer, Allocation, Method, Operating_or_trust_destination |
-| CAT-024 | Trust deposit acknowledgment | Firm intake and finance | Trust deposit acknowledgment | Amount, Purpose, Deposit_status |
-| CAT-025 | Retainer replenishment request | Firm intake and finance | Retainer replenishment request | Requested_amount, Terms, Payment_route |
-| CAT-026 | Expense reimbursement request | Firm intake and finance | Expense reimbursement request | Vendor, Expense, Receipt, Payment_destination |
-| CAT-027 | Client trust ledger statement | Firm intake and finance | Client trust ledger statement | Client_allocations, Receipts, Disbursements, Running_balance |
-| CAT-028 | Earned fee transfer authorization | Firm intake and finance | Earned fee transfer authorization | Earned_fees, Approvers, Accounts |
-| CAT-029 | Trust refund authorization | Firm intake and finance | Trust refund authorization | Holds, Payee, Amount, Supporting_reason |
-| CAT-030 | Three way reconciliation report | Firm intake and finance | Three way reconciliation report | Adjusted_bank, Cash_book, Client_ledgers, Exceptions, Reviewer |
+| CAT-004 | Engagement letter and fee agreement | Scope of the work, Work not included, Fees, billing and costs, Client and firm responsibilities, Ending the representation, Agreement and signature text | Nothing | Nothing |
+| CAT-005 | Contingency fee agreement | Claims covered, How the fee is calculated, Case costs and who bears them, Ending the representation, Required contingency fee disclosures, Agreement and signature text | Nothing | Nothing |
+| CAT-006 | Limited scope engagement agreement | Included tasks, Work not included, Responsibilities that stay with the client, When the limited work ends, Informed consent to the limited scope, Agreement and signature text | Nothing | Nothing |
+| CAT-007 | Conflict disclosure and proposed consent | Risks and alternatives explained, Consent text | Description of the conflict | Affected clients |
+| CAT-008 | Nonengagement letter | Statement that no representation exists, Time limits notice, Closing instructions | Nothing | Prospect, Consultation |
+| CAT-009 | Referral letter to another attorney | Purpose and limits of the referral, Client consent to share information | Nothing | Recipient, Records approved for transfer |
+| CAT-011 | Client document request letter | Request text, How to respond and preserve originals | Nothing | Recipient, Requested items, Periods, Attached documents |
+| CAT-012 | Missing document reminder | Reminder text, Consequence of not responding | Nothing | Outstanding items, Previous request, Owner, Follow-up date |
+| CAT-013 | Client status report | Standard closing paragraph | Status summary | Upcoming work, Outstanding requests |
+| CAT-014 | Appointment and hearing preparation letter | Preparation and conduct instructions | Nothing | Event, Place, Attendance method, Attached documents |
+| CAT-015 | Client authority confirmation | Client authority text | Decision and its terms | Approval method |
+| CAT-016 | Scope amendment letter | Fee changes, Effect on the original agreement | New or changed tasks | Original agreement, Effective date, Attached documents |
+| CAT-017 | Substitution of counsel consent packet | Substitution text, Client consent text | Nothing | Incoming or outgoing counsel (name), Outgoing and incoming counsel, Proceeding |
+| CAT-018 | Client file transfer inventory and receipt | Transfer and receipt text | Nothing | Recipient, Selected records, Versions, Delivery evidence |
+| CAT-019 | Closing letter | Duties that remain with the client, File retention and return of originals, End of representation | Outcome | Nothing |
+| CAT-020 | File retention review notice | Retention policy text, Client's options and response time | Nothing | Holds, Proposed disposition, Reviewer |
+| CAT-021 | Draft invoice | Payment terms, Billing questions and dispute text | Nothing | Time, Expenses, Adjustments |
+| CAT-022 | Account statement | Payment terms, Statement note | Nothing | Payments, Credits, Balances, Dates |
+| CAT-023 | Payment receipt | Receipt text | Nothing | Payer, Allocation, Method, Operating or trust destination |
+| CAT-024 | Trust deposit acknowledgment | Trust deposit text | Nothing | Amount, Purpose, Deposit status |
+| CAT-025 | Retainer replenishment request | Basis for the request, Consequence of not replenishing | Nothing | Requested amount, Payment route |
+| CAT-026 | Expense reimbursement request | Approval text | Nothing | Vendor, Expense, Receipt, Payment destination |
+| CAT-027 | Client trust ledger statement | Trust statement note | Nothing | Client allocations, Receipts, Disbursements, Running balance |
+| CAT-028 | Earned fee transfer authorization | Basis for the transfer, Authorization text | Nothing | Earned fees, Approvers, Accounts, Attached documents |
+| CAT-029 | Trust refund authorization | Authorization text | Reason for the refund | Holds, Payee, Amount |
+| CAT-030 | Three way reconciliation report | Reviewer certification text | Nothing | Adjusted bank, Cash book, Client ledgers, Exceptions, Reviewer, Attached documents |
 
 ### Civil and commercial litigation (65)
 
-| ID | Document | Practice area | Wording needed | Typed in for each draft |
+| ID | Document | Sections to write once | Written for each matter | Typed in for each draft |
 |---|---|---|---|---|
-| CAT-031 | Litigation assessment memorandum | Civil and commercial litigation | Litigation assessment memorandum | Claims, Defenses, Remedies, Issues, Evidence_gaps |
-| CAT-032 | Litigation hold notice to client | Civil and commercial litigation | Litigation hold notice to client | Custodians, Sources, Date_ranges, Approved_instructions |
-| CAT-033 | Custodian preservation acknowledgment | Civil and commercial litigation | Custodian preservation acknowledgment | Custodian, Hold_version, Acknowledgment_method |
-| CAT-034 | Preservation demand to opposing party | Civil and commercial litigation | Preservation demand to opposing party | Recipient, Incident, Evidence_categories, Scope |
-| CAT-035 | Evidence collection instructions | Civil and commercial litigation | Evidence collection instructions | Custodian, Source, Format, Permissions, Chain_of_custody |
-| CAT-036 | Witness interview questionnaire | Civil and commercial litigation | Witness interview questionnaire | Witness_role, Issues, Chronology, Interview_plan |
-| CAT-037 | Witness interview memorandum | Civil and commercial litigation | Witness interview memorandum | Notes, Source_recording, Verified_facts, Follow_up |
-| CAT-038 | Prefiling demand letter | Civil and commercial litigation | Prefiling demand letter | Claims, Supporting_facts, Relief, Recipient, Response_date |
-| CAT-039 | Contract notice and opportunity to cure | Civil and commercial litigation | Contract notice and opportunity to cure | Agreement, Clause, Breach, Delivery_terms, Cure_demand |
-| CAT-040 | Complaint | Civil and commercial litigation | Complaint | Jurisdiction, Claims, Allegations, Prayer, Exhibits |
-| CAT-041 | Civil cover sheet | Civil and commercial litigation | Civil cover sheet | Case_type, Classifications |
-| CAT-042 | Summons | Civil and commercial litigation | Summons | Defendant, Approved_official_template |
-| CAT-043 | Service instruction packet | Civil and commercial litigation | Service instruction packet | Party, Address, Documents, Method, Process_server |
-| CAT-044 | Waiver or acknowledgment of service packet | Civil and commercial litigation | Waiver or acknowledgment of service packet | Recipient, Pleading, Approved_terms, Return_instructions |
-| CAT-045 | Service status and attempt report | Civil and commercial litigation | Service status and attempt report | Party, Attempt, Method, Result, Supporting_evidence |
-| CAT-046 | Answer | Civil and commercial litigation | Answer | Allegations, Admissions, Denials, Defenses, Client_positions |
-| CAT-047 | Counterclaim | Civil and commercial litigation | Counterclaim | Claims, Facts, Relief, Related_allegations |
-| CAT-048 | Crossclaim | Civil and commercial litigation | Crossclaim | Coparties, Claim_basis, Facts, Requested_relief |
-| CAT-049 | Third party complaint | Civil and commercial litigation | Third party complaint | New_party, Claim, Permission_status, Service_plan |
-| CAT-050 | Amended complaint | Civil and commercial litigation | Amended complaint | Approved_changes, Operative_pleading, Exhibits |
-| CAT-051 | Amended answer and defenses | Civil and commercial litigation | Amended answer and defenses | New_positions, Amendment_authority, Operative_pleading |
-| CAT-052 | Stipulation extending response time | Civil and commercial litigation | Stipulation extending response time | Affected_deadline, Proposed_date, Approval |
-| CAT-053 | Motion for extension of time | Civil and commercial litigation | Motion for extension of time | Deadline, Grounds, Consultation, Requested_relief |
-| CAT-054 | Scheduling conference statement | Civil and commercial litigation | Scheduling conference statement | Issues, Discovery_needs, Witnesses, Proposed_schedule |
-| CAT-055 | Discovery plan and proposed scheduling order | Civil and commercial litigation | Discovery plan and proposed scheduling order | Case_tier_or_track, Proposed_dates, Disputed_items |
-| CAT-056 | Initial disclosure statement | Civil and commercial litigation | Initial disclosure statement | Witnesses, Documents, Damages, Insurance, Source_records |
-| CAT-057 | Supplemental disclosure statement | Civil and commercial litigation | Supplemental disclosure statement | New_material, Prior_disclosure, Recipients, Version |
-| CAT-058 | Interrogatories | Civil and commercial litigation | Interrogatories | Responding_party, Approved_questions, Definitions, Limits |
-| CAT-059 | Requests for production | Civil and commercial litigation | Requests for production | Custodians, Document_categories, Periods, Requested_format |
-| CAT-060 | Requests for admission | Civil and commercial litigation | Requests for admission | Proposed_admissions, Documents, Responding_party |
-| CAT-061 | Interrogatory responses and objections | Civil and commercial litigation | Interrogatory responses and objections | Request_text, Verified_answers, Objections, Reviewer |
-| CAT-062 | Production responses and objections | Civil and commercial litigation | Production responses and objections | Request_text, Responsive_records, Objections, Production_status |
-| CAT-063 | Admission responses and objections | Civil and commercial litigation | Admission responses and objections | Request_text, Client_response, Support, Reviewer |
-| CAT-064 | Discovery verification declaration | Civil and commercial litigation | Discovery verification declaration | Declarant, Approved_response_set |
-| CAT-065 | Supplemental discovery responses | Civil and commercial litigation | Supplemental discovery responses | Affected_requests, Revised_answers, New_documents |
-| CAT-066 | Production cover letter and index | Civil and commercial litigation | Production cover letter and index | Recipients, Bates_ranges, Files, Exclusions, Delivery_route |
-| CAT-067 | Privilege log | Civil and commercial litigation | Privilege log | Record_identifiers, Privilege_basis, Participants, Dates |
-| CAT-068 | Protective order stipulation and proposed order | Civil and commercial litigation | Protective order stipulation and proposed order | Protected_categories, Access, Designation, Return_terms |
-| CAT-069 | Confidentiality designation notice | Civil and commercial litigation | Confidentiality designation notice | Documents, Designation, Governing_order, Recipients |
-| CAT-070 | Clawback request | Civil and commercial litigation | Clawback request | Affected_files, Recipients, Asserted_basis, Requested_action |
-| CAT-071 | Discovery deficiency letter | Civil and commercial litigation | Discovery deficiency letter | Missing_responses, Missing_records, Proposed_cure |
-| CAT-072 | Meet and confer letter | Civil and commercial litigation | Meet and confer letter | Dispute, Prior_efforts, Proposed_agenda, Availability |
-| CAT-073 | Discovery dispute statement | Civil and commercial litigation | Discovery dispute statement | Issues, Positions, Conference_history, Relief |
-| CAT-074 | Motion to compel | Civil and commercial litigation | Motion to compel | Service, Deficiencies, Efforts, Exhibits, Relief |
-| CAT-075 | Subpoena for records | Civil and commercial litigation | Subpoena for records | Recipient, Scope, Dates, Production_method, Approved_template |
-| CAT-076 | Subpoena for testimony | Civil and commercial litigation | Subpoena for testimony | Witness, Event, Location, Required_materials |
-| CAT-077 | Subpoena objection or protective motion | Civil and commercial litigation | Subpoena objection or protective motion | Service, Burden, Scope, Objections, Requested_protection |
-| CAT-078 | Deposition notice | Civil and commercial litigation | Deposition notice | Witness, Date, Place, Method, Document_request |
-| CAT-079 | Organizational deposition topics notice | Civil and commercial litigation | Organizational deposition topics notice | Entity, Topics, Scope, Event_details |
-| CAT-080 | Deposition outline and exhibit list | Civil and commercial litigation | Deposition outline and exhibit list | Witness, Issues, Source_evidence, Selected_exhibits |
-| CAT-081 | Expert engagement letter | Civil and commercial litigation | Expert engagement letter | Scope, Materials, Deliverables, Review_dates |
-| CAT-082 | Expert disclosure statement | Civil and commercial litigation | Expert disclosure statement | Qualifications, Opinions, Reports, Materials, Governing_requirements |
-| CAT-083 | Motion and supporting memorandum | Civil and commercial litigation | Motion and supporting memorandum | Relief, Facts, Authorities, Evidence, Proposed_schedule |
-| CAT-084 | Opposition memorandum | Civil and commercial litigation | Opposition memorandum | Motion_issues, Responses, Authorities, Supporting_evidence |
-| CAT-085 | Reply memorandum | Civil and commercial litigation | Reply memorandum | Reply_issues, Authorized_arguments, Record_references |
-| CAT-086 | Supporting declaration and exhibit packet | Civil and commercial litigation | Supporting declaration and exhibit packet | Declarant, Source_facts, Referenced_exhibits |
-| CAT-087 | Proposed order | Civil and commercial litigation | Proposed order | Motion, Requested_ruling, Obligations, Dates |
-| CAT-088 | Hearing preparation memorandum | Civil and commercial litigation | Hearing preparation memorandum | Issues, Briefs, Authorities, Exhibits, Requested_rulings |
-| CAT-089 | Mediation statement | Civil and commercial litigation | Mediation statement | Claims, Defenses, Evidence, Damages, Settlement_positions |
-| CAT-090 | Settlement agreement and release | Civil and commercial litigation | Settlement agreement and release | Consideration, Release_scope, Conditions |
-| CAT-091 | Trial brief and issues statement | Civil and commercial litigation | Trial brief and issues statement | Claims, Disputed_issues, Authorities, Proof, Relief |
-| CAT-092 | Witness and exhibit lists | Civil and commercial litigation | Witness and exhibit lists | Witness_records, Exhibits, Objections, Required_metadata |
-| CAT-093 | Deposition designation and counterdesignation packet | Civil and commercial litigation | Deposition designation and counterdesignation packet | Transcript_references, Clips, Objections, Designations |
-| CAT-094 | Jury instructions and verdict form packet | Civil and commercial litigation | Jury instructions and verdict form packet | Claims, Elements, Approved_authorities, Proposed_questions |
-| CAT-095 | Judgment fee cost and enforcement packet | Civil and commercial litigation | Judgment fee cost and enforcement packet | Judgment, Fee_records, Costs, Interest_inputs, Selected_remedies |
+| CAT-031 | Litigation assessment memorandum | Confidentiality or work-product label | Claims and remedies, Defenses, Issues and risk | Evidence gaps |
+| CAT-032 | Litigation hold notice to client | Duty to preserve, What to keep and what to stop deleting, Consequences of losing evidence | Nothing | Custodians, Sources, Date ranges |
+| CAT-033 | Custodian preservation acknowledgment | Acknowledgment text | Nothing | Custodian, Hold version, Acknowledgment method, Attached documents |
+| CAT-034 | Preservation demand to opposing party | Preservation demand, Consequences of losing evidence | Evidence to be kept | Recipient, Incident |
+| CAT-035 | Evidence collection instructions | Collection method and handling rules, Chain of custody text | Nothing | Custodian, Source, Format |
+| CAT-036 | Witness interview questionnaire | Confidentiality or work-product label, Opening statement to the witness | Nothing | Nothing |
+| CAT-037 | Witness interview memorandum | Confidentiality or work-product label | Attorney assessment | Notes, Source recording, Verified facts, Follow-up |
+| CAT-038 | Prefiling demand letter | Response time and next steps, Settlement communication label | Facts and basis of the claim, Relief demanded | Recipient, Response date |
+| CAT-039 | Contract notice and opportunity to cure | Reservation of rights, Delivery terms | Contract clause and breach, Cure demanded | Other contract party (name), Agreement |
+| CAT-040 | Complaint | Signature block text | Jurisdiction and venue, Factual allegations, Claims for relief, Relief requested | Exhibits |
+| CAT-041 | Civil cover sheet | Official form: edition and source checked | Nothing | Case type, Classifications |
+| CAT-042 | Summons | Official form: edition and source checked | Nothing | Defendant |
+| CAT-043 | Service instruction packet | Service instructions, Proof of service requirements | Nothing | Process server, Party, Address, Documents, Method |
+| CAT-044 | Waiver or acknowledgment of service packet | Waiver or acknowledgment text, Return instructions | Nothing | Recipient, Pleading |
+| CAT-045 | Service status and attempt report | Confidentiality or work-product label | Nothing | Party, Attempt, Method, Result, Supporting evidence |
+| CAT-046 | Answer | Signature block text, Certificate of service | Responses to the allegations, Defenses, Relief requested | Client positions |
+| CAT-047 | Counterclaim | Signature block text, Certificate of service | Factual allegations, Claims for relief, Relief requested | Nothing |
+| CAT-048 | Crossclaim | Certificate of service | Factual allegations, Claim and its basis, Relief requested | Coparties |
+| CAT-049 | Third party complaint | Certificate of service | Factual allegations, Claim against the new party, Relief requested | New party, Permission status, Service plan |
+| CAT-050 | Amended complaint | Statement of authority to amend, Certificate of service | Amended allegations and claims, Relief requested | Operative pleading, Exhibits |
+| CAT-051 | Amended answer and defenses | Statement of authority to amend, Certificate of service | Amended responses and defenses | Operative pleading |
+| CAT-052 | Stipulation extending response time | Stipulation text, Proposed order text | Nothing | Affected deadline, Proposed date, Approval |
+| CAT-053 | Motion for extension of time | Statement of consultation, Certificate of service | Grounds, Relief requested | Deadline |
+| CAT-054 | Scheduling conference statement | Statement format required by the court | Issues and positions | Discovery needs, Witnesses, Proposed schedule |
+| CAT-055 | Discovery plan and proposed scheduling order | Proposed order text | Discovery plan | Case tier or track, Proposed dates, Disputed items |
+| CAT-056 | Initial disclosure statement | Reservation text, Certificate of service | Disclosure statements | Witnesses, Documents, Damages, Insurance, Source records |
+| CAT-057 | Supplemental disclosure statement | Reservation text, Certificate of service | Supplemental disclosure | New material, Prior disclosure, Recipients, Version |
+| CAT-058 | Interrogatories | Definitions and instructions, Certificate of service | Questions | Responding party, Limits |
+| CAT-059 | Requests for production | Definitions and instructions, Certificate of service | Requests | Responding party, Custodians, Periods, Requested format |
+| CAT-060 | Requests for admission | Definitions and instructions, Certificate of service | Requested admissions | Documents, Responding party |
+| CAT-061 | Interrogatory responses and objections | General objections, Certificate of service | Answers and objections | Requesting party, Request text, Reviewer |
+| CAT-062 | Production responses and objections | General objections, Certificate of service | Responses and objections | Requesting party, Request text, Responsive records, Production status |
+| CAT-063 | Admission responses and objections | General objections, Certificate of service | Responses | Requesting party, Request text, Support, Reviewer |
+| CAT-064 | Discovery verification declaration | Declaration and signature text | Nothing | Declarant, Approved response set |
+| CAT-065 | Supplemental discovery responses | Reservation text, Certificate of service | Supplemental answers | Requesting party, Affected requests, New documents |
+| CAT-066 | Production cover letter and index | Production cover text, Confidentiality and clawback text | Nothing | Recipients, Bates ranges, Files, Exclusions, Delivery route |
+| CAT-067 | Privilege log | Log introduction | Privilege basis for each entry | Receiving counsel, Record identifiers, Participants, Dates |
+| CAT-068 | Protective order stipulation and proposed order | Protected categories, Access and use limits, Designation procedure, Return or destruction, Proposed order text | Nothing | Nothing |
+| CAT-069 | Confidentiality designation notice | Designation text | Nothing | Recipients, Documents, Designation, Governing order |
+| CAT-070 | Clawback request | Return and nonuse demand | Basis for the request | Recipients, Affected files |
+| CAT-071 | Discovery deficiency letter | Conference request and next steps | Deficiencies and cure requested | Responding counsel (name), Missing responses, Missing records |
+| CAT-072 | Meet and confer letter | Conference request | Dispute and position | Opposing counsel (name), Prior efforts, Proposed agenda, Availability |
+| CAT-073 | Discovery dispute statement | Conference certification, Certificate of service | Issues and positions, Relief requested | Conference history |
+| CAT-074 | Motion to compel | Conference certification, Certificate of service | Facts and deficiencies, Argument, Relief requested | Service, Exhibits |
+| CAT-075 | Subpoena for records | Official form: edition and source checked, Notice text required with the subpoena | Records commanded | Recipient, Dates, Production method |
+| CAT-076 | Subpoena for testimony | Official form: edition and source checked, Notice text required with the subpoena | Nothing | Witness, Event, Location, Required materials |
+| CAT-077 | Subpoena objection or protective motion | Certificate of service | Objections, Argument on burden and scope, Protection requested | Service |
+| CAT-078 | Deposition notice | Notice text, Certificate of service | Documents requested | All counsel (name), Witness, Date, Place, Method |
+| CAT-079 | Organizational deposition topics notice | Notice text, Certificate of service | Topics | Organization (name), Entity, Event details |
+| CAT-080 | Deposition outline and exhibit list | Confidentiality or work-product label | Outline of questions | Witness, Source evidence, Selected exhibits |
+| CAT-081 | Expert engagement letter | Scope of the work, Fees and billing, Confidentiality and independence, Agreement and signature text | Nothing | Expert, Materials, Deliverables, Review dates |
+| CAT-082 | Expert disclosure statement | Disclosure statement text, Certificate of service | Opinions and their basis | Qualifications, Reports, Materials, Attached documents |
+| CAT-083 | Motion and supporting memorandum | Certificate of service | Relief requested, Statement of facts, Argument and authorities | Evidence, Proposed schedule |
+| CAT-084 | Opposition memorandum | Certificate of service | Response to the facts, Argument and authorities | Motion issues, Supporting evidence |
+| CAT-085 | Reply memorandum | Certificate of service | Reply argument | Record references |
+| CAT-086 | Supporting declaration and exhibit packet | Declaration and signature text | Statement of facts | Declarant, Referenced exhibits |
+| CAT-087 | Proposed order | Nothing | Findings, Orders | Motion, Dates |
+| CAT-088 | Hearing preparation memorandum | Confidentiality or work-product label | Issues and argument, Rulings to request | Briefs, Exhibits |
+| CAT-089 | Mediation statement | Confidentiality label | Claims, defenses and evidence, Settlement position | Mediator (name), Evidence, Damages |
+| CAT-090 | Settlement agreement and release | General contract terms, Agreement and signature text | Settlement terms and payment, Release, Conditions | Other party or counsel |
+| CAT-091 | Trial brief and issues statement | Certificate of service | Claims and disputed issues, Authorities, Proof, Relief requested | Nothing |
+| CAT-092 | Witness and exhibit lists | List format required by the court, Certificate of service | Objections | Witness records, Exhibits |
+| CAT-093 | Deposition designation and counterdesignation packet | Designation format required by the court, Certificate of service | Objections | Transcript references, Clips, Designations, Attached documents |
+| CAT-094 | Jury instructions and verdict form packet | Certificate of service | Proposed instructions, Verdict questions | Claims |
+| CAT-095 | Judgment fee cost and enforcement packet | Official form: edition and source checked, Certificate of service | Fee and cost request, Remedies selected | Judgment, Fee records, Costs, Interest inputs |
 
 ### Personal injury (44)
 
-| ID | Document | Practice area | Wording needed | Typed in for each draft |
+| ID | Document | Sections to write once | Written for each matter | Typed in for each draft |
 |---|---|---|---|---|
-| CAT-097 | First party insurer letter of representation | Personal injury | First party insurer letter of representation | First_party_claim |
-| CAT-098 | Provider representation and record preservation letter | Personal injury | Provider representation and record preservation letter | Treatment_dates, Requested_preservation |
-| CAT-099 | Employer representation and wage record request | Personal injury | Employer representation and wage record request | Lost_work_periods, Authorization |
-| CAT-100 | Client accident statement questionnaire | Personal injury | Client accident statement questionnaire | Incident_subtype, Participants, Location |
-| CAT-101 | Incident fact summary | Personal injury | Incident fact summary | Date, Time, Location, Source_status |
-| CAT-102 | Insurance coverage and limits request | Personal injury | Insurance coverage and limits request | Claimant, Requested_documents |
-| CAT-103 | Policy document and endorsement request | Personal injury | Policy document and endorsement request | Policy_period, Requested_endorsements |
-| CAT-104 | Claim acknowledgment follow-up | Personal injury | Claim acknowledgment follow-up | Representation_letter, Delivery, Recipient |
-| CAT-105 | Police or incident report request | Personal injury | Police or incident report request | Authorization |
-| CAT-106 | Emergency dispatch record request | Personal injury | Emergency dispatch record request | Recording_types, Scope |
-| CAT-107 | Crash scene and camera preservation demand | Personal injury | Crash scene and camera preservation demand | Custodian, Location, Date_and_time_range, Evidence_type |
-| CAT-108 | Vehicle inspection and evidence preservation letter | Personal injury | Vehicle inspection and evidence preservation letter | Vehicle, Owner, Location, Inspection_request |
-| CAT-109 | Electronic vehicle data preservation request | Personal injury | Electronic vehicle data preservation request | Vehicle_identifiers, Custodians, Requested_data |
-| CAT-110 | Witness contact and statement request | Personal injury | Witness contact and statement request | Witness, Authorized_questions, Contact_method |
-| CAT-111 | Photograph and video evidence request | Personal injury | Photograph and video evidence request | Client_or_custodian, Requested_media, Upload_route |
-| CAT-114 | Itemized medical bill request | Personal injury | Itemized medical bill request | Account, Service_dates, Billing_detail |
-| CAT-115 | Imaging and diagnostic study request | Personal injury | Imaging and diagnostic study request | Facility, Study_dates, Report_and_image_formats |
-| CAT-117 | Overdue medical request reminder | Personal injury | Overdue medical request reminder | Request, Authorization, Fees, Outstanding_items |
-| CAT-118 | Medical request rejection response | Personal injury | Medical request rejection response | Provider_response, Defect, Corrected_information, Attachments |
-| CAT-119 | Medical retrieval vendor assignment letter | Personal injury | Medical retrieval vendor assignment letter | Authorizations, Dates, Selected_records, Delivery |
-| CAT-120 | Medical chronology vendor instruction letter | Personal injury | Medical chronology vendor instruction letter | Approved_source_files, Issues, Format, Due_date, Recipient |
-| CAT-121 | Medical bill review instruction letter | Personal injury | Medical bill review instruction letter | Bills, Payments, Adjustments, Questions, Selected_records |
-| CAT-122 | Accident reconstruction expert instruction letter | Personal injury | Accident reconstruction expert instruction letter | Incident_evidence, Vehicles, Issues, Scope, Deliverables |
-| CAT-123 | Medical treatment chronology | Personal injury | Medical treatment chronology | Service_dates, Diagnoses, Procedures, Source_pages |
-| CAT-124 | Medical expense summary | Personal injury | Medical expense summary | Charges, Payments, Adjustments, Balances, Source_bills |
-| CAT-125 | Lost wage verification letter | Personal injury | Lost wage verification letter | Work_dates, Restrictions, Authorization |
-| CAT-126 | Self employment income loss questionnaire | Personal injury | Self employment income loss questionnaire | Business, Revenue_periods, Work_limits, Evidence |
-| CAT-127 | Future care information request | Personal injury | Future care information request | Prognosis_questions, Recommendations, Cost_support |
-| CAT-128 | Client treatment update questionnaire | Personal injury | Client treatment update questionnaire | Appointments, Symptoms, Work_status, New_records |
-| CAT-129 | Demand readiness report | Personal injury | Demand readiness report | Evidence_checklist, Missing_items, Owners, Review_status |
-| CAT-131 | Settlement demand narrative | Personal injury | Settlement demand narrative | Liability_facts, Treatment, Damages, Source_records, Approved_analysis |
-| CAT-132 | Demand exhibit index | Personal injury | Demand exhibit index | Exhibit_order, Files, Descriptions, Page_ranges, Versions |
-| CAT-133 | Supplemental demand letter | Personal injury | Supplemental demand letter | Prior_demand, Changes, New_exhibits, Recipient |
-| CAT-134 | Demand delivery and follow-up letter | Personal injury | Demand delivery and follow-up letter | Approved_demand, Delivery_evidence, Recipient, Response_status |
-| CAT-135 | Offer and counteroffer summary | Personal injury | Offer and counteroffer summary | Offer_history, Conditions, Authority |
-| CAT-136 | Client settlement authority request | Personal injury | Client settlement authority request | Offer, Terms, Deductions, Decision_requested |
-| CAT-137 | Lien and reimbursement claim inquiry | Personal injury | Lien and reimbursement claim inquiry | Payment_source, Requested_claim_documentation |
-| CAT-138 | Lien itemization and supporting document request | Personal injury | Lien itemization and supporting document request | Claimant, Asserted_amount, Payment_details, Requested_support |
-| CAT-139 | Lien reduction proposal | Personal injury | Lien reduction proposal | Asserted_and_verified_amounts, Proposed_payoff, Grounds |
-| CAT-141 | Provider balance confirmation request | Personal injury | Provider balance confirmation request | Account, Payments, Adjustments, Current_balance |
-| CAT-142 | Settlement release review checklist | Personal injury | Settlement release review checklist | Scope, Terms, Indemnity, Approval_issues |
-| CAT-147 | Settlement performance and dismissal instructions | Personal injury | Settlement performance and dismissal instructions | Payment_conditions, Releases, Dismissal_authority |
-| CAT-148 | Wrongful death beneficiary information questionnaire | Personal injury | Wrongful death beneficiary information questionnaire | Decedent, Beneficiaries, Relationships, Authority, Supporting_records |
-| CAT-149 | Wrongful death allocation proposal | Personal injury | Wrongful death allocation proposal | Claimants, Approved_allocation_inputs, Required_approvals |
+| CAT-097 | First party insurer letter of representation | Statement of representation, Notice of claim, Requests to the insurer | Nothing | First party claim |
+| CAT-098 | Provider representation and record preservation letter | Statement of representation, Preservation request | Nothing | Attached documents |
+| CAT-099 | Employer representation and wage record request | Statement of representation, Records requested | Nothing | Lost work periods, Authorization, Attached documents |
+| CAT-100 | Client accident statement questionnaire | Introduction and confidentiality note, Statement above the signature | Nothing | Nothing |
+| CAT-101 | Incident fact summary | Confidentiality or work-product label | Nothing | Date, Time, Location, Source status |
+| CAT-102 | Insurance coverage and limits request | Disclosure request and its basis | Nothing | Claimant, Requested documents |
+| CAT-103 | Policy document and endorsement request | Policy request text | Nothing | Policy period, Requested endorsements |
+| CAT-104 | Claim acknowledgment follow-up | Follow-up text | Nothing | Representation letter, Delivery, Recipient, Attached documents |
+| CAT-105 | Police or incident report request | Records request text | Nothing | Authorization, Attached documents |
+| CAT-106 | Emergency dispatch record request | Records request text, Retention request | Nothing | Recording types, Scope |
+| CAT-107 | Crash scene and camera preservation demand | Preservation demand, Consequences of losing evidence | Nothing | Custodian, Location, Date and time range, Evidence type |
+| CAT-108 | Vehicle inspection and evidence preservation letter | Preservation demand, Inspection terms | Nothing | Vehicle owner or custodian (name), Vehicle, Owner, Location |
+| CAT-109 | Electronic vehicle data preservation request | Preservation demand, Download and handling terms | Nothing | Vehicle or data custodian (name), Vehicle identifiers, Custodians, Requested data |
+| CAT-110 | Witness contact and statement request | Contact text and disclosure of whom the firm represents | Questions | Witness, Contact method |
+| CAT-111 | Photograph and video evidence request | Request text, Handling of originals | Nothing | Client or custodian, Requested media, Upload route |
+| CAT-114 | Itemized medical bill request | Billing records request text | Nothing | Account, Billing detail, Attached documents |
+| CAT-115 | Imaging and diagnostic study request | Imaging request text | Nothing | Facility, Study dates, Report and image formats, Attached documents |
+| CAT-117 | Overdue medical request reminder | Reminder text, Next steps if records are not sent | Nothing | Request, Authorization, Fees, Outstanding items |
+| CAT-118 | Medical request rejection response | Nothing | Answer to the rejection | Provider response, Defect, Attachments |
+| CAT-119 | Medical retrieval vendor assignment letter | Scope and confidentiality terms | Nothing | Retrieval vendor (name), Authorizations, Dates, Selected records, Delivery, Attached documents |
+| CAT-120 | Medical chronology vendor instruction letter | Scope and confidentiality terms | Nothing | Recipient, Approved source files, Issues, Format, Due date |
+| CAT-121 | Medical bill review instruction letter | Scope and confidentiality terms | Nothing | Bill reviewer (name), Bills, Payments, Adjustments, Questions, Selected records, Attached documents |
+| CAT-122 | Accident reconstruction expert instruction letter | Scope of the assignment, Confidentiality and independence | Nothing | Reconstruction expert (name), Incident evidence, Vehicles, Issues, Deliverables |
+| CAT-123 | Medical treatment chronology | Confidentiality or work-product label | Nothing | Diagnoses, Procedures, Source pages |
+| CAT-124 | Medical expense summary | Confidentiality or work-product label | Nothing | Charges, Payments, Adjustments, Balances, Source bills |
+| CAT-125 | Lost wage verification letter | Request and authorization text | Nothing | Work dates, Restrictions, Authorization, Attached documents |
+| CAT-126 | Self employment income loss questionnaire | Introduction and confidentiality note, Statement above the signature | Nothing | Nothing |
+| CAT-127 | Future care information request | Request text | Nothing | Prognosis questions, Recommendations, Cost support, Attached documents |
+| CAT-128 | Client treatment update questionnaire | Introduction and confidentiality note | Nothing | Nothing |
+| CAT-129 | Demand readiness report | Confidentiality or work-product label | Nothing | Evidence checklist, Missing items, Owners, Review status |
+| CAT-131 | Settlement demand narrative | Settlement communication label | Liability, Damages analysis | Treatment, Damages, Source records |
+| CAT-132 | Demand exhibit index | Index note | Nothing | Exhibit order, Files, Descriptions, Page ranges, Versions |
+| CAT-133 | Supplemental demand letter | Effect on the earlier demand | Changes to the demand | Prior demand, New exhibits, Recipient |
+| CAT-134 | Demand delivery and follow-up letter | Follow-up text, Next steps | Nothing | Approved demand, Delivery evidence, Recipient, Response status |
+| CAT-135 | Offer and counteroffer summary | Confidentiality or work-product label | Nothing | Offer history, Conditions, Authority |
+| CAT-136 | Client settlement authority request | Risks and alternatives explained, Client decision text | Attorney's explanation of the offer | Offer, Deductions |
+| CAT-137 | Lien and reimbursement claim inquiry | Inquiry text | Nothing | Possible lienholder (name), Payment source, Requested claim documentation |
+| CAT-138 | Lien itemization and supporting document request | Request for support text | Nothing | Claimant, Asserted amount, Payment details |
+| CAT-139 | Lien reduction proposal | Acceptance text | Grounds for the reduction | Lienholder (name), Asserted and verified amounts, Proposed payoff |
+| CAT-141 | Provider balance confirmation request | Request text | Nothing | Account, Payments, Adjustments, Current balance |
+| CAT-142 | Settlement release review checklist | Confidentiality or work-product label | Attorney's review of the release | Attached documents |
+| CAT-147 | Settlement performance and dismissal instructions | Nothing | Performance and dismissal instructions | Opposing counsel or staff (name), Releases |
+| CAT-148 | Wrongful death beneficiary information questionnaire | Introduction and confidentiality note, Statement above the signature | Nothing | Nothing |
+| CAT-149 | Wrongful death allocation proposal | Confidentiality or work-product label, Approvals needed | Allocation and its basis | Claimants |
 
 ### Bankruptcy (34)
 
-| ID | Document | Practice area | Wording needed | Typed in for each draft |
+| ID | Document | Sections to write once | Written for each matter | Typed in for each draft |
 |---|---|---|---|---|
-| CAT-151 | Bankruptcy client questionnaire | Bankruptcy | Bankruptcy client questionnaire | Chapter_path, Household, Financial_questions |
-| CAT-152 | Bankruptcy document request checklist | Bankruptcy | Bankruptcy document request checklist | Periods, Missing_financial_evidence, Certificates |
-| CAT-153 | Debtor identity and household worksheet | Bankruptcy | Debtor identity and household worksheet | Dependents, Residence, Household, Source_verification |
-| CAT-154 | Income and six month calculation worksheet | Bankruptcy | Income and six month calculation worksheet | Income_sources, Periods, Household, Versioned_calculation_inputs |
-| CAT-155 | Monthly household budget worksheet | Bankruptcy | Monthly household budget worksheet | Recurring_expenses, Household, Supporting_records |
-| CAT-156 | Asset inventory and valuation worksheet | Bankruptcy | Asset inventory and valuation worksheet | Ownership, Description, Value, Valuation_source, Liens |
-| CAT-157 | Creditor and debt review worksheet | Bankruptcy | Creditor and debt review worksheet | Creditor, Addresses, Account, Amount, Classification, Disputes |
-| CAT-158 | Creditor mailing matrix | Bankruptcy | Creditor mailing matrix | Verified_notice_names_and_addresses, District_format |
-| CAT-159 | Official voluntary petition draft | Bankruptcy | Official voluntary petition draft | Debtor_data, Venue_facts, Verified_official_edition |
-| CAT-160 | Schedule A and B draft | Bankruptcy | Schedule A and B draft | Real_and_personal_property, Ownership, Values, Official_fields |
-| CAT-161 | Schedule C exemption draft | Bankruptcy | Schedule C exemption draft | Assets, Claimed_exemptions, Amounts, Approved_legal_basis |
-| CAT-162 | Schedule D secured claims draft | Bankruptcy | Schedule D secured claims draft | Collateral, Lien_amounts, Ownership, Claim_status |
-| CAT-163 | Schedule E and F claims draft | Bankruptcy | Schedule E and F claims draft | Priority_and_nonpriority_claims, Amounts, Status |
-| CAT-164 | Schedule G contracts and leases draft | Bankruptcy | Schedule G contracts and leases draft | Counterparties, Agreements, Property, Proposed_treatment |
-| CAT-165 | Schedule H codebtors draft | Bankruptcy | Schedule H codebtors draft | Codebtors, Related_creditors, Addresses, Debt_references |
-| CAT-166 | Schedule I income draft | Bankruptcy | Schedule I income draft | Employment, Deductions, Other_receipts |
-| CAT-167 | Schedule J expenses draft | Bankruptcy | Schedule J expenses draft | Dependents, Monthly_expenses, Changes, Supporting_records |
-| CAT-168 | Statement of financial affairs draft | Bankruptcy | Statement of financial affairs draft | Income_history, Payments, Transfers, Lawsuits, Business_facts |
-| CAT-169 | Statement of intention draft | Bankruptcy | Statement of intention draft | Property, Attorney_selected_treatment, Official_edition |
-| CAT-170 | Means test official form package | Bankruptcy | Means test official form package | Applicable_forms, Verified_inputs, Current_data_versions, Calculations |
-| CAT-171 | Chapter 13 plan draft | Bankruptcy | Chapter 13 plan draft | Claims, Treatment, Payments, District_plan_version |
-| CAT-172 | Chapter 13 feasibility report | Bankruptcy | Chapter 13 feasibility report | Budget, Claims, Payment_term, Calculation_assumptions |
-| CAT-173 | Chapter 11 initial case preparation worksheet | Bankruptcy | Chapter 11 initial case preparation worksheet | Entity_or_debtor, Operations, Selected_case_subtype |
-| CAT-174 | Bankruptcy signature and verification packet | Bankruptcy | Bankruptcy signature and verification packet | Approved_forms, Declarants, Signature_requirements, Versions |
-| CAT-175 | Pre filing inconsistency report | Bankruptcy | Pre filing inconsistency report | Questionnaire, Documents, Mapped_forms, Missing_or_conflicting_values |
-| CAT-176 | Bankruptcy filing package index | Bankruptcy | Bankruptcy filing package index | Form_versions, Attachments, Matrix, Certificates, Required_items |
-| CAT-177 | Emergency filing completion checklist | Bankruptcy | Emergency filing completion checklist | Initial_package, Outstanding_documents, Reviewed_dates, Owners |
-| CAT-178 | Amended bankruptcy schedule packet | Bankruptcy | Amended bankruptcy schedule packet | Changed_records, Affected_schedules, Notices |
-| CAT-179 | Meeting of creditors preparation letter | Bankruptcy | Meeting of creditors preparation letter | Required_preparation, Records |
-| CAT-181 | Trustee deficiency response letter | Bankruptcy | Trustee deficiency response letter | Requested_corrections, Evidence, Explanation, Revised_documents |
-| CAT-182 | Reaffirmation review memorandum | Bankruptcy | Reaffirmation review memorandum | Debt, Collateral, Budget, Terms, Attorney_analysis_fields |
-| CAT-183 | Claim objection preparation packet | Bankruptcy | Claim objection preparation packet | Claim_record, Grounds, Evidence, Proposed_relief_and_notice |
-| CAT-184 | Discharge and case outcome letter | Bankruptcy | Discharge and case outcome letter | Order, Affected_matters, Remaining_obligations, Client_instructions |
-| CAT-185 | Bankruptcy closure and outstanding obligation report | Bankruptcy | Bankruptcy closure and outstanding obligation report | Orders, Plan_duties, Final_documents, Archive |
+| CAT-151 | Bankruptcy client questionnaire | Introduction and confidentiality note, Statement above the signature | Nothing | Nothing |
+| CAT-152 | Bankruptcy document request checklist | Request text | Nothing | Periods, Missing financial evidence, Certificates |
+| CAT-153 | Debtor identity and household worksheet | Confidentiality or work-product label | Nothing | Dependents, Residence, Household, Source verification |
+| CAT-154 | Income and six month calculation worksheet | Confidentiality or work-product label, Calculation method and its source | Nothing | Income sources, Periods, Household, Versioned calculation inputs |
+| CAT-155 | Monthly household budget worksheet | Confidentiality or work-product label | Nothing | Recurring expenses, Household, Supporting records |
+| CAT-156 | Asset inventory and valuation worksheet | Confidentiality or work-product label | Nothing | Ownership, Description, Value, Valuation source, Liens |
+| CAT-157 | Creditor and debt review worksheet | Confidentiality or work-product label | Nothing | Creditor, Addresses, Account, Amount, Classification, Disputes |
+| CAT-158 | Creditor mailing matrix | Format required by the district | Nothing | Verified notice names and addresses |
+| CAT-159 | Official voluntary petition draft | Official form: edition and source checked | Nothing | Debtor data, Venue facts |
+| CAT-160 | Schedule A and B draft | Official form: edition and source checked | Nothing | Real and personal property, Ownership, Values |
+| CAT-161 | Schedule C exemption draft | Official form: edition and source checked | Legal basis for each exemption | Assets, Claimed exemptions, Amounts |
+| CAT-162 | Schedule D secured claims draft | Official form: edition and source checked | Nothing | Collateral, Lien amounts, Ownership, Claim status |
+| CAT-163 | Schedule E and F claims draft | Official form: edition and source checked | Nothing | Priority and nonpriority claims, Amounts, Status |
+| CAT-164 | Schedule G contracts and leases draft | Official form: edition and source checked | Nothing | Counterparties, Agreements, Property, Proposed treatment |
+| CAT-165 | Schedule H codebtors draft | Official form: edition and source checked | Nothing | Codebtors, Related creditors, Addresses, Debt references |
+| CAT-166 | Schedule I income draft | Official form: edition and source checked | Nothing | Employment, Deductions, Other receipts |
+| CAT-167 | Schedule J expenses draft | Official form: edition and source checked | Nothing | Dependents, Monthly expenses, Changes, Supporting records |
+| CAT-168 | Statement of financial affairs draft | Official form: edition and source checked | Nothing | Income history, Payments, Transfers, Lawsuits, Business facts |
+| CAT-169 | Statement of intention draft | Official form: edition and source checked | Nothing | Property, Attorney selected treatment |
+| CAT-170 | Means test official form package | Official form: edition and source checked | Nothing | Verified inputs, Current data versions, Calculations |
+| CAT-171 | Chapter 13 plan draft | Official form: edition and source checked | Plan terms | Claims, Payments |
+| CAT-172 | Chapter 13 feasibility report | Confidentiality or work-product label, Calculation assumptions | Nothing | Budget, Claims, Payment term |
+| CAT-173 | Chapter 11 initial case preparation worksheet | Confidentiality or work-product label | Nothing | Entity or debtor, Operations, Selected case subtype |
+| CAT-174 | Bankruptcy signature and verification packet | Declaration and signature text | Nothing | Approved forms, Declarants, Versions |
+| CAT-175 | Pre filing inconsistency report | Confidentiality or work-product label | Nothing | Questionnaire, Documents, Mapped forms, Missing or conflicting values |
+| CAT-176 | Bankruptcy filing package index | Confidentiality or work-product label | Nothing | Form versions, Attachments, Matrix, Certificates, Required items |
+| CAT-177 | Emergency filing completion checklist | Confidentiality or work-product label, Deadlines confirmed by the attorney | Nothing | Initial package, Outstanding documents, Owners |
+| CAT-178 | Amended bankruptcy schedule packet | Official form: edition and source checked, Notice of amendment text, Declaration and signature text | Nothing | Changed records, Affected schedules, Attached documents |
+| CAT-179 | Meeting of creditors preparation letter | Preparation and conduct instructions | Nothing | Records, Attached documents |
+| CAT-181 | Trustee deficiency response letter | Nothing | Explanation | Requested corrections, Evidence, Revised documents |
+| CAT-182 | Reaffirmation review memorandum | Confidentiality or work-product label | Attorney's analysis | Debt, Collateral, Budget, Terms |
+| CAT-183 | Claim objection preparation packet | Certificate of service | Grounds, Relief and notice | Claim record, Evidence |
+| CAT-184 | Discharge and case outcome letter | Instructions to the client | Meaning of the order | Order, Affected matters, Remaining obligations |
+| CAT-185 | Bankruptcy closure and outstanding obligation report | Confidentiality or work-product label | Nothing | Orders, Plan duties, Final documents, Archive |
 
 ### Immigration (34)
 
-| ID | Document | Practice area | Wording needed | Typed in for each draft |
+| ID | Document | Sections to write once | Written for each matter | Typed in for each draft |
 |---|---|---|---|---|
-| CAT-186 | Immigration case intake questionnaire | Immigration | Immigration case intake questionnaire | Case_subtype, Languages |
-| CAT-187 | Petitioner information questionnaire | Immigration | Petitioner information questionnaire | Identity, Status, Addresses, Relationships, Supporting_records |
-| CAT-188 | Beneficiary history questionnaire | Immigration | Beneficiary history questionnaire | Identity, Family, Residences, Employment, Immigration_history |
-| CAT-189 | Sponsor financial questionnaire | Immigration | Sponsor financial questionnaire | Sponsor_household, Income, Assets, Taxes, Supporting_evidence |
-| CAT-190 | Employer immigration questionnaire | Immigration | Employer immigration questionnaire | Entity, Job, Worksite, Wages, Employment_facts |
-| CAT-191 | Immigration document request checklist | Immigration | Immigration document request checklist | Form_package, Evidence_categories, Missing_items |
-| CAT-192 | Immigration identity and relationship summary | Immigration | Immigration identity and relationship summary | Names, Aliases, Family_links, Identity_documents, Sources |
-| CAT-193 | Address employment and travel history worksheet | Immigration | Address employment and travel history worksheet | Date_ranges, Gaps, Overlaps, Travel, Status, Sources |
-| CAT-194 | Official Form G 28 draft | Immigration | Official Form G 28 draft | Authorized_scope, Current_edition |
-| CAT-195 | Official Form I 130 draft | Immigration | Official Form I 130 draft | Petitioner, Relationship, History, Verified_edition |
-| CAT-196 | Official Form I 130A draft | Immigration | Official Form I 130A draft | Beneficiary_details, Histories, Interpreter, Verified_edition |
-| CAT-197 | Official Form I 485 draft | Immigration | Official Form I 485 draft | Applicant, Eligibility_path, History, Approved_answers, Current_edition |
-| CAT-198 | Official Form I 765 draft | Immigration | Official Form I 765 draft | Applicant, Status, History, Verified_edition |
-| CAT-199 | Official Form I 131 draft | Immigration | Official Form I 131 draft | Applicant, Requested_document, Travel_facts, Verified_edition |
-| CAT-200 | Official Form I 864 draft | Immigration | Official Form I 864 draft | Sponsor, Household, Income, Assets, Reviewed_calculations |
-| CAT-201 | Official Form I 864A draft | Immigration | Official Form I 864A draft | Household_member, Sponsor, Income, Approved_obligations |
-| CAT-202 | Official Form I 129 draft | Immigration | Official Form I 129 draft | Petitioner, Employment, Supplement, Current_edition |
-| CAT-203 | Official Form I 140 draft | Immigration | Official Form I 140 draft | Petitioner_or_self_petitioner, Qualifications, Evidence |
-| CAT-204 | Official Form I 539 draft | Immigration | Official Form I 539 draft | Applicants, Status, Request, History, Supporting_documents |
-| CAT-205 | Official Form I 751 draft | Immigration | Official Form I 751 draft | Petitioners, Conditional_status, Filing_basis, Evidence |
-| CAT-206 | Official Form N 400 draft | Immigration | Official Form N 400 draft | Applicant, Eligibility_inputs, History, Approved_answers, Edition |
-| CAT-207 | Official Form I 589 draft | Immigration | Official Form I 589 draft | Applicant, Dependents, History, Reviewed_narrative, Current_edition |
-| CAT-208 | Official Form I 918 draft | Immigration | Official Form I 918 draft | Applicant, Qualifying_facts, Certifications, Evidence, Edition |
-| CAT-209 | Official Form I 360 draft | Immigration | Official Form I 360 draft | Petitioner, Required_evidence |
-| CAT-210 | Official Form I 601 draft | Immigration | Official Form I 601 draft | Applicant, Selected_grounds, Qualifying_relationships, Evidence |
-| CAT-211 | Consular application preparation worksheet | Immigration | Consular application preparation worksheet | Applicants, Travel, Family, Employment, Approved_submission_fields |
-| CAT-212 | Immigration filing cover letter | Immigration | Immigration filing cover letter | Recipient, Forms, Filing_basis, Fees, Evidence_list |
-| CAT-213 | Immigration exhibit index | Immigration | Immigration exhibit index | Exhibit_order, Descriptions, Files, Versions |
-| CAT-214 | Translation certification packet | Immigration | Translation certification packet | Translator, Source_document, Language, Translated_version |
-| CAT-215 | Client declaration draft | Immigration | Client declaration draft | Client_approved_facts, Chronology, Sources, Interpreter_needs |
-| CAT-216 | Immigration missing information report | Immigration | Immigration missing information report | Missing_answers, Conflicts, Documents, Stale_forms |
-| CAT-217 | Request for evidence response packet | Immigration | Request for evidence response packet | Notice_requests, Approved_evidence, Response_narrative, Index |
-| CAT-218 | Interview preparation letter and checklist | Immigration | Interview preparation letter and checklist | Participant, Location, Date, Case_issues, Documents |
-| CAT-219 | Immigration expiration and renewal notice | Immigration | Immigration expiration and renewal notice | Document_type, Validity, Case_status, Approved_next_steps |
+| CAT-186 | Immigration case intake questionnaire | Introduction and confidentiality note, Statement above the signature | Nothing | Nothing |
+| CAT-187 | Petitioner information questionnaire | Introduction and confidentiality note, Statement above the signature | Nothing | Nothing |
+| CAT-188 | Beneficiary history questionnaire | Introduction and confidentiality note, Statement above the signature | Nothing | Nothing |
+| CAT-189 | Sponsor financial questionnaire | Introduction and confidentiality note, Statement above the signature | Nothing | Nothing |
+| CAT-190 | Employer immigration questionnaire | Introduction and confidentiality note, Statement above the signature | Nothing | Employer |
+| CAT-191 | Immigration document request checklist | Request text | Nothing | Form package, Evidence categories, Missing items |
+| CAT-192 | Immigration identity and relationship summary | Confidentiality or work-product label | Nothing | Names, Aliases, Family links, Identity documents, Sources |
+| CAT-193 | Address employment and travel history worksheet | Confidentiality or work-product label | Nothing | Date ranges, Gaps, Overlaps, Travel, Status, Sources |
+| CAT-194 | Official Form G 28 draft | Official form: edition and source checked | Nothing | Authorized scope |
+| CAT-195 | Official Form I 130 draft | Official form: edition and source checked | Nothing | Petitioner, Relationship, History |
+| CAT-196 | Official Form I 130A draft | Official form: edition and source checked | Nothing | Beneficiary details, Histories, Interpreter |
+| CAT-197 | Official Form I 485 draft | Official form: edition and source checked | Reviewed answers | Applicant, Eligibility path, History |
+| CAT-198 | Official Form I 765 draft | Official form: edition and source checked | Nothing | Applicant, Status, History |
+| CAT-199 | Official Form I 131 draft | Official form: edition and source checked | Nothing | Applicant, Requested document, Travel facts |
+| CAT-200 | Official Form I 864 draft | Official form: edition and source checked | Nothing | Sponsor, Household, Income, Assets, Reviewed calculations |
+| CAT-201 | Official Form I 864A draft | Official form: edition and source checked, Obligations explained | Nothing | Household member, Sponsor, Income |
+| CAT-202 | Official Form I 129 draft | Official form: edition and source checked | Nothing | Petitioner, Employment, Supplement |
+| CAT-203 | Official Form I 140 draft | Official form: edition and source checked | Nothing | Petitioner or self petitioner, Qualifications, Evidence |
+| CAT-204 | Official Form I 539 draft | Official form: edition and source checked | Nothing | Applicants, Status, Request, History, Supporting documents |
+| CAT-205 | Official Form I 751 draft | Official form: edition and source checked | Nothing | Petitioners, Conditional status, Filing basis, Evidence |
+| CAT-206 | Official Form N 400 draft | Official form: edition and source checked | Reviewed answers | Applicant, Eligibility inputs, History |
+| CAT-207 | Official Form I 589 draft | Official form: edition and source checked | Reviewed narrative | Applicant, Dependents, History |
+| CAT-208 | Official Form I 918 draft | Official form: edition and source checked | Nothing | Applicant, Qualifying facts, Certifications, Evidence |
+| CAT-209 | Official Form I 360 draft | Official form: edition and source checked | Nothing | Petitioner, Required evidence |
+| CAT-210 | Official Form I 601 draft | Official form: edition and source checked | Grounds and hardship statement | Applicant, Qualifying relationships, Evidence |
+| CAT-211 | Consular application preparation worksheet | Confidentiality or work-product label | Reviewed answers | Applicants, Travel, Family, Employment |
+| CAT-212 | Immigration filing cover letter | Cover letter text | Basis for the filing | Recipient, Forms, Fees, Evidence list, Attached documents |
+| CAT-213 | Immigration exhibit index | Index note | Nothing | Exhibit order, Descriptions, Files, Versions |
+| CAT-214 | Translation certification packet | Translator certification text | Nothing | Translator, Source document, Language, Translated version, Attached documents |
+| CAT-215 | Client declaration draft | Declaration and signature text, Interpreter statement | Statement of facts | Chronology, Sources, Interpreter needs |
+| CAT-216 | Immigration missing information report | Confidentiality or work-product label | Nothing | Missing answers, Conflicts, Documents, Stale forms |
+| CAT-217 | Request for evidence response packet | Nothing | Response to each request | Issuing office (name), Notice requests, Approved evidence, Index |
+| CAT-218 | Interview preparation letter and checklist | Preparation and conduct instructions | Nothing | Participant, Location, Date, Case issues, Documents |
+| CAT-219 | Immigration expiration and renewal notice | Consequence of not renewing | Next steps | Document type, Validity, Case status |
 
 ### Probate and trust administration (25)
 
-| ID | Document | Practice area | Wording needed | Typed in for each draft |
+| ID | Document | Sections to write once | Written for each matter | Typed in for each draft |
 |---|---|---|---|---|
-| CAT-221 | Estate and trust administration intake questionnaire | Probate and trust administration | Estate and trust administration intake questionnaire | Instruments, Fiduciaries, Property |
-| CAT-222 | Heir and beneficiary information questionnaire | Probate and trust administration | Heir and beneficiary information questionnaire | Relationships, Contact_details, Interests, Supporting_records |
-| CAT-223 | Estate document request letter | Probate and trust administration | Estate document request letter | Will, Trust, Death_records, Debts, Tax_information |
-| CAT-224 | Probate opening petition or application | Probate and trust administration | Probate opening petition or application | Venue_facts, Instruments |
-| CAT-225 | Fiduciary appointment acceptance packet | Probate and trust administration | Fiduciary appointment acceptance packet | Proceeding, Approved_duties_and_execution_requirements |
-| CAT-226 | Proposed fiduciary appointment order | Probate and trust administration | Proposed fiduciary appointment order | Petition, Requested_authority, Court_requirements |
-| CAT-227 | Appointment notice packet | Probate and trust administration | Appointment notice packet | Recipients, Appointment, Proceeding, Approved_notice_method |
-| CAT-228 | Creditor notice packet | Probate and trust administration | Creditor notice packet | Recipients, Approved_notice_text_and_dates |
-| CAT-229 | Asset and liability inventory | Probate and trust administration | Asset and liability inventory | Property, Ownership, Valuation_dates, Debts, Supporting_documents |
-| CAT-230 | Asset valuation request letter | Probate and trust administration | Asset valuation request letter | Property, Valuation_date, Appraiser, Requested_scope |
-| CAT-231 | Bank and custodian authority letter | Probate and trust administration | Bank and custodian authority letter | Institution, Account, Authority, Requested_records |
-| CAT-232 | Estate property sale approval packet | Probate and trust administration | Estate property sale approval packet | Property, Authority, Terms, Valuation, Required_consents_or_order |
-| CAT-233 | Creditor claim review worksheet | Probate and trust administration | Creditor claim review worksheet | Creditor, Amount, Basis, Evidence, Status, Attorney_decision |
-| CAT-234 | Claim allowance or objection notice | Probate and trust administration | Claim allowance or objection notice | Claim, Approved_determination, Recipient, Procedure_and_dates |
-| CAT-235 | Beneficiary accounting report | Probate and trust administration | Beneficiary accounting report | Receipts, Disbursements, Liabilities, Allocations |
-| CAT-236 | Proposed interim distribution schedule | Probate and trust administration | Proposed interim distribution schedule | Entitlements, Available_funds, Reserves, Disputes, Approvals |
-| CAT-237 | Beneficiary receipt and release | Probate and trust administration | Beneficiary receipt and release | Recipient, Amount_or_property, Approved_release_scope, Conditions |
-| CAT-238 | Final distribution and reserve schedule | Probate and trust administration | Final distribution and reserve schedule | Expenses, Entitlements, Holdbacks, Approved_allocations |
-| CAT-239 | Final accounting and closing petition | Probate and trust administration | Final accounting and closing petition | Transactions, Distributions, Remaining_duties, Relief |
-| CAT-240 | Trustee acceptance and administration notice | Probate and trust administration | Trustee acceptance and administration notice | Trust_instrument, Trustee, Authority, Notice_scope |
-| CAT-241 | Trust asset funding and title checklist | Probate and trust administration | Trust asset funding and title checklist | Current_title, Intended_ownership, Transfer_evidence |
-| CAT-242 | Trust distribution request and determination | Probate and trust administration | Trust distribution request and determination | Beneficiary, Instrument_provisions, Needs, Evidence, Trustee_decision |
-| CAT-243 | Petition for trust instructions | Probate and trust administration | Petition for trust instructions | Trust_terms, Issue, Evidence, Requested_direction |
-| CAT-244 | Probate or trust settlement agreement | Probate and trust administration | Probate or trust settlement agreement | Claims, Allocations, Releases, Performance_conditions |
-| CAT-245 | Fiduciary discharge and closure letter | Probate and trust administration | Fiduciary discharge and closure letter | Final_accounting, Distributions, Authority, Remaining_obligations |
+| CAT-221 | Estate and trust administration intake questionnaire | Introduction and confidentiality note, Statement above the signature | Nothing | Nothing |
+| CAT-222 | Heir and beneficiary information questionnaire | Introduction and confidentiality note, Statement above the signature | Nothing | Heir or beneficiary |
+| CAT-223 | Estate document request letter | Request text, Handling of original documents | Nothing | Person holding the documents (name), Will, Trust, Death records, Debts, Tax information |
+| CAT-224 | Probate opening petition or application | Declaration and signature text, Notice text | Statement of facts and venue, Relief requested | Instruments, Attached documents |
+| CAT-225 | Fiduciary appointment acceptance packet | Acceptance and duties text | Nothing | Proceeding |
+| CAT-226 | Proposed fiduciary appointment order | Text required by the court | Findings, Authority granted | Petition |
+| CAT-227 | Appointment notice packet | Notice text, Certificate of service | Nothing | Recipients, Appointment, Proceeding |
+| CAT-228 | Creditor notice packet | Notice text and dates, Publication and delivery instructions | Nothing | Recipients |
+| CAT-229 | Asset and liability inventory | Declaration and signature text | Nothing | Property, Ownership, Valuation dates, Debts, Supporting documents |
+| CAT-230 | Asset valuation request letter | Scope of the valuation | Nothing | Appraiser, Property, Valuation date |
+| CAT-231 | Bank and custodian authority letter | Statement of authority, Records and actions requested | Nothing | Bank or custodian (name), Institution, Account, Requested records, Attached documents |
+| CAT-232 | Estate property sale approval packet | Consent text | Terms of the sale | Interested persons (name), Property, Authority, Valuation |
+| CAT-233 | Creditor claim review worksheet | Confidentiality or work-product label | Attorney's decision | Creditor, Amount, Basis, Evidence, Status |
+| CAT-234 | Claim allowance or objection notice | Procedure and dates | Decision and its basis | Recipient, Claim |
+| CAT-235 | Beneficiary accounting report | Accounting statement text | Nothing | Beneficiaries, Receipts, Disbursements, Liabilities, Allocations |
+| CAT-236 | Proposed interim distribution schedule | Confidentiality or work-product label | Conditions and approvals | Entitlements, Available funds, Reserves, Disputes |
+| CAT-237 | Beneficiary receipt and release | Receipt text, Conditions | Release | Recipient, Amount or property |
+| CAT-238 | Final distribution and reserve schedule | Reserve text | Allocation basis | Expenses, Entitlements, Holdbacks |
+| CAT-239 | Final accounting and closing petition | Declaration and signature text | Statement of the administration, Relief requested | Transactions, Distributions, Remaining duties, Attached documents |
+| CAT-240 | Trustee acceptance and administration notice | Acceptance text, Notice to beneficiaries | Nothing | Trust instrument, Trustee, Authority |
+| CAT-241 | Trust asset funding and title checklist | Confidentiality or work-product label | Nothing | Current title, Intended ownership, Transfer evidence |
+| CAT-242 | Trust distribution request and determination | Confidentiality or work-product label | Trust provisions applied, Trustee's decision | Beneficiary, Needs, Evidence |
+| CAT-243 | Petition for trust instructions | Declaration and signature text | Trust terms and issue, Directions requested | Evidence |
+| CAT-244 | Probate or trust settlement agreement | General contract terms, Agreement and signature text | Terms and allocations, Releases, Performance conditions | Other parties or counsel |
+| CAT-245 | Fiduciary discharge and closure letter | End of authority, Duties that remain | Nothing | Fiduciary (name), Final accounting, Distributions |
 
 ### Family law (19)
 
-| ID | Document | Practice area | Wording needed | Typed in for each draft |
+| ID | Document | Sections to write once | Written for each matter | Typed in for each draft |
 |---|---|---|---|---|
-| CAT-246 | Family law intake questionnaire | Family law | Family law intake questionnaire | Children, Proceedings, Finances, Safety_restrictions |
-| CAT-247 | Divorce petition | Family law | Divorce petition | Children, Jurisdiction_facts, Grounds, Requested_relief |
-| CAT-248 | Divorce answer and counterpetition | Family law | Divorce answer and counterpetition | Petition_allegations, Positions, Requested_relief |
-| CAT-249 | Temporary orders motion packet | Family law | Temporary orders motion packet | Requested_terms, Supporting_facts, Declarations, Exhibits |
-| CAT-251 | Mandatory financial disclosure index | Family law | Mandatory financial disclosure index | Required_categories, Files, Periods, Omissions, Review_status |
-| CAT-252 | Marital asset and debt schedule | Family law | Marital asset and debt schedule | Ownership, Values, Valuation_dates, Debts, Claimed_characterization |
-| CAT-253 | Property division proposal | Family law | Property division proposal | Assets, Debts, Allocations, Offsets, Disputed_assumptions |
-| CAT-254 | Parenting plan proposal | Family law | Parenting plan proposal | Children, Schedules, Exchanges, Decisions, Restrictions, Holidays |
-| CAT-255 | Support calculation worksheet | Family law | Support calculation worksheet | Income, Parenting_inputs, Adjustments, Versioned_calculation_method |
-| CAT-256 | Financial discovery request packet | Family law | Financial discovery request packet | Issues, Assets, Income_sources, Targeted_records, Recipients |
-| CAT-257 | Custody evaluation instruction packet | Family law | Custody evaluation instruction packet | Evaluator, Issues, Records, Permissions, Deliverables |
-| CAT-258 | Family mediation statement | Family law | Family mediation statement | Issues, Parenting_positions, Finances, Evidence, Authority |
-| CAT-259 | Divorce settlement stipulation | Family law | Divorce settlement stipulation | Property, Fees, Performance_obligations |
-| CAT-260 | Findings conclusions and decree draft | Family law | Findings conclusions and decree draft | Findings, Approved_terms, Court_disposition, Related_orders |
-| CAT-261 | Retirement division instruction letter | Family law | Retirement division instruction letter | Plan, Participant, Award, Decree, Specialist, Required_information |
-| CAT-262 | Property transfer and compliance instructions | Family law | Property transfer and compliance instructions | Transfers, Refinancing, Deadlines, Responsible_parties |
-| CAT-263 | Petition to modify decree | Family law | Petition to modify decree | Proposed_changes, Supporting_facts, Relief |
-| CAT-264 | Motion to enforce family order | Family law | Motion to enforce family order | Order_provisions, Violations, Evidence, Requested_remedies |
-| CAT-265 | Family matter closing and compliance letter | Family law | Family matter closing and compliance letter | Ongoing_duties, Transfers, Payment_instructions |
+| CAT-246 | Family law intake questionnaire | Introduction and confidentiality note, Statement above the signature | Nothing | Nothing |
+| CAT-247 | Divorce petition | Declaration and signature text | Jurisdiction and grounds, Statement of facts, Relief requested | Children |
+| CAT-248 | Divorce answer and counterpetition | Declaration and signature text, Certificate of service | Responses to the petition, Relief requested | Nothing |
+| CAT-249 | Temporary orders motion packet | Proposed order text, Declaration and signature text, Certificate of service | Orders requested, Supporting facts | Declarations, Exhibits |
+| CAT-251 | Mandatory financial disclosure index | Disclosure statement text, Certificate of service | Nothing | Other party or counsel, Required categories, Files, Periods, Omissions, Review status |
+| CAT-252 | Marital asset and debt schedule | Confidentiality or work-product label | Nothing | Ownership, Values, Valuation dates, Debts, Claimed characterization |
+| CAT-253 | Property division proposal | Settlement communication label | Proposal and its basis | Other party or counsel (name), Assets, Debts, Offsets, Disputed assumptions |
+| CAT-254 | Parenting plan proposal | Text required by the court | Parenting schedule and exchanges, Decision making and restrictions | Children |
+| CAT-255 | Support calculation worksheet | Official form: edition and source checked, Confidentiality or work-product label | Nothing | Income, Parenting inputs, Adjustments |
+| CAT-256 | Financial discovery request packet | Definitions and instructions, Certificate of service | Requests | Issues, Assets, Income sources, Recipients |
+| CAT-257 | Custody evaluation instruction packet | Confidentiality and permissions | Issues to evaluate | Evaluator, Records, Deliverables |
+| CAT-258 | Family mediation statement | Confidentiality label | Positions, Settlement authority | Mediator (name), Issues, Finances, Evidence |
+| CAT-259 | Divorce settlement stipulation | Agreement and signature text | Property terms, Support terms, Parenting terms, Fees and performance | Nothing |
+| CAT-260 | Findings conclusions and decree draft | Nothing | Findings and conclusions, Decree terms | Related orders |
+| CAT-261 | Retirement division instruction letter | Confidentiality and scope | Award to be carried out | Specialist, Plan, Participant, Decree, Required information |
+| CAT-262 | Property transfer and compliance instructions | General instructions | Duties and deadlines | Transfers, Refinancing, Responsible parties, Attached documents |
+| CAT-263 | Petition to modify decree | Declaration and signature text, Certificate of service | Change in circumstances and facts, Relief requested | Nothing |
+| CAT-264 | Motion to enforce family order | Declaration and signature text, Certificate of service | Violations, Remedies requested | Evidence |
+| CAT-265 | Family matter closing and compliance letter | End of representation | Continuing duties | Transfers, Payment instructions |
 
 ### Criminal defense (15)
 
-| ID | Document | Practice area | Wording needed | Typed in for each draft |
+| ID | Document | Sections to write once | Written for each matter | Typed in for each draft |
 |---|---|---|---|---|
-| CAT-266 | Criminal defense intake questionnaire | Criminal defense | Criminal defense intake questionnaire | Custody, Events, Restrictions, Related_cases |
-| CAT-267 | Notice of appearance and discovery demand | Criminal defense | Notice of appearance and discovery demand | Case, Requested_discovery |
-| CAT-268 | Release condition review memorandum | Criminal defense | Release condition review memorandum | Conditions, Custody, Client_concerns, Source_order |
-| CAT-269 | Motion to modify release conditions | Criminal defense | Motion to modify release conditions | Existing_conditions, Proposed_changes, Supporting_evidence |
-| CAT-270 | Missing criminal discovery request | Criminal defense | Missing criminal discovery request | Reports, Recordings, Tests, Prior_requests, Missing_items |
-| CAT-271 | Criminal investigation and witness instruction packet | Criminal defense | Criminal investigation and witness instruction packet | Witnesses, Disputed_facts, Evidence, Scope, Restrictions |
-| CAT-272 | Suppression motion packet | Criminal defense | Suppression motion packet | Evidence, Acquisition_facts, Authorities, Declarations, Relief |
-| CAT-273 | Criminal evidentiary motion packet | Criminal defense | Criminal evidentiary motion packet | Evidence, Issues, Authorities, Record, Proposed_ruling |
-| CAT-274 | Plea offer comparison and advice memorandum | Criminal defense | Plea offer comparison and advice memorandum | Terms, Exposure_inputs, Consequences_for_attorney_review |
-| CAT-275 | Client plea decision acknowledgment | Criminal defense | Client plea decision acknowledgment | Offer_version, Approved_advice, Decision |
-| CAT-276 | Plea and disposition document packet | Criminal defense | Plea and disposition document packet | Approved_terms, Court_forms |
-| CAT-277 | Sentencing memorandum and mitigation index | Criminal defense | Sentencing memorandum and mitigation index | Client_history, Mitigation, Reports, Proposed_disposition |
-| CAT-278 | Restitution review and objection packet | Criminal defense | Restitution review and objection packet | Claimed_losses, Evidence, Payments, Objections, Relief |
-| CAT-279 | Probation compliance and violation response packet | Criminal defense | Probation compliance and violation response packet | Conditions, Allegations, Evidence, Client_response, Requested_action |
-| CAT-280 | Criminal outcome and postjudgment instructions | Criminal defense | Criminal outcome and postjudgment instructions | Order, Obligations, Reviewed_dates, Further_review_decisions |
+| CAT-266 | Criminal defense intake questionnaire | Introduction and confidentiality note, Warning not to discuss the case with others | Nothing | Nothing |
+| CAT-267 | Notice of appearance and discovery demand | Appearance text, Discovery demand, Certificate of service | Nothing | Case |
+| CAT-268 | Release condition review memorandum | Confidentiality or work-product label | Attorney's review | Conditions, Custody, Client concerns, Source order, Attached documents |
+| CAT-269 | Motion to modify release conditions | Certificate of service | Grounds, Changes requested | Existing conditions |
+| CAT-270 | Missing criminal discovery request | Basis for the request, Next steps | Nothing | Prosecutor (name), Reports, Recordings, Tests, Prior requests, Missing items |
+| CAT-271 | Criminal investigation and witness instruction packet | Scope and restrictions, Confidentiality and work-product label | Nothing | Investigator (name), Witnesses, Disputed facts, Evidence |
+| CAT-272 | Suppression motion packet | Certificate of service | Facts of the search or statement, Argument and authorities, Relief requested | Evidence, Declarations |
+| CAT-273 | Criminal evidentiary motion packet | Certificate of service | Issue and argument, Ruling requested | Evidence, Record |
+| CAT-274 | Plea offer comparison and advice memorandum | Confidentiality or work-product label | Exposure and consequences, Attorney's advice | Terms, Attached documents |
+| CAT-275 | Client plea decision acknowledgment | Client acknowledgment text | Advice given | Offer version, Decision |
+| CAT-276 | Plea and disposition document packet | Official form: edition and source checked, Rights and waiver text | Terms | Nothing |
+| CAT-277 | Sentencing memorandum and mitigation index | Certificate of service | Client history and mitigation, Sentence requested | Reports |
+| CAT-278 | Restitution review and objection packet | Certificate of service | Objections and basis, Relief requested | Claimed losses, Evidence, Payments |
+| CAT-279 | Probation compliance and violation response packet | Certificate of service | Response to the allegations, Action requested | Conditions, Evidence |
+| CAT-280 | Criminal outcome and postjudgment instructions | Further review rights | Obligations and dates | Order |
 
 ### Appeals (10)
 
-| ID | Document | Practice area | Wording needed | Typed in for each draft |
+| ID | Document | Sections to write once | Written for each matter | Typed in for each draft |
 |---|---|---|---|---|
-| CAT-281 | Appellate intake and jurisdiction review memorandum | Appeals | Appellate intake and jurisdiction review memorandum | Order, Service_and_entry_events, Selected_review_path |
-| CAT-282 | Notice of appeal or cross appeal | Appeals | Notice of appeal or cross appeal | Order, Case, Representation, Required_attachments |
-| CAT-283 | Transcript order and record designation packet | Appeals | Transcript order and record designation packet | Proceedings, Dates, Reporters, Selected_record_items |
-| CAT-284 | Appellate docketing statement | Appeals | Appellate docketing statement | Issues, Procedural_history, Record, Reviewed_requirements |
-| CAT-285 | Opening brief and addendum draft | Appeals | Opening brief and addendum draft | Issues, Record_citations, Authorities, Argument_outline, Exhibits |
-| CAT-286 | Appellate response brief draft | Appeals | Appellate response brief draft | Opening_brief, Issues, Record, Authorities, Approved_arguments |
-| CAT-287 | Appellate reply brief draft | Appeals | Appellate reply brief draft | Response_issues, Record_references, Approved_reply_arguments |
-| CAT-288 | Oral argument preparation memorandum | Appeals | Oral argument preparation memorandum | Panel_information_where_known, Issues, Record, Questions, Relief |
-| CAT-289 | Rehearing or certiorari petition draft | Appeals | Rehearing or certiorari petition draft | Decision, Issues, Preservation, Reviewed_grounds, Record |
-| CAT-290 | Mandate remand and client outcome instructions | Appeals | Mandate remand and client outcome instructions | Decision, Remand_duties, Related_matter, Remaining_actions |
+| CAT-281 | Appellate intake and jurisdiction review memorandum | Confidentiality or work-product label | Jurisdiction and deadlines | Order, Service and entry events |
+| CAT-282 | Notice of appeal or cross appeal | Notice text, Certificate of service | Nothing | Order, Case, Representation, Required attachments |
+| CAT-283 | Transcript order and record designation packet | Official form: edition and source checked, Certificate of service | Nothing | Proceedings, Dates, Reporters, Selected record items |
+| CAT-284 | Appellate docketing statement | Official form: edition and source checked, Certificate of service | Issues and history | Record |
+| CAT-285 | Opening brief and addendum draft | Certificates required by the court, Certificate of service | Statement of issues, Statement of the case, Argument and authorities | Record citations, Exhibits |
+| CAT-286 | Appellate response brief draft | Certificates required by the court, Certificate of service | Response to the issues, Argument and authorities | Opening brief, Record |
+| CAT-287 | Appellate reply brief draft | Certificates required by the court, Certificate of service | Reply argument | Record references |
+| CAT-288 | Oral argument preparation memorandum | Confidentiality or work-product label | Issues and likely questions, Relief to request | Panel information where known, Record |
+| CAT-289 | Rehearing or certiorari petition draft | Certificates required by the court, Certificate of service | Grounds, Relief requested | Decision, Preservation, Record |
+| CAT-290 | Mandate remand and client outcome instructions | Nothing | Meaning of the decision, Next steps | Decision, Related matter, Remaining actions |
 
 ### Landlord tenant (9)
 
-| ID | Document | Practice area | Wording needed | Typed in for each draft |
+| ID | Document | Sections to write once | Written for each matter | Typed in for each draft |
 |---|---|---|---|---|
-| CAT-291 | Landlord tenant intake and lease review worksheet | Landlord tenant | Landlord tenant intake and lease review worksheet | Lease, Possession, Notices, Representation_role |
-| CAT-292 | Rent and charge ledger statement | Landlord tenant | Rent and charge ledger statement | Charges, Payments, Credits, Deposits, Disputed_items, Dates |
-| CAT-293 | Attorney selected termination or cure notice | Landlord tenant | Attorney selected termination or cure notice | Lease, Recipients, Approved_grounds_and_cure_terms |
-| CAT-294 | Notice service instructions and proof worksheet | Landlord tenant | Notice service instructions and proof worksheet | Notice_version, Recipients, Locations, Method, Service_evidence |
-| CAT-295 | Eviction complaint and filing packet | Landlord tenant | Eviction complaint and filing packet | Lease, Notices, Service, Possession_and_monetary_relief |
-| CAT-296 | Tenant answer and defense preparation packet | Landlord tenant | Tenant answer and defense preparation packet | Pleadings, Service, Defenses, Evidence, Requested_relief |
-| CAT-297 | Eviction hearing memorandum and exhibit index | Landlord tenant | Eviction hearing memorandum and exhibit index | Lease, Notices, Service, Witnesses, Disputed_facts |
-| CAT-298 | Possession and monetary settlement stipulation | Landlord tenant | Possession and monetary settlement stipulation | Possession, Payment, Defaults, Releases, Performance_dates |
-| CAT-299 | Possession enforcement instruction packet | Landlord tenant | Possession enforcement instruction packet | Order, Authorized_official, Conditions, Coordination |
+| CAT-291 | Landlord tenant intake and lease review worksheet | Confidentiality or work-product label | Attorney's lease review | Lease, Possession, Notices, Representation role |
+| CAT-292 | Rent and charge ledger statement | Ledger note | Nothing | Charges, Payments, Credits, Deposits, Disputed items, Dates, Attached documents |
+| CAT-293 | Attorney selected termination or cure notice | Notice text required by law, Delivery statement | Notice ground and cure terms | Recipients, Lease |
+| CAT-294 | Notice service instructions and proof worksheet | Service instructions, Proof of service text | Nothing | Notice version, Recipients, Locations, Method, Service evidence |
+| CAT-295 | Eviction complaint and filing packet | Declaration and signature text, Text required by the court | Factual allegations, Relief requested | Lease, Notices, Service |
+| CAT-296 | Tenant answer and defense preparation packet | Certificate of service | Responses and defenses, Relief requested | Pleadings, Service, Evidence |
+| CAT-297 | Eviction hearing memorandum and exhibit index | Confidentiality or work-product label | Issues and argument | Lease, Notices, Service, Witnesses, Attached documents |
+| CAT-298 | Possession and monetary settlement stipulation | Agreement and signature text | Possession and payment terms, Default terms, Releases | Performance dates |
+| CAT-299 | Possession enforcement instruction packet | Instructions to the officer | Nothing | Authorized officer (name), Order, Authorized official |

@@ -5,6 +5,8 @@ export interface MissingFieldFlag {
   reason: 'MISSING_DATA' | 'INVALID_FORMAT' | 'NULL_VALUE' | 'SOURCE_DATA_MISMATCH' | 'APPROVED_WORDING_REQUIRED';
   description: string;
   isRequired?: boolean;
+  /** The field in plain words. */
+  label?: string;
   sourceRecordType?: string;
   sourceRecordNavigationUrl?: string;
   suggestedTaskTitle?: string;
@@ -29,7 +31,22 @@ export interface DraftValidationResult {
   resolvedPreview: Record<string, string | number | boolean>;
 }
 
+/**
+ * Where a draft stands for the people reading the screen. `status` stays the stored value.
+ * DRAFT: something required is missing. TECHNICALLY_GENERATED: complete, but no attorney has been asked or has decided.
+ */
+export type DraftReviewState =
+  | 'DRAFT' | 'TECHNICALLY_GENERATED' | 'AWAITING_ATTORNEY_REVIEW' | 'ATTORNEY_APPROVED' | 'REJECTED' | 'NEEDS_CORRECTION'
+  | 'CANDIDATE' | 'REPLACED';
+
 export interface DocumentDraftResponse {
+  reviewState: DraftReviewState;
+  missingDataCount: number;
+  /** Sections still waiting for an attorney's text. */
+  pendingWording: { key: string; label: string }[];
+  submittedForReview: { byName: string | null; at: string; notes: string | null } | null;
+  /** What was typed in for this draft. Only in the single-draft response. */
+  inputs?: Record<string, any>;
   id: string;
   draftCode: string;
   matterId: string;

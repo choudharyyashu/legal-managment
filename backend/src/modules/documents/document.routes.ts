@@ -7,6 +7,9 @@ import { automationRouter } from './catalog/automation.routes.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { guardMatterReference } from '../../middleware/matterAccess.js';
 import { validateRequest } from '../../middleware/validate.js';
+import { assertMatterAccess } from '../../middleware/matterAccess.js';
+import { AuthenticatedRequest } from '../auth/auth.types.js';
+import { prisma } from '../../config/database.js';
 import {
   createDocumentSchema,
   updateDocumentSchema,
@@ -31,6 +34,17 @@ const optionalMultipartOrJson = (req: Request, res: Response, next: NextFunction
 export const documentRouter = Router();
 
 documentRouter.use(requireAuth, blockDemoFirmDataAccess);
+
+// Every route for one stored document: people walled off from its matter are refused.
+documentRouter.param('id', async (req: Request, _res: Response, next: NextFunction, id: string) => {
+  try {
+    const doc = await prisma.document.findFirst({ where: { OR: [{ id }, { documentCode: id }] }, select: { matterId: true } });
+    if (doc) await assertMatterAccess(doc.matterId, (req as AuthenticatedRequest).user!);
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
 
 // Sub-router for automated document drafts, PDF conversion & regeneration
 documentRouter.use('/drafts', draftRouter);

@@ -34,7 +34,7 @@ export function EngagementLetterModal({
     'Representation of Client regarding commercial contract disputes, freight cargo claims, pre-trial fact discovery, dispositive motion practice, and formal mediation under Utah law.'
   );
 
-  const handleSendForSignature = () => {
+  const handleSendForSignature = async () => {
     const letterPayload = {
       letterId: `ENG-${Date.now().toString().slice(-6)}`,
       clientName,
@@ -57,12 +57,18 @@ export function EngagementLetterModal({
       status: 'Sent',
     };
 
-    if (onDispatchSignature) {
-      onDispatchSignature(letterPayload);
+    if (typeof onDispatchSignature !== 'function') {
+      addToast('No dispatch handler is attached to this screen. Use Print / PDF or dispatch from Intake / Documents.', 'warning');
+      return;
     }
 
-    addToast(`Engagement letter dispatched for electronic signature to ${email}.`, 'success');
-    onClose();
+    try {
+      await onDispatchSignature(letterPayload);
+      addToast(`Engagement letter dispatch logged for ${email || clientName}.`, 'success');
+      onClose();
+    } catch (err) {
+      addToast(err?.message || 'Failed to dispatch engagement letter.', 'error');
+    }
   };
 
   return (

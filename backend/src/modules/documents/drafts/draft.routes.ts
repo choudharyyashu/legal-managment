@@ -11,6 +11,7 @@ import {
   approveDraftSchema,
   rejectDraftSchema,
   sendDraftSchema,
+  submitDraftSchema,
 } from './draft.validation.js';
 
 export const draftRouter = Router();
@@ -99,6 +100,14 @@ draftRouter.patch(
   '/:id/manual-edits',
   requirePermission('documents:upload'),
   RegenerationController.markManualEdits
+);
+
+// Ask the attorney to review a complete draft
+draftRouter.post(
+  '/:id/submit-review',
+  requirePermission('documents:upload'),
+  validateRequest({ body: submitDraftSchema }),
+  DraftController.submitForReview
 );
 
 // 8. Approval: Finalize draft into legal document and complete review task

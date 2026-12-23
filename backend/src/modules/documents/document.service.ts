@@ -426,12 +426,10 @@ export class DocumentService {
     }
 
     const legacyRelative = `${doc.matterId}/${doc.documentCode}/${targetVersion.versionLabel}_${targetVersion.fileName}`;
-    let content: Buffer;
-    try {
-      content = await StorageService.readFile(targetVersion.s3StorageKey, legacyRelative);
-    } catch {
-      content = Buffer.from(`File payload unavailable on disk for ${targetVersion.fileName}`);
-    }
+    const content = await StorageService.readFile(targetVersion.s3StorageKey, legacyRelative).catch(() => {
+      // Never hand out a stand-in under the name of a legal document.
+      throw AppError.notFound(`The stored file of '${doc.documentCode}' (${targetVersion.versionLabel})`, 'DOCUMENT_FILE_MISSING');
+    });
 
     return {
       version: this.formatVersion(targetVersion),

@@ -48,6 +48,7 @@ export function PleadingsService() {
   const [pleadings, setPleadings] = useState([]);
   const [serviceRosterByCase, setServiceRosterByCase] = useState({});
   const [isAddPleadingOpen, setIsAddPleadingOpen] = useState(false);
+  const [editingPleadingId, setEditingPleadingId] = useState(null);
   const [newPleadingTitle, setNewPleadingTitle] = useState('');
   const [newPleadingType, setNewPleadingType] = useState('Complaint');
   const [newFilingParty, setNewFilingParty] = useState('Plaintiff');
@@ -78,21 +79,40 @@ export function PleadingsService() {
     e.preventDefault();
     if (!activeCase?.id || !newPleadingTitle.trim()) return;
     try {
-      await litigationService.createPleading(activeCase.id, {
+      const payload = {
         title: newPleadingTitle.trim(),
         pleadingType: newPleadingType,
         filingParty: newFilingParty,
         filedDate: newFiledDate || undefined,
         ecfDocketNumber: newEcfDocketNumber.trim() || undefined,
         status: 'Filed',
-      });
+      };
+      if (editingPleadingId) {
+        await litigationService.updatePleading(activeCase.id, editingPleadingId, payload);
+        addToast('Pleading updated on court docket.', 'success');
+      } else {
+        await litigationService.createPleading(activeCase.id, payload);
+        addToast('Pleading saved to court docket.', 'success');
+      }
       await loadPleadings(activeCase.id);
-      addToast('Pleading saved to court docket.', 'success');
       setIsAddPleadingOpen(false);
+      setEditingPleadingId(null);
       setNewPleadingTitle('');
       setNewEcfDocketNumber('');
     } catch (err) {
       addToast(err?.message || 'Failed to save pleading.', 'error');
+    }
+  };
+
+  const handleDeletePleading = async (pleadingId) => {
+    if (!activeCase?.id || !pleadingId) return;
+    if (!window.confirm('Delete this pleading entry?')) return;
+    try {
+      await litigationService.deletePleading(activeCase.id, pleadingId);
+      await loadPleadings(activeCase.id);
+      addToast('Pleading deleted from docket.', 'info');
+    } catch (err) {
+      addToast(err?.message || 'Failed to delete pleading.', 'error');
     }
   };
 
@@ -335,6 +355,30 @@ export function PleadingsService() {
               <span className="text-[10px] font-mono text-slate-500 block">
                 {pl.ecfDocketNumber ? `ECF #${pl.ecfDocketNumber}` : 'Docket # pending'}
               </span>
+              <div className="flex justify-end gap-2 pt-1 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPleadingId(pl.id);
+                    setNewPleadingTitle(pl.title || '');
+                    setNewPleadingType(pl.pleadingType || 'Complaint');
+                    setNewFilingParty(pl.filingParty || 'Plaintiff');
+                    setNewFiledDate(pl.filedDate ? String(pl.filedDate).split('T')[0] : new Date().toISOString().split('T')[0]);
+                    setNewEcfDocketNumber(pl.ecfDocketNumber || '');
+                    setIsAddPleadingOpen(true);
+                  }}
+                  className="text-[11px] font-semibold text-[#06244B] hover:underline"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeletePleading(pl.id)}
+                  className="text-[11px] font-semibold text-rose-700 hover:underline"
+                >
+                  Delete
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -343,8 +387,11 @@ export function PleadingsService() {
       {isAddPleadingOpen && (
         <Modal
           isOpen={isAddPleadingOpen}
-          onClose={() => setIsAddPleadingOpen(false)}
-          title="Add Operative Pleading"
+          onClose={() => {
+            setIsAddPleadingOpen(false);
+            setEditingPleadingId(null);
+          }}
+          title={editingPleadingId ? 'Edit Operative Pleading' : 'Add Operative Pleading'}
           subtitle={`Docket: ${activeCase.caseNumber}`}
           maxWidth="max-w-md"
         >

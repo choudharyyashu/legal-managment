@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Users, UserPlus, Search, ShieldCheck, FileText, Globe, DollarSign, Calculator, Edit, CheckCircle } from 'lucide-react';
+import { Users, UserPlus, Search, ShieldCheck, FileText, Globe, DollarSign, Calculator, Edit, Trash2, CheckCircle } from 'lucide-react';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { DataTable } from '../../../components/ui/DataTable';
 import { StatusBadge } from '../../../components/shared/StatusBadge';
@@ -9,9 +9,11 @@ import { Modal } from '../../../components/ui/Modal';
 import { PartyModal } from '../components/PartyModal';
 import { immigrationService } from '../../../services/immigrationService';
 import { useMatters } from '../../../context/MatterContext';
+import { useToast } from '../../../components/ui/Toast';
 
 export function ImmigrationPartiesDirectory() {
   const { matters } = useMatters();
+  const { addToast } = useToast();
   const [parties, setParties] = useState([]);
 
   const immMatters = React.useMemo(
@@ -79,6 +81,19 @@ export function ImmigrationPartiesDirectory() {
       }
       return [saved, ...prev];
     });
+  };
+
+  const handleDeleteParty = async (row) => {
+    if (!row?.matterId || !row?.id) return;
+    if (!window.confirm(`Remove immigration party "${row.name}" from matter ${row.matterNumber || ''}?`)) return;
+    try {
+      await immigrationService.deleteParty(row.matterId, row.id);
+      setParties((prev) => prev.filter((p) => p.id !== row.id));
+      if (selectedParty?.id === row.id) setSelectedParty(null);
+      addToast(`Party "${row.name}" removed from database.`, 'info');
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || 'Failed to delete immigration party.', 'error');
+    }
   };
 
   const filteredParties = parties.filter(p => {
@@ -168,6 +183,15 @@ export function ImmigrationPartiesDirectory() {
             onClick={() => handleOpenEdit(row)}
           >
             Edit
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            icon={Trash2}
+            className="text-rose-700 border-rose-200 hover:bg-rose-50"
+            onClick={() => handleDeleteParty(row)}
+          >
+            Delete
           </Button>
         </div>
       ),

@@ -1,4 +1,5 @@
 import { MissingFieldFlag } from './draft.types.js';
+import { LEFT_OUT_HELP, wordingLeftOut } from '../catalog/catalog-content.js';
 import {
   buildPiIntake,
   buildRecords,
@@ -502,7 +503,9 @@ export class DraftDataResolver {
   static resolve(
     matter: any,
     templateVersion: any,
-    customOverrides?: Record<string, any>
+    customOverrides?: Record<string, any>,
+    /** The document's date. A lost file is rebuilt with the date it was first made. */
+    now: Date = new Date()
   ): {
     isValid: boolean;
     canGenerate: boolean;
@@ -646,7 +649,6 @@ export class DraftDataResolver {
       ? `Settlement Disbursement Statement - ${matter.title || 'Matter'} (v${settlementVersion.versionNumber ?? 1})`
       : candidateSettlementTitle || `Settlement Disbursement - ${matter.title || ''}`;
 
-    const now = new Date();
     const depositTransactions = trustTransactions.filter(
       (t: any) => String(t?.transactionType || '').toUpperCase() === 'DEPOSIT'
     );
@@ -680,6 +682,15 @@ export class DraftDataResolver {
 
     const feePercentRaw = settlementVersion?.contingencyFeePercentage ?? matter.contingencyPercentage;
     const feePercent = feePercentRaw === null || feePercentRaw === undefined ? null : Number(feePercentRaw);
+
+    const supplied = customOverrides?.approvedWording;
+    const singleWording = typeof supplied === 'string' ? supplied.trim() : '';
+    const wordingBySection: Record<string, string> = {};
+    if (supplied && typeof supplied === 'object') {
+      for (const [key, text] of Object.entries(supplied)) {
+        if (typeof text === 'string' && text.trim()) wordingBySection[key] = text.trim();
+      }
+    }
 
     const rawEntityLookup: Record<string, Record<string, any>> = {
       Client: {
@@ -970,13 +981,14 @@ export class DraftDataResolver {
       },
       Records: buildRecords(matter, { provider: providerRecord, settlementVersion }),
       PiIntake: buildPiIntake(matter),
-      Content: {
-        approvedWording: customOverrides?.approvedWording || null,
-      },
+      Content: { ...wordingBySection, approvedWording: singleWording || null },
       CustomField: {
         ...(customOverrides || {}),
       },
     };
+
+    resolvedData['Content'] = { approvedWording: singleWording, ApprovedWording: singleWording };
+    resolvedData['singleWording'] = Boolean(singleWording);
 
     const withPascalAliases = (obj: Record<string, any>) => {
       const out: Record<string, any> = { ...obj };
@@ -1184,9 +1196,15 @@ export class DraftDataResolver {
       // The attorney on the matter record is the attorney. A screen's "Assigned Counsel" stand-in is not a name.
       const isAttorneyName = sEntity.includes('attorney') && mapping.sourceField.toLowerCase() === 'name';
 
-      if (customOverrides && customOverrides[cleanTag] !== undefined && !isProtectedTag(cleanTag)) {
+      // Who the client and the attorney are and which matter this is come from the record alone; wording comes from approvedWording alone.
+      const isFixed = ['client', 'matter', 'content', 'responsibleattorney', 'attorney'].includes(sEntity);
+
+      if (!isFixed && customOverrides && customOverrides[cleanTag] !== undefined && !isProtectedTag(cleanTag)) {
         val = isAttorneyName && val ? val : customOverrides[cleanTag];
       } else if (
+        !isFixed &&
+        // A bare "name" or "title" does not say whose it is, so it would land in every record that has one.
+        !(sEntity !== 'customfield' && ['name', 'title'].includes(String(mapping.sourceField).toLowerCase())) &&
         customOverrides &&
         customOverrides[mapping.sourceField] !== undefined &&
         !isProtectedTag(`${mapping.sourceEntity}.${mapping.sourceField}`) &&
@@ -1201,8 +1219,11 @@ export class DraftDataResolver {
 
       if (isAttorneyName && /^(assigned|responsible) counsel$/i.test(String(val || '').trim())) val = null;
 
-      if (val === null || val === undefined || val === '') {
-        const isWording = sEntity === 'content';
+      const isWording = sEntity === 'content';
+      // One text the attorney gave for the whole document covers every open section.
+      const isCovered = isWording && Boolean(singleWording);
+
+      if (!isCovered && (val === null || val === undefined || val === '')) {
         const details = this.getSourceRecordDetails(mapping.sourceEntity, mapping.sourceField);
         const flag: MissingFieldFlag = {
           placeholderTag: mapping.placeholderTag,
@@ -1210,8 +1231,9 @@ export class DraftDataResolver {
           sourceField: mapping.sourceField,
           reason: isWording ? 'APPROVED_WORDING_REQUIRED' : 'MISSING_DATA',
           isRequired: Boolean(mapping.isRequired),
+          label: this.fieldLabel(isWording ? 'CustomField' : mapping.sourceEntity, mapping.sourceField),
           description: isWording
-            ? 'This document needs wording approved by the firm. Upload a template version that contains it, or supply it as approvedWording (attorneys only).'
+            ? `This document needs wording approved by the firm: ${mapping.sourceField.replace(/_/g, ' ')}. An attorney supplies it in the template or in this draft.`
             : mapping.isRequired
             ? `Required field '${mapping.sourceEntity}.${mapping.sourceField}' is missing or empty in matter records.`
             : `Optional field '${mapping.sourceEntity}.${mapping.sourceField}' is not populated.`,
@@ -1255,6 +1277,18 @@ export class DraftDataResolver {
       }
     }
 
+    for (const section of wordingLeftOut(templateVersion?.templateCode, templateVersion)) {
+      missingFields.push({
+        placeholderTag: `{{Content.${section.key}}}`,
+        sourceEntity: 'Content',
+        sourceField: section.key,
+        reason: 'APPROVED_WORDING_REQUIRED',
+        isRequired: true,
+        label: section.title,
+        description: LEFT_OUT_HELP,
+      });
+    }
+
     const isProtectedOverrideKey = (rawKey: string) => {
       const lower = String(rawKey || '').toLowerCase().replace(/^\{\{|\}\}$/g, '').trim();
       if (
@@ -1284,7 +1318,13 @@ export class DraftDataResolver {
         lower === 'attorneyfee' ||
         lower === 'grossrecovery' ||
         lower === 'netclientrecovery' ||
+        lower === 'content' ||
+        lower.startsWith('content.') ||
+        lower === 'singlewording' ||
+        lower === 'wordingmissing' ||
         lower === 'client' ||
+        lower === 'client.name' ||
+        lower === 'matter.title' ||
         lower === 'client.id' ||
         lower === 'client.clientnumber' ||
         lower === 'matter' ||

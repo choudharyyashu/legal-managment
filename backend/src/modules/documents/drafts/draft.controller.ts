@@ -80,7 +80,8 @@ export class DraftController {
       const { buffer, fileName, contentType, draftCode } = await DraftService.downloadDraft(
         req.params.id,
         format as 'docx' | 'pdf',
-        req.user!
+        req.user!,
+        { ipAddress: req.ip, userAgent: req.get('user-agent') }
       );
 
       res.setHeader('Content-Type', contentType);
@@ -104,6 +105,18 @@ export class DraftController {
         message: `Follow-up task '${task.taskCode}' created successfully for missing document information.`,
         data: { task },
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async submitForReview(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await DraftService.submitForReview(req.params.id, req.body, req.user!, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.status(200).json({ success: true, message: `Draft '${result.draft.draftCode}' was sent to the attorney for review.`, data: result });
     } catch (err) {
       next(err);
     }

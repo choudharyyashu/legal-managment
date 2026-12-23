@@ -47,6 +47,7 @@ import { EngagementLetterModal } from '../components/EngagementLetterModal';
 
 import { clientService } from '../../../services/clientService';
 import { intakeService } from '../../../services/intakeService';
+import { communicationService } from '../../../services/communicationService';
 
 export function ClientDetails() {
   const { clientId } = useParams();
@@ -864,6 +865,22 @@ export function ClientDetails() {
               ? client.assignedAttorneyName
               : 'Assigned Counsel'
           }
+          onDispatchSignature={async (letterPayload) => {
+            const primaryMatterId = clientMatters[0]?.id;
+            if (!primaryMatterId) {
+              throw new Error('Open a matter for this client before logging an engagement letter dispatch.');
+            }
+            await communicationService.createCommunication({
+              matterId: primaryMatterId,
+              clientId: client.id,
+              direction: 'Outbound',
+              channel: 'Email',
+              subject: `Engagement Letter Dispatched: ${letterPayload.matterTitle}`,
+              summary: `Fee Model: ${letterPayload.billingModel}, Rate: $${letterPayload.hourlyRate}/hr, Retainer: $${letterPayload.retainerDeposit}. Sent to ${letterPayload.email || client.email || client.name}.`,
+              timestamp: new Date().toISOString(),
+            });
+            await loadClient360(client.id);
+          }}
         />
       )}
 

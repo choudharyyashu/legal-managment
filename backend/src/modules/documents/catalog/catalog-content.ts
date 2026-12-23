@@ -1,17 +1,18 @@
 /**
- * Content of the 300 catalog templates (version 2.0).
+ * Layout of the 300 catalog templates (version 2.1).
  *
- * Source: the `fields` list each document has in document-automation-catalog.json. Every listed field becomes a
- * labelled line, filled from a matter record where the software holds that fact, and otherwise a required input.
- * The catalog's own rule is "Flag unresolved values and prevent release; do not invent defaults", so an empty
- * required field prints as [MISSING: ...] and blocks approval.
+ * Source: the `fields` list each document has in document-automation-catalog.json and its entry in catalog-specs.ts.
+ * Every listed field becomes a labelled line, filled from a matter record where the software holds that fact, and
+ * otherwise a required input. The catalog's own rule is "Flag unresolved values and prevent release; do not invent
+ * defaults", so an empty required field prints as [MISSING: ...] and blocks approval.
  *
- * This file holds no legal wording. The catalog says of every document: "Approved source ... not yet supplied".
- * Where a document needs such wording it has a required Content.approvedWording slot, listed in
- * docs/audits/DOCUMENT_CONTENT_REQUIREMENTS.md, and it stays unapprovable until the firm supplies the text.
+ * This file holds no legal wording. Each section that needs it is a required slot. It is filled by a template version
+ * an attorney approved, or by an attorney in one draft. Until then the document cannot be approved.
  */
 
-export const CATALOG_CONTENT_VERSION = 'v2.0';
+import { CATALOG_SPECS, DocumentSpec, SectionSpec } from './catalog-specs.js';
+
+export const CATALOG_CONTENT_VERSION = 'v2.1';
 
 export interface CatalogItemSpec {
   catalogId: string;
@@ -82,6 +83,8 @@ const BY_AREA: Record<string, Record<string, Binding>> = {
     provider: b('MedicalProvider.name'),
     providers: b('Records.providers'),
     patient: b('Client.name'),
+    'service dates': b('MedicalProvider.treatmentDates'),
+    'treatment dates': b('MedicalProvider.treatmentDates'),
     injuries: b('Records.injuries'),
     employer: b('WageLoss.employerName'),
     earnings: b('WageLoss.totalLostWages', 'CURRENCY_USD'),
@@ -176,8 +179,9 @@ interface Line {
 type Part =
   | string
   | Line
-  /** Shown only when the named flag is true. */
-  | { when: string; parts: Part[] };
+  /** Shown only when the named flag is true, or only when it is not. */
+  | { when: string; not?: boolean; parts: Part[] }
+  | { section: SectionSpec };
 
 const line = (label: string, path: string, rule?: string, required = true): Line => ({ label, bind: b(path, rule), required });
 const optional = (label: string, path: string, rule?: string): Line => line(label, path, rule, false);
@@ -188,11 +192,6 @@ const input = (label: string, key: string, rule?: string, required = true): Line
   required,
 });
 
-const WORDING = (what: string): Part[] => [
-  '',
-  { label: '', bind: b('Content.approvedWording'), required: true },
-  { when: 'wordingMissing', parts: [`[FIRM-APPROVED WORDING REQUIRED: ${what}]`] },
-];
 const CLIENT_SIGNATURE = ['', 'Client signature: ___________________________    Date: _______________'];
 
 const PI_INCIDENT: Part[] = [
@@ -211,10 +210,9 @@ const SETTLEMENT_FIGURES: Part[] = [
   line('Net to client', 'Settlement.netClientRecoveryFormatted'),
 ];
 
-/** The documents with their own layout. `needs` names the wording the firm must still supply; null = none. */
-const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[] }> = {
+/** The documents with their own layout. */
+const PRIORITY: Record<string, { to?: string; parts: Part[] }> = {
   'CAT-001': {
-    needs: null,
     to: '{{Client.Name}}',
     parts: [
       'APPOINTMENT',
@@ -232,7 +230,6 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
     ],
   },
   'CAT-002': {
-    needs: null,
     parts: [
       'PROSPECTIVE CLIENT',
       line('Name', 'Client.name'),
@@ -298,8 +295,32 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
       ...CLIENT_SIGNATURE,
     ],
   },
+  // The text of these two is in AutomationCatalogService; the fields it prints are listed here.
+  'CAT-143': {
+    parts: [
+      line('Gross recovery', 'Settlement.grossRecoveryFormatted', 'CURRENCY_USD'),
+      line('Attorney fee', 'Settlement.attorneyFeeFormatted', 'CURRENCY_USD'),
+      line('Expenses', 'Settlement.totalExpensesFormatted', 'CURRENCY_USD'),
+      line('Lien payoffs', 'Settlement.totalLiensFormatted', 'CURRENCY_USD'),
+      line('Reserves and other deductions', 'Settlement.otherDeductionsFormatted', 'CURRENCY_USD', false),
+      line('Net to the client', 'Settlement.netClientRecoveryFormatted', 'CURRENCY_USD'),
+    ],
+  },
+  'CAT-144': {
+    parts: [
+      line('Payor', 'TrustLedger.payorName'),
+      line('Trust ledger', 'TrustLedger.ledgerCode'),
+      line('Deposit received', 'TrustLedger.depositAmountFormatted', 'CURRENCY_USD'),
+      line('Ledger balance', 'TrustLedger.balanceFormatted', 'CURRENCY_USD'),
+      line('Availability of the funds', 'TrustLedger.availabilityStatus'),
+      line('Gross recovery', 'Settlement.grossRecoveryFormatted', 'CURRENCY_USD'),
+      line('Attorney fee', 'Settlement.attorneyFeeFormatted', 'CURRENCY_USD'),
+      line('Expenses', 'Settlement.totalExpensesFormatted', 'CURRENCY_USD'),
+      line('Lien payoffs', 'Settlement.totalLiensFormatted', 'CURRENCY_USD'),
+      line('Net to the client', 'Settlement.netClientRecoveryFormatted', 'CURRENCY_USD'),
+    ],
+  },
   'CAT-003': {
-    needs: null,
     parts: [
       'SEARCH',
       input('Terms searched', 'queried_terms'),
@@ -318,7 +339,6 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
     ],
   },
   'CAT-010': {
-    needs: null,
     to: '{{Client.Name}}',
     parts: [
       'YOUR LEGAL TEAM',
@@ -339,7 +359,6 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
     ],
   },
   'CAT-096': {
-    needs: 'Statement of representation, instructions on contact with the client, and preservation or disclosure requests',
     to: '{{Insurance.CarrierName}}\nAttention: {{Insurance.AdjusterName}}',
     parts: [
       'CLAIM',
@@ -354,7 +373,6 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
     ],
   },
   'CAT-112': {
-    needs: 'Medical records authorization that meets the applicable privacy rules (scope, expiry, right to revoke)',
     to: '{{MedicalProvider.Name}}\n{{MedicalProvider.Address}}',
     parts: [
       'PATIENT AND PROVIDER',
@@ -366,7 +384,6 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
     ],
   },
   'CAT-113': {
-    needs: null,
     to: '{{MedicalProvider.Name}}\n{{MedicalProvider.Address}}',
     parts: [
       'We represent the patient named below. Please send us the records listed in this letter.',
@@ -382,7 +399,6 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
     ],
   },
   'CAT-116': {
-    needs: null,
     to: '{{MedicalProvider.Name}}\n{{MedicalProvider.Address}}',
     parts: [
       'The records you sent for the patient named below are not complete. Please send the missing items listed in this letter.',
@@ -398,7 +414,6 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
     ],
   },
   'CAT-130': {
-    needs: 'Settlement demand, basis of liability, release offered and consequences of no response',
     to: '{{Demand.RecipientCarrier}}\nAttention: {{Insurance.AdjusterName}}',
     parts: [
       'CLAIM',
@@ -416,7 +431,6 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
     ],
   },
   'CAT-140': {
-    needs: null,
     to: '{{CustomField.Lienholder}}',
     parts: [
       'Please confirm in writing that the payoff terms below are correct.',
@@ -432,12 +446,10 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
     ],
   },
   'CAT-145': {
-    needs: 'Client approval of the settlement and authorization to pay out the funds',
     to: '{{Client.Name}}',
-    parts: ['SETTLEMENT FIGURES', ...SETTLEMENT_FIGURES, '', { when: 'hasSettlementLiens', parts: ['PAYMENTS TO LIENHOLDERS', line('Liens', 'Records.liens')] }, ...CLIENT_SIGNATURE],
+    parts: ['SETTLEMENT FIGURES', ...SETTLEMENT_FIGURES, '', { when: 'hasSettlementLiens', parts: ['PAYMENTS TO LIENHOLDERS', line('Liens', 'Records.liens')] }],
   },
   'CAT-146': {
-    needs: null,
     to: '{{CustomField.Lienholder}}',
     parts: [
       'Our payment is described below. Please send us a signed receipt.',
@@ -454,7 +466,6 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
     ],
   },
   'CAT-150': {
-    needs: null,
     to: '{{Client.Name}}',
     parts: [
       'This letter gives the final accounting for your matter.',
@@ -472,7 +483,6 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
     ],
   },
   'CAT-180': {
-    needs: null,
     to: '{{Bankruptcy.TrusteeName}}',
     parts: [
       'The documents listed below are enclosed.',
@@ -492,7 +502,6 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
     ],
   },
   'CAT-220': {
-    needs: null,
     to: '{{Client.Name}}',
     parts: [
       'CASE',
@@ -512,7 +521,6 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
     ],
   },
   'CAT-250': {
-    needs: 'Current official court form for the financial declaration, including its declaration and signature text',
     parts: [
       'CASE',
       line('Party', 'Client.name'),
@@ -529,7 +537,6 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
     ],
   },
   'CAT-300': {
-    needs: null,
     to: '{{Client.Name}}',
     parts: [
       'CASE',
@@ -551,76 +558,202 @@ const PRIORITY: Record<string, { needs: string | null; to?: string; parts: Part[
   },
 };
 
-export const PRIORITY_CATALOG_IDS = Object.keys(PRIORITY);
-
-/** The wording the firm must supply before this document can be approved, or null when it needs none. */
-export function requiredWording(item: CatalogItemSpec): string | null {
-  if (['CAT-143', 'CAT-144'].includes(item.catalogId)) return null;
-  const own = PRIORITY[item.catalogId];
-  return own ? own.needs : item.title;
+export function specOf(item: { catalogId: string }): DocumentSpec {
+  const spec = CATALOG_SPECS[item.catalogId];
+  if (!spec) throw new Error(`No specification for ${item.catalogId}`);
+  return spec;
 }
 
-function genericParts(item: CatalogItemSpec): Part[] {
-  const area = BY_AREA[item.practiceAreaId] || {};
+export const sectionsOf = (item: { catalogId: string }): SectionSpec[] => specOf(item).sections || [];
+
+/** The wording the firm must supply before this document can be approved, or null when it needs none. */
+export function requiredWording(item: { catalogId: string }): string | null {
+  return sectionsOf(item).map((x) => x.title).join('; ') || null;
+}
+
+/** Versions the software made from the catalog itself; every other version was made by the firm. */
+export const CATALOG_MADE = /^(Initial (automated )?catalog|Materialized from|Catalog content v)/i;
+
+/**
+ * The sections an early catalog version leaves out. Those versions have no place for the firm's wording, so nothing in
+ * them says that it is missing. A version the firm made itself carries the firm's own text and is not listed here.
+ */
+export function wordingLeftOut(
+  templateCode: string | null | undefined,
+  version: { changeSummary?: string | null; fieldMappings?: Array<{ sourceEntity: string }> } | null | undefined
+): SectionSpec[] {
+  const spec = CATALOG_SPECS[templateCode || ''];
+  if (!spec?.sections?.length || !CATALOG_MADE.test(version?.changeSummary || '')) return [];
+  return (version?.fieldMappings || []).some((x) => x.sourceEntity === 'Content') ? [] : spec.sections;
+}
+
+export const LEFT_OUT_HELP =
+  'This template is an early version with no place for the firm\'s wording. Publish the current catalog templates, then make the document again.';
+
+const sectionBinding = (x: SectionSpec): Binding => ({ entity: 'Content', field: x.key });
+
+/** Dates and amounts typed in by staff are printed in the firm's format; any other text is printed as typed. */
+const ruleFor = (key: string): string | undefined =>
+  /(^|_)(date|deadline)$/.test(key) ? 'DATE_LONG' : /(^|_)(amount|balance)$/.test(key) ? 'CURRENCY_USD' : undefined;
+
+const BLANK_LINE = '______________________________________________';
+const ADDRESSED = new Set(['letter', 'notice', 'memo', 'packet', 'receipt', 'authorization', 'financial']);
+
+/** Who the document goes to: the lines above the reference, and the fields they need. */
+function addressBlock(item: CatalogItemSpec, spec: DocumentSpec, phrases: string[]): { top: Part[]; line?: Line } {
+  const top = (...parts: Part[]) => ({ top: ADDRESSED.has(spec.kind) ? parts : [] });
+  const bare = (path: string, required = true): Line => ({ label: '', bind: b(path), required });
+  switch (spec.to) {
+    case 'client':
+      return top(bare('Client.name'), bare('Client.address', false));
+    case 'insurer':
+      return top(bare('Insurance.carrierName'), optional('Attention', 'Insurance.adjusterName'));
+    case 'provider':
+      return top(bare('MedicalProvider.name'), bare('MedicalProvider.address'));
+    case 'trustee':
+      return top(bare('Bankruptcy.trusteeName'));
+    case 'other': {
+      const label = spec.recipient || 'Recipient';
+      const names = [label.toLowerCase(), ...label.toLowerCase().split(' or '), label.toLowerCase().split(' ').pop()!, 'recipient', 'recipients'];
+      const own = phrases.find((p) => names.includes(p));
+      const bind = own ? bindingFor(item, own) : b('CustomField.recipient_name');
+      if (!ADDRESSED.has(spec.kind)) return { top: [], line: own ? undefined : { label, bind, required: true } };
+      return top({ label: '', bind, required: true }, bare('CustomField.recipient_address', false));
+    }
+    default:
+      return { top: [] };
+  }
+}
+
+function bindingFor(item: CatalogItemSpec, phrase: string): Binding {
+  const key = phrase.toLowerCase();
+  const slug = slugOf(phrase);
+  return (BY_AREA[item.practiceAreaId] || {})[key] || COMMON[key] || b(`CustomField.${slug}`, ruleFor(slug));
+}
+
+const phrasesOf = (item: CatalogItemSpec): string[] => item.fields.split(',').map((p) => p.trim()).filter(Boolean);
+
+/** The catalog field that names the court, when the document has one. */
+const courtPhrase = (item: CatalogItemSpec): string | undefined =>
+  specOf(item).to === 'court' ? phrasesOf(item).find((p) => /^(appellate )?court$/i.test(p)) : undefined;
+
+const LISTS_ATTACHMENTS = /(^| )(files|exhibits|attachments|enclosures|documents|evidence)$/i;
+
+function genericParts(item: CatalogItemSpec, spec: DocumentSpec): Part[] {
   const parts: Part[] = ['DETAILS'];
-  let signed = false;
+  const inSection = new Set((spec.sections || []).flatMap((x) => x.replaces));
+  const court = courtPhrase(item)?.toLowerCase();
+  const phrases = phrasesOf(item);
   const seen = new Set<string>();
-  for (const phrase of item.fields.split(',').map((f) => f.trim()).filter(Boolean)) {
+  const { line: recipient } = addressBlock(item, spec, phrases.map((p) => p.toLowerCase()));
+  if (recipient) parts.push(recipient);
+  for (const phrase of phrases) {
     const key = phrase.toLowerCase();
-    if (SIGNATURES.has(key)) {
-      signed = true;
-      continue;
-    }
+    // Printed elsewhere: as a section, in the signature block or in the reference lines.
+    if (key === court || inSection.has(key) || SIGNATURES.has(key) || ['client', 'clients', 'matter', 'caption'].includes(key)) continue;
+    const label = capital(phrase);
     if (REPORTING.has(key)) {
-      parts.push(`${capital(phrase)}: ______________________________________________`);
+      parts.push(`${label}: ${BLANK_LINE}`);
       continue;
     }
-    const bind = area[key] || COMMON[key] || b(`CustomField.${slugOf(phrase)}`);
+    const bind = bindingFor(item, phrase);
     const tag = tagOf(bind);
     if (seen.has(tag)) continue;
     seen.add(tag);
-    parts.push({ label: capital(phrase), bind, required: true });
+    if (spec.kind === 'questionnaire') {
+      // A question: what the file already holds is shown, anything else is left open for the answer.
+      const name = tag.slice(2, -2);
+      parts.push({ label, bind, required: false }, { when: name, not: true, parts: [`${label}: ${BLANK_LINE}`] });
+    } else parts.push({ label, bind, required: true });
   }
-  if (signed) parts.push(...CLIENT_SIGNATURE);
+  if (parts.length === 1) parts.pop();
+  const listed = phrases.join(' ').toLowerCase();
+  const missing = (spec.attach || []).filter((a) => !listed.includes(a.toLowerCase()));
+  if (missing.length && !phrases.some((p) => LISTS_ATTACHMENTS.test(p))) parts.push('', input('Attached documents', 'attached_documents'));
   return parts;
 }
 
-function partsFor(item: CatalogItemSpec): Part[] {
+function signatureParts(spec: DocumentSpec): Part[] {
+  const out: Part[] = [];
+  const roles = spec.sign || [];
+  if (roles.some((r) => r !== 'Attorney')) out.push('', 'SIGNATURES');
+  for (const role of roles) {
+    if (role === 'Attorney') out.push('', 'Attorney signature: ___________________________    Date: _______________', '{{Attorney.Name}}', '{{Firm.Name}}');
+    else if (role === 'Client') out.push('', 'Client signature: ___________________________    Date: _______________', '{{Client.Name}}');
+    else out.push('', `${role} (name): ______________________________________`, 'Signature: ___________________________    Date: _______________');
+  }
+  if (!roles.includes('Attorney')) out.push('', '{{Attorney.Name}}', '{{Firm.Name}}');
+  return out;
+}
+
+/** Text the firm approved for the sections that are the same in every matter, by section key. */
+export type FirmText = Record<string, string>;
+
+function layoutOf(item: CatalogItemSpec): Part[] {
   const own = PRIORITY[item.catalogId];
-  const parts = own ? own.parts : genericParts(item);
-  const needs = requiredWording(item);
-  if (!needs) return parts;
-  // Wording goes before the signature lines.
-  const at = parts.findIndex((p) => typeof p === 'string' && p.startsWith('Client signature:'));
-  return at === -1 ? [...parts, ...WORDING(needs)] : [...parts.slice(0, at), ...WORDING(needs), '', ...parts.slice(at)];
+  const spec = specOf(item);
+  const sections = spec.sections || [];
+  const parts: Part[] = ['{{CurrentDate.Long}}', ''];
+  if (own?.to) parts.push(...own.to.split('\n'), '');
+  else if (!own) {
+    const { top } = addressBlock(item, spec, phrasesOf(item).map((p) => p.toLowerCase()));
+    if (top.length) parts.push(...top, '');
+  }
+  if (spec.to === 'court') {
+    // A court paper carries the case, not the firm's own file number.
+    const court = own ? undefined : courtPhrase(item);
+    parts.push(
+      ...(own ? [] : [court ? { label: 'Court', bind: bindingFor(item, court), required: true } : optional('Court', 'Court.name'), optional('Case number', 'Court.caseDocketNumber')]),
+      'Case: {{Matter.Title}}',
+      'Filed for: {{Client.Name}}',
+      ''
+    );
+  } else parts.push('Client: {{Client.Name}}', 'Matter: {{Matter.Title}} ({{Matter.MatterNumber}})', '');
+  parts.push(...(own ? own.parts : genericParts(item, spec)));
+  for (const x of sections) parts.push('', { section: x });
+  parts.push(...(sections.length ? signatureParts(spec) : ['', '{{Attorney.Name}}', '{{Firm.Name}}']));
+  return parts;
 }
 
 /** The plain text of a template, with {{tags}}. Headings are the lines in capitals. */
-export function catalogTemplateText(item: CatalogItemSpec): string {
-  const own = PRIORITY[item.catalogId];
-  const out: string[] = ['{{CurrentDate.Long}}', ''];
-  if (own?.to) out.push(...own.to.split('\n'), '');
-  out.push('Client: {{Client.Name}}', 'Matter: {{Matter.Title}} ({{Matter.MatterNumber}})', '');
+export function catalogTemplateText(item: CatalogItemSpec, firmText: FirmText = {}): string {
+  const out: string[] = [];
+  let slots = 0;
   const write = (parts: Part[]) => {
     for (const p of parts) {
       if (typeof p === 'string') out.push(p);
-      else if ('when' in p) {
-        out.push(`{{#${p.when}}}`);
+      else if ('section' in p) {
+        const { key, title, perMatter } = p.section;
+        const heading = title.toUpperCase();
+        if (!perMatter && firmText[key]) {
+          out.push(heading, ...firmText[key].split(/\r?\n/));
+          continue;
+        }
+        const name = tagOf(sectionBinding(p.section)).slice(2, -2);
+        // An attorney may give one text for all open sections; it is printed once, where the first one stands.
+        if (slots++ === 0) out.push('{{#singleWording}}', '{{Content.ApprovedWording}}', '{{/singleWording}}');
+        out.push(
+          '{{^singleWording}}', heading,
+          `{{#${name}}}`, `{{${name}}}`, `{{/${name}}}`,
+          `{{^${name}}}`, `[FIRM-APPROVED WORDING REQUIRED: ${title}]`, `{{/${name}}}`,
+          '{{/singleWording}}'
+        );
+      } else if ('when' in p) {
+        out.push(`{{${p.not ? '^' : '#'}${p.when}}}`);
         write(p.parts);
         out.push(`{{/${p.when}}}`);
       } else if (p.required === false) {
         // An optional line disappears when there is nothing to show.
         const tag = tagOf(p.bind);
-        out.push(`{{#${tag.slice(2, -2)}}}`, `${p.label}: ${tag}`, `{{/${tag.slice(2, -2)}}}`);
+        out.push(`{{#${tag.slice(2, -2)}}}`, p.label ? `${p.label}: ${tag}` : tag, `{{/${tag.slice(2, -2)}}}`);
       } else out.push(p.label ? `${p.label}: ${tagOf(p.bind)}` : tagOf(p.bind));
     }
   };
-  write(partsFor(item));
-  out.push('', '{{Attorney.Name}}', '{{Firm.Name}}');
+  write(layoutOf(item));
   return out.join('\n');
 }
 
-export function catalogFieldMappings(item: CatalogItemSpec): FieldMappingSpec[] {
+export function catalogFieldMappings(item: CatalogItemSpec, firmText: FirmText = {}): FieldMappingSpec[] {
   const rows = new Map<string, FieldMappingSpec>();
   const add = (bind: Binding, required: boolean) => {
     const tag = tagOf(bind);
@@ -642,10 +775,63 @@ export function catalogFieldMappings(item: CatalogItemSpec): FieldMappingSpec[] 
   const walk = (parts: Part[], conditional: boolean) => {
     for (const p of parts) {
       if (typeof p === 'string') continue;
-      if ('when' in p) walk(p.parts, true);
+      if ('section' in p) {
+        if (p.section.perMatter || !firmText[p.section.key]) add(sectionBinding(p.section), true);
+      } else if ('when' in p) walk(p.parts, true);
       else add(p.bind, !conditional && p.required !== false);
     }
   };
-  walk(partsFor(item), false);
+  walk(layoutOf(item), false);
   return [...rows.values()];
+}
+
+export interface FieldRequirement {
+  /** For an input: the name to send it under. For a record field: where the software reads it. */
+  key: string;
+  label: string;
+  source: 'record' | 'input';
+  type: 'text' | 'date' | 'currency';
+  required: boolean;
+}
+
+/** What a person must have ready to finish this document, from the same layout the template is built from. */
+export function catalogRequirements(item: CatalogItemSpec): FieldRequirement[] {
+  const labels = new Map<string, string>();
+  const walk = (parts: Part[]) => {
+    for (const p of parts) {
+      if (typeof p === 'string' || 'section' in p) continue;
+      if ('when' in p) walk(p.parts);
+      else if (p.label && !labels.has(tagOf(p.bind).toLowerCase())) labels.set(tagOf(p.bind).toLowerCase(), p.label);
+    }
+  };
+  walk(layoutOf(item));
+  const recipient = specOf(item).recipient || 'Recipient';
+  const words = (x: string) => x.replace(/Formatted$/, '').replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+  return catalogFieldMappings(item)
+    .filter((x) => x.sourceEntity !== 'Content')
+    .map((x): FieldRequirement => {
+      const isInput = x.sourceEntity === 'CustomField';
+      return {
+        key: isInput ? x.sourceField : `${x.sourceEntity}.${x.sourceField}`,
+        label:
+          labels.get(x.placeholderTag.toLowerCase()) ||
+          (/^recipient_(name|address)$/.test(x.sourceField)
+            ? `${recipient} (${x.sourceField.slice(10)})`
+            : capital((isInput ? words(x.sourceField) : `${words(x.sourceEntity)} ${words(x.sourceField)}`).replace(/^(\w+) \1\b/, '$1'))),
+        source: isInput ? 'input' : 'record',
+        type: x.formattingRule.startsWith('DATE') ? 'date' : x.formattingRule === 'CURRENCY_USD' ? 'currency' : 'text',
+        required: x.isRequired,
+      };
+    });
+}
+
+const ALWAYS_AVAILABLE = [
+  'Client.Name', 'Matter.Title', 'Matter.MatterNumber', 'Attorney.Name', 'Firm.Name', 'Firm.Address', 'Firm.Phone',
+  'Firm.Fax', 'Firm.Email', 'CurrentDate.Long',
+];
+
+/** Fields an attorney may name in approved wording as {{Field}}; any other braces would print as raw text or fail. */
+export function wordingTags(item: CatalogItemSpec): string[] {
+  const own = catalogFieldMappings(item).filter((x) => x.sourceEntity !== 'Content').map((x) => x.placeholderTag.slice(2, -2));
+  return [...new Set([...ALWAYS_AVAILABLE, ...own])];
 }

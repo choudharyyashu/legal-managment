@@ -141,6 +141,30 @@ export function DiscoveryManagement() {
     }
   };
 
+  const handleToggleDiscoveryStatus = async (itemId, currentStatus) => {
+    if (!activeCase?.id || !itemId) return;
+    const nextStatus = currentStatus === 'Completed' ? 'Pending' : 'Completed';
+    try {
+      await litigationService.updateDiscovery(activeCase.id, itemId, { status: nextStatus });
+      await loadDiscovery(activeCase.id);
+      addToast(`Discovery status updated to "${nextStatus}".`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to update discovery item.', 'error');
+    }
+  };
+
+  const handleDeleteDiscoveryItem = async (itemId) => {
+    if (!activeCase?.id || !itemId) return;
+    if (!window.confirm('Delete this discovery / privilege entry?')) return;
+    try {
+      await litigationService.deleteDiscovery(activeCase.id, itemId);
+      await loadDiscovery(activeCase.id);
+      addToast('Entry deleted from discovery register.', 'info');
+    } catch (err) {
+      addToast(err?.message || 'Failed to delete discovery item.', 'error');
+    }
+  };
+
   const handleApplyBates = (e) => {
     e.preventDefault();
     addToast('Backend Bates stamping generator is pending server-side PDF/production implementation (Claude API).', 'error');
@@ -244,13 +268,14 @@ export function DiscoveryManagement() {
                   <th className="p-3">Served &amp; Due Date</th>
                   <th className="p-3">Request Progress</th>
                   <th className="p-3">Deficiencies &amp; Meet-and-Confer</th>
-                  <th className="p-3 text-right">Status</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#D9D6CF] text-[#202A35]">
                 {writtenDiscovery.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-6 text-center text-[#667085]">No written discovery items recorded for this matter yet.</td>
+                    <td colSpan={7} className="p-6 text-center text-[#667085]">No written discovery items recorded for this matter yet.</td>
                   </tr>
                 ) : writtenDiscovery.map((disc) => (
                   <tr key={disc.id} className="hover:bg-slate-50">
@@ -277,10 +302,18 @@ export function DiscoveryManagement() {
                     <td className="p-3 align-top text-xs text-slate-600">
                       {disc.notes}
                     </td>
-                    <td className="p-3 align-top text-right">
+                    <td className="p-3 align-top">
                       <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-900 border border-blue-200">
                         {disc.status}
                       </span>
+                    </td>
+                    <td className="p-3 align-top text-right space-x-2">
+                      <button type="button" onClick={() => handleToggleDiscoveryStatus(disc.id, disc.status)} className="text-xs font-semibold text-[#06244B] hover:underline">
+                        {disc.status === 'Completed' ? 'Reopen' : 'Complete'}
+                      </button>
+                      <button type="button" onClick={() => handleDeleteDiscoveryItem(disc.id)} className="text-xs font-semibold text-rose-700 hover:underline">
+                        Delete
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -359,13 +392,14 @@ export function DiscoveryManagement() {
                   <th className="p-3">Recipient(s)</th>
                   <th className="p-3">Subject Matter Description</th>
                   <th className="p-3">Privilege Ground Claimed</th>
-                  <th className="p-3 text-right">Redaction Type</th>
+                  <th className="p-3">Redaction Type</th>
+                  <th className="p-3 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#D9D6CF] text-[#202A35]">
                 {privilegeLog.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="p-6 text-center text-[#667085]">No privilege log entries recorded for this matter yet.</td>
+                    <td colSpan={8} className="p-6 text-center text-[#667085]">No privilege log entries recorded for this matter yet.</td>
                   </tr>
                 ) : privilegeLog.map((p) => (
                   <tr key={p.id || p.batesNum} className="hover:bg-slate-50">
@@ -375,10 +409,15 @@ export function DiscoveryManagement() {
                     <td className="p-3">{p.recipients}</td>
                     <td className="p-3 text-slate-700 leading-relaxed max-w-xs">{p.subject}</td>
                     <td className="p-3 font-serif text-[11px] text-[#06244B]">{p.privilegeBasis}</td>
-                    <td className="p-3 text-right">
+                    <td className="p-3">
                       <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
                         {p.redactionType}
                       </span>
+                    </td>
+                    <td className="p-3 text-right">
+                      <button type="button" onClick={() => handleDeleteDiscoveryItem(p.id)} className="text-xs font-semibold text-rose-700 hover:underline">
+                        Delete
+                      </button>
                     </td>
                   </tr>
                 ))}

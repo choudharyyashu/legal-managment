@@ -43,11 +43,13 @@ export function CourtScheduling() {
   const setActiveCase = (next) => setSelectedCaseId(typeof next === 'function' ? (next(activeCase)?.id || '') : (next?.id || ''));
   const [isRecalcModalOpen, setIsRecalcModalOpen] = useState(false);
   const [isAddHearingOpen, setIsAddHearingOpen] = useState(false);
+  const [editingHearingId, setEditingHearingId] = useState(null);
   const [newHearingType, setNewHearingType] = useState('Pre-Trial Conference');
   const [newHearingDate, setNewHearingDate] = useState('');
   const [newCourtroom, setNewCourtroom] = useState('');
   const [newJudgeName, setNewJudgeName] = useState('');
   const [newHearingNotes, setNewHearingNotes] = useState('');
+  const [newHearingStatus, setNewHearingStatus] = useState('Scheduled');
   const [newTrialDate, setNewTrialDate] = useState('');
   const [recalcReason, setRecalcReason] = useState('Stipulated Amended Scheduling Order Granted');
   const { addToast } = useToast();
@@ -64,6 +66,10 @@ export function CourtScheduling() {
       const mapped = (Array.isArray(hearings) ? hearings : []).map((h) => ({
         id: h.id,
         event: h.notes || h.hearingType || 'Court Hearing / Milestone',
+        hearingType: h.hearingType || 'Court Hearing Setting',
+        courtroom: h.courtroom || '',
+        judgeName: h.judgeName || '',
+        notes: h.notes || '',
         currentDate: h.hearingDate ? String(h.hearingDate).split('T')[0] : '',
         rule: h.courtroom ? `Courtroom: ${h.courtroom}` : (h.judgeName || 'Court Order'),
         type: h.hearingType || 'Court Hearing Setting',
@@ -86,23 +92,43 @@ export function CourtScheduling() {
       return;
     }
     try {
-      await litigationService.createHearing(activeCase.id, {
+      const payload = {
         hearingType: newHearingType.trim(),
         hearingDate: newHearingDate,
         courtroom: newCourtroom.trim() || undefined,
         judgeName: newJudgeName.trim() || undefined,
-        status: 'Scheduled',
+        status: newHearingStatus || 'Scheduled',
         notes: newHearingNotes.trim() || newHearingType.trim(),
-      });
+      };
+      if (editingHearingId) {
+        await litigationService.updateHearing(activeCase.id, editingHearingId, payload);
+        addToast('Court hearing updated.', 'success');
+      } else {
+        await litigationService.createHearing(activeCase.id, payload);
+        addToast('Court hearing added to docket.', 'success');
+      }
       await loadHearings(activeCase.id);
       setIsAddHearingOpen(false);
+      setEditingHearingId(null);
       setNewHearingDate('');
       setNewCourtroom('');
       setNewJudgeName('');
       setNewHearingNotes('');
-      addToast('Court hearing added to docket.', 'success');
+      setNewHearingStatus('Scheduled');
     } catch (err) {
       addToast(err?.message || 'Failed to save court hearing.', 'error');
+    }
+  };
+
+  const handleDeleteHearing = async (hearingId) => {
+    if (!activeCase?.id || !hearingId) return;
+    if (!window.confirm('Delete this court hearing from the docket?')) return;
+    try {
+      await litigationService.deleteHearing(activeCase.id, hearingId);
+      await loadHearings(activeCase.id);
+      addToast('Court hearing deleted.', 'info');
+    } catch (err) {
+      addToast(err?.message || 'Failed to delete court hearing.', 'error');
     }
   };
 
@@ -198,7 +224,16 @@ export function CourtScheduling() {
               variant="outline"
               size="sm"
               icon={Calendar}
-              onClick={() => setIsAddHearingOpen(true)}
+              onClick={() => {
+                setEditingHearingId(null);
+                setNewHearingType('Pre-Trial Conference');
+                setNewHearingDate('');
+                setNewCourtroom('');
+                setNewJudgeName('');
+                setNewHearingNotes('');
+                setNewHearingStatus('Scheduled');
+                setIsAddHearingOpen(true);
+              }}
             >
               Add Court Hearing
             </Button>
@@ -251,7 +286,8 @@ export function CourtScheduling() {
                 <th className="p-3">Governing Rule / Calculation Formula</th>
                 <th className="p-3">Current Deadline</th>
                 <th className="p-3">Event Classification</th>
-                <th className="p-3 text-right">Schedule Status</th>
+                <th className="p-3">Schedule Status</th>
+                <th className="p-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#D9D6CF] text-[#202A35]">
@@ -261,10 +297,35 @@ export function CourtScheduling() {
                   <td className="p-3 text-slate-600 font-serif text-[11px]">{item.rule}</td>
                   <td className="p-3 font-mono font-bold text-xs text-[#A4432B]">{item.currentDate}</td>
                   <td className="p-3 text-slate-700">{item.type}</td>
-                  <td className="p-3 text-right">
+                  <td className="p-3">
                     <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
                       {item.status}
                     </span>
+                  </td>
+                  <td className="p-3 text-right space-x-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingHearingId(item.id);
+                        setNewHearingType(item.hearingType || item.type || '');
+                        setNewHearingDate(item.currentDate || '');
+                        setNewCourtroom(item.courtroom || '');
+                        setNewJudgeName(item.judgeName || '');
+                        setNewHearingNotes(item.notes || item.event || '');
+                        setNewHearingStatus(item.status || 'Scheduled');
+                        setIsAddHearingOpen(true);
+                      }}
+                      className="text-xs font-semibold text-[#06244B] hover:underline"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteHearing(item.id)}
+                      className="text-xs font-semibold text-rose-700 hover:underline"
+                    >
+                      Delete
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -353,8 +414,11 @@ export function CourtScheduling() {
       {isAddHearingOpen && (
         <Modal
           isOpen={isAddHearingOpen}
-          onClose={() => setIsAddHearingOpen(false)}
-          title="Add Court Hearing / Scheduling Event"
+          onClose={() => {
+            setIsAddHearingOpen(false);
+            setEditingHearingId(null);
+          }}
+          title={editingHearingId ? 'Edit Court Hearing / Scheduling Event' : 'Add Court Hearing / Scheduling Event'}
           subtitle={`Docket: ${activeCase.caseNumber}`}
           maxWidth="max-w-md"
         >
