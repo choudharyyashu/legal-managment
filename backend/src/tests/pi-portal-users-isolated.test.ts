@@ -149,6 +149,18 @@ async function main() {
     assert.ok([401, 403].includes((await login(p2)).status));
   });
 
+  await test('A task for an unknown matter is refused, not filed under another one', async () => {
+    const task = (matterId: string) => ({ matterId, title: `Orphan ${run}`, assignedToUserId: users.attorney, dueDate: '2027-01-15', priority: 'High' });
+    const before = await prisma.task.count();
+    const refused = await api('POST', '/tasks', AT, task('00000000-0000-4000-8000-000000000000'));
+    assert.ok([400, 404].includes(refused.status), `${refused.status} ${refused.message}`);
+    assert.equal(refused.code, 'MATTER_NOT_FOUND');
+    assert.equal(await prisma.task.count(), before);
+    const kept = await api('POST', '/tasks', AT, task(m.id));
+    assert.equal(kept.status, 201, kept.message);
+    assert.equal((await prisma.task.findFirstOrThrow({ where: { title: `Orphan ${run}` } })).matterId, m.id);
+  });
+
   await finish();
 }
 

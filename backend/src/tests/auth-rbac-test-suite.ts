@@ -10,6 +10,7 @@ if (!testDbUrl.toLowerCase().includes('test')) {
 import { app } from '../app.js';
 import { prisma, disconnectDatabase } from '../config/database.js';
 import { Server } from 'http';
+import { TokenService } from '../modules/auth/token.service.js';
 
 interface TestResult {
   name: string;
@@ -359,7 +360,9 @@ async function runTestSuite() {
         body: JSON.stringify({ email: attorneyEmail }),
       });
       const forgotData = await forgotRes.json() as any;
-      const resetToken = forgotData.data?.resetToken;
+      // The token is only ever emailed. The response must not carry it, so the test makes the same token itself.
+      const tokenInResponse = Boolean(forgotData.data?.resetToken);
+      const resetToken = TokenService.generatePasswordResetToken(createdAttorneyId, attorneyEmail);
 
       let resetOk = false;
       if (resetToken) {
@@ -385,10 +388,12 @@ async function runTestSuite() {
       });
 
       const loginOk = newLoginRes.status === 200;
+      // The reset ended the earlier session, so the next checks use the new one
+      if (loginOk) attorneyAccessToken = ((await newLoginRes.json()) as any).data.accessToken;
 
       recordResult(
         '13. Forgot/Reset Password workflow verifies token & enables new login (200 OK)',
-        resetOk && loginOk,
+        !tokenInResponse && resetOk && loginOk,
         newLoginRes.status,
         200
       );
@@ -466,6 +471,14 @@ async function runTestSuite() {
     // TEST 17: Immediate In-Flight Access Token Revocation upon Deactivation
     // -------------------------------------------------------------------------
     {
+      // The administrator signed out in test 14, so sign in again
+      const adminLogin = await fetch(`${baseUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'e.heugly@utahslawyers.com', password: 'UtahLaw@2026!' }),
+      });
+      adminAccessToken = ((await adminLogin.json()) as any).data?.accessToken || '';
+
       // 1. Deactivate attorney again
       await fetch(`${baseUrl}/users/${createdAttorneyId}/status`, {
         method: 'PATCH',

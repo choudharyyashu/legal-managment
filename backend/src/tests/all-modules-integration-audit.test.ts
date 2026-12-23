@@ -176,7 +176,7 @@ async function runMasterAudit() {
   for (const rf of routeFiles) {
     const content = fs.readFileSync(path.resolve(rf.path), 'utf8');
     const hasRequireAuth = content.includes('requireAuth');
-    const appliesMiddleware = content.includes('.use(requireAuth)');
+    const appliesMiddleware = /\w+outer\.use\(requireAuth[,)]/.test(content);
     assert('Security', rf.module, `${rf.module} routes protected with requireAuth middleware`, hasRequireAuth && appliesMiddleware);
   }
 
@@ -232,9 +232,9 @@ async function runMasterAudit() {
   // Check required validation on LitigationService
   try {
     await LitigationService.createHearing('mat-test', {} as any, testUser);
-    assert('Service', 'Litigation', 'createHearing validates required hearingType and hearingDate', false);
+    assert('Service', 'Litigation', 'createHearing refuses an unknown matter before saving anything', false);
   } catch (err: any) {
-    assert('Service', 'Litigation', 'createHearing validates required hearingType and hearingDate', err instanceof AppError && err.statusCode === 400);
+    assert('Service', 'Litigation', 'createHearing refuses an unknown matter before saving anything', err instanceof AppError && err.statusCode === 404);
   }
 
   // Verify Bankruptcy service
@@ -293,10 +293,10 @@ async function runMasterAudit() {
     { file: 'frontend/src/services/bankruptcyService.js', module: 'Bankruptcy', methods: ['getBankruptcyCase', 'saveBankruptcyCase', 'getCreditors', 'createCreditor', 'getSchedules', 'createScheduleItem'] },
     { file: 'frontend/src/services/immigrationService.js', module: 'Immigration', methods: ['getImmigrationCase', 'saveImmigrationCase', 'getReceipts', 'createReceipt', 'getParties', 'createParty'] },
     { file: 'frontend/src/services/probateService.js', module: 'Probate', methods: ['getProbateCase', 'saveProbateCase', 'getBeneficiaries', 'createBeneficiary', 'getAssets', 'createAsset'] },
-    { file: 'frontend/src/services/familyLawService.js', module: 'Family Law', methods: ['getFamilyLawCase', 'saveFamilyLawCase', 'getOrders', 'createOrder'] },
-    { file: 'frontend/src/services/criminalService.js', module: 'Criminal Defense', methods: ['getCriminalCase', 'saveCriminalCase', 'getCharges', 'createCharge'] },
-    { file: 'frontend/src/services/appealsService.js', module: 'Appeals', methods: ['getAppealsCase', 'saveAppealsCase'] },
-    { file: 'frontend/src/services/evictionsService.js', module: 'Evictions', methods: ['getEvictionsCase', 'saveEvictionsCase'] },
+    { file: 'frontend/src/services/specialtyService.js', module: 'Family Law', methods: ['getFamilyLawCase', 'saveFamilyLawCase', 'getFamilyLawOrders', 'createFamilyLawOrder'] },
+    { file: 'frontend/src/services/specialtyService.js', module: 'Criminal Defense', methods: ['getCriminalCase', 'saveCriminalCase', 'getCriminalCharges', 'createCriminalCharge'] },
+    { file: 'frontend/src/services/specialtyService.js', module: 'Appeals', methods: ['getAppealsCase', 'saveAppealsCase'] },
+    { file: 'frontend/src/services/specialtyService.js', module: 'Evictions', methods: ['getEvictionsCase', 'saveEvictionsCase'] },
   ];
 
   for (const s of frontendServices) {

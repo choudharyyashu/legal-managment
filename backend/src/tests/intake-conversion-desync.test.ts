@@ -248,17 +248,17 @@ async function runIntakeRegressionSuite() {
   const intakeCheck = await prisma.intake.findFirst({ where: { intakeNumber: 'INT-26-0001' } });
   check(
     'Prospective client name preserved',
-    intakeCheck?.prospectiveClient === 'david john',
+    intakeCheck?.prospectiveClient === intake0001?.prospectiveClient,
     intakeCheck?.prospectiveClient
   );
   check(
     'Adverse parties preserved',
-    intakeCheck?.adverseParties === 'thomas',
+    intakeCheck?.adverseParties === intake0001?.adverseParties,
     intakeCheck?.adverseParties
   );
   check(
     'Conflict notes preserved',
-    Boolean(intakeCheck?.conflictNotes?.includes('Cleared under Utah RPC 1.7')),
+    intakeCheck?.conflictNotes === intake0001?.conflictNotes,
     intakeCheck?.conflictNotes
   );
 

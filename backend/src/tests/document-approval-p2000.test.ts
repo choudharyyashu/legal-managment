@@ -80,6 +80,7 @@ async function runRegressionSuite() {
   // TEST 3: Database-Backed Insertion with Full 71-char MIME (Zero P2000)
   // ---------------------------------------------------------------------------
   console.log('\nTest 3: Database-backed DocumentVersion creation with full DOCX MIME...');
+  const versionsBefore = await prisma.documentVersion.count();
   const matter = await prisma.matter.findFirst({ select: { id: true, clientId: true } });
   const user = await prisma.user.findFirst({ select: { id: true } });
 
@@ -174,7 +175,7 @@ async function runRegressionSuite() {
   });
   check(
     'Existing document versions remain intact in database',
-    allVersions.length >= 6,
+    allVersions.length === versionsBefore,
     `Total versions in DB: ${allVersions.length}`
   );
 
