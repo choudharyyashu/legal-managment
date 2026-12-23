@@ -22,6 +22,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { reconciliationService } from '../../../services/reconciliationService';
+import { BankStatementImportBox } from '../components/BankStatementImportBox';
 import { useBranding } from '../../../context/BrandingContext';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
@@ -914,6 +915,18 @@ export function ThreeWayReconciliation() {
         {/* Tab 2 Content: Uncleared Items */}
         {activeTab === 'transactions' && (
           <div className="p-4 space-y-4">
+            <BankStatementImportBox
+              accountScope="TRUST"
+              reconciliationMonth={selectedMonth}
+              onMatchedApplied={async (matchedIds) => {
+                for (const txId of matchedIds) {
+                  await reconciliationService.setClearance(selectedMonth, txId, true).catch(() => {});
+                }
+                setUnclearedItems((prev) =>
+                  prev.map((item) => (matchedIds.includes(item.id) ? { ...item, cleared: true } : item))
+                );
+              }}
+            />
             <p className="text-xs text-[#667085]">
               Verify and match in-transit deposits and outstanding checks to reconcile against the pooled IOLTA bank statement ending balance:
             </p>

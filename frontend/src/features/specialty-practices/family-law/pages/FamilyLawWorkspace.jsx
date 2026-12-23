@@ -40,6 +40,10 @@ export function FamilyLawWorkspace() {
     custodyArrangement: '',
     monthlyChildSupport: '',
     monthlyAlimony: '',
+    petitionerGrossMonthlyIncome: '',
+    petitionerNetMonthlyIncome: '',
+    respondentGrossMonthlyIncome: '',
+    respondentNetMonthlyIncome: '',
     status: '',
     mediationDate: '',
     notes: '',
@@ -129,6 +133,10 @@ export function FamilyLawWorkspace() {
       custodyArrangement: dbCase?.custodyArrangement || '',
       monthlyChildSupport: dbCase?.monthlyChildSupport !== undefined && dbCase?.monthlyChildSupport !== null ? String(dbCase.monthlyChildSupport) : '',
       monthlyAlimony: dbCase?.monthlyAlimony !== undefined && dbCase?.monthlyAlimony !== null ? String(dbCase.monthlyAlimony) : '',
+      petitionerGrossMonthlyIncome: dbCase?.petitionerGrossMonthlyIncome !== undefined && dbCase?.petitionerGrossMonthlyIncome !== null ? String(dbCase.petitionerGrossMonthlyIncome) : '',
+      petitionerNetMonthlyIncome: dbCase?.petitionerNetMonthlyIncome !== undefined && dbCase?.petitionerNetMonthlyIncome !== null ? String(dbCase.petitionerNetMonthlyIncome) : '',
+      respondentGrossMonthlyIncome: dbCase?.respondentGrossMonthlyIncome !== undefined && dbCase?.respondentGrossMonthlyIncome !== null ? String(dbCase.respondentGrossMonthlyIncome) : '',
+      respondentNetMonthlyIncome: dbCase?.respondentNetMonthlyIncome !== undefined && dbCase?.respondentNetMonthlyIncome !== null ? String(dbCase.respondentNetMonthlyIncome) : '',
       status: dbCase?.status || '',
       mediationDate: dbCase?.mediationDate ? String(dbCase.mediationDate).split('T')[0] : '',
       notes: dbCase?.notes || '',
@@ -145,6 +153,10 @@ export function FamilyLawWorkspace() {
         ...caseForm,
         monthlyChildSupport: caseForm.monthlyChildSupport !== '' ? Number(caseForm.monthlyChildSupport) : null,
         monthlyAlimony: caseForm.monthlyAlimony !== '' ? Number(caseForm.monthlyAlimony) : null,
+        petitionerGrossMonthlyIncome: caseForm.petitionerGrossMonthlyIncome !== '' ? Number(caseForm.petitionerGrossMonthlyIncome) : null,
+        petitionerNetMonthlyIncome: caseForm.petitionerNetMonthlyIncome !== '' ? Number(caseForm.petitionerNetMonthlyIncome) : null,
+        respondentGrossMonthlyIncome: caseForm.respondentGrossMonthlyIncome !== '' ? Number(caseForm.respondentGrossMonthlyIncome) : null,
+        respondentNetMonthlyIncome: caseForm.respondentNetMonthlyIncome !== '' ? Number(caseForm.respondentNetMonthlyIncome) : null,
         marriageDate: caseForm.marriageDate || null,
         separationDate: caseForm.separationDate || null,
         mediationDate: caseForm.mediationDate || null,
@@ -639,6 +651,22 @@ export function FamilyLawWorkspace() {
                 <div>
                   <label className="font-semibold text-[#344054]">Monthly Alimony ($)</label>
                   <input type="number" step="0.01" value={caseForm.monthlyAlimony} onChange={(e) => setCaseForm({ ...caseForm, monthlyAlimony: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Petitioner Gross Monthly Income ($)</label>
+                  <input type="number" step="0.01" value={caseForm.petitionerGrossMonthlyIncome} onChange={(e) => setCaseForm({ ...caseForm, petitionerGrossMonthlyIncome: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Petitioner Net Monthly Income ($)</label>
+                  <input type="number" step="0.01" value={caseForm.petitionerNetMonthlyIncome} onChange={(e) => setCaseForm({ ...caseForm, petitionerNetMonthlyIncome: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Respondent Gross Monthly Income ($)</label>
+                  <input type="number" step="0.01" value={caseForm.respondentGrossMonthlyIncome} onChange={(e) => setCaseForm({ ...caseForm, respondentGrossMonthlyIncome: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#344054]">Respondent Net Monthly Income ($)</label>
+                  <input type="number" step="0.01" value={caseForm.respondentNetMonthlyIncome} onChange={(e) => setCaseForm({ ...caseForm, respondentNetMonthlyIncome: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
                 </div>
                 <div>
                   <label className="font-semibold text-[#344054]">Mediation Date</label>

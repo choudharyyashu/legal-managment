@@ -19,6 +19,7 @@ import { Button } from '../../../components/ui/Button';
 import { formatCurrency } from '../../../utils/formatCurrency';
 import { useToast } from '../../../components/ui/Toast';
 import { reconciliationService } from '../../../services/reconciliationService';
+import { BankStatementImportBox } from './BankStatementImportBox';
 import { useAuth } from '../../../hooks/useAuth';
 
 export function BankReconciliationModal({
@@ -342,8 +343,17 @@ export function BankReconciliationModal({
         </div>
 
         {/* Transactions Table */}
-        <div>
-          <div className="flex justify-between items-center mb-2">
+        <div className="space-y-3">
+          <BankStatementImportBox
+            accountScope="OPERATING"
+            reconciliationMonth={period}
+            onMatchedApplied={(matchedIds) => {
+              setStatementItems((prev) =>
+                prev.map((item) => (matchedIds.includes(item.id) ? { ...item, cleared: true } : item))
+              );
+            }}
+          />
+          <div className="flex flex-wrap justify-between items-center gap-2">
             <span className="font-bold text-xs text-[#06244B] uppercase">
               General Ledger Account #1010 (Operating Cash) Transactions
             </span>

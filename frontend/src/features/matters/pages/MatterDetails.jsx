@@ -43,6 +43,7 @@ import { Badge } from '../../../components/ui/Badge';
 import { DataTable } from '../../../components/ui/DataTable';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { Tabs } from '../../../components/ui/Tabs';
+import { MatterResearchPanel } from '../components/MatterResearchPanel';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { MatterForm } from '../forms/MatterForm';
@@ -380,6 +381,7 @@ export function MatterDetails() {
     { id: 'time', label: 'Time & Expenses', count: matterTimeEntries.length, icon: Clock },
     { id: 'trust', label: 'IOLTA Trust Ledger', count: matterTrustTransactions.length, icon: Landmark },
     { id: 'comms', label: 'Communications', icon: MessageSquare },
+    { id: 'research', label: 'Research & Chronology', icon: Gavel },
     { id: 'notes', label: 'Work Product & Notes', icon: Scale },
   ];
 
@@ -1883,6 +1885,10 @@ export function MatterDetails() {
             )}
           </div>
         </div>
+      )}
+
+      {activeTab === 'research' && (
+        <MatterResearchPanel matter={matter} />
       )}
 
       {activeTab === 'notes' && (
