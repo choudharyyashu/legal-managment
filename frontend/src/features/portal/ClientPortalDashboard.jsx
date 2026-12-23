@@ -1,19 +1,22 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Briefcase,
   Calendar,
   CheckCircle2,
+  ChevronDown,
   CreditCard,
   Download,
   FileText,
   LogOut,
+  Menu,
   MessageSquare,
   PenTool,
   Receipt,
   RefreshCw,
   ShieldCheck,
   Upload,
+  X,
 } from 'lucide-react';
 import { portalService } from '../../services/portalService';
 
@@ -34,6 +37,19 @@ export function ClientPortalDashboard() {
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const profileRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (profileRef.current && !profileRef.current.contains(e.target)) {
+        setIsProfileOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
   const [notification, setNotification] = useState(null);
   const [errorBanner, setErrorBanner] = useState(null);
 
@@ -368,107 +384,200 @@ export function ClientPortalDashboard() {
     );
   }
 
+  const clientInitials = (user?.name || 'CL')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('');
+
+  const sectionItems = [
+    { id: 'overview', label: 'Overview', icon: Briefcase },
+    { id: 'documents', label: `Documents (${documents.length})`, icon: FileText },
+    { id: 'messages', label: `Messages (${messages.length})`, icon: MessageSquare },
+    { id: 'invoices', label: `Invoices (${invoices.length})`, icon: Receipt },
+    { id: 'payments', label: `Payments (${payments.length})`, icon: CreditCard },
+  ];
+
   return (
-    <div className="min-h-screen bg-[#F5F0E5] text-[#202A35] flex flex-col">
-      {/* Top Firm Brand Header */}
-      <header className="bg-[#06244B] text-white border-b border-[#0B356D] px-4 sm:px-6 py-3.5 shadow-sm">
-        <div className="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-[#A4432B] flex items-center justify-center font-serif font-bold text-white text-sm shadow-xs border border-white/10 flex-shrink-0">
+    <div className="min-h-screen bg-[#F5F0E5] text-[#202A35] flex">
+      {/* Mobile Sidebar Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 md:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      {/* Super-Admin Style Fixed Left Sidebar */}
+      <aside
+        className={`fixed top-0 left-0 z-50 h-screen w-64 bg-[#06244B] border-r border-[#0B356D] flex flex-col transition-transform duration-300 ease-in-out md:translate-x-0 ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        {/* Brand Header */}
+        <div className="h-16 flex items-center justify-between px-4 border-b border-[#0B356D] bg-[#041833] flex-shrink-0">
+          <div className="flex items-center gap-3 overflow-hidden">
+            <div className="w-9 h-9 rounded bg-[#A4432B] flex items-center justify-center font-serif font-bold text-white shadow-sm flex-shrink-0 text-base">
               HB
             </div>
-            <div>
-              <span className="text-[10px] uppercase tracking-widest text-[#B8C0C4] font-semibold block leading-tight">
+            <div className="flex flex-col truncate">
+              <span className="font-serif text-sm font-bold tracking-wider text-[#F5F0E5] truncate">
                 {branding?.firmName || 'HEUGLY & BLUDWORTH'}
               </span>
-              <h1 className="font-serif text-base font-bold text-[#F5F0E5] leading-tight">
-                Independent Client Portal
-              </h1>
+              <span className="text-[10px] tracking-widest text-[#B8C0C4] uppercase">
+                Client Portal
+              </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3 w-full sm:w-auto">
-            <div className="text-left sm:text-right mr-auto sm:mr-0 min-w-0">
-              <div className="text-xs sm:text-sm font-semibold text-white truncate">{user?.name}</div>
-              <div className="text-[11px] font-mono text-[#B8C0C4]">Client ID: {user?.clientNumber}</div>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="md:hidden p-1.5 rounded text-[#B8C0C4] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            aria-label="Close navigation menu"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Sidebar Scroll Content */}
+        <div className="flex-1 overflow-y-auto py-4 px-3 space-y-6">
+          {/* Matter Sections */}
+          <div className="space-y-1.5">
+            <div className="px-2 py-1 text-[10px] font-semibold tracking-wider text-[#B8C0C4] uppercase">
+              Matter Sections
             </div>
+            <nav className="space-y-1">
+              {sectionItems.map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(tab.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full text-left px-3 py-2.5 rounded-md text-sm font-medium transition-colors flex items-center gap-3 cursor-pointer ${
+                      active
+                        ? 'bg-[#A4432B] text-white shadow-sm'
+                        : 'text-[#F5F0E5]/85 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 flex-shrink-0" />
+                    <span className="truncate">{tab.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Shell */}
+      <div className="flex-1 flex flex-col min-w-0 md:pl-64">
+        {/* Super-Admin Style Sticky Topbar with Profile Dropdown */}
+        <header className="sticky top-0 z-30 h-16 bg-white border-b border-[#D9D6CF] shadow-subtle flex items-center justify-between gap-3 px-4 sm:px-6">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="md:hidden p-2 rounded text-[#06244B] hover:bg-[#F5F0E5] transition-colors cursor-pointer min-h-[40px] min-w-[40px] flex items-center justify-center"
+              aria-label="Open navigation menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="font-serif text-base sm:text-lg font-bold text-[#06244B] truncate">
+                Independent Client Portal
+              </h1>
+              {activeMatter?.matterNumber && (
+                <p className="text-[11px] text-[#667085] truncate hidden sm:block">
+                  {activeMatter.matterNumber} • {activeMatter.title}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={handleRefreshAll}
               disabled={refreshing}
               title="Refresh data from database"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-white/10 hover:bg-white/20 disabled:opacity-50 rounded-lg text-xs font-medium text-white border border-white/20 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#F5F0E5] hover:bg-[#EAE3D2] disabled:opacity-50 rounded-lg text-xs font-medium text-[#06244B] border border-[#D9D6CF] transition-colors cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 rounded-lg text-xs font-medium text-white border border-white/20 transition-colors cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Sign Out</span>
-            </button>
-          </div>
-        </div>
-      </header>
 
-      {notification && (
-        <div className="bg-[#287A55]/10 border-b border-[#287A55]/30 text-[#287A55] px-3 sm:px-6 py-2.5 text-xs font-semibold text-center flex items-center justify-center gap-2">
-          <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-          <span>{notification}</span>
-        </div>
-      )}
-      {errorBanner && (
-        <div className="bg-[#B42318]/10 border-b border-[#B42318]/30 text-[#B42318] px-3 sm:px-6 py-2.5 text-xs font-semibold text-center">
-          {errorBanner}
-        </div>
-      )}
+            {/* Profile Avatar & Dropdown (Logout inside Profile menu) */}
+            <div ref={profileRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsProfileOpen((prev) => !prev)}
+                className="flex items-center gap-2 p-1 pr-2 rounded-full hover:bg-[#F5F0E5] transition-colors cursor-pointer"
+                aria-label="Client Profile Menu"
+              >
+                <div className="w-8 h-8 rounded-full bg-[#06244B] text-[#F5F0E5] flex items-center justify-center font-bold text-xs shadow-xs ring-1 ring-[#D9D6CF]">
+                  {clientInitials || 'CL'}
+                </div>
+                <span className="hidden sm:inline text-xs font-semibold text-[#06244B] max-w-[140px] truncate">
+                  {user?.name}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-[#667085]" />
+              </button>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        {matters.length === 0 ? (
-          <div className="bg-white p-8 rounded-lg border border-[#D9D6CF] shadow-subtle text-center">
-            <Briefcase className="w-8 h-8 text-[#667085] mx-auto mb-2" />
-            <h3 className="font-serif text-lg font-bold text-[#06244B] mb-1">No Active Matters Found</h3>
-            <p className="text-xs sm:text-sm text-[#667085]">
-              There are currently no open legal matters linked to your account.
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-            {/* Left Sidebar: Authorized Matters List */}
-            <div className="lg:col-span-1 space-y-3">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-[#667085]">
-                Your Matters ({matters.length})
-              </h2>
-              <div className="space-y-2.5">
-                {matters.map((m) => {
-                  const isSelected = selectedMatter?.id === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      onClick={() => setSelectedMatter(m)}
-                      className={`w-full text-left p-3.5 rounded-lg border transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-white border-[#A4432B] ring-1 ring-[#A4432B] shadow-subtle'
-                          : 'bg-white/80 border-[#D9D6CF] hover:bg-white hover:border-[#06244B]/40'
-                      }`}
-                    >
-                      <div className="text-xs font-mono font-bold text-[#A4432B]">{m.matterNumber}</div>
-                      <div className="text-sm font-semibold text-[#06244B] mt-1 truncate">{m.title}</div>
-                      <div className="text-[11px] text-[#667085] mt-2 flex items-center justify-between gap-2">
-                        <span className="truncate">{m.practiceArea}</span>
-                        <span className="text-[#287A55] font-semibold flex-shrink-0">{m.stageName}</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              {isProfileOpen && (
+                <div className="absolute right-0 mt-2 w-56 bg-white rounded-lg border border-[#D9D6CF] shadow-lg py-2 z-50">
+                  <div className="px-4 py-2 border-b border-[#D9D6CF]">
+                    <p className="text-xs font-bold text-[#06244B] truncate">{user?.name}</p>
+                    <p className="text-[11px] font-mono text-[#667085] mt-0.5">
+                      Client ID: {user?.clientNumber}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsProfileOpen(false);
+                      handleLogout();
+                    }}
+                    className="w-full text-left px-4 py-2.5 text-xs text-[#B42318] hover:bg-red-50 font-semibold flex items-center gap-2 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5 text-[#B42318]" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              )}
             </div>
+          </div>
+        </header>
 
-            {/* Main Matter Workspace Card */}
-            <div className="lg:col-span-3 bg-white rounded-lg border border-[#D9D6CF] shadow-subtle p-5 sm:p-6">
+        {notification && (
+          <div className="bg-[#287A55]/10 border-b border-[#287A55]/30 text-[#287A55] px-3 sm:px-6 py-2.5 text-xs font-semibold text-center flex items-center justify-center gap-2">
+            <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+            <span>{notification}</span>
+          </div>
+        )}
+        {errorBanner && (
+          <div className="bg-[#B42318]/10 border-b border-[#B42318]/30 text-[#B42318] px-3 sm:px-6 py-2.5 text-xs font-semibold text-center">
+            {errorBanner}
+          </div>
+        )}
+
+        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+          {matters.length === 0 ? (
+            <div className="bg-white p-8 rounded-lg border border-[#D9D6CF] shadow-subtle text-center">
+              <Briefcase className="w-8 h-8 text-[#667085] mx-auto mb-2" />
+              <h3 className="font-serif text-lg font-bold text-[#06244B] mb-1">No Active Matters Found</h3>
+              <p className="text-xs sm:text-sm text-[#667085]">
+                There are currently no open legal matters linked to your account.
+              </p>
+            </div>
+          ) : (
+            <div className="bg-white rounded-lg border border-[#D9D6CF] shadow-subtle p-5 sm:p-6">
               <div className="border-b border-[#D9D6CF] pb-4 mb-6">
                 <div className="flex flex-wrap justify-between items-start gap-3">
                   <div>
@@ -489,34 +598,6 @@ export function ClientPortalDashboard() {
                   <span className="px-3 py-1 bg-[#287A55]/10 text-[#287A55] border border-[#287A55]/30 rounded-full text-xs font-semibold">
                     {activeMatter?.stageName}
                   </span>
-                </div>
-
-                {/* Section Tabs */}
-                <div className="flex gap-4 sm:gap-6 mt-5 sm:mt-6 text-xs sm:text-sm font-semibold overflow-x-auto no-scrollbar pb-0.5">
-                  {[
-                    { id: 'overview', label: 'Overview', icon: Briefcase },
-                    { id: 'documents', label: `Documents (${documents.length})`, icon: FileText },
-                    { id: 'messages', label: `Messages (${messages.length})`, icon: MessageSquare },
-                    { id: 'invoices', label: `Invoices (${invoices.length})`, icon: Receipt },
-                    { id: 'payments', label: `Payments (${payments.length})`, icon: CreditCard },
-                  ].map((tab) => {
-                    const Icon = tab.icon;
-                    const active = activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        onClick={() => setActiveTab(tab.id)}
-                        className={`pb-2.5 border-b-2 transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
-                          active
-                            ? 'border-[#A4432B] text-[#06244B]'
-                            : 'border-transparent text-[#667085] hover:text-[#06244B]'
-                        }`}
-                      >
-                        <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#A4432B]' : ''}`} />
-                        <span>{tab.label}</span>
-                      </button>
-                    );
-                  })}
                 </div>
               </div>
 
@@ -953,7 +1034,6 @@ export function ClientPortalDashboard() {
                 </div>
               )}
             </div>
-          </div>
         )}
       </main>
 
@@ -973,6 +1053,7 @@ export function ClientPortalDashboard() {
           </div>
         </div>
       </footer>
+      </div>
 
       {signModalDoc && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs px-4">
