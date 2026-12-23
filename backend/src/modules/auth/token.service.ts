@@ -4,6 +4,11 @@ import { prisma } from '../../config/database.js';
 import { config } from '../../config/env.js';
 import { JWTAccessPayload, JWTRefreshPayload } from './auth.types.js';
 import { AppError } from '../../errors/AppError.js';
+import {
+  cacheRevocation,
+  getCachedRevocation,
+  pruneExpiredRevocations,
+} from '../../utils/authCache.js';
 
 export interface RevokeMetadata {
   tokenType?: 'access' | 'refresh' | 'password_reset' | 'portal_reset' | 'token';
@@ -81,11 +86,13 @@ export class TokenService {
    */
   static async verifyRefreshToken(token: string): Promise<JWTRefreshPayload> {
     try {
-      if (await this.isRevoked(token)) {
-        throw AppError.unauthorized('Refresh token has been revoked', 'REFRESH_TOKEN_REVOKED');
-      }
       const payload = jwt.verify(token, config.jwtRefreshSecret) as JWTRefreshPayload;
-      if (await this.isRevoked(payload.tokenId)) {
+      // Both revocation lookups are independent -> run in a single round trip
+      const [tokenRevoked, tokenIdRevoked] = await Promise.all([
+        this.isRevoked(token),
+        this.isRevoked(payload.tokenId),
+      ]);
+      if (tokenRevoked || tokenIdRevoked) {
         throw AppError.unauthorized('Refresh token has been revoked', 'REFRESH_TOKEN_REVOKED');
       }
       return payload;
@@ -185,6 +192,8 @@ export class TokenService {
         expiresAt,
       },
     });
+    // Immediately reflect the revocation in-process so the token is rejected without waiting on a cache TTL
+    cacheRevocation(tokenHash, true, expiresAt.getTime());
   }
 
   /**
@@ -194,12 +203,18 @@ export class TokenService {
   static async isRevoked(tokenOrId: string): Promise<boolean> {
     if (!tokenOrId) return true;
     const tokenHash = hashTokenIdentifier(tokenOrId);
+
+    const cached = getCachedRevocation(tokenHash);
+    if (cached !== null) return cached;
+
     const entry = await prisma.revokedToken.findUnique({
       where: { tokenHash },
       select: { expiresAt: true },
     });
-    if (!entry) return false;
-    return entry.expiresAt.getTime() >= Date.now();
+    const expiresAtMs = entry ? entry.expiresAt.getTime() : undefined;
+    const revoked = expiresAtMs !== undefined ? expiresAtMs >= Date.now() : false;
+    cacheRevocation(tokenHash, revoked, expiresAtMs);
+    return revoked;
   }
 
   /**
@@ -209,6 +224,7 @@ export class TokenService {
     const result = await prisma.revokedToken.deleteMany({
       where: { expiresAt: { lt: new Date() } },
     });
+    pruneExpiredRevocations();
     return result.count;
   }
 }
