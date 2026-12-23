@@ -723,6 +723,11 @@ async function runPhase3aVerification() {
       },
     });
     fictionalCreatedIds.matters.push(matterFull.id);
+    await EvictionsService.saveEvictionsCase(
+      matterFull.id,
+      { propertyAddress: '10 Test Lane', tenantName: 'Resident Doe', landlordName: clientFull.name, monthlyRent: 1600 },
+      attorneyUser
+    );
 
     await EvictionsService.reviewClosure(
       matterFull.id,
@@ -782,6 +787,11 @@ async function runPhase3aVerification() {
       },
     });
     fictionalCreatedIds.matters.push(matterPart.id);
+    await EvictionsService.saveEvictionsCase(
+      matterPart.id,
+      { propertyAddress: '20 Test Lane', tenantName: 'Resident Smith', landlordName: clientPart.name, monthlyRent: 1600 },
+      attorneyUser
+    );
 
     await EvictionsService.reviewClosure(
       matterPart.id,

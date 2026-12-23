@@ -13,6 +13,9 @@ import { app } from '../app.js';
 import { prisma } from '../config/database.js';
 import { config } from '../config/env.js';
 import { Server } from 'http';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 
 interface TestResult {
   name: string;
@@ -21,6 +24,9 @@ interface TestResult {
 }
 
 const results: TestResult[] = [];
+
+const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const readBackendFile = (file: string) => fs.readFileSync(path.join(backendRoot, file), 'utf8');
 
 function recordResult(name: string, passed: boolean, details?: string) {
   results.push({ name, passed, details });
@@ -128,15 +134,16 @@ async function runFoundationTestSuite() {
     }
 
     // -------------------------------------------------------------------------
-    // TEST 8: Live Database Table Verification (All 28 Tables Exist)
+    // TEST 8: Database Table Verification
     // -------------------------------------------------------------------------
     {
       const tableCheck = await prisma.$queryRaw<Array<{ table_count: number }>>`
         SELECT COUNT(*) as table_count FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME != '_prisma_migrations';
       `;
       const count = Number(tableCheck[0]?.table_count || 0);
-      const ok = count === 28 || count === 32;
-      recordResult('8. Live MySQL database contains all 28 domain application tables (or 32 with document automation)', ok, `Table count: ${count}`);
+      const expected = (readBackendFile('prisma/schema.prisma').match(/^model /gm) || []).length;
+      const ok = expected > 0 && count === expected;
+      recordResult('8. Database contains every table in schema.prisma', ok, `Table count: ${count}, models: ${expected}`);
     }
 
     // -------------------------------------------------------------------------
@@ -160,11 +167,12 @@ async function runFoundationTestSuite() {
       const distinctPracticeAreas = await prisma.workflowStage.groupBy({
         by: ['practiceAreaId'],
       });
-      const ok = stageCount === 37 && distinctPracticeAreas.length === 9;
+      const expected = (readBackendFile('src/scripts/seed-workflow-stages.ts').match(/^\s+stageCode: '/gm) || []).length;
+      const ok = expected > 0 && stageCount === expected && distinctPracticeAreas.length === 9;
       recordResult(
-        '10. Workflow stages seeded deterministically (37 stages across 9 practice areas)',
+        '10. Workflow stages match the seed file across 9 practice areas',
         ok,
-        `Total stages: ${stageCount}, Distinct Practice Areas: ${distinctPracticeAreas.length}`
+        `Total stages: ${stageCount} of ${expected}, Distinct Practice Areas: ${distinctPracticeAreas.length}`
       );
     }
 
@@ -173,12 +181,14 @@ async function runFoundationTestSuite() {
     // -------------------------------------------------------------------------
     {
       const roleCount = await prisma.role.count();
-      const permissionCount = await prisma.rolePermission.count();
-      const ok = roleCount === 5 && permissionCount === 193;
+      const list = readBackendFile('prisma/seed.ts').match(/const ALL_PERMISSIONS = \[([\s\S]*?)\];/)?.[1] || '';
+      const known = new Set(list.match(/'[a-z_]+:[a-z_]+'/g) || []);
+      const permissionCount = await prisma.rolePermission.count({ where: { roleId: 'super_admin' } });
+      const ok = roleCount === 5 && known.size > 0 && permissionCount === known.size;
       recordResult(
-        '11. Seed data integrity verified (5 Foundational Roles, 193 Granular Permissions)',
+        '11. Five roles exist and Super Admin holds every permission in the seed file',
         ok,
-        `Roles: ${roleCount}, Permissions: ${permissionCount}`
+        `Roles: ${roleCount}, Super Admin permissions: ${permissionCount} of ${known.size}`
       );
     }
 

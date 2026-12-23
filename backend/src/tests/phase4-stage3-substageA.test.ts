@@ -151,7 +151,7 @@ async function runSubstageATests() {
   // ---------------------------------------------------------------------------
   try {
     const seedContent = fs.readFileSync(
-      path.resolve(process.cwd(), 'backend', 'prisma', 'seed-primary-templates.ts'),
+      [path.resolve('backend', 'prisma', 'seed-primary-templates.ts'), path.resolve('prisma', 'seed-primary-templates.ts')].find((p) => fs.existsSync(p))!,
       'utf-8'
     );
     const has140Code = seedContent.includes("templateCode: '140'");

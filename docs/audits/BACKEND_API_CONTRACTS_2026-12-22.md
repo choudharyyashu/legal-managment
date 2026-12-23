@@ -1,6 +1,6 @@
 # Backend API contracts for the frontend (22 December 2026)
 
-These changes are in the working copy only. They are not committed or deployed.
+These changes are on `main`. The live backend was still running older code when checked on 23 December 2026, so test against a local backend.
 
 ## Rules that apply everywhere
 
@@ -140,6 +140,7 @@ Tests: `document-content-isolated.test.ts`, `document-sweep-isolated.test.ts`
 ## 10. Portal, users, notifications
 
 - Setting a new portal password ends the client's open sessions: 401 `PORTAL_SESSION_ENDED`. Send the client to sign in.
+- `POST /tasks` with an unknown `matterId`: 400 `MATTER_NOT_FOUND`. Before, the task was filed under another matter.
 - `PUT /users/:id`: 400 `LAST_ADMIN_DEMOTION_BLOCKED` for the last active Super Admin.
 - `GET /notifications/preferences` now returns an error if the settings cannot be read. Before, it silently showed defaults.
 
