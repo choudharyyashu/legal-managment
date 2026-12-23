@@ -22,6 +22,11 @@ export const trustService = {
     return res?.data;
   },
 
+  async reverseTransaction(transactionId, reason) {
+    const res = await apiClient.post(`/trust/transactions/${transactionId}/reverse`, { reason });
+    return res?.data;
+  },
+
   async getTransactions(params = {}) {
     const res = await apiClient.get('/trust/transactions', params);
     return res?.data || { transactions: [], pagination: {} };

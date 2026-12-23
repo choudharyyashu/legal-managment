@@ -28,6 +28,14 @@ export const specialtyService = {
     const res = await apiClient.post(`/criminal/matter/${matterId}/charges`, data);
     return res?.data;
   },
+  async updateCriminalCharge(matterId, entryId, data) {
+    const res = await apiClient.patch(`/criminal/matter/${matterId}/charges/${entryId}`, data);
+    return res?.data;
+  },
+  async deleteCriminalCharge(matterId, entryId) {
+    const res = await apiClient.delete(`/criminal/matter/${matterId}/charges/${entryId}`);
+    return res?.data;
+  },
 
   // Evictions
   async getEvictionsCase(matterId) {
@@ -36,6 +44,10 @@ export const specialtyService = {
   },
   async saveEvictionsCase(matterId, data) {
     const res = await apiClient.post(`/evictions/matter/${matterId}`, data);
+    return res?.data;
+  },
+  async reviewEvictionClosure(matterId, data) {
+    const res = await apiClient.post(`/evictions/matter/${matterId}/closure-review`, data);
     return res?.data;
   },
 
@@ -54,6 +66,14 @@ export const specialtyService = {
   },
   async createFamilyLawOrder(matterId, data) {
     const res = await apiClient.post(`/family-law/matter/${matterId}/orders`, data);
+    return res?.data;
+  },
+  async updateFamilyLawOrder(matterId, entryId, data) {
+    const res = await apiClient.patch(`/family-law/matter/${matterId}/orders/${entryId}`, data);
+    return res?.data;
+  },
+  async deleteFamilyLawOrder(matterId, entryId) {
+    const res = await apiClient.delete(`/family-law/matter/${matterId}/orders/${entryId}`);
     return res?.data;
   },
 };

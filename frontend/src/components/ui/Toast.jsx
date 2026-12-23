@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { CheckCircle2, AlertTriangle, XCircle, Info, X } from 'lucide-react';
 
 const ToastContext = createContext();
@@ -16,6 +16,20 @@ export function ToastProvider({ children }) {
       }, duration);
     }
   }, []);
+
+  useEffect(() => {
+    const handleWarnings = (evt) => {
+      const warnings = evt?.detail?.warnings;
+      if (!Array.isArray(warnings)) return;
+      for (const w of warnings) {
+        if (w?.message) {
+          addToast(w.message, 'warning', 6000);
+        }
+      }
+    };
+    window.addEventListener('hb:api:warnings', handleWarnings);
+    return () => window.removeEventListener('hb:api:warnings', handleWarnings);
+  }, [addToast]);
 
   const removeToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));

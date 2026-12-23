@@ -38,7 +38,7 @@ export function AppealsWorkspace() {
   const [selectedCaseId, setSelectedCaseId] = useState('');
   const [activeTab, setActiveTab] = useState('briefing');
   const [caseForm, setCaseForm] = useState({
-    appellateCourt: 'Utah Court of Appeals',
+    appellateCourt: '',
     appellateDocketNumber: '',
     lowerCourtName: '',
     lowerCourtDocketNumber: '',
@@ -47,8 +47,8 @@ export function AppealsWorkspace() {
     openingBriefDeadline: '',
     replyBriefDeadline: '',
     oralArgumentDate: '',
-    status: 'Notice Filed',
-    appellantRole: 'Appellant',
+    status: '',
+    appellantRole: '',
     notes: '',
   });
 
@@ -117,8 +117,8 @@ export function AppealsWorkspace() {
   const openEditModal = () => {
     if (!activeCase) return;
     setCaseForm({
-      appellateCourt: dbCase?.appellateCourt || activeCase.court || 'Utah Court of Appeals',
-      appellateDocketNumber: dbCase?.appellateDocketNumber || activeCase.appellateCaseNumber || '',
+      appellateCourt: dbCase?.appellateCourt || '',
+      appellateDocketNumber: dbCase?.appellateDocketNumber || '',
       lowerCourtName: dbCase?.lowerCourtName || '',
       lowerCourtDocketNumber: dbCase?.lowerCourtDocketNumber || '',
       noticeOfAppealDate: formatDateInput(dbCase?.noticeOfAppealDate),
@@ -126,8 +126,8 @@ export function AppealsWorkspace() {
       openingBriefDeadline: formatDateInput(dbCase?.openingBriefDeadline),
       replyBriefDeadline: formatDateInput(dbCase?.replyBriefDeadline),
       oralArgumentDate: formatDateInput(dbCase?.oralArgumentDate),
-      status: dbCase?.status || 'Notice Filed',
-      appellantRole: dbCase?.appellantRole || 'Appellant',
+      status: dbCase?.status || '',
+      appellantRole: dbCase?.appellantRole || '',
       notes: dbCase?.notes || '',
     });
     setShowEditModal(true);
@@ -325,8 +325,9 @@ export function AppealsWorkspace() {
                   <input type="text" value={caseForm.lowerCourtDocketNumber} onChange={(e) => setCaseForm({ ...caseForm, lowerCourtDocketNumber: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#344054]">Appellant / Party Role</label>
-                  <select value={caseForm.appellantRole} onChange={(e) => setCaseForm({ ...caseForm, appellantRole: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg">
+                  <label className="font-semibold text-[#344054]">Appellant / Party Role *</label>
+                  <select required value={caseForm.appellantRole} onChange={(e) => setCaseForm({ ...caseForm, appellantRole: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg">
+                    <option value="">Select party role...</option>
                     <option value="Appellant">Appellant</option>
                     <option value="Appellee">Appellee</option>
                     <option value="Petitioner">Petitioner</option>

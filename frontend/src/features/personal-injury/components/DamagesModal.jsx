@@ -7,17 +7,17 @@ import { Select } from '../../../components/ui/Select';
 export function DamagesModal({ isOpen, onClose, onSave, damagesRecord, cases = [], defaultCaseId = '' }) {
   const [formData, setFormData] = useState({
     matterId: '',
-    bodyArea: 'Cervical Spine',
-    category: 'Spinal / Discogenic',
+    bodyArea: '',
+    category: '',
     description: '',
-    severity: 'Moderate to Severe',
+    severity: '',
     preExistingConditions: '',
     functionalLimitations: '',
     employer: '',
     jobTitle: '',
-    hourlyRate: 35.0,
-    daysMissed: 20,
-    wageVerificationStatus: 'Verified by HR Letter & W-2 Paystubs',
+    hourlyRate: '',
+    daysMissed: '',
+    wageVerificationStatus: '',
     medicalEvidenceDocument: '',
     medicalFacility: '',
     medicalFinding: '',
@@ -31,17 +31,17 @@ export function DamagesModal({ isOpen, onClose, onSave, damagesRecord, cases = [
 
       setFormData({
         matterId: damagesRecord.matterId || defaultCaseId || cases[0]?.id || '',
-        bodyArea: primaryInjury.bodyArea || 'Cervical Spine',
-        category: primaryInjury.category || 'Spinal / Discogenic',
+        bodyArea: primaryInjury.bodyArea || '',
+        category: primaryInjury.category || '',
         description: primaryInjury.description || '',
-        severity: primaryInjury.severity || 'Moderate to Severe',
+        severity: primaryInjury.severity || '',
         preExistingConditions: damagesRecord.preExistingConditions || '',
         functionalLimitations: damagesRecord.functionalLimitations || '',
         employer: damagesRecord.employment?.employer || '',
         jobTitle: damagesRecord.employment?.jobTitle || '',
-        hourlyRate: damagesRecord.employment?.hourlyRate || 35.0,
-        daysMissed: damagesRecord.employment?.daysMissed || 20,
-        wageVerificationStatus: damagesRecord.employment?.wageVerificationStatus || 'Verified by HR Letter & W-2 Paystubs',
+        hourlyRate: damagesRecord.employment?.hourlyRate ?? '',
+        daysMissed: damagesRecord.employment?.daysMissed ?? '',
+        wageVerificationStatus: damagesRecord.employment?.wageVerificationStatus || '',
         medicalEvidenceDocument: primaryEvidence.document || '',
         medicalFacility: primaryEvidence.facility || '',
         medicalFinding: primaryEvidence.finding || '',
@@ -50,17 +50,17 @@ export function DamagesModal({ isOpen, onClose, onSave, damagesRecord, cases = [
     } else {
       setFormData({
         matterId: defaultCaseId || cases[0]?.id || '',
-        bodyArea: 'Cervical Spine',
-        category: 'Spinal / Discogenic',
+        bodyArea: '',
+        category: '',
         description: '',
-        severity: 'Moderate to Severe',
-        preExistingConditions: 'None reported. Asymptomatic prior to collision.',
-        functionalLimitations: 'Restricted from lifting over 15 lbs. Inability to sit for prolonged periods.',
+        severity: '',
+        preExistingConditions: '',
+        functionalLimitations: '',
         employer: '',
         jobTitle: '',
-        hourlyRate: 35.0,
-        daysMissed: 15,
-        wageVerificationStatus: 'Requested from Employer',
+        hourlyRate: '',
+        daysMissed: '',
+        wageVerificationStatus: '',
         medicalEvidenceDocument: '',
         medicalFacility: '',
         medicalFinding: '',
@@ -143,6 +143,7 @@ export function DamagesModal({ isOpen, onClose, onSave, damagesRecord, cases = [
             label="Anatomical Body Area *"
             value={formData.bodyArea}
             onChange={(e) => setFormData({ ...formData, bodyArea: e.target.value })}
+            placeholder="-- Select Body Area --"
             required
             options={[
               { value: 'Cervical Spine (Neck)', label: 'Cervical Spine (Neck)' },
@@ -161,9 +162,11 @@ export function DamagesModal({ isOpen, onClose, onSave, damagesRecord, cases = [
           />
 
           <Select
-            label="Injury Severity Classification"
+            label="Injury Severity Classification *"
             value={formData.severity}
             onChange={(e) => setFormData({ ...formData, severity: e.target.value })}
+            placeholder="-- Select Severity --"
+            required
             options={[
               { value: 'Mild (Sprain/Strain)', label: 'Mild (Sprain/Strain)' },
               { value: 'Moderate (Tear / Non-Surgical Disc)', label: 'Moderate (Tear / Non-Surgical Disc)' },

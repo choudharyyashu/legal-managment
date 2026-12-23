@@ -159,8 +159,8 @@ export function PleadingsService() {
     const calculatedAnswerDue = new Date(new Date(servedDate).getTime() + 21 * 86400000).toISOString().split('T')[0];
 
     addToast(
-      `Defensive intake logged! Response deadline calculated: ${calculatedAnswerDue} (URCP 12(a)). Insurer tender alert dispatched.`,
-      'success'
+      `Answer deadline modeled: ${calculatedAnswerDue} (URCP 12(a)). Backend defensive-intake persistence is not implemented yet; record a Court Hearing or Pleading to save to the database.`,
+      'warning'
     );
     setIsDefensiveIntakeOpen(false);
   };

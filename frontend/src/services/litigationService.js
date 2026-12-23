@@ -21,6 +21,16 @@ export const litigationService = {
     return res?.data;
   },
 
+  async updateHearing(matterId, entryId, data) {
+    const res = await apiClient.patch(`/litigation/matter/${matterId}/hearings/${entryId}`, data);
+    return res?.data;
+  },
+
+  async deleteHearing(matterId, entryId) {
+    const res = await apiClient.delete(`/litigation/matter/${matterId}/hearings/${entryId}`);
+    return res?.data;
+  },
+
   async getDiscovery(matterId) {
     const res = await apiClient.get(`/litigation/matter/${matterId}/discovery`);
     return res?.data;
@@ -28,6 +38,16 @@ export const litigationService = {
 
   async createDiscovery(matterId, data) {
     const res = await apiClient.post(`/litigation/matter/${matterId}/discovery`, data);
+    return res?.data;
+  },
+
+  async updateDiscovery(matterId, entryId, data) {
+    const res = await apiClient.patch(`/litigation/matter/${matterId}/discovery/${entryId}`, data);
+    return res?.data;
+  },
+
+  async deleteDiscovery(matterId, entryId) {
+    const res = await apiClient.delete(`/litigation/matter/${matterId}/discovery/${entryId}`);
     return res?.data;
   },
 
@@ -41,6 +61,16 @@ export const litigationService = {
     return res?.data;
   },
 
+  async updatePleading(matterId, entryId, data) {
+    const res = await apiClient.patch(`/litigation/matter/${matterId}/pleadings/${entryId}`, data);
+    return res?.data;
+  },
+
+  async deletePleading(matterId, entryId) {
+    const res = await apiClient.delete(`/litigation/matter/${matterId}/pleadings/${entryId}`);
+    return res?.data;
+  },
+
   async getTrialNotebook(matterId) {
     const res = await apiClient.get(`/litigation/matter/${matterId}/trial-notebook`);
     return res?.data;
@@ -48,6 +78,16 @@ export const litigationService = {
 
   async createTrialNotebookItem(matterId, data) {
     const res = await apiClient.post(`/litigation/matter/${matterId}/trial-notebook`, data);
+    return res?.data;
+  },
+
+  async updateTrialNotebookItem(matterId, entryId, data) {
+    const res = await apiClient.patch(`/litigation/matter/${matterId}/trial-notebook/${entryId}`, data);
+    return res?.data;
+  },
+
+  async deleteTrialNotebookItem(matterId, entryId) {
+    const res = await apiClient.delete(`/litigation/matter/${matterId}/trial-notebook/${entryId}`);
     return res?.data;
   },
 };

@@ -40,13 +40,19 @@ export function EvictionsWorkspace() {
     leaseStartDate: '',
     monthlyRent: '',
     outstandingBalance: '',
-    noticeType: '3-Day Pay or Quit',
+    noticeType: '',
     noticeServedDate: '',
     summonsIssuedDate: '',
     occupancyHearingDate: '',
     writOfRestitutionDate: '',
-    status: 'Notice Period',
+    status: '',
     notes: '',
+  });
+  const [closureForm, setClosureForm] = useState({
+    judgmentAmount: '',
+    totalCollected: '',
+    possessionOutcome: 'Possession Restored to Landlord',
+    closureReviewNotes: '',
   });
 
   const evictionMatters = React.useMemo(
@@ -129,19 +135,19 @@ export function EvictionsWorkspace() {
   const openEditModal = () => {
     if (!activeCase) return;
     setCaseForm({
-      propertyAddress: dbCase?.propertyAddress || activeCase.propertyAddress || '',
+      propertyAddress: dbCase?.propertyAddress || '',
       unitNumber: dbCase?.unitNumber || '',
       tenantName: dbCase?.tenantName || '',
-      landlordName: dbCase?.landlordName || activeCase.landlordName || '',
+      landlordName: dbCase?.landlordName || '',
       leaseStartDate: formatDateInput(dbCase?.leaseStartDate),
-      monthlyRent: dbCase?.monthlyRent !== undefined && dbCase?.monthlyRent !== null ? String(dbCase.monthlyRent) : '0',
-      outstandingBalance: dbCase?.outstandingBalance !== undefined && dbCase?.outstandingBalance !== null ? String(dbCase.outstandingBalance) : '0',
-      noticeType: dbCase?.noticeType || '3-Day Pay or Quit',
+      monthlyRent: dbCase?.monthlyRent !== undefined && dbCase?.monthlyRent !== null ? String(dbCase.monthlyRent) : '',
+      outstandingBalance: dbCase?.outstandingBalance !== undefined && dbCase?.outstandingBalance !== null ? String(dbCase.outstandingBalance) : '',
+      noticeType: dbCase?.noticeType || '',
       noticeServedDate: formatDateInput(dbCase?.noticeServedDate),
       summonsIssuedDate: formatDateInput(dbCase?.summonsIssuedDate),
       occupancyHearingDate: formatDateInput(dbCase?.occupancyHearingDate),
       writOfRestitutionDate: formatDateInput(dbCase?.writOfRestitutionDate),
-      status: dbCase?.status || 'Notice Period',
+      status: dbCase?.status || '',
       notes: dbCase?.notes || '',
     });
     setShowEditModal(true);
@@ -154,8 +160,8 @@ export function EvictionsWorkspace() {
     try {
       await specialtyService.saveEvictionsCase(activeCase.id, {
         ...caseForm,
-        monthlyRent: caseForm.monthlyRent !== '' ? Number(caseForm.monthlyRent) : 0,
-        outstandingBalance: caseForm.outstandingBalance !== '' ? Number(caseForm.outstandingBalance) : 0,
+        monthlyRent: caseForm.monthlyRent !== '' ? Number(caseForm.monthlyRent) : undefined,
+        outstandingBalance: caseForm.outstandingBalance !== '' ? Number(caseForm.outstandingBalance) : undefined,
         leaseStartDate: caseForm.leaseStartDate || null,
         noticeServedDate: caseForm.noticeServedDate || null,
         summonsIssuedDate: caseForm.summonsIssuedDate || null,
@@ -167,6 +173,32 @@ export function EvictionsWorkspace() {
       addToast('Eviction case & notice record saved to database.', 'success');
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || 'Failed to save eviction case.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReviewClosure = async (e) => {
+    e.preventDefault();
+    if (!activeCase?.id || saving) return;
+    if (closureForm.judgmentAmount === '' || closureForm.totalCollected === '') {
+      addToast('Judgment amount and total collected are required for closure review.', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await specialtyService.reviewEvictionClosure(activeCase.id, {
+        judgmentAmount: Number(closureForm.judgmentAmount),
+        totalCollected: Number(closureForm.totalCollected),
+        possessionOutcome: closureForm.possessionOutcome.trim() || undefined,
+        closureReviewNotes: closureForm.closureReviewNotes.trim() || undefined,
+      });
+      addToast(
+        `Closure figures verified (Outstanding: $${Number(res?.outstandingBalance || 0).toFixed(2)}). Eviction closing letter queued.`,
+        'success'
+      );
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || 'Failed to submit closure review.', 'error');
     } finally {
       setSaving(false);
     }
@@ -379,6 +411,70 @@ export function EvictionsWorkspace() {
               <span className="text-[11px] text-[#667085] mt-1 block">Includes ${computedTrebledDamages.toFixed(2)} modeled 3x damages</span>
             </div>
           </div>
+
+          <form onSubmit={handleReviewClosure} className="p-5 bg-[#F8F9FC] border border-[#EAECF0] rounded-xl space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-[#06244B]">Judgment Satisfaction &amp; Eviction Closure Review (CAT-300)</h3>
+              <p className="text-xs text-[#667085]">Enter verified judgment and collection figures to validate balance satisfaction and trigger CAT-300 closing letter generation.</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <div>
+                <label className="font-semibold text-[#344054]">Judgment Amount ($) *</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  required
+                  value={closureForm.judgmentAmount}
+                  onChange={(e) => setClosureForm({ ...closureForm, judgmentAmount: e.target.value })}
+                  className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg bg-white"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-[#344054]">Total Collected ($) *</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  required
+                  value={closureForm.totalCollected}
+                  onChange={(e) => setClosureForm({ ...closureForm, totalCollected: e.target.value })}
+                  className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg bg-white"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-[#344054]">Possession Outcome</label>
+                <input
+                  type="text"
+                  value={closureForm.possessionOutcome}
+                  onChange={(e) => setClosureForm({ ...closureForm, possessionOutcome: e.target.value })}
+                  className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg bg-white"
+                />
+              </div>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3 items-end">
+              <div className="flex-1 w-full text-xs">
+                <label className="font-semibold text-[#344054]">Closure Review Notes</label>
+                <input
+                  type="text"
+                  value={closureForm.closureReviewNotes}
+                  onChange={(e) => setClosureForm({ ...closureForm, closureReviewNotes: e.target.value })}
+                  placeholder="Optional satisfaction / restitution note"
+                  className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg bg-white"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={saving || !dbCase}
+                className="px-4 py-2 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] disabled:opacity-50 whitespace-nowrap"
+              >
+                {saving ? 'Submitting...' : 'Submit Closure Review'}
+              </button>
+            </div>
+            {!dbCase && (
+              <p className="text-[11px] text-amber-700">Save the core Eviction Case record above before submitting a closure review.</p>
+            )}
+          </form>
         </div>
       )}
 
@@ -415,6 +511,7 @@ export function EvictionsWorkspace() {
                 <div>
                   <label className="font-semibold text-[#344054]">Notice Type</label>
                   <select value={caseForm.noticeType} onChange={(e) => setCaseForm({ ...caseForm, noticeType: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg">
+                    <option value="">Select notice type...</option>
                     <option value="3-Day Pay or Quit">3-Day Pay or Quit</option>
                     <option value="3-Day Comply or Quit">3-Day Comply or Quit</option>
                     <option value="15-Day No-Cause Notice">15-Day No-Cause Notice</option>
@@ -424,6 +521,7 @@ export function EvictionsWorkspace() {
                 <div>
                   <label className="font-semibold text-[#344054]">Status</label>
                   <select value={caseForm.status} onChange={(e) => setCaseForm({ ...caseForm, status: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg">
+                    <option value="">Select status...</option>
                     <option value="Notice Period">Notice Period</option>
                     <option value="Complaint Filed">Complaint Filed</option>
                     <option value="Occupancy Hearing">Occupancy Hearing</option>

@@ -21,6 +21,16 @@ export const bankruptcyService = {
     return res?.data;
   },
 
+  async updateCreditor(matterId, entryId, data) {
+    const res = await apiClient.patch(`/bankruptcy/matter/${matterId}/creditors/${entryId}`, data);
+    return res?.data;
+  },
+
+  async deleteCreditor(matterId, entryId) {
+    const res = await apiClient.delete(`/bankruptcy/matter/${matterId}/creditors/${entryId}`);
+    return res?.data;
+  },
+
   async getSchedules(matterId) {
     const res = await apiClient.get(`/bankruptcy/matter/${matterId}/schedules`);
     return res?.data;
@@ -28,6 +38,16 @@ export const bankruptcyService = {
 
   async createScheduleItem(matterId, data) {
     const res = await apiClient.post(`/bankruptcy/matter/${matterId}/schedules`, data);
+    return res?.data;
+  },
+
+  async updateScheduleItem(matterId, entryId, data) {
+    const res = await apiClient.patch(`/bankruptcy/matter/${matterId}/schedules/${entryId}`, data);
+    return res?.data;
+  },
+
+  async deleteScheduleItem(matterId, entryId) {
+    const res = await apiClient.delete(`/bankruptcy/matter/${matterId}/schedules/${entryId}`);
     return res?.data;
   },
 };

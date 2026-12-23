@@ -30,6 +30,7 @@ export function CalendarPage() {
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   // Modals
   const [isRecurringModalOpen, setIsRecurringModalOpen] = useState(false);
@@ -74,6 +75,7 @@ export function CalendarPage() {
   const loadEvents = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadError('');
       const res = await calendarService.getEvents();
       if (Array.isArray(res)) {
         const liveEvents = res.map(normalizeEvent);
@@ -82,12 +84,14 @@ export function CalendarPage() {
         setEvents([]);
       }
     } catch (err) {
-      console.warn('Could not load calendar events from API:', err?.message);
+      const msg = err?.message || 'Could not load calendar events from API.';
+      setLoadError(msg);
+      addToast(msg, 'error');
       setEvents([]);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [addToast]);
 
   useEffect(() => {
     loadEvents();
@@ -323,10 +327,10 @@ export function CalendarPage() {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => setCurrentDate(new Date(2026, 10, 1))}
+            onClick={() => setCurrentDate(new Date())}
             className="text-xs"
           >
-            Today (Nov 2026)
+            Today
           </Button>
           <div className="flex items-center gap-1">
             <Button size="sm" variant="outline" icon={ChevronLeft} onClick={prevPeriod} />
@@ -334,6 +338,13 @@ export function CalendarPage() {
           </div>
         </div>
       </div>
+
+      {loadError && (
+        <div className="p-3 rounded border border-red-200 bg-red-50 text-xs text-red-800 flex items-center justify-between gap-2">
+          <span><strong>Calendar Sync Error:</strong> {loadError}</span>
+          <Button size="sm" variant="outline" onClick={loadEvents}>Retry</Button>
+        </div>
+      )}
 
       {/* Month View Grid */}
       {viewMode === 'month' && (
@@ -357,7 +368,7 @@ export function CalendarPage() {
                 className={`min-h-[110px] p-2 transition-colors ${
                   !day.isCurrentMonth
                     ? 'bg-[#F9FAFB]/50'
-                    : day.dateStr === '2026-11-13'
+                    : day.dateStr === new Date().toISOString().split('T')[0]
                       ? 'bg-amber-50/40'
                       : 'hover:bg-gray-50/60'
                 }`}

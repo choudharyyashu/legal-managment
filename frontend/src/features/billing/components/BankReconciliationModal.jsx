@@ -456,13 +456,18 @@ export function BankReconciliationModal({
               variant="primary"
               type="button"
               icon={ShieldCheck}
-              disabled={loading || !hasEnding}
+              disabled={loading || !hasOpening || !hasEnding}
+              title={!hasOpening || !hasEnding ? 'Both Opening and Ending statement balances are required to finalize.' : ''}
               onClick={async () => {
+                if (!hasOpening || !hasEnding) {
+                  addToast('Both Opening and Ending statement balances are required before finalizing.', 'error');
+                  return;
+                }
                 try {
                   await reconciliationService.finalizeOperating({
                     reconciliationPeriod: period,
-                    statementOpeningBalance: Number(openingBalance || 0),
-                    statementEndingBalance: Number(statementEndingBalance || 0),
+                    statementOpeningBalance: Number(openingBalance),
+                    statementEndingBalance: Number(statementEndingBalance),
                     bookAdjustments: Number(bookAdjustments || 0),
                     certificationNotes: certificationNotes || undefined,
                     clearedItemIds: statementItems.filter((i) => i.cleared).map((i) => i.id),

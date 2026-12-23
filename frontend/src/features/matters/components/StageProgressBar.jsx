@@ -73,8 +73,9 @@ export function StageProgressBar({ matter, onStageAdvance }) {
     };
   }, [matter.practiceAreaId]);
 
-  // Dynamically load workflow stages tailored to this matter's practice area (DB authoritative, canonical fallback)
-  const stages = dbStages && dbStages.length > 0 ? dbStages : fallbackStages;
+  // Dynamically load workflow stages tailored to this matter's practice area (DB authoritative; never send fake IDs to backend)
+  const isDbStagesLoaded = Boolean(dbStages && dbStages.length > 0);
+  const stages = isDbStagesLoaded ? dbStages : fallbackStages;
 
   const matchedIndex = stages.findIndex(
     (s) =>
@@ -165,8 +166,33 @@ export function StageProgressBar({ matter, onStageAdvance }) {
     return 'Active';
   };
 
+  const handleMoveStage = async (targetStage, targetIdx) => {
+    if (!targetStage || advancing || !isDbStagesLoaded) return;
+    const isBackward = targetIdx < currentStageIndex;
+    if (isBackward && !window.confirm(`Return matter stage back to "${targetStage.name}"?`)) {
+      return;
+    }
+    setAdvancing(true);
+    try {
+      const targetStatus = resolveMatterStatusForStage(targetStage.name, targetIdx);
+      await updateMatterStatus(matter.id, targetStatus, targetStage.id);
+      if (onStageAdvance) {
+        await onStageAdvance(targetStage.name);
+      }
+      addToast(`Matter stage updated to "${targetStage.name}" (${targetStatus}).`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to update workflow stage.', 'error');
+    } finally {
+      setAdvancing(false);
+    }
+  };
+
   const handleAdvanceStage = async () => {
     if (!nextStage || advancing) return;
+    if (!isDbStagesLoaded) {
+      addToast('Database workflow stages could not be loaded for this practice area. Refresh before advancing.', 'error');
+      return;
+    }
     setAdvancing(true);
 
     try {
@@ -271,6 +297,7 @@ export function StageProgressBar({ matter, onStageAdvance }) {
           <Button
             size="xs"
             variant="primary"
+            disabled={!isDbStagesLoaded}
             onClick={() => setIsAdvanceModalOpen(true)}
             className="self-start sm:self-auto cursor-pointer"
           >
@@ -280,19 +307,28 @@ export function StageProgressBar({ matter, onStageAdvance }) {
         )}
       </div>
 
+      {!isDbStagesLoaded && (
+        <div className="p-2 rounded bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+          Database workflow stages could not be synced for this practice area. Showing stage layout preview only; transitions are disabled until database stages load.
+        </div>
+      )}
+
       {/* Horizontal Chevron Pipeline Stepper */}
       <div className={`grid grid-cols-2 sm:grid-cols-3 ${stages.length >= 7 ? 'lg:grid-cols-7' : (stages.length > 5 ? 'lg:grid-cols-6' : (stages.length === 5 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'))} gap-1.5 pt-1`}>
         {stages.map((stage, idx) => {
           const isCompleted = idx < currentStageIndex;
           const isCurrent = idx === currentStageIndex;
-          const isUpcoming = idx > currentStageIndex;
 
           return (
-            <div
+            <button
+              type="button"
               key={stage.id}
+              disabled={!isDbStagesLoaded || !isCompleted || advancing}
+              onClick={() => isCompleted && handleMoveStage(stage, idx)}
+              title={isCompleted && isDbStagesLoaded ? `Return stage back to ${stage.name}` : stage.name}
               className={`p-2 rounded border text-left transition-all ${
                 isCompleted
-                  ? 'bg-emerald-50/70 border-emerald-300 text-emerald-900'
+                  ? 'bg-emerald-50/70 border-emerald-300 text-emerald-900 hover:bg-emerald-100/80 cursor-pointer'
                   : isCurrent
                   ? 'bg-[#06244B] border-[#06244B] text-white shadow-xs'
                   : 'bg-[#FAF7F0] border-[#D9D6CF] text-[#667085]'
@@ -313,7 +349,7 @@ export function StageProgressBar({ matter, onStageAdvance }) {
               }`} title={stage.name}>
                 {stage.name}
               </span>
-            </div>
+            </button>
           );
         })}
       </div>

@@ -18,7 +18,7 @@ import { useNotificationPreferences } from '../../../context/NotificationContext
 import { useAuth } from '../../../hooks/useAuth';
 
 export function NotificationsSettings() {
-  const { preferences, gatewayStatus, loading, updatePreferences, resetPreferences } = useNotificationPreferences();
+  const { preferences, gatewayStatus, loading, error, refreshPreferences, updatePreferences, resetPreferences } = useNotificationPreferences();
   const { currentUser } = useAuth();
   const { addToast } = useToast();
 
@@ -73,6 +73,18 @@ export function NotificationsSettings() {
         subtitle="Manage email, in-app badges, and SMS alerts for court appearances, impending discovery deadlines, and partner approvals."
         breadcrumbs={[{ label: 'Reports & Settings', to: '/settings/users' }, { label: 'Notifications' }]}
       />
+
+      {error && (
+        <div className="p-4 rounded-lg border border-red-300 bg-red-50 text-xs text-red-900 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-700 shrink-0" />
+            <span><strong>Could not load persisted notification preferences from backend:</strong> {error}. Reload before modifying settings.</span>
+          </div>
+          <Button size="sm" variant="outline" type="button" onClick={refreshPreferences} disabled={loading}>
+            Retry
+          </Button>
+        </div>
+      )}
 
       {/* Gateway Capability Status Banner */}
       <div className="p-4 rounded-lg border border-[#D9D6CF] bg-white shadow-xs space-y-2 text-xs">
@@ -304,7 +316,7 @@ export function NotificationsSettings() {
             size="sm"
             icon={RefreshCw}
             onClick={handleReset}
-            disabled={isSaving || loading}
+            disabled={isSaving || loading || Boolean(error)}
           >
             Reset Defaults
           </Button>
@@ -314,7 +326,7 @@ export function NotificationsSettings() {
             variant="primary"
             size="sm"
             icon={Check}
-            disabled={isSaving || loading}
+            disabled={isSaving || loading || Boolean(error)}
           >
             {isSaving ? 'Saving Preferences...' : 'Save Notification Preferences'}
           </Button>

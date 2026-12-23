@@ -251,17 +251,19 @@ export function ThreeWayReconciliation() {
       return;
     }
     setIsReconciling(true);
-    try {
-      const result = await reconciliationService.submit({
+    const submitRecon = async (extra = {}) =>
+      reconciliationService.submit({
         reconciliationMonth: selectedMonth,
         bankStatementBalance: Number(bankStatementBalance),
         depositsInTransit: effectiveDepositsInTransit ?? 0,
         outstandingChecks: effectiveOutstandingChecks ?? 0,
+        ...extra,
       });
-      // Report actual reconciliation outcome — never claim "balanced" unless API confirms it
+
+    const reportResult = (result) => {
       if (result?.isBalanced) {
         addToast(
-          `Three-Way Reconciliation confirmed balanced for ${selectedMonth}. All three pillars match (Utah RPC 1.15).`,
+          `Three-Way Reconciliation confirmed balanced for ${selectedMonth}. All three pillars match.`,
           'success'
         );
       } else if (result) {
@@ -273,9 +275,29 @@ export function ThreeWayReconciliation() {
         addToast(`Reconciliation submitted for ${selectedMonth}. Check audit history for results.`, 'info');
       }
       fetchHistory();
+    };
+
+    try {
+      const result = await submitRecon();
+      reportResult(result);
     } catch (err) {
+      if (err?.code === 'RECONCILIATION_PERIOD_CLOSED') {
+        const reason = window.prompt(
+          `${err.message}\n\nSuper Admin only: Enter a written correction reason (minimum 10 characters) to replace the closed period:`
+        );
+        if (reason && reason.trim().length >= 10) {
+          try {
+            const retried = await submitRecon({ correctionReason: reason.trim() });
+            reportResult(retried);
+            return;
+          } catch (retryErr) {
+            addToast(retryErr?.message || 'Failed to replace closed reconciliation period.', 'error');
+            return;
+          }
+        }
+      }
       addToast(
-        `Could not submit reconciliation to server. Verify your inputs and try again.`,
+        err?.message || 'Could not submit reconciliation to server. Verify your inputs and try again.',
         'error'
       );
     } finally {
@@ -434,9 +456,9 @@ export function ThreeWayReconciliation() {
               <tr><th>Description</th><th>Source / Depository Ledger</th><th class="text-right">Amount ($)</th></tr>
             </thead>
             <tbody>
-              <tr><td>Bank Statement Ending Balance</td><td>Chase Bank Statement ending ${periodName}</td><td class="text-right">${bankStatementBalance !== null ? '$' + bankStatementBalance.toLocaleString('en-US', { minimumFractionDigits: 2 }) : 'N/A'}</td></tr>
+              <tr><td>Bank Statement Ending Balance</td><td>Pooled IOLTA Depository Bank Statement (${periodName})</td><td class="text-right">${bankStatementBalance !== null ? '$' + bankStatementBalance.toLocaleString('en-US', { minimumFractionDigits: 2 }) : 'N/A'}</td></tr>
               <tr><td>Add: Deposits in Transit (Retainers)</td><td>Trust Retainers within bank clearance window</td><td class="text-right">${depositsInTransit !== null ? '+$' + depositsInTransit.toLocaleString('en-US', { minimumFractionDigits: 2 }) : 'N/A'}</td></tr>
-              <tr><td>Less: Outstanding Checks / Drafts</td><td>Draft #4812 U.S. Bankruptcy Court Filing Fee</td><td class="text-right">${outstandingChecks !== null ? '-$' + outstandingChecks.toLocaleString('en-US', { minimumFractionDigits: 2 }) : 'N/A'}</td></tr>
+              <tr><td>Less: Outstanding Checks / Drafts</td><td>Uncleared Trust Disbursement Checks / Drafts (${unclearedItems.filter((u) => !u.cleared && u.amount < 0).length} item(s))</td><td class="text-right">${outstandingChecks !== null ? '-$' + outstandingChecks.toLocaleString('en-US', { minimumFractionDigits: 2 }) : 'N/A'}</td></tr>
               <tr class="font-bold" style="background:#e8f4fd;"><td>ADJUSTED LIQUID BANK BALANCE</td><td>Net Bank Fiduciary Available Cash</td><td class="text-right">${adjustedBankBalance !== null ? '$' + adjustedBankBalance.toLocaleString('en-US', { minimumFractionDigits: 2 }) : 'N/A'}</td></tr>
             </tbody>
           </table>
@@ -893,7 +915,7 @@ export function ThreeWayReconciliation() {
         {activeTab === 'transactions' && (
           <div className="p-4 space-y-4">
             <p className="text-xs text-[#667085]">
-              Verify and match in-transit deposits and outstanding checks to reconcile against Chase IOLTA statement ending balances:
+              Verify and match in-transit deposits and outstanding checks to reconcile against the pooled IOLTA bank statement ending balance:
             </p>
             {loadingTransactions ? (
               <div className="py-8 text-center text-xs text-[#667085] bg-slate-50 border border-[#D9D6CF] rounded-lg flex items-center justify-center gap-2">

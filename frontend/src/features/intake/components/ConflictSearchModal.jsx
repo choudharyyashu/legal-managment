@@ -31,6 +31,8 @@ export function ConflictSearchModal({
   const [activeTab, setActiveTab] = useState('search');
   const [results, setResults] = useState([]);
   const [searchedCategories, setSearchedCategories] = useState([]);
+  const [scanComplete, setScanComplete] = useState(true);
+  const [incompleteCategories, setIncompleteCategories] = useState([]);
   const [queriedTerms, setQueriedTerms] = useState([]);
   const [hasSearched, setHasSearched] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -67,6 +69,8 @@ export function ConflictSearchModal({
       if (Array.isArray(logData?.liveMatches)) {
         setResults(logData.liveMatches);
         setSearchedCategories(logData.searchedCategories || []);
+        setScanComplete(logData.scanComplete !== false);
+        setIncompleteCategories(Array.isArray(logData.incompleteCategories) ? logData.incompleteCategories : []);
         setQueriedTerms(logData.queriedTerms || []);
         setHasSearched(Boolean((logData.auditTrail || []).length > 0 || logData.intake?.conflictStatus !== 'Not Started'));
         if (logData.liveMatches.length > 0) {
@@ -103,6 +107,8 @@ export function ConflictSearchModal({
         const matches = Array.isArray(scanData?.matches) ? scanData.matches : [];
         setResults(matches);
         setSearchedCategories(Array.isArray(scanData?.searchedCategories) ? scanData.searchedCategories : []);
+        setScanComplete(scanData?.scanComplete !== false);
+        setIncompleteCategories(Array.isArray(scanData?.incompleteCategories) ? scanData.incompleteCategories : []);
         setQueriedTerms(Array.isArray(scanData?.queriedTerms) ? scanData.queriedTerms : []);
         setHasSearched(true);
 
@@ -142,6 +148,11 @@ export function ConflictSearchModal({
 
   const handleSaveDisposition = async (e) => {
     e.preventDefault();
+    const isClearingDisposition = disposition === 'Cleared' || disposition === 'Review Completed';
+    if (hasSearched && (!scanComplete || incompleteCategories.length > 0) && isClearingDisposition) {
+      addToast('Cannot clear conflict while scan is incomplete (CONFLICT_SCAN_INCOMPLETE). Re-run scan first.', 'error');
+      return;
+    }
     if (!analysisNotes.trim() || analysisNotes.trim().length < 3) {
       addToast('Please enter reviewer conflict analysis notes (minimum 3 characters).', 'error');
       return;
@@ -190,6 +201,13 @@ export function ConflictSearchModal({
       return (
         <span className="text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-300 flex items-center gap-1 font-bold">
           <Clock className="w-3.5 h-3.5" /> Not Searched
+        </span>
+      );
+    }
+    if (hasSearched && (!scanComplete || incompleteCategories.length > 0)) {
+      return (
+        <span className="text-rose-800 bg-rose-50 px-2 py-0.5 rounded border border-rose-300 flex items-center gap-1 font-bold">
+          <AlertTriangle className="w-3.5 h-3.5" /> Scan Incomplete ({incompleteCategories.join(', ') || 'Row Cap / Truncated'})
         </span>
       );
     }
@@ -306,6 +324,15 @@ export function ConflictSearchModal({
                       {cat.category}: {cat.status === 'searched' ? `scanned (${cat.scannedCount})` : cat.status}
                     </span>
                   ))}
+                </div>
+              )}
+
+              {hasSearched && (!scanComplete || incompleteCategories.length > 0) && (
+                <div className="p-3 rounded bg-rose-50 border border-rose-300 text-xs text-rose-900 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                  <div>
+                    <strong>Conflict Scan Incomplete (CONFLICT_SCAN_INCOMPLETE):</strong> Categories not fully scanned: <strong>{incompleteCategories.join(', ') || 'One or more sources'}</strong>. Clearing conflict is blocked until a complete scan succeeds.
+                  </div>
                 </div>
               )}
 

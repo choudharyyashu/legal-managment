@@ -139,6 +139,28 @@ async function request(endpoint, options = {}) {
 
   // Handle successful HTTP response (200 - 299)
   if (response.ok) {
+    const warnings = Array.isArray(data?.warnings)
+      ? data.warnings
+      : Array.isArray(data?.data?.warnings)
+      ? data.data.warnings
+      : [];
+    const methodUpper = String(options.method || 'GET').toUpperCase();
+    if (warnings.length > 0 && typeof window !== 'undefined' && methodUpper !== 'GET') {
+      window.dispatchEvent(
+        new CustomEvent('hb:api:warnings', {
+          detail: { endpoint, warnings },
+        })
+      );
+    }
+    if (warnings.length > 0 && data && typeof data.data === 'object' && data.data !== null) {
+      try {
+        Object.defineProperty(data.data, '_warnings', {
+          value: warnings,
+          enumerable: false,
+          configurable: true,
+        });
+      } catch {}
+    }
     return data;
   }
 
@@ -152,6 +174,12 @@ async function request(endpoint, options = {}) {
 
   if (Array.isArray(errorObj.details) && errorObj.details.length > 0) {
     const detailMsgs = errorObj.details.map((d) => (d.path ? `${d.path}: ${d.message}` : d.message)).join('; ');
+    errorMessage = `${errorMessage} (${detailMsgs})`;
+  } else if (Array.isArray(errorObj.details?.fields) && errorObj.details.fields.length > 0) {
+    const detailMsgs = errorObj.details.fields.map((d) => (d.field ? `${d.field}: ${d.message}` : d.message)).join('; ');
+    errorMessage = `${errorMessage} (${detailMsgs})`;
+  } else if (Array.isArray(errorObj.details?.missing) && errorObj.details.missing.length > 0) {
+    const detailMsgs = errorObj.details.missing.map((m) => `${m.stageName || 'Stage'}: ${m.item}`).join('; ');
     errorMessage = `${errorMessage} (${detailMsgs})`;
   }
 

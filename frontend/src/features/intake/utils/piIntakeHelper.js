@@ -26,8 +26,57 @@ export const EMPTY_PI_DATA = {
   additionalNotes: '',
 };
 
+function findPiBlockBounds(text = '') {
+  if (!text || typeof text !== 'string') return null;
+  const startMatch = text.match(/\[PI_INTAKE_DATA:\s*/);
+  if (!startMatch) return null;
+  const startIdx = startMatch.index;
+  const jsonStart = text.indexOf('{', startIdx + startMatch[0].length);
+  if (jsonStart === -1) return null;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = jsonStart; i < text.length; i += 1) {
+    const ch = text[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\' && inString) {
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (inString) continue;
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        const closeBracket = text.indexOf(']', i + 1);
+        const endIdx = closeBracket !== -1 ? closeBracket + 1 : i + 1;
+        return { startIdx, endIdx, jsonText: text.slice(jsonStart, i + 1) };
+      }
+    }
+  }
+  return null;
+}
+
+function stripAllPiBlocks(text = '') {
+  let out = String(text || '');
+  let bounds = findPiBlockBounds(out);
+  while (bounds) {
+    out = `${out.slice(0, bounds.startIdx)}${out.slice(bounds.endIdx)}`.trim();
+    bounds = findPiBlockBounds(out);
+  }
+  return out.trim();
+}
+
 export function serializePIIntakeData(piData = {}, userSummary = '') {
-  const cleanSummary = (userSummary || '').replace(/\[PI_INTAKE_DATA:[\s\S]*?\]/g, '').trim();
+  const cleanSummary = stripAllPiBlocks(userSummary);
 
   // Create human-readable summary
   const summaryParts = [];
@@ -59,14 +108,10 @@ export function serializePIIntakeData(piData = {}, userSummary = '') {
 }
 
 export function parsePIIntakeData(matterSummary = '') {
-  if (!matterSummary || typeof matterSummary !== 'string') {
-    return { ...EMPTY_PI_DATA };
-  }
-
-  const match = matterSummary.match(/\[PI_INTAKE_DATA:\s*([\s\S]*?)\]/);
-  if (match && match[1]) {
+  const bounds = findPiBlockBounds(matterSummary);
+  if (bounds?.jsonText) {
     try {
-      const parsed = JSON.parse(match[1]);
+      const parsed = JSON.parse(bounds.jsonText);
       return { ...EMPTY_PI_DATA, ...parsed };
     } catch (e) {
       console.warn('Failed to parse embedded PI intake JSON:', e);
@@ -77,6 +122,5 @@ export function parsePIIntakeData(matterSummary = '') {
 }
 
 export function getCleanMatterSummary(matterSummary = '') {
-  if (!matterSummary || typeof matterSummary !== 'string') return '';
-  return matterSummary.replace(/\[PI_INTAKE_DATA:[\s\S]*?\]/g, '').trim();
+  return stripAllPiBlocks(matterSummary);
 }

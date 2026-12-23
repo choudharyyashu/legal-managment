@@ -131,20 +131,39 @@ export function ClientDamages() {
   const totalInjuries = filteredDamages.reduce((sum, d) => sum + (d?.injuries?.length || 0), 0);
 
   const handleSaveDamage = async (savedRecord) => {
+    const injury = savedRecord.injuries?.[0] || {};
+    const injuryCategory = String(injury.category || savedRecord.category || '').trim();
+    const anatomicalLocation = String(injury.bodyArea || savedRecord.bodyPart || '').trim();
+    const severityGrade = String(injury.severity || '').trim();
+
+    if (!injuryCategory || !anatomicalLocation || !severityGrade) {
+      addToast('Injury category, anatomical body area, and severity classification are all required.', 'error');
+      return;
+    }
+
+    const payload = {
+      injuryCategory,
+      anatomicalLocation,
+      severityGrade,
+      futureTreatmentProjected: Boolean(injury.futureCare),
+      treatmentSummary: injury.treatmentSummary || injury.description || savedRecord.description || undefined,
+    };
+
     if (selectedDamage?.id) {
-      addToast('Updating existing damages records requires a backend PATCH endpoint (pending from Claude). Delete and recreate the record instead.', 'warning');
+      const targetMatterId = savedRecord.matterId || selectedDamage.matterId || activeCaseId;
+      try {
+        const updated = await piService.updateDamage(targetMatterId, selectedDamage.id, payload);
+        setDamagesList((prev) => prev.map((d) => (d.id === selectedDamage.id ? { ...d, ...savedRecord, ...updated } : d)));
+        addToast('Injury & damages record updated (pending drafts marked out of date).', 'success');
+      } catch (err) {
+        addToast(err?.response?.data?.message || err?.message || 'Failed to update damages record.', 'error');
+      }
       return;
     }
     try {
-      if (activeCaseId && activeCaseId !== 'ALL') {
-        const payload = {
-          injuryCategory: savedRecord.injuries?.[0]?.diagnosis || savedRecord.category || 'ORTHOPEDIC',
-          anatomicalLocation: savedRecord.injuries?.[0]?.bodyArea || savedRecord.bodyPart || 'General',
-          severityGrade: savedRecord.injuries?.[0]?.severity || 'MODERATE',
-          futureTreatmentProjected: Boolean(savedRecord.injuries?.[0]?.futureCare),
-          treatmentSummary: savedRecord.injuries?.[0]?.treatmentSummary || savedRecord.description,
-        };
-        const created = await piService.createDamage(activeCaseId, payload);
+      const targetMatterId = savedRecord.matterId || (activeCaseId && activeCaseId !== 'ALL' ? activeCaseId : '');
+      if (targetMatterId) {
+        const created = await piService.createDamage(targetMatterId, payload);
         savedRecord = created ? { ...savedRecord, id: created.id } : savedRecord;
         addToast('New injury & economic damages profile saved to database.', 'success');
       }

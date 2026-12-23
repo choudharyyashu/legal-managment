@@ -24,18 +24,19 @@ export function CriminalWorkspace() {
   const [savingCase, setSavingCase] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showChargeModal, setShowChargeModal] = useState(false);
+  const [editingChargeId, setEditingChargeId] = useState(null);
   const [caseForm, setCaseForm] = useState({
     defendantName: '',
     courtJurisdiction: '',
     caseDocketNumber: '',
     presidingJudge: '',
     prosecutingAgency: '',
-    bailAmount: 0,
-    custodyStatus: 'Released on Bail',
+    bailAmount: '',
+    custodyStatus: '',
     arraignmentDate: '',
     preliminaryHearingDate: '',
     trialDate: '',
-    status: 'Pre-Trial',
+    status: '',
     notes: '',
   });
   const [chargeForm, setChargeForm] = useState({
@@ -119,18 +120,18 @@ export function CriminalWorkspace() {
   const openEditModal = () => {
     if (!activeCase) return;
     setCaseForm({
-      defendantName: activeCase.defendant || '',
-      courtJurisdiction: activeCase.court || '',
-      caseDocketNumber: activeCase.caseDocketNumber || '',
-      presidingJudge: activeCase.judge === 'Not assigned' ? '' : activeCase.judge,
-      prosecutingAgency: activeCase.prosecutor === 'Not recorded' ? '' : activeCase.prosecutor,
-      bailAmount: activeCase.bailAmount || 0,
-      custodyStatus: activeCase.custodyStatus === 'Not recorded' ? '' : activeCase.custodyStatus,
-      arraignmentDate: activeCase.arraignmentDate || '',
-      preliminaryHearingDate: activeCase.preliminaryHearingDate || '',
-      trialDate: activeCase.trialDate || '',
-      status: activeCase.status || 'Active',
-      notes: activeCase.notes || '',
+      defendantName: dbCase?.defendantName || '',
+      courtJurisdiction: dbCase?.courtJurisdiction || '',
+      caseDocketNumber: dbCase?.caseDocketNumber || '',
+      presidingJudge: dbCase?.presidingJudge || '',
+      prosecutingAgency: dbCase?.prosecutingAgency || '',
+      bailAmount: dbCase?.bailAmount !== undefined && dbCase?.bailAmount !== null ? String(dbCase.bailAmount) : '',
+      custodyStatus: dbCase?.custodyStatus || '',
+      arraignmentDate: dbCase?.arraignmentDate ? String(dbCase.arraignmentDate).split('T')[0] : '',
+      preliminaryHearingDate: dbCase?.preliminaryHearingDate ? String(dbCase.preliminaryHearingDate).split('T')[0] : '',
+      trialDate: dbCase?.trialDate ? String(dbCase.trialDate).split('T')[0] : '',
+      status: dbCase?.status || '',
+      notes: dbCase?.notes || '',
     });
     setShowEditModal(true);
   };
@@ -142,7 +143,7 @@ export function CriminalWorkspace() {
     try {
       const saved = await specialtyService.saveCriminalCase(activeCase.id, {
         ...caseForm,
-        bailAmount: Number(caseForm.bailAmount) || 0,
+        bailAmount: caseForm.bailAmount !== '' ? Number(caseForm.bailAmount) : null,
         arraignmentDate: caseForm.arraignmentDate || null,
         preliminaryHearingDate: caseForm.preliminaryHearingDate || null,
         trialDate: caseForm.trialDate || null,
@@ -162,12 +163,21 @@ export function CriminalWorkspace() {
     if (!activeCase || !chargeForm.chargeTitle.trim()) return;
     setSavingCase(true);
     try {
-      const created = await specialtyService.createCriminalCharge(activeCase.id, {
+      const payload = {
         ...chargeForm,
         countNumber: Number(chargeForm.countNumber) || 1,
-      });
-      setDbCharges((prev) => [...prev, created]);
+      };
+      if (editingChargeId) {
+        const updated = await specialtyService.updateCriminalCharge(activeCase.id, editingChargeId, payload);
+        setDbCharges((prev) => prev.map((c) => (c.id === editingChargeId ? updated : c)));
+        addToast('Criminal charge updated.', 'success');
+      } else {
+        const created = await specialtyService.createCriminalCharge(activeCase.id, payload);
+        setDbCharges((prev) => [...prev, created]);
+        addToast('Criminal charge added to docket.', 'success');
+      }
       setShowChargeModal(false);
+      setEditingChargeId(null);
       setChargeForm({
         countNumber: dbCharges.length + 2,
         statuteCode: '',
@@ -176,9 +186,23 @@ export function CriminalWorkspace() {
         plea: 'Not Guilty',
         disposition: '',
       });
-      addToast('Criminal charge added to docket.', 'success');
     } catch (err) {
-      addToast(err?.message || 'Failed to add criminal charge.', 'error');
+      addToast(err?.message || 'Failed to save criminal charge.', 'error');
+    } finally {
+      setSavingCase(false);
+    }
+  };
+
+  const handleDeleteCharge = async (chargeId) => {
+    if (!activeCase || savingCase) return;
+    if (!window.confirm('Delete this charge count? It will remain in the audit log.')) return;
+    setSavingCase(true);
+    try {
+      await specialtyService.deleteCriminalCharge(activeCase.id, chargeId);
+      setDbCharges((prev) => prev.filter((c) => c.id !== chargeId));
+      addToast('Criminal charge deleted.', 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to delete criminal charge.', 'error');
     } finally {
       setSavingCase(false);
     }
@@ -324,7 +348,8 @@ export function CriminalWorkspace() {
             <div className="flex flex-wrap gap-2 shrink-0">
               <button
                 onClick={() => {
-                  setChargeForm((f) => ({ ...f, countNumber: activeCase.counts.length + 1 }));
+                  setEditingChargeId(null);
+                  setChargeForm({ countNumber: activeCase.counts.length + 1, statuteCode: '', chargeTitle: '', severityClass: 'Third Degree Felony', plea: 'Not Guilty', disposition: '' });
                   setShowChargeModal(true);
                 }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors"
@@ -342,7 +367,7 @@ export function CriminalWorkspace() {
           </div>
 
           <div className="bg-white border border-[#E4E7EC] rounded-xl overflow-hidden shadow-sm overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-xs text-[#344054]">
+            <table className="w-full min-w-[700px] text-left text-xs text-[#344054]">
               <thead className="bg-[#F8F9FC] text-[#475467] font-semibold border-b border-[#EAECF0] uppercase text-[10px] tracking-wider">
                 <tr>
                   <th className="py-3 px-4">Count #</th>
@@ -350,18 +375,19 @@ export function CriminalWorkspace() {
                   <th className="py-3 px-4">Classification & Degree</th>
                   <th className="py-3 px-4">Statutory Maximum / Mandatory Minimum</th>
                   <th className="py-3 px-4">Plea Negotiation Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F2F4F7]">
                 {activeCase.counts.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-[#98A2B3]">
+                    <td colSpan={6} className="py-8 text-center text-[#98A2B3]">
                       No criminal charges logged for this matter yet.
                     </td>
                   </tr>
                 ) : (
                   activeCase.counts.map((c) => (
-                    <tr key={c.countNo} className="hover:bg-slate-50">
+                    <tr key={c.id || c.countNo} className="hover:bg-slate-50">
                       <td className="py-3.5 px-4 font-mono font-bold text-[#101828]">Count {c.countNo}</td>
                       <td className="py-3.5 px-4">
                         <p className="font-bold text-[#101828]">{c.charge}</p>
@@ -379,6 +405,33 @@ export function CriminalWorkspace() {
                         <span className="text-[11px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 font-medium">
                           {c.status}
                         </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingChargeId(c.id);
+                            setChargeForm({
+                              countNumber: c.countNo || 1,
+                              statuteCode: c.statute === 'Utah Code Ann.' ? '' : c.statute,
+                              chargeTitle: c.charge || '',
+                              severityClass: c.degree || 'Third Degree Felony',
+                              plea: c.status || 'Not Guilty',
+                              disposition: c.penalty === 'Pending disposition' ? '' : c.penalty,
+                            });
+                            setShowChargeModal(true);
+                          }}
+                          className="text-xs font-semibold text-[#06244B] hover:underline"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCharge(c.id)}
+                          className="text-xs font-semibold text-rose-700 hover:underline"
+                        >
+                          Delete
+                        </button>
                       </td>
                     </tr>
                   ))
