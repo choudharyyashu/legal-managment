@@ -63,8 +63,10 @@ export function EngagementLetterModal({
     }
 
     try {
-      await onDispatchSignature(letterPayload);
-      addToast(`Engagement letter dispatch logged for ${email || clientName}.`, 'success');
+      const dispatchResult = await onDispatchSignature(letterPayload);
+      if (dispatchResult !== false && !dispatchResult?.deferred) {
+        addToast(`Engagement letter dispatch logged for ${email || clientName}.`, 'success');
+      }
       onClose();
     } catch (err) {
       addToast(err?.message || 'Failed to dispatch engagement letter.', 'error');

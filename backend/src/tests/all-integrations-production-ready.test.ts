@@ -17,6 +17,9 @@ import { IntegrationsService } from '../modules/integrations/integrations.servic
 import { IntegrationsController } from '../modules/integrations/integrations.controller.js';
 import { IntegrationSyncService, IntegrationSchedulerService } from '../modules/integrations/integration-sync.service.js';
 import { StorageService } from '../modules/documents/storage/storage.service.js';
+import { DraftService } from '../modules/documents/drafts/draft.service.js';
+import { DocumentService } from '../modules/documents/document.service.js';
+import { MatterService } from '../modules/matters/matter.service.js';
 import { SandboxProvidersService } from '../modules/integrations/sandbox-providers.service.js';
 import { CosmolexBridgeService } from '../modules/integrations/cosmolex-bridge.service.js';
 import { CommunicationService } from '../modules/communications/communication.service.js';
@@ -888,6 +891,388 @@ async function main() {
       if (prevKey === undefined) delete process.env.COSMOLEX_API_KEY; else process.env.COSMOLEX_API_KEY = prevKey;
       if (prevFirm === undefined) delete process.env.COSMOLEX_FIRM_ID; else process.env.COSMOLEX_FIRM_ID = prevFirm;
       if (prevBase === undefined) delete process.env.COSMOLEX_API_BASE_URL; else process.env.COSMOLEX_API_BASE_URL = prevBase;
+    }
+  });
+
+  await runTest('19. DocuSign sandbox envelope enforces mandatory fields, PDF resolution, approval gate, and fail-closed dispatch', async () => {
+    process.env.DOCUSIGN_ENV = 'demo';
+    process.env.DOCUSIGN_ACCOUNT_ID = 'ds-acct';
+    OAuthTokenVaultService.saveToken({
+      providerId: 'docusign',
+      accessToken: 'ds-valid-tok',
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    const origMatterFirst = (prisma.matter as any).findFirst;
+    const origDraftFirst = (prisma.documentDraft as any).findFirst;
+    const origDraftUpdate = (prisma.documentDraft as any).update;
+    const origDocFirst = (prisma.document as any).findFirst;
+    const origAuditCreate = (prisma.auditLog as any).create;
+
+    let draftRecord: any = {
+      id: 'draft-sig-1',
+      draftCode: 'DFT-SIG-001',
+      matterId: 'm-sig-1',
+      clientId: 'c-sig-1',
+      status: 'Draft',
+      isStale: false,
+      pdfStorageKey: null,
+      finalDocumentId: null,
+      missingFieldsFlags: [],
+      title: 'Engagement Agreement',
+      createdAt: new Date('2026-12-23T00:00:00Z'),
+      updatedAt: new Date('2026-12-23T00:00:00Z'),
+    };
+
+    let fetchCount = 0;
+    let capturedEnvelopeBody: any = null;
+
+    (prisma.matter as any).findFirst = async ({ where }: any) => {
+      const target = where?.OR?.[0]?.id || where?.OR?.[1]?.matterNumber;
+      return target === 'm-sig-1' ? { id: 'm-sig-1', matterNumber: '26-PI-9001', clientId: 'c-sig-1' } : null;
+    };
+    (prisma.documentDraft as any).findFirst = async ({ where }: any) => {
+      const target = where?.OR?.[0]?.id || where?.OR?.[1]?.draftCode;
+      return target === 'draft-sig-1' ? draftRecord : null;
+    };
+    (prisma.documentDraft as any).update = async ({ data }: any) => {
+      draftRecord = { ...draftRecord, ...data, updatedAt: new Date() };
+      return draftRecord;
+    };
+    (prisma.document as any).findFirst = async () => null;
+    (prisma.auditLog as any).create = async () => ({ id: 'audit-ds-1' });
+
+    const expectErrCode = async (p: Promise<any>, expectedCode: string) => {
+      try {
+        await p;
+        assert.fail(`Expected error ${expectedCode}`);
+      } catch (err: any) {
+        assert.equal(err?.code || err?.errorCode, expectedCode, `Expected ${expectedCode}, got ${err?.code || err?.message}`);
+      }
+    };
+
+    try {
+      // Missing mandatory fields fail before any upstream fetch
+      await expectErrCode(
+        SandboxProvidersService.createSandboxEnvelope({
+          matterId: '',
+          signerName: 'Jane Client',
+          signerEmail: 'jane@example.com',
+          documentTitle: 'Engagement Agreement',
+          pdfBuffer: Buffer.from('%PDF-1.4 sample'),
+        }),
+        'MISSING_MATTER_ID'
+      );
+      await expectErrCode(
+        SandboxProvidersService.createSandboxEnvelope({
+          matterId: 'm-sig-1',
+          signerName: '  ',
+          signerEmail: 'jane@example.com',
+          documentTitle: 'Engagement Agreement',
+          pdfBuffer: Buffer.from('%PDF-1.4 sample'),
+        }),
+        'MISSING_SIGNER_NAME'
+      );
+      await expectErrCode(
+        SandboxProvidersService.createSandboxEnvelope({
+          matterId: 'm-sig-1',
+          signerName: 'Jane Client',
+          signerEmail: 'not-an-email',
+          documentTitle: 'Engagement Agreement',
+          pdfBuffer: Buffer.from('%PDF-1.4 sample'),
+        }),
+        'MISSING_SIGNER_EMAIL'
+      );
+
+      // Unapproved draft blocked
+      await expectErrCode(
+        SandboxProvidersService.createSandboxEnvelope({
+          matterId: 'm-sig-1',
+          signerName: 'Jane Client',
+          signerEmail: 'jane@example.com',
+          documentTitle: 'Engagement Agreement',
+          draftId: 'draft-sig-1',
+          pdfBuffer: Buffer.from('%PDF-1.4 sample'),
+        }),
+        'DRAFT_NOT_APPROVED'
+      );
+
+      // Approved draft without PDF fails closed
+      draftRecord.status = 'Approved';
+      await expectErrCode(
+        SandboxProvidersService.createSandboxEnvelope({
+          matterId: 'm-sig-1',
+          signerName: 'Jane Client',
+          signerEmail: 'jane@example.com',
+          documentTitle: 'Engagement Agreement',
+          draftId: 'draft-sig-1',
+          pdfBuffer: Buffer.alloc(0),
+        }),
+        'PDF_DOCUMENT_REQUIRED'
+      );
+      assert.equal(fetchCount, 0, 'No DocuSign call allowed before PDF & validation pass');
+
+      // Store real PDF in temp storage vault for auto-resolution from draft.pdfStorageKey
+      const pdfBytes = Buffer.from('%PDF-1.4 Signed Ready Engagement');
+      const storedPdf = await StorageService.writeFile('drafts/m-sig-1/DFT-SIG-001.pdf', pdfBytes);
+      draftRecord.pdfStorageKey = storedPdf.storageKey;
+
+      // Upstream HTTP failure must NOT mark draft as Sent
+      globalThis.fetch = (async () => {
+        fetchCount++;
+        return new Response(JSON.stringify({ message: 'DocuSign outage' }), { status: 500 });
+      }) as any;
+
+      await expectErrCode(
+        SandboxProvidersService.createSandboxEnvelope({
+          matterId: 'm-sig-1',
+          signerName: 'Jane Client',
+          signerEmail: 'jane@example.com',
+          documentTitle: 'Engagement Agreement',
+          draftId: 'draft-sig-1',
+          pdfBuffer: Buffer.alloc(0),
+        }),
+        'DOCUSIGN_ENVELOPE_FAILED'
+      );
+      assert.equal(draftRecord.status, 'Approved', 'Failed dispatch must never mark draft as Sent');
+
+      // Missing DocuSign token fails closed
+      OAuthTokenVaultService.clearToken('docusign');
+      delete process.env.DOCUSIGN_ACCESS_TOKEN;
+      await expectErrCode(
+        SandboxProvidersService.createSandboxEnvelope({
+          matterId: 'm-sig-1',
+          signerName: 'Jane Client',
+          signerEmail: 'jane@example.com',
+          documentTitle: 'Engagement Agreement',
+          draftId: 'draft-sig-1',
+          pdfBuffer: Buffer.alloc(0),
+        }),
+        'DOCUSIGN_SANDBOX_TOKEN_MISSING'
+      );
+      assert.equal(draftRecord.status, 'Approved');
+
+      // Re-authorize and dispatch via controller forwarding draftId + exact signerName/signerEmail contract
+      OAuthTokenVaultService.saveToken({
+        providerId: 'docusign',
+        accessToken: 'ds-valid-tok',
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      globalThis.fetch = (async (_url: string, init: any) => {
+        fetchCount++;
+        capturedEnvelopeBody = JSON.parse(String(init?.body || '{}'));
+        return jsonResponse({ envelopeId: 'env-ctrl-001', status: 'sent' });
+      }) as any;
+
+      const reqCtrl: any = {
+        body: {
+          matterId: 'm-sig-1',
+          signerName: 'Jane Client',
+          signerEmail: 'jane@example.com',
+          documentTitle: 'Engagement Agreement',
+          draftId: 'draft-sig-1',
+        },
+        user: { id: 'u-att-1', email: 'attorney@firm.com', role: 'attorney' },
+      };
+      const resCtrl: any = { payload: null, json(b: any) { this.payload = b; return this; } };
+      await IntegrationsController.createDocuSignSandboxEnvelope(reqCtrl, resCtrl, (e) => { throw e; });
+
+      assert.equal(resCtrl.payload?.success, true);
+      assert.equal(resCtrl.payload?.data?.envelopeId, 'env-ctrl-001');
+      assert.equal(capturedEnvelopeBody?.documents?.[0]?.documentBase64, pdfBytes.toString('base64'));
+      assert.equal(capturedEnvelopeBody?.recipients?.signers?.[0]?.name, 'Jane Client');
+      assert.equal(capturedEnvelopeBody?.recipients?.signers?.[0]?.email, 'jane@example.com');
+      assert.equal(draftRecord.status, 'Sent', 'Successful DocuSign dispatch updates draft status to Sent');
+      assert.ok(
+        Array.isArray(draftRecord.missingFieldsFlags) &&
+          draftRecord.missingFieldsFlags.some((f: any) => f.type === 'TRANSMISSION_EVIDENCE' && f.envelopeId === 'env-ctrl-001'),
+        'Persisted TRANSMISSION_EVIDENCE must include envelopeId'
+      );
+    } finally {
+      (prisma.matter as any).findFirst = origMatterFirst;
+      (prisma.documentDraft as any).findFirst = origDraftFirst;
+      (prisma.documentDraft as any).update = origDraftUpdate;
+      (prisma.document as any).findFirst = origDocFirst;
+      (prisma.auditLog as any).create = origAuditCreate;
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await runTest('20. Wet-ink execution persists Signed status, DocumentVersion & AuditLog and survives reload via getDraftById', async () => {
+    const origGetMatter = MatterService.getMatterByIdOrNumber;
+    const origGetDoc = DocumentService.getDocumentByIdOrCode;
+    const origDraftFirst = (prisma.documentDraft as any).findFirst;
+    const origDraftUpdateMany = (prisma.documentDraft as any).updateMany;
+    const origDocFirst = (prisma.document as any).findFirst;
+    const origDocUpdate = (prisma.document as any).update;
+    const origVersionCount = (prisma.documentVersion as any).count;
+    const origVersionCreate = (prisma.documentVersion as any).create;
+    const origUserUnique = (prisma.user as any).findUnique;
+    const origAuditCreate = (prisma.auditLog as any).create;
+    const origTx = (prisma as any).$transaction;
+
+    const now = new Date('2026-12-23T08:00:00Z');
+    let storedDraft: any = {
+      id: 'draft-wet-1',
+      draftCode: 'DFT-WET-001',
+      matterId: 'm-wet-1',
+      clientId: 'c-wet-1',
+      templateId: 'tpl-1',
+      templateVersionId: 'tv-1',
+      title: 'Client Engagement Letter',
+      status: 'Draft',
+      docxStorageKey: 'drafts/m-wet-1/DFT-WET-001.docx',
+      pdfStorageKey: 'drafts/m-wet-1/DFT-WET-001.pdf',
+      missingFieldsFlags: [],
+      generatedByUserId: 'u-att-1',
+      reviewedByUserId: 'u-att-1',
+      reviewedAt: now,
+      hasManualEdits: false,
+      isStale: false,
+      finalDocumentId: 'doc-wet-1',
+      createdAt: now,
+      updatedAt: now,
+      matter: { id: 'm-wet-1', matterNumber: '26-PI-8801', title: 'Doe PI' },
+      client: { id: 'c-wet-1', clientNumber: 'CLI-8801', name: 'Jane Doe' },
+      template: { id: 'tpl-1', templateCode: 'CAT-001', templateName: 'Engagement' },
+      templateVersion: { id: 'tv-1', versionNumber: 'v1.0' },
+      generatedByUser: { id: 'u-att-1', name: 'Thomas Bludworth' },
+      reviewedByUser: { id: 'u-att-1', name: 'Thomas Bludworth' },
+    };
+    let storedDoc: any = {
+      id: 'doc-wet-1',
+      documentCode: 'DOC-26-0099',
+      matterId: 'm-wet-1',
+      clientId: 'c-wet-1',
+      title: 'Client Engagement Letter',
+      category: 'Engagement',
+      currentVersion: 'v1.0',
+      isPrivileged: false,
+      versions: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    const audits: any[] = [];
+    const userCtx: any = { id: 'u-att-1', role: 'attorney', name: 'Thomas Bludworth', permissions: ['documents:upload', 'documents:view'] };
+
+    MatterService.getMatterByIdOrNumber = async (id: string) =>
+      ({ id: id === 'm-wet-1' ? 'm-wet-1' : id, matterNumber: '26-PI-8801', clientId: 'c-wet-1' }) as any;
+    DocumentService.getDocumentByIdOrCode = async () => ({ ...storedDoc, versions: [...storedDoc.versions] }) as any;
+    (prisma.matter as any).findFirst = async () => ({ id: 'm-wet-1', matterNumber: '26-PI-8801', clientId: 'c-wet-1' });
+    (prisma.documentDraft as any).findFirst = async ({ where }: any) => {
+      const target = where?.OR?.[0]?.id || where?.OR?.[1]?.draftCode;
+      return target === 'draft-wet-1' ? storedDraft : null;
+    };
+    (prisma.documentDraft as any).updateMany = async ({ where, data }: any) => {
+      if (where.id !== storedDraft.id || where.status !== storedDraft.status) return { count: 0 };
+      storedDraft = { ...storedDraft, ...data, updatedAt: new Date() };
+      return { count: 1 };
+    };
+    (prisma.document as any).findFirst = async () => storedDoc;
+    (prisma.document as any).update = async ({ data }: any) => {
+      storedDoc = { ...storedDoc, ...data, updatedAt: new Date() };
+      return storedDoc;
+    };
+    (prisma.documentVersion as any).count = async () => storedDoc.versions.length + 1;
+    (prisma.documentVersion as any).create = async ({ data }: any) => {
+      const v = { id: `ver-${storedDoc.versions.length + 2}`, uploadedAt: new Date(), ...data };
+      storedDoc.versions.push(v);
+      return v;
+    };
+    (prisma.user as any).findUnique = async () => ({ name: 'Thomas Bludworth' });
+    (prisma.auditLog as any).create = async ({ data }: any) => {
+      audits.push(data);
+      return { id: `aud-${audits.length}` };
+    };
+    (prisma as any).$transaction = async (fn: any) =>
+      fn({
+        document: prisma.document,
+        documentVersion: prisma.documentVersion,
+        documentDraft: prisma.documentDraft,
+        auditLog: prisma.auditLog,
+      });
+
+    const expectErrCode = async (p: Promise<any>, code: string) => {
+      try {
+        await p;
+        assert.fail(`Expected ${code}`);
+      } catch (err: any) {
+        assert.equal(err?.code || err?.errorCode, code, `Expected ${code}, got ${err?.code || err?.message}`);
+      }
+    };
+
+    try {
+      // Unapproved draft cannot be marked wet-ink Signed (must not fabricate attorney approval)
+      await expectErrCode(
+        DraftService.recordWetInkExecution(
+          { matterId: 'm-wet-1', draftId: 'draft-wet-1', signerName: 'Jane Doe' },
+          userCtx
+        ),
+        'DRAFT_NOT_APPROVED'
+      );
+
+      // Missing anchor without file blocked
+      await expectErrCode(
+        DraftService.recordWetInkExecution(
+          { matterId: 'm-wet-1', signerName: 'Jane Doe' },
+          userCtx
+        ),
+        'SIGNATURE_TARGET_REQUIRED'
+      );
+
+      // Promote to Approved and record wet-ink execution with signed PDF scan
+      storedDraft.status = 'Approved';
+      const result = await DraftService.recordWetInkExecution(
+        {
+          matterId: 'm-wet-1',
+          draftId: 'draft-wet-1',
+          signerName: 'Jane Doe',
+          signerEmail: 'jane@example.com',
+          signedAt: '2026-12-23T12:00:00.000Z',
+          notes: 'Signed in Salt Lake office',
+          fileName: 'signed-engagement.pdf',
+          fileType: 'application/pdf',
+          fileBuffer: Buffer.from('%PDF-1.4 Wet-Ink Signed Copy'),
+        },
+        userCtx
+      );
+
+      assert.equal(result.status, 'Signed');
+      assert.equal(result.executionMethod, 'WET_INK');
+      assert.equal(storedDraft.status, 'Signed');
+      assert.equal(storedDoc.currentVersion, 'v2.0');
+      assert.equal(audits.some((a) => a.action === 'DOCUMENT_WET_INK_EXECUTED'), true);
+
+      // Simulated page reload via getDraftById preserves Signed status & signatureEvidence
+      const reloaded = await DraftService.getDraftById('draft-wet-1', userCtx);
+      assert.equal(reloaded.status, 'Signed');
+      assert.equal(reloaded.signatureEvidence?.executionMethod, 'WET_INK');
+      assert.equal(reloaded.signatureEvidence?.signerName, 'Jane Doe');
+      assert.equal(reloaded.signatureEvidence?.signedAt, '2026-12-23T12:00:00.000Z');
+      assert.equal(reloaded.reviewState, 'ATTORNEY_APPROVED');
+
+      // Re-signing already Signed draft rejects cleanly
+      await expectErrCode(
+        DraftService.recordWetInkExecution(
+          { matterId: 'm-wet-1', draftId: 'draft-wet-1', signerName: 'Jane Doe' },
+          userCtx
+        ),
+        'DRAFT_ALREADY_SIGNED'
+      );
+    } finally {
+      MatterService.getMatterByIdOrNumber = origGetMatter;
+      DocumentService.getDocumentByIdOrCode = origGetDoc;
+      (prisma.documentDraft as any).findFirst = origDraftFirst;
+      (prisma.documentDraft as any).updateMany = origDraftUpdateMany;
+      (prisma.document as any).findFirst = origDocFirst;
+      (prisma.document as any).update = origDocUpdate;
+      (prisma.documentVersion as any).count = origVersionCount;
+      (prisma.documentVersion as any).create = origVersionCreate;
+      (prisma.user as any).findUnique = origUserUnique;
+      (prisma.auditLog as any).create = origAuditCreate;
+      (prisma as any).$transaction = origTx;
     }
   });
 

@@ -38,7 +38,7 @@ export const draftQuerySchema = z.object({
   limit: z.coerce.number().int().positive().max(100).optional().default(20),
   matterId: z.string().optional(),
   clientId: z.string().optional(),
-  status: z.enum(['Draft', 'Under Review', 'Approved', 'Rejected', 'Sent', 'Finalized', 'Stale', 'Candidate', 'Superseded']).optional(),
+  status: z.enum(['Draft', 'Under Review', 'Approved', 'Rejected', 'Sent', 'Signed', 'Finalized', 'Stale', 'Candidate', 'Superseded']).optional(),
   search: z.string().optional(),
 });
 

@@ -26,6 +26,7 @@ export const REVIEW_STATES = {
 const FROM_STATUS = {
   Approved: 'ATTORNEY_APPROVED',
   Sent: 'ATTORNEY_APPROVED',
+  Signed: 'ATTORNEY_APPROVED',
   Finalized: 'ATTORNEY_APPROVED',
   Rejected: 'REJECTED',
   Candidate: 'CANDIDATE',
@@ -50,6 +51,6 @@ const roleOf = (user) => String(user?.role || '').toLowerCase();
 export const isAttorney = (user) => ['attorney', 'super_admin'].includes(roleOf(user));
 export const may = (user, permission) => roleOf(user) === 'super_admin' || Boolean(user?.permissions?.includes(permission));
 
-const NOT_A_GAP = ['TRANSMISSION_EVIDENCE', 'REJECTION_NOTICE', 'STALE_SOURCE_NOTICE'];
+const NOT_A_GAP = ['TRANSMISSION_EVIDENCE', 'SIGNATURE_EVIDENCE', 'REJECTION_NOTICE', 'STALE_SOURCE_NOTICE'];
 export const gapsOf = (draft) => (Array.isArray(draft?.missingFieldsFlags) ? draft.missingFieldsFlags : []).filter((x) => x && !NOT_A_GAP.includes(x.type));
 export const isWordingGap = (gap) => gap?.reason === 'APPROVED_WORDING_REQUIRED';

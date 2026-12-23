@@ -39,6 +39,21 @@ export type DraftReviewState =
   | 'DRAFT' | 'TECHNICALLY_GENERATED' | 'AWAITING_ATTORNEY_REVIEW' | 'ATTORNEY_APPROVED' | 'REJECTED' | 'NEEDS_CORRECTION'
   | 'CANDIDATE' | 'REPLACED';
 
+export interface SignatureEvidence {
+  executionMethod: 'WET_INK' | 'DOCUSIGN';
+  signerName: string;
+  signerEmail?: string | null;
+  signedAt: string;
+  envelopeId?: string | null;
+  documentId?: string | null;
+  versionLabel?: string | null;
+  sha256Checksum?: string | null;
+  recordedByUserId: string;
+  recordedByName?: string | null;
+  recordedAt: string;
+  notes?: string | null;
+}
+
 export interface DocumentDraftResponse {
   reviewState: DraftReviewState;
   missingDataCount: number;
@@ -78,6 +93,8 @@ export interface DocumentDraftResponse {
   finalDocumentId: string | null;
   createdAt: string;
   updatedAt: string;
+  transmissionEvidence?: TransmissionEvidence | null;
+  signatureEvidence?: SignatureEvidence | null;
 }
 
 export interface DraftListQuery {

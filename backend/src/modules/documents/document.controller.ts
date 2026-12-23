@@ -1,5 +1,6 @@
 import { Response, NextFunction } from 'express';
 import { DocumentService } from './document.service.js';
+import { DraftService } from './drafts/draft.service.js';
 import { AuthenticatedRequest } from '../auth/auth.types.js';
 import { AppError } from '../../errors/AppError.js';
 
@@ -277,6 +278,42 @@ export class DocumentController {
       res.status(200).json({
         success: true,
         message: 'Document record deleted successfully.',
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async recordWetInkExecution(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const file = (req as any).file as Express.Multer.File | undefined;
+      const body = req.body || {};
+      const result = await DraftService.recordWetInkExecution(
+        {
+          matterId: body.matterId || undefined,
+          draftId: body.draftId || undefined,
+          documentId: body.documentId || undefined,
+          signerName: body.signerName,
+          signerEmail: body.signerEmail || undefined,
+          signedAt: body.signedAt || undefined,
+          documentTitle: body.documentTitle || undefined,
+          notes: body.notes || undefined,
+          fileName: file?.originalname || body.fileName || undefined,
+          fileType: file?.mimetype || body.fileType || undefined,
+          fileBuffer: file?.buffer,
+          fileContentBase64: body.fileContentBase64 || undefined,
+        },
+        req.user!,
+        {
+          ipAddress: req.ip,
+          userAgent: req.get('user-agent'),
+        }
+      );
+
+      res.status(200).json({
+        success: true,
+        message: 'Wet-ink signature execution persisted cleanly.',
+        data: result,
       });
     } catch (err) {
       next(err);

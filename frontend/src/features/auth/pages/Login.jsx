@@ -21,6 +21,16 @@ import { authService } from '../../../services/authService';
 import { useToast } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
 
+const DEV_QUICK_LOGIN_ROLES = import.meta.env.DEV
+  ? [
+      { role: 'Super Admin', name: 'Superadmin', email: 'superadmin@gmail.com', password: 'Admin@123' },
+      { role: 'Attorney', name: 'Thomas Bludworth', email: 't.bludworth@utahslawyers.com', password: 'Password@123' },
+      { role: 'Supervisor', name: 'David Sterling', email: 'd.sterling@utahslawyers.com', password: 'Password@123' },
+      { role: 'Paralegal / Staff', name: 'Marcus Vance', email: 'm.vance@utahslawyers.com', password: 'Password@123' },
+      { role: 'Billing / Accounting', name: 'Rachel Adams', email: 'r.adams@utahslawyers.com', password: 'Password@123' },
+    ]
+  : [];
+
 export function Login() {
   const navigate = useNavigate();
   const { login } = useAuth();
@@ -104,6 +114,24 @@ export function Login() {
         return;
       }
 
+      addToast(`Signed in successfully as ${res.user.name} (${res.user.title || res.user.role}).`, 'success');
+      navigate('/dashboard');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleQuickRoleLogin = async (account) => {
+    if (submitting) return;
+    setEmail(account.email);
+    setPassword(account.password);
+    setSubmitting(true);
+    try {
+      const res = await login(account.email, account.password);
+      if (!res.success) {
+        addToast(res.message, 'error');
+        return;
+      }
       addToast(`Signed in successfully as ${res.user.name} (${res.user.title || res.user.role}).`, 'success');
       navigate('/dashboard');
     } finally {
@@ -302,6 +330,38 @@ export function Login() {
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </form>
+
+            {/* Dev-Only 5-Role Quick Login (Excluded from Production Builds) */}
+            {import.meta.env.DEV && DEV_QUICK_LOGIN_ROLES.length > 0 && (
+              <div className="pt-3 border-t border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#667085]">
+                    Local Testing Quick Login (5 Roles)
+                  </span>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                    Dev Only
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {DEV_QUICK_LOGIN_ROLES.map((account) => (
+                    <button
+                      key={account.email}
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleQuickRoleLogin(account)}
+                      className="text-left px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-[#06244B]/5 hover:border-[#06244B]/40 disabled:opacity-60 transition-all cursor-pointer"
+                    >
+                      <span className="block text-[10px] font-bold uppercase tracking-wide text-[#A4432B] truncate">
+                        {account.role}
+                      </span>
+                      <span className="block text-[11px] font-semibold text-[#06244B] truncate">
+                        {account.name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Separate Client Portal Navigation */}
             <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-2 text-xs">

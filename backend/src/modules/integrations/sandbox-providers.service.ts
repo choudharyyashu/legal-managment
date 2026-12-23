@@ -185,6 +185,7 @@ export class SandboxProvidersService {
     pdfBuffer: Buffer;
     userId?: string;
     draftId?: string;
+    documentId?: string;
   }) {
     IntegrationsService.loadSavedConfigurations();
     const envName = (process.env.DOCUSIGN_ENV || 'demo').toLowerCase();
@@ -192,6 +193,93 @@ export class SandboxProvidersService {
       throw AppError.forbidden(
         'DocuSign is set to production. Switch DOCUSIGN_ENV to demo/sandbox before running sandbox envelope tests.',
         'DOCUSIGN_SANDBOX_REQUIRED'
+      );
+    }
+
+    const matterId = String(params.matterId || '').trim();
+    const signerName = String(params.signerName || '').trim();
+    const signerEmail = String(params.signerEmail || '').trim();
+    const documentTitle = String(params.documentTitle || 'Retainer Agreement').trim();
+
+    if (!matterId) {
+      throw AppError.badRequest('matterId is required before dispatching a DocuSign envelope.', 'MISSING_MATTER_ID');
+    }
+    if (!signerName) {
+      throw AppError.badRequest('signerName is required before dispatching a DocuSign envelope.', 'MISSING_SIGNER_NAME');
+    }
+    if (!signerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signerEmail)) {
+      throw AppError.badRequest('A valid signerEmail is required before dispatching a DocuSign envelope.', 'MISSING_SIGNER_EMAIL');
+    }
+
+    const matter = await prisma.matter.findFirst({
+      where: { OR: [{ id: matterId }, { matterNumber: matterId }] },
+    });
+    if (!matter) throw AppError.notFound('Target matter not found.', 'MATTER_NOT_FOUND');
+
+    let targetDraft: any = null;
+    if (params.draftId) {
+      targetDraft = await prisma.documentDraft.findFirst({
+        where: { OR: [{ id: params.draftId }, { draftCode: params.draftId }] },
+      });
+      if (!targetDraft) {
+        throw AppError.notFound(`Draft '${params.draftId}' not found.`, 'DRAFT_NOT_FOUND');
+      }
+      if (targetDraft.matterId !== matter.id) {
+        throw AppError.badRequest('Draft does not belong to the specified matter.', 'DRAFT_MATTER_MISMATCH');
+      }
+      if (targetDraft.isStale) {
+        throw AppError.badRequest(
+          `Draft '${targetDraft.draftCode}' is stale after matter changes. Regenerate and approve before sending.`,
+          'DRAFT_STALE'
+        );
+      }
+      if (!['Approved', 'Sent'].includes(targetDraft.status)) {
+        throw AppError.badRequest(
+          `Draft '${targetDraft.draftCode}' must be Approved by an attorney before dispatching for signature (current status: ${targetDraft.status}).`,
+          'DRAFT_NOT_APPROVED'
+        );
+      }
+    }
+
+    let resolvedPdfBuffer = params.pdfBuffer && params.pdfBuffer.length > 0 ? params.pdfBuffer : null;
+    if (!resolvedPdfBuffer && targetDraft?.pdfStorageKey) {
+      try {
+        resolvedPdfBuffer = await StorageService.readFile(targetDraft.pdfStorageKey);
+      } catch {
+        resolvedPdfBuffer = null;
+      }
+    }
+
+    const lookupDocId = targetDraft?.finalDocumentId || params.documentId;
+    if (!resolvedPdfBuffer && lookupDocId) {
+      const doc = await prisma.document.findFirst({
+        where: { OR: [{ id: lookupDocId }, { documentCode: lookupDocId }] },
+        include: { versions: { orderBy: { uploadedAt: 'desc' } } },
+      });
+      if (!doc) {
+        throw AppError.notFound(`Document '${lookupDocId}' not found.`, 'DOCUMENT_NOT_FOUND');
+      }
+      if (doc.matterId !== matter.id) {
+        throw AppError.badRequest('Document does not belong to the specified matter.', 'DOCUMENT_MATTER_MISMATCH');
+      }
+      const pdfVersion = (doc.versions || []).find(
+        (v: any) =>
+          String(v.fileType || '').toLowerCase().includes('pdf') ||
+          String(v.fileName || '').toLowerCase().endsWith('.pdf')
+      );
+      if (pdfVersion?.s3StorageKey) {
+        try {
+          resolvedPdfBuffer = await StorageService.readFile(pdfVersion.s3StorageKey);
+        } catch {
+          resolvedPdfBuffer = null;
+        }
+      }
+    }
+
+    if (!resolvedPdfBuffer || resolvedPdfBuffer.length === 0) {
+      throw AppError.badRequest(
+        'A PDF document (upload a PDF file, provide pdfBase64, or link an approved draft/document with a generated PDF) is required before creating a DocuSign envelope.',
+        'PDF_DOCUMENT_REQUIRED'
       );
     }
 
@@ -204,15 +292,12 @@ export class SandboxProvidersService {
     }
     const accessToken = await this.getValidDocuSignAccessToken();
 
-    const matter = await prisma.matter.findUnique({ where: { id: params.matterId } });
-    if (!matter) throw AppError.notFound('Target matter not found.', 'MATTER_NOT_FOUND');
-
     const envelopePayload = {
-      emailSubject: `[SANDBOX] Signature Request: ${params.documentTitle} (${matter.matterNumber})`,
+      emailSubject: `[SANDBOX] Signature Request: ${documentTitle} (${matter.matterNumber})`,
       documents: [
         {
-          documentBase64: params.pdfBuffer.toString('base64'),
-          name: `${params.documentTitle}.pdf`,
+          documentBase64: resolvedPdfBuffer.toString('base64'),
+          name: `${documentTitle}.pdf`,
           fileExtension: 'pdf',
           documentId: '1',
         },
@@ -220,8 +305,8 @@ export class SandboxProvidersService {
       recipients: {
         signers: [
           {
-            email: params.signerEmail,
-            name: params.signerName,
+            email: signerEmail,
+            name: signerName,
             recipientId: '1',
             routingOrder: '1',
           },
@@ -251,8 +336,38 @@ export class SandboxProvidersService {
       provider: 'docusign',
       externalId: data.envelopeId,
       folderPath: matter.id,
-      lastRev: params.draftId,
+      lastRev: targetDraft?.id || params.draftId,
     });
+
+    if (targetDraft && targetDraft.status === 'Approved') {
+      let existingFlags: any[] = [];
+      try {
+        const raw = targetDraft.missingFieldsFlags;
+        existingFlags = typeof raw === 'string' ? JSON.parse(raw) : Array.isArray(raw) ? raw : [];
+      } catch {
+        existingFlags = [];
+      }
+      existingFlags.push({
+        type: 'TRANSMISSION_EVIDENCE',
+        channel: 'DOCUSIGN',
+        envelopeId: data.envelopeId,
+        draftId: targetDraft.id,
+        documentId: targetDraft.finalDocumentId || null,
+        recipient: { name: signerName, email: signerEmail },
+        sentAt: new Date().toISOString(),
+        sendStatus: 'SENT',
+        deliveryStatus: 'PENDING_CONFIRMATION',
+      });
+      await prisma.documentDraft
+        .update({
+          where: { id: targetDraft.id },
+          data: {
+            status: 'Sent',
+            missingFieldsFlags: existingFlags as any,
+          },
+        })
+        .catch(() => {});
+    }
 
     await prisma.auditLog
       .create({
@@ -263,7 +378,13 @@ export class SandboxProvidersService {
           action: 'DOCUSIGN_SANDBOX_ENVELOPE_SENT',
           resourceType: 'MATTER',
           resourceId: matter.id,
-          details: { envelopeId: data.envelopeId, status: data.status, matterNumber: matter.matterNumber } as any,
+          details: {
+            envelopeId: data.envelopeId,
+            status: data.status,
+            matterNumber: matter.matterNumber,
+            draftId: targetDraft?.id || params.draftId || null,
+            documentId: lookupDocId || null,
+          } as any,
         },
       })
       .catch(() => {});
@@ -271,7 +392,9 @@ export class SandboxProvidersService {
     return {
       envelopeId: data.envelopeId,
       status: data.status,
+      matterId: matter.id,
       matterNumber: matter.matterNumber,
+      draftId: targetDraft?.id || null,
       environment: 'demo.docusign.net',
     };
   }

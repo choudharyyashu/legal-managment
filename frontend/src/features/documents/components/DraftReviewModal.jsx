@@ -20,6 +20,7 @@ import { useAuth } from '../../../hooks/useAuth';
 import { REVIEW_STATES, gapsOf, isAttorney, isWordingGap, may, reviewStateOf } from '../utils/documentStatus';
 import { StatusBadge } from './StatusBadge';
 import { FactInputs, WordingInputs, filledIn } from './DocumentFields';
+import { SignatureTrackingModal } from './SignatureTrackingModal';
 
 export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChanged }) {
   const navigate = useNavigate();
@@ -42,6 +43,7 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
   // Regeneration & diff comparison state
   const [candidateResult, setCandidateResult] = useState(null);
   const [regenerating, setRegenerating] = useState(false);
+  const [isSignatureModalOpen, setIsSignatureModalOpen] = useState(false);
 
   // The list may be minutes old and does not carry what was typed in, so the draft is read again when it is opened.
   const [loaded, setLoaded] = useState(null);
@@ -56,6 +58,7 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
     setIsApproving(false);
     setIsRejecting(false);
     setIsSending(false);
+    setIsSignatureModalOpen(false);
     setRejectionReason('');
     setApprovalNotes('');
     setSendRecipientName('');
@@ -155,6 +158,7 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
       });
       addToast(`Draft '${draft.draftCode}' transmitted (${sendChannel}). Evidence recorded.`, 'success');
       setIsSending(false);
+    setIsSignatureModalOpen(false);
       onStatusChanged?.(res?.draft || { ...draft, status: 'Sent' });
       onClose();
     } catch (err) {
@@ -310,7 +314,8 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
     : missingFlags.length
     ? `Cannot be approved yet: ${[factGaps.length && `${factGaps.length} field(s) missing`, wordingGaps.length && `attorney wording missing in ${wordingGaps.length} section(s)`].filter(Boolean).join(', ')}.`
     : '';
-  const transmissionEvidence = rawFlags.find((f) => f && f.type === 'TRANSMISSION_EVIDENCE') || draft.metadata?.transmissionEvidence;
+  const transmissionEvidence = rawFlags.find((f) => f && f.type === 'TRANSMISSION_EVIDENCE') || draft.transmissionEvidence || draft.metadata?.transmissionEvidence;
+  const signatureEvidence = rawFlags.find((f) => f && f.type === 'SIGNATURE_EVIDENCE') || draft.signatureEvidence || null;
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={draft.title || 'Document Draft Review'} size="lg">
@@ -323,6 +328,11 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
             </span>
             <StatusBadge states={REVIEW_STATES} value={state} />
             {draft.status === 'Sent' && <span className="font-semibold text-emerald-800">Sent</span>}
+            {draft.status === 'Signed' && (
+              <span className="px-2 py-0.5 rounded font-bold border text-[11px] bg-emerald-100 text-emerald-800 border-emerald-200">
+                Signed &amp; Executed
+              </span>
+            )}
             {draft.hasManualEdits && (
               <span className="px-2 py-0.5 rounded font-bold border text-[11px] bg-purple-100 text-purple-800 border-purple-200">
                 Attorney Edits Protected
@@ -452,6 +462,17 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
                     className="text-xs bg-[#06244B]"
                   >
                     Transmit Approved Draft
+                  </Button>
+                )}
+                {(canSend || canMake) && ['Approved', 'Sent', 'Signed'].includes(draft.status) && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    icon={FileCheck}
+                    onClick={() => setIsSignatureModalOpen(true)}
+                    className="text-xs border-[#06244B] text-[#06244B]"
+                  >
+                    {draft.status === 'Signed' ? 'View Signature Record' : 'E-Sign / Wet-Ink'}
                   </Button>
                 )}
               </div>
@@ -795,12 +816,20 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
         {activeTab === 'transmission' && (
           <div className="space-y-3">
             <div className="p-3 bg-white border border-[#EAECF0] rounded-lg space-y-2">
-              <span className="font-bold text-slate-800 block">Transmission Log &amp; Delivery Evidence</span>
-              {draft.status === 'Sent' || transmissionEvidence ? (
+              <span className="font-bold text-slate-800 block">Transmission Log &amp; Signature Execution Evidence</span>
+              {draft.status === 'Signed' && signatureEvidence && (
+                <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded space-y-1 text-xs text-emerald-900">
+                  <div className="font-bold">Executed ({signatureEvidence.executionMethod || 'WET_INK'})</div>
+                  <div>Signer: {signatureEvidence.signerName}</div>
+                  {signatureEvidence.signedAt && <div>Signed At: {new Date(signatureEvidence.signedAt).toLocaleString()}</div>}
+                  {signatureEvidence.recordedByName && <div>Recorded By: {signatureEvidence.recordedByName}</div>}
+                </div>
+              )}
+              {draft.status === 'Sent' || draft.status === 'Signed' || transmissionEvidence ? (
                 <div className="space-y-1 text-xs">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-slate-500">Status:</span>
-                    <span className="font-bold text-emerald-700">{transmissionEvidence?.sendStatus || 'SENT'}</span>
+                    <span className="font-bold text-emerald-700">{draft.status === 'Signed' ? 'SIGNED' : transmissionEvidence?.sendStatus || 'SENT'}</span>
                   </div>
                   {transmissionEvidence && (
                     <div className="mt-2 p-2 bg-slate-50 rounded font-mono text-[11px] text-slate-700 whitespace-pre-wrap">
@@ -824,6 +853,34 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
           </Button>
         </div>
       </div>
+
+      {isSignatureModalOpen && (
+        <SignatureTrackingModal
+          isOpen={isSignatureModalOpen}
+          onClose={() => setIsSignatureModalOpen(false)}
+          matterId={draft.matterId}
+          matterNumber={draft.matterNumber || draft.matter?.matterNumber}
+          draftId={draft.id}
+          documentId={draft.finalDocumentId}
+          documentTitle={draft.title}
+          signerName={draft.clientName || draft.client?.name || 'Client Signer'}
+          initialStatus={draft.status}
+          envelopeId={transmissionEvidence?.envelopeId || null}
+          initialSignedAt={signatureEvidence?.signedAt || null}
+          initialSignatureEvidence={signatureEvidence || null}
+          onStatusUpdated={() => {
+            documentService
+              .getDraftById(draft.id)
+              .then((fresh) => {
+                if (fresh) {
+                  setLoaded(fresh);
+                  onStatusChanged?.(fresh);
+                }
+              })
+              .catch(() => {});
+          }}
+        />
+      )}
     </Modal>
   );
 }

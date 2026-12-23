@@ -34,6 +34,7 @@ import { SignatureTrackingModal } from '../../documents/components/SignatureTrac
 import { EndToEndDemoWizard } from '../components/EndToEndDemoWizard';
 import { LinkExistingConversionModal } from '../components/LinkExistingConversionModal';
 import { PIIntakeQuestionnaire } from '../components/PIIntakeQuestionnaire';
+import { documentService } from '../../../services/documentService';
 import {
   serializePIIntakeData,
   parsePIIntakeData,
@@ -132,6 +133,7 @@ export function IntakeList() {
   const [isEngagementModalOpen, setIsEngagementModalOpen] = useState(false);
   const [isSignatureModalOpen, setIsSignatureModalOpen] = useState(false);
   const [isDemoWizardOpen, setIsDemoWizardOpen] = useState(false);
+  const [linkedSignatureRecord, setLinkedSignatureRecord] = useState(null);
 
   const [formData, setFormData] = useState({ ...EMPTY_FORM_STATE });
   const [piData, setPiData] = useState({ ...EMPTY_PI_DATA });
@@ -151,6 +153,56 @@ export function IntakeList() {
       setSelectedIntake(latest);
     }
   }, [intakes, selectedIntake?.id]);
+
+  const loadLinkedSignatureRecord = async (matterId) => {
+    if (!matterId) {
+      setLinkedSignatureRecord(null);
+      return null;
+    }
+    try {
+      const [draftsList, docsList] = await Promise.all([
+        documentService.getDrafts({ matterId, limit: 25 }).catch(() => []),
+        documentService.getDocuments({ matterId, limit: 25 }).catch(() => []),
+      ]);
+      const drafts = Array.isArray(draftsList) ? draftsList : [];
+      const docs = Array.isArray(docsList) ? docsList : [];
+      const engagementDrafts = drafts.filter(
+        (d) =>
+          !['Candidate', 'Superseded', 'Archived', 'Rejected'].includes(d.status) &&
+          (d.templateCode === 'CAT-001' ||
+            /engagement|retainer/i.test(String(d.title || '')) ||
+            /engagement|retainer/i.test(String(d.templateName || '')))
+      );
+      const statusRank = { Signed: 4, Sent: 3, Approved: 2, 'Under Review': 1, Draft: 0 };
+      const matchedDraft =
+        [...engagementDrafts].sort(
+          (a, b) => (statusRank[b.status] ?? -1) - (statusRank[a.status] ?? -1)
+        )[0] || null;
+      const matchedDoc =
+        docs.find(
+          (doc) =>
+            doc.category === 'Executed Agreement' && /engagement|retainer/i.test(String(doc.title || ''))
+        ) ||
+        docs.find((doc) => doc.category === 'Engagement') ||
+        null;
+      const next = { draft: matchedDraft, document: matchedDoc };
+      setLinkedSignatureRecord(next);
+      return next;
+    } catch {
+      setLinkedSignatureRecord(null);
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedIntake?.convertedMatterId) {
+      setLinkedSignatureRecord(null);
+      return;
+    }
+    if (isSignatureModalOpen || selectedIntake?.id) {
+      loadLinkedSignatureRecord(selectedIntake.convertedMatterId);
+    }
+  }, [selectedIntake?.id, selectedIntake?.convertedMatterId, isSignatureModalOpen]);
 
   const handleCreateIntake = async (e) => {
     e.preventDefault();
@@ -886,7 +938,14 @@ export function IntakeList() {
           practiceAreaName={selectedIntake.practiceAreaName}
           attorneyName={currentUser?.name || ''}
           onDispatchSignature={() => {
+            if (!selectedIntake.convertedMatterId) {
+              addToast(
+                'Convert this intake to a Client & Matter before dispatching DocuSign or recording a signed agreement.',
+                'warning'
+              );
+            }
             setIsSignatureModalOpen(true);
+            return { deferred: true };
           }}
         />
       )}
@@ -895,11 +954,33 @@ export function IntakeList() {
         <SignatureTrackingModal
           isOpen={isSignatureModalOpen}
           onClose={() => setIsSignatureModalOpen(false)}
+          matterId={selectedIntake.convertedMatterId || null}
+          matterNumber={selectedIntake.convertedMatterNumber || null}
+          draftId={linkedSignatureRecord?.draft?.id || null}
+          documentId={
+            linkedSignatureRecord?.draft?.finalDocumentId ||
+            linkedSignatureRecord?.document?.id ||
+            null
+          }
+          documentTitle={`${selectedIntake.prospectiveClient} - Engagement Agreement`}
           signerName={selectedIntake.contactPerson || selectedIntake.prospectiveClient}
           signerEmail={selectedIntake.email}
-          initialStatus="Sent"
-          onSignedSuccessfully={() => {
-            addToast(`Engagement signature recorded for ${selectedIntake.prospectiveClient}.`, 'info');
+          envelopeId={linkedSignatureRecord?.draft?.transmissionEvidence?.envelopeId || null}
+          initialStatus={
+            linkedSignatureRecord?.draft?.status ||
+            (linkedSignatureRecord?.document?.category === 'Executed Agreement' ? 'Signed' : 'Draft')
+          }
+          initialSignedAt={
+            linkedSignatureRecord?.draft?.signatureEvidence?.signedAt ||
+            (linkedSignatureRecord?.document?.category === 'Executed Agreement'
+              ? linkedSignatureRecord?.document?.updatedAt || linkedSignatureRecord?.document?.createdAt || null
+              : null)
+          }
+          initialSignatureEvidence={linkedSignatureRecord?.draft?.signatureEvidence || null}
+          onStatusUpdated={async (updated) => {
+            if (!updated || !selectedIntake?.convertedMatterId) return;
+            await loadLinkedSignatureRecord(selectedIntake.convertedMatterId);
+            await refreshIntakes();
           }}
         />
       )}

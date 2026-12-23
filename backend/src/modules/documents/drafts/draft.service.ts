@@ -157,6 +157,7 @@ export class DraftService {
     switch (draft.status) {
       case 'Approved':
       case 'Sent':
+      case 'Signed':
       case 'Finalized':
         return 'ATTORNEY_APPROVED';
       case 'Rejected':
@@ -198,6 +199,8 @@ export class DraftService {
     const blocking = this.getBlockingDraftFlags(missingFlags);
     const isWording = (x: any) => x?.reason === 'APPROVED_WORDING_REQUIRED';
     const request = missingFlags.find((x: any) => x?.type === 'REVIEW_REQUEST');
+    const latestTransmission = [...missingFlags].reverse().find((x: any) => x?.type === 'TRANSMISSION_EVIDENCE') || null;
+    const latestSignature = [...missingFlags].reverse().find((x: any) => x?.type === 'SIGNATURE_EVIDENCE') || null;
 
     return {
       id: draft.id,
@@ -235,6 +238,8 @@ export class DraftService {
       finalDocumentId: draft.finalDocumentId || null,
       createdAt: draft.createdAt.toISOString(),
       updatedAt: draft.updatedAt.toISOString(),
+      transmissionEvidence: latestTransmission,
+      signatureEvidence: latestSignature,
     };
   }
 
@@ -736,7 +741,7 @@ export class DraftService {
     // Authorize matter access
     await MatterService.getMatterByIdOrNumber(draft.matterId, currentUser);
 
-    if (['Approved', 'Sent'].includes(draft.status)) {
+    if (['Approved', 'Sent', 'Signed'].includes(draft.status)) {
       throw AppError.conflict(`Draft '${draft.draftCode}' is approved. Its PDF is not made again.`, 'DRAFT_ALREADY_APPROVED');
     }
 
@@ -1184,8 +1189,8 @@ export class DraftService {
     if (draft.status === 'Approved') {
       throw AppError.badRequest(`Draft '${draft.draftCode}' has already been approved.`, 'DRAFT_ALREADY_APPROVED');
     }
-    if (draft.status === 'Sent') {
-      throw AppError.badRequest(`Draft '${draft.draftCode}' has already been sent and is immutable.`, 'INVALID_STATE_TRANSITION');
+    if (['Sent', 'Signed'].includes(draft.status)) {
+      throw AppError.badRequest(`Draft '${draft.draftCode}' has already been sent or signed and is immutable.`, 'INVALID_STATE_TRANSITION');
     }
     if (['Candidate', 'Superseded', 'Archived'].includes(draft.status)) {
       throw AppError.badRequest(`Draft '${draft.draftCode}' is '${draft.status}'. Only the active draft can be approved.`, 'INVALID_STATE_TRANSITION');
@@ -1302,7 +1307,7 @@ export class DraftService {
         if (current.status === 'Approved' || current.finalDocumentId) {
           throw AppError.badRequest(`Draft '${current.draftCode}' has already been approved.`, 'DRAFT_ALREADY_APPROVED');
         }
-        if (['Sent', 'Rejected', 'Candidate', 'Superseded', 'Archived'].includes(current.status)) {
+        if (['Sent', 'Signed', 'Rejected', 'Candidate', 'Superseded', 'Archived'].includes(current.status)) {
           throw AppError.badRequest(
             `Draft '${current.draftCode}' is '${current.status}' and cannot be approved.`,
             'INVALID_STATE_TRANSITION'
@@ -1506,7 +1511,7 @@ export class DraftService {
     }
     return parsedFlags.filter((f: any) => {
       const t = String(f?.type || '');
-      return !['REJECTION_NOTICE', 'TRANSMISSION_EVIDENCE', 'STALE_SOURCE_NOTICE', 'DRAFT_INPUTS', 'REVIEW_REQUEST'].includes(t);
+      return !['REJECTION_NOTICE', 'TRANSMISSION_EVIDENCE', 'SIGNATURE_EVIDENCE', 'STALE_SOURCE_NOTICE', 'DRAFT_INPUTS', 'REVIEW_REQUEST'].includes(t);
     });
   }
 
@@ -1627,8 +1632,8 @@ export class DraftService {
     await MatterService.getMatterByIdOrNumber(draft.matterId, currentUser);
 
     // 3. Validate state transitions & eligibility
-    if (draft.status === 'Sent') {
-      throw AppError.badRequest(`Draft '${draft.draftCode}' has already been transmitted and is immutable. Rejection is prohibited.`, 'INVALID_STATE_TRANSITION');
+    if (['Sent', 'Signed'].includes(draft.status)) {
+      throw AppError.badRequest(`Draft '${draft.draftCode}' has already been transmitted or signed and is immutable. Rejection is prohibited.`, 'INVALID_STATE_TRANSITION');
     }
     if (draft.status === 'Approved') {
       throw AppError.badRequest(`Draft '${draft.draftCode}' has already been approved and finalized. Rejecting finalized documents is not permitted.`, 'INVALID_STATE_TRANSITION');
@@ -1847,6 +1852,10 @@ export class DraftService {
       throw AppError.badRequest(`Draft '${draft.draftCode}' has already been transmitted and sent.`, 'DRAFT_ALREADY_SENT');
     }
 
+    if (draft.status === 'Signed') {
+      throw AppError.badRequest(`Draft '${draft.draftCode}' has already been signed and executed.`, 'DRAFT_ALREADY_SIGNED');
+    }
+
     // 4. Verify eligibility: MUST be 'Approved'
     if (draft.status !== 'Approved') {
       throw AppError.badRequest(
@@ -1952,6 +1961,254 @@ export class DraftService {
     return {
       draft: this.formatDraft(updatedDraft),
       transmission,
+    };
+  }
+
+  /**
+   * Records wet-ink / offline execution in the database without fabricating attorney approval.
+   * Links execution evidence to the approved/sent draft and/or matter Document + DocumentVersion + AuditLog.
+   */
+  static async recordWetInkExecution(
+    input: {
+      matterId?: string;
+      draftId?: string;
+      documentId?: string;
+      signerName: string;
+      signerEmail?: string;
+      signedAt?: string;
+      documentTitle?: string;
+      notes?: string;
+      fileName?: string;
+      fileType?: string;
+      fileBuffer?: Buffer;
+      fileContentBase64?: string;
+    },
+    currentUser: AuthenticatedUser,
+    context: { ipAddress?: string; userAgent?: string } = {}
+  ) {
+    const signerName = String(input.signerName || '').trim();
+    if (signerName.length < 2) {
+      throw AppError.badRequest('Signer name (at least 2 characters) is required to record wet-ink execution.', 'SIGNER_NAME_REQUIRED');
+    }
+
+    const signedAtDate = input.signedAt ? new Date(input.signedAt) : new Date();
+    if (Number.isNaN(signedAtDate.getTime())) {
+      throw AppError.badRequest('Invalid execution date provided for wet-ink signature.', 'INVALID_SIGNED_DATE');
+    }
+    const isoSignedAt = signedAtDate.toISOString();
+
+    let rawBuffer: Buffer | null = null;
+    if (input.fileBuffer && input.fileBuffer.length > 0) {
+      rawBuffer = input.fileBuffer;
+    } else if (input.fileContentBase64 && input.fileContentBase64.trim()) {
+      const cleaned = input.fileContentBase64.includes(',')
+        ? input.fileContentBase64.split(',')[1]
+        : input.fileContentBase64;
+      const decoded = Buffer.from(cleaned, 'base64');
+      if (decoded.length > 0) rawBuffer = decoded;
+    }
+
+    if (!input.draftId && !input.documentId && !(input.matterId && rawBuffer)) {
+      throw AppError.badRequest(
+        'An approved draft/document reference or a matter reference with an attached signed PDF scan is required to record wet-ink execution.',
+        'SIGNATURE_TARGET_REQUIRED'
+      );
+    }
+
+    let draft: any = null;
+    if (input.draftId) {
+      draft = await prisma.documentDraft.findFirst({
+        where: { OR: [{ id: input.draftId }, { draftCode: input.draftId }] },
+      });
+      if (!draft) {
+        throw AppError.notFound(`Draft '${input.draftId}' not found.`, 'DRAFT_NOT_FOUND');
+      }
+      if (input.matterId) {
+        const requestedMatter = await prisma.matter.findFirst({
+          where: { OR: [{ id: input.matterId }, { matterNumber: input.matterId }] },
+          select: { id: true },
+        });
+        if (!requestedMatter || requestedMatter.id !== draft.matterId) {
+          throw AppError.badRequest('Draft does not belong to the specified matter.', 'DRAFT_MATTER_MISMATCH');
+        }
+      }
+      await MatterService.getMatterByIdOrNumber(draft.matterId, currentUser);
+      if (draft.isStale) {
+        throw AppError.badRequest(
+          `Draft '${draft.draftCode}' is marked stale after matter changes. Regenerate and approve before recording execution.`,
+          'DRAFT_STALE'
+        );
+      }
+      if (draft.status === 'Signed') {
+        throw AppError.conflict(`Draft '${draft.draftCode}' is already recorded as Signed.`, 'DRAFT_ALREADY_SIGNED');
+      }
+      if (!['Approved', 'Sent'].includes(draft.status)) {
+        throw AppError.badRequest(
+          `Draft '${draft.draftCode}' must be approved by an attorney before recording signature execution (current status: ${draft.status}).`,
+          'DRAFT_NOT_APPROVED'
+        );
+      }
+    }
+
+    const explicitDocId = input.documentId || draft?.finalDocumentId || undefined;
+    let targetDoc: any = null;
+    if (explicitDocId) {
+      targetDoc = await prisma.document.findFirst({
+        where: { OR: [{ id: explicitDocId }, { documentCode: explicitDocId }] },
+      });
+      if (!targetDoc) {
+        throw AppError.notFound(`Document '${explicitDocId}' not found.`, 'DOCUMENT_NOT_FOUND');
+      }
+      if (draft && targetDoc.matterId !== draft.matterId) {
+        throw AppError.badRequest('Document and draft matter references do not match.', 'DOCUMENT_MATTER_MISMATCH');
+      }
+      await MatterService.getMatterByIdOrNumber(targetDoc.matterId, currentUser);
+    }
+
+    const matterRef = draft?.matterId || targetDoc?.matterId || input.matterId!;
+    const matter = await MatterService.getMatterByIdOrNumber(matterRef, currentUser);
+
+    let storedFileMeta: { storageKey: string; sha256Checksum: string; fileSizeBytes: number; fileName: string; fileType: string } | null = null;
+    if (rawBuffer) {
+      const safeName = path.basename(input.fileName || `${draft?.draftCode || 'executed'}_wet_ink_signed.pdf`).replace(/[^a-zA-Z0-9._-]/g, '_');
+      const keySuffix = `${Date.now()}_${safeName}`;
+      const relativeKey = `vault/${matter.id}/executed/${keySuffix}`;
+      const written = await StorageService.writeFile(relativeKey, rawBuffer);
+      storedFileMeta = {
+        storageKey: written.storageKey,
+        sha256Checksum: written.sha256Checksum,
+        fileSizeBytes: written.fileSizeBytes,
+        fileName: safeName,
+        fileType: input.fileType || 'application/pdf',
+      };
+    }
+
+    const actorUser = await prisma.user.findUnique({
+      where: { id: currentUser.id },
+      select: { name: true },
+    }).catch(() => null);
+    const actorName = actorUser?.name || (currentUser as any).name || currentUser.email || currentUser.id;
+    const recordedAt = new Date().toISOString();
+
+    const txResult = await prisma.$transaction(async (tx) => {
+      let persistedDoc = targetDoc;
+      let createdVersion: any = null;
+
+      if (storedFileMeta) {
+        if (!persistedDoc) {
+          const docCode = await DocumentService.generateDocumentCode(tx);
+          persistedDoc = await tx.document.create({
+            data: {
+              documentCode: docCode,
+              matterId: matter.id,
+              clientId: matter.clientId,
+              title: String(input.documentTitle || draft?.title || 'Executed Agreement (Wet-Ink Signed)').trim(),
+              category: 'Executed Agreement',
+              currentVersion: 'v1.0',
+              isPrivileged: false,
+            },
+          });
+        }
+
+        const existingCount = await tx.documentVersion.count({ where: { documentId: persistedDoc.id } });
+        const versionLabel = `v${existingCount + 1}.0`;
+        createdVersion = await tx.documentVersion.create({
+          data: {
+            documentId: persistedDoc.id,
+            versionLabel,
+            fileName: storedFileMeta.fileName,
+            fileType: storedFileMeta.fileType,
+            fileSizeBytes: BigInt(storedFileMeta.fileSizeBytes),
+            s3StorageKey: storedFileMeta.storageKey,
+            sha256Checksum: storedFileMeta.sha256Checksum,
+            uploadedByUserId: currentUser.id,
+            revisionNotes: `Wet-ink executed by ${signerName} on ${isoSignedAt}.${input.notes ? ` Notes: ${input.notes}` : ''}`,
+          },
+        });
+
+        persistedDoc = await tx.document.update({
+          where: { id: persistedDoc.id },
+          data: { currentVersion: versionLabel },
+        });
+      }
+
+      const signatureEvidence = {
+        type: 'SIGNATURE_EVIDENCE',
+        executionMethod: 'WET_INK' as const,
+        signerName,
+        signerEmail: input.signerEmail?.trim() || null,
+        signedAt: isoSignedAt,
+        envelopeId: null,
+        documentId: persistedDoc?.id || null,
+        versionLabel: createdVersion?.versionLabel || persistedDoc?.currentVersion || null,
+        sha256Checksum: storedFileMeta?.sha256Checksum || null,
+        recordedByUserId: currentUser.id,
+        recordedByName: actorName,
+        recordedAt,
+        notes: input.notes?.trim() || null,
+      };
+
+      if (draft) {
+        const flags = this.parseFlags(draft.missingFieldsFlags);
+        const claim = await tx.documentDraft.updateMany({
+          where: {
+            id: draft.id,
+            status: draft.status,
+            isStale: false,
+            updatedAt: draft.updatedAt,
+          },
+          data: {
+            status: 'Signed',
+            ...(persistedDoc?.id && !draft.finalDocumentId ? { finalDocumentId: persistedDoc.id } : {}),
+            missingFieldsFlags: [...flags, signatureEvidence] as any,
+          },
+        });
+        if (claim.count !== 1) {
+          throw AppError.conflict(`Draft '${draft.draftCode}' was updated concurrently. Retry recording execution.`, 'DRAFT_CHANGED');
+        }
+      }
+
+      await createAuditLog({
+        userId: currentUser.id,
+        userName: actorName,
+        userRole: currentUser.role,
+        action: 'DOCUMENT_WET_INK_EXECUTED',
+        resourceType: draft ? 'DOCUMENT_DRAFT' : 'DOCUMENT',
+        resourceId: draft?.id || persistedDoc?.id || matter.id,
+        details: {
+          matterId: matter.id,
+          matterNumber: matter.matterNumber,
+          draftId: draft?.id || null,
+          draftCode: draft?.draftCode || null,
+          documentId: persistedDoc?.id || null,
+          documentCode: persistedDoc?.documentCode || null,
+          versionLabel: createdVersion?.versionLabel || null,
+          signerName,
+          signedAt: isoSignedAt,
+          executionMethod: 'WET_INK',
+        },
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+        client: tx,
+        throwOnError: true,
+      });
+
+      return { persistedDoc, createdVersion, signatureEvidence };
+    });
+
+    const refreshedDraft = draft ? await this.getDraftById(draft.id, currentUser) : null;
+    const refreshedDocument = txResult.persistedDoc
+      ? await DocumentService.getDocumentByIdOrCode(txResult.persistedDoc.id, currentUser)
+      : null;
+
+    return {
+      status: 'Signed',
+      executionMethod: 'WET_INK',
+      signedAt: isoSignedAt,
+      signerName,
+      draft: refreshedDraft,
+      document: refreshedDocument,
+      signatureEvidence: txResult.signatureEvidence,
     };
   }
 }
