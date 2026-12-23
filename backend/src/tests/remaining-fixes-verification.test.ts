@@ -267,6 +267,14 @@ async function runTests() {
         return storedDrafts[idx];
       };
 
+      const origDraftUpdateMany = prisma.documentDraft.updateMany;
+      originals.push(() => { (prisma.documentDraft as any).updateMany = origDraftUpdateMany; });
+      (prisma.documentDraft as any).updateMany = async ({ where, data }: any) => {
+        const row = storedDrafts.find((d) => d.id === where.id && d.status === where.status && d.updatedAt.getTime() === where.updatedAt.getTime());
+        if (row) Object.assign(row, data, { updatedAt: new Date() });
+        return { count: row ? 1 : 0 };
+      };
+
       const staffUser: any = { id: 'att-1', role: 'attorney', email: 't@firm.com', permissions: ['documents:generate', 'documents:view'] };
 
       // Generate for v23 ($60,000)

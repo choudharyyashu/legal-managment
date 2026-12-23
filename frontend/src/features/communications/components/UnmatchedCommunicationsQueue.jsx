@@ -48,12 +48,17 @@ export function AppleSyncLimitationsPanel({ providerStatuses = [] }) {
           </span>
           <span
             className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
-              m365Status?.hasCredentials
+              m365Status?.oauthConnected
                 ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
                 : 'bg-amber-100 text-amber-900 border-amber-300'
             }`}
           >
-            Outlook Graph: {m365Status?.hasCredentials ? 'Configured' : 'Credentials Required'}
+            Outlook Graph:{' '}
+            {m365Status?.oauthConnected
+              ? 'OAuth Connected'
+              : m365Status?.hasCredentials
+              ? 'OAuth Pending'
+              : 'Credentials Required'}
           </span>
         </div>
       </div>

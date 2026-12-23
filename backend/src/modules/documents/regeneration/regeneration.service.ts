@@ -8,6 +8,7 @@ import { prisma } from '../../../config/database.js';
 import { AppError } from '../../../errors/AppError.js';
 import { createAuditLog } from '../../../utils/auditLogger.js';
 import { MatterService } from '../../matters/matter.service.js';
+import { screenedMatterConditions } from '../../../middleware/matterAccess.js';
 import { AuthenticatedUser } from '../../auth/auth.types.js';
 import { DraftService } from '../drafts/draft.service.js';
 import { DraftDataResolver } from '../drafts/draft.data-resolver.js';
@@ -46,6 +47,7 @@ export class RegenerationService {
         status: { in: ['Draft', 'Under Review', 'Approved'] },
       },
       include: {
+        templateVersion: { include: { fieldMappings: true } },
         template: {
           include: {
             versions: {
@@ -61,7 +63,7 @@ export class RegenerationService {
     const changedFieldKeys = Object.keys(input.changedFields).map((k) => k.toLowerCase());
 
     for (const draft of activeDrafts) {
-      const activeVersion = draft.template?.versions?.[0];
+      const activeVersion = draft.templateVersion || draft.template?.versions?.[0];
       const mappings = activeVersion?.fieldMappings || [];
 
       // Check if any mapping depends on the changed entity or fields
@@ -122,7 +124,14 @@ export class RegenerationService {
     }
 
     const where: any = { isStale: true };
-    if (matterId) where.matterId = matterId;
+    if (matterId) {
+      where.matterId = matterId;
+    } else if (currentUser) {
+      const accessFilters = await screenedMatterConditions(currentUser);
+      if (accessFilters.length > 0) {
+        where.AND = accessFilters;
+      }
+    }
 
     const drafts = await prisma.documentDraft.findMany({
       where,
@@ -181,28 +190,35 @@ export class RegenerationService {
 
     await MatterService.getMatterByIdOrNumber(previousDraft.matterId, currentUser);
 
+    DraftService.assertMaySupplyWording(customOverrides, currentUser);
+    const earlier = DraftService.getDraftInputs(previousDraft.missingFieldsFlags);
+    const [oldText, newText] = [earlier.approvedWording, customOverrides.approvedWording];
     const mergedOverrides: Record<string, any> = {
-      ...DraftService.getDraftInputs(previousDraft.missingFieldsFlags),
+      ...earlier,
       ...(previousDraft.settlementVersionId ? { settlementVersionId: previousDraft.settlementVersionId } : {}),
       ...(previousDraft.settlementVersionNumber !== null && previousDraft.settlementVersionNumber !== undefined
         ? { settlementVersionNumber: previousDraft.settlementVersionNumber }
         : {}),
       ...customOverrides,
+      // Section texts add up; one text for the whole document replaces them.
+      ...(oldText && newText && typeof oldText === 'object' && typeof newText === 'object'
+        ? { approvedWording: { ...oldText, ...newText } }
+        : {}),
     };
 
-    // Generate candidate draft version
+    // The candidate uses the template version in force now, so wording approved in the meantime reaches it.
     const candidateResponse = await DraftService.generateDraft(
       {
         matterId: previousDraft.matterId,
         templateId: previousDraft.templateId,
-        templateVersionId: previousDraft.templateVersionId,
         title: `[Candidate] ${previousDraft.title.replace(/^\[Candidate\]\s*/, '')}`,
         allowIncomplete: true,
         initialStatus: 'Candidate',
         customOverrides: mergedOverrides,
       },
       currentUser,
-      context
+      context,
+      true
     );
 
     // Mark candidate draft with status 'Candidate'
@@ -224,6 +240,7 @@ export class RegenerationService {
         previousDraftCode: previousDraft.draftCode,
         hasManualEdits: previousDraft.hasManualEdits,
         changedFieldsCount: comparison.changedFieldsCount,
+        ...(newText ? { wordingSuppliedFor: typeof newText === 'object' ? Object.keys(newText) : 'whole document' } : {}),
       },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
@@ -416,40 +433,38 @@ export class RegenerationService {
     await MatterService.getMatterByIdOrNumber(previous.matterId, currentUser);
     this.assertCandidateOf(previous, candidate);
 
-    // 1. Mark previous draft as Superseded
-    const updatedPrevious = await prisma.documentDraft.update({
-      where: { id: previous.id },
-      data: {
-        status: 'Superseded',
-        isStale: false,
-      },
-    });
-
-    // 2. Mark candidate draft as active Draft
-    const cleanTitle = candidate.title.replace(/^\[Candidate\]\s*/, '');
-    const updatedCandidate = await prisma.documentDraft.update({
-      where: { id: candidate.id },
-      data: {
-        status: 'Draft',
-        title: cleanTitle,
-        isStale: false,
-      },
-    });
-
-    // 3. Immutable audit log
-    await createAuditLog({
-      userId: currentUser.id,
-      action: 'REGENERATE_ACCEPTED',
-      resourceType: 'document_drafts',
-      resourceId: candidate.id,
-      details: {
-        supersededDraftId: previous.id,
-        supersededDraftCode: previous.draftCode,
-        acceptedDraftId: candidate.id,
-        acceptedDraftCode: candidate.draftCode,
-      },
-      ipAddress: context.ipAddress,
-      userAgent: context.userAgent,
+    // All or nothing: never two active drafts, never none. An approved draft keeps its approval on record.
+    const { updatedPrevious, updatedCandidate } = await prisma.$transaction(async (tx) => {
+      const claim = await tx.documentDraft.updateMany({
+        where: { id: candidate.id, status: 'Candidate' },
+        data: { status: 'Draft', title: candidate.title.replace(/^\[Candidate\]\s*/, ''), isStale: false },
+      });
+      if (claim.count !== 1) {
+        throw AppError.conflict(`Draft '${candidate.draftCode}' is no longer a candidate.`, 'NOT_A_CANDIDATE');
+      }
+      const updatedPrevious = await tx.documentDraft.update({
+        where: { id: previous.id },
+        data: { ...(previous.status === 'Approved' ? {} : { status: 'Superseded' }), isStale: false },
+      });
+      await createAuditLog({
+        userId: currentUser.id,
+        userRole: currentUser.role,
+        action: 'REGENERATE_ACCEPTED',
+        resourceType: 'document_drafts',
+        resourceId: candidate.id,
+        details: {
+          supersededDraftId: previous.id,
+          supersededDraftCode: previous.draftCode,
+          previousStatusKept: previous.status === 'Approved',
+          acceptedDraftId: candidate.id,
+          acceptedDraftCode: candidate.draftCode,
+        },
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+        client: tx,
+        throwOnError: true,
+      });
+      return { updatedPrevious, updatedCandidate: await tx.documentDraft.findUnique({ where: { id: candidate.id } }) };
     });
 
     return {

@@ -16,7 +16,8 @@ import { DocumentService } from '../document.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { OcrService } from '../ocr/ocr.service.js';
 import { AutomationCatalogService } from '../catalog/automation-catalog.service.js';
-import { CATALOG_CONTENT_VERSION } from '../catalog/catalog-content.js';
+import { CATALOG_CONTENT_VERSION, LEFT_OUT_HELP, specOf, wordingLeftOut } from '../catalog/catalog-content.js';
+import { TemplateWordingService, assertNoTags } from '../catalog/wording.service.js';
 import { isGlobalTemplate as isGlobalTemplateRecord } from '../../templates/template-scope.js';
 import {
   ValidateDraftInput,
@@ -30,6 +31,7 @@ import {
 import {
   DraftValidationResult,
   DocumentDraftResponse,
+  DraftReviewState,
   TransmissionEvidence,
   DraftApprovalResult,
   DraftRejectionResult,
@@ -43,6 +45,18 @@ export class DraftService {
   }
 
   /** One more than the highest number used this year. Two drafts made at once may collide; the caller retries. */
+  private static numbering: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Taking the next draft number and storing the draft is done by one request at a time. Drafts made at the same
+   * moment would otherwise keep taking each other's number until one of them gave up.
+   */
+  private static whenNumberingIsFree<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.numbering.then(work);
+    this.numbering = run.catch(() => undefined);
+    return run;
+  }
+
   private static async generateDraftCode(): Promise<string> {
     const prefix = `DFT-${new Date().getFullYear().toString().slice(-2)}-`;
     const rows = await prisma.documentDraft.findMany({
@@ -80,10 +94,82 @@ export class DraftService {
   }
 
   /** Legal wording typed into a draft counts as the firm's only when an attorney supplies it. */
-  private static assertMaySupplyWording(overrides: Record<string, any> | undefined, user: AuthenticatedUser): void {
+  static assertMaySupplyWording(overrides: Record<string, any> | undefined, user: AuthenticatedUser): void {
     if (overrides?.approvedWording && !['attorney', 'super_admin'].includes(user.role)) {
       throw AppError.forbidden('Only an attorney can supply approved legal wording.', 'ATTORNEY_WORDING_ONLY');
     }
+  }
+
+  /** Only a published version may be used. A version waiting for the attorney's decision never reaches a document. */
+  private static usableVersion<V extends { id: string; status: string }>(
+    template: { templateCode: string; versions: V[] },
+    requestedId?: string
+  ): V {
+    const version = requestedId
+      ? template.versions.find((v) => v.id === requestedId)
+      : template.versions.find((v) => v.status === 'Published');
+    if (!version) {
+      throw AppError.badRequest(`Template '${template.templateCode}' has no published version to use.`, 'NO_TEMPLATE_VERSIONS');
+    }
+    if (version.status !== 'Published') {
+      throw AppError.badRequest(
+        `This version of template '${template.templateCode}' is '${version.status}' and cannot be used for documents.`,
+        'TEMPLATE_VERSION_NOT_PUBLISHED'
+      );
+    }
+    return version;
+  }
+
+  /** What a PDF of this draft shows besides its text. Approved: nothing of the software's own. */
+  private static pdfInfo(
+    draft: { title: string; draftCode: string; templateCode?: string | null; matterNumber?: string | null; clientName?: string | null },
+    approved = false
+  ) {
+    let letterhead = true;
+    if (/^CAT-\d{3}$/.test(draft.templateCode || '')) {
+      try {
+        // CAT-143 and CAT-144 print the firm's name in their own text.
+        letterhead = specOf({ catalogId: draft.templateCode! }).to !== 'court' && !['CAT-143', 'CAT-144'].includes(draft.templateCode!);
+      } catch {
+        // Not a catalog document: keeps the letterhead.
+      }
+    }
+    return {
+      title: draft.title,
+      isDraft: !approved,
+      letterhead,
+      ...(approved
+        ? {}
+        : { draftCode: draft.draftCode, matterNumber: draft.matterNumber || undefined, clientName: draft.clientName || undefined }),
+    };
+  }
+
+  private static parseFlags(raw: unknown): any[] {
+    try {
+      const flags = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      return Array.isArray(flags) ? flags : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private static reviewStateOf(draft: any, flags: any[], blocking: any[]): DraftReviewState {
+    switch (draft.status) {
+      case 'Approved':
+      case 'Sent':
+      case 'Finalized':
+        return 'ATTORNEY_APPROVED';
+      case 'Rejected':
+        return [...flags].reverse().find((x) => x?.type === 'REJECTION_NOTICE')?.needsCorrection ? 'NEEDS_CORRECTION' : 'REJECTED';
+      case 'Candidate':
+        return 'CANDIDATE';
+      case 'Superseded':
+      case 'Archived':
+        return 'REPLACED';
+    }
+    if (draft.isStale) return 'NEEDS_CORRECTION';
+    if (flags.some((x) => x?.type === 'REVIEW_REQUEST')) return 'AWAITING_ATTORNEY_REVIEW';
+    return blocking.length ? 'DRAFT' : 'TECHNICALLY_GENERATED';
   }
 
   /** Reads the template file; a catalog template of the current content version can also be rebuilt from its source. */
@@ -95,13 +181,12 @@ export class DraftService {
         // Not on this disk: see below.
       }
     }
-    if (version?.versionNumber === CATALOG_CONTENT_VERSION) {
-      const item = AutomationCatalogService.loadCatalog().items.find(
-        (i) => i.templateCode === templateCode || i.catalogId === templateCode
-      );
-      const rebuilt = item ? AutomationCatalogService.buildCatalogTemplateDocx(item) : null;
-      if (rebuilt) return rebuilt;
-    }
+    const item = AutomationCatalogService.loadCatalog().items.find(
+      (i) => i.templateCode === templateCode || i.catalogId === templateCode
+    );
+    if (item && version?.versionNumber === CATALOG_CONTENT_VERSION) return AutomationCatalogService.buildCatalogTemplateDocx(item);
+    const firmFile = item ? await TemplateWordingService.rebuildFile(version, item) : null;
+    if (firmFile) return firmFile;
     throw AppError.notFound(
       `Template document binary file could not be read from storage ('${version?.docxStorageKey || 'no file'}').`,
       'TEMPLATE_FILE_NOT_FOUND'
@@ -109,16 +194,10 @@ export class DraftService {
   }
 
   private static formatDraft(draft: any): DocumentDraftResponse {
-    let missingFlags: any[] = [];
-    if (draft.missingFieldsFlags) {
-      try {
-        missingFlags = typeof draft.missingFieldsFlags === 'string'
-          ? JSON.parse(draft.missingFieldsFlags)
-          : draft.missingFieldsFlags;
-      } catch {
-        missingFlags = [];
-      }
-    }
+    const missingFlags = this.parseFlags(draft.missingFieldsFlags);
+    const blocking = this.getBlockingDraftFlags(missingFlags);
+    const isWording = (x: any) => x?.reason === 'APPROVED_WORDING_REQUIRED';
+    const request = missingFlags.find((x: any) => x?.type === 'REVIEW_REQUEST');
 
     return {
       id: draft.id,
@@ -141,7 +220,11 @@ export class DraftService {
       docxStorageKey: draft.docxStorageKey,
       pdfStorageKey: draft.pdfStorageKey,
       hasPdf: Boolean(draft.pdfStorageKey),
-      missingFieldsFlags: Array.isArray(missingFlags) ? missingFlags.filter((x: any) => x?.type !== 'DRAFT_INPUTS') : [],
+      reviewState: this.reviewStateOf(draft, missingFlags, blocking),
+      missingDataCount: blocking.filter((x) => !isWording(x)).length,
+      pendingWording: blocking.filter(isWording).map((x) => ({ key: x.sourceField, label: x.label || x.sourceField })),
+      submittedForReview: request ? { byName: request.submittedByName || null, at: request.submittedAt, notes: request.notes || null } : null,
+      missingFieldsFlags: missingFlags.filter((x: any) => !['DRAFT_INPUTS', 'REVIEW_REQUEST'].includes(x?.type)),
       generatedByUserId: draft.generatedByUserId,
       generatedByName: draft.generatedByUser?.name || null,
       reviewedByUserId: draft.reviewedByUserId || null,
@@ -277,17 +360,7 @@ export class DraftService {
       );
     }
 
-    let version = template.versions[0];
-    if (input.templateVersionId) {
-      version = template.versions.find((v) => v.id === input.templateVersionId) || version;
-    }
-
-    if (!version) {
-      throw AppError.badRequest(
-        `Template '${template.templateCode}' does not have any published versions.`,
-        'NO_TEMPLATE_VERSIONS'
-      );
-    }
+    const version = this.usableVersion(template, input.templateVersionId);
 
     // 3. Resolve Field Mappings
     const resolved = DraftDataResolver.resolve(
@@ -330,9 +403,12 @@ export class DraftService {
   static async generateDraft(
     input: GenerateDraftInput,
     currentUser: AuthenticatedUser,
-    context: { ipAddress?: string; userAgent?: string }
+    context: { ipAddress?: string; userAgent?: string },
+    /** The wording comes from the draft being made again; whoever added to it has already been checked. */
+    wordingIsCarried = false
   ): Promise<DocumentDraftResponse> {
-    this.assertMaySupplyWording(input.customOverrides, currentUser);
+    if (!wordingIsCarried) this.assertMaySupplyWording(input.customOverrides, currentUser);
+    assertNoTags(input.customOverrides, 'customOverrides');
     const matter = await this.loadMatterForDraftResolution(input.matterId, currentUser);
 
     if (!matter.responsibleAttorney && matter.responsibleAttorneyId) {
@@ -379,16 +455,18 @@ export class DraftService {
       );
     }
 
-    let version = template.versions[0];
-    if (input.templateVersionId) {
-      version = template.versions.find((v) => v.id === input.templateVersionId) || version;
-    }
+    const version = this.usableVersion(template, input.templateVersionId);
 
-    if (!version) {
-      throw AppError.badRequest(
-        `Template '${template.templateCode}' has no uploaded versions.`,
-        'NO_TEMPLATE_VERSIONS'
-      );
+    const given = input.customOverrides?.approvedWording;
+    if (given && typeof given === 'object') {
+      const known = new Set((version as any).fieldMappings.filter((x: any) => x.sourceEntity === 'Content').map((x: any) => x.sourceField));
+      const unknown = Object.keys(given).filter((k) => !known.has(k));
+      if (unknown.length && wordingIsCarried) {
+        // The template has its own approved text for these sections now.
+        unknown.forEach((k) => delete given[k]);
+      } else if (unknown.length) {
+        throw AppError.badRequest(`No open wording section named '${unknown[0]}' in this template.`, 'UNKNOWN_WORDING_SECTION');
+      }
     }
 
     // 3. Resolve Data & Validate Required Information
@@ -425,6 +503,8 @@ export class DraftService {
     const generatedBuffer = DraftEngine.generateDocx(templateBuffer, resolved.resolvedData);
     const title = input.title || `${template.templateName} - ${matter.title}`;
     const status = input.initialStatus || (resolved.isValid ? 'Draft' : 'Under Review');
+    const pdfInfoFor = (draftCode: string) =>
+      this.pdfInfo({ title, draftCode, templateCode: template.templateCode, matterNumber: matter.matterNumber, clientName: matter.client?.name });
     // Extra flags are added to the missing fields; they never replace them.
     const initialFlags: any = this.withInputs(
       [...(resolved.missingFields as any[]), ...(Array.isArray(input.missingFieldsFlags) ? input.missingFieldsFlags : [])],
@@ -469,33 +549,19 @@ export class DraftService {
       });
 
       if (existingActive) {
-        const existingDocxKey =
-          existingActive.docxStorageKey || `drafts/${matter.id}/${existingActive.draftCode}.docx`;
-        let existingPdfBuffer: Buffer | null = null;
+        // New files under a new name: if the attorney approves the draft at this very moment, the approved file stays.
+        const base = `drafts/${matter.id}/${existingActive.draftCode}_${Date.now()}`;
+        let existingPdfKey: string | null = null;
         try {
-          existingPdfBuffer = await DraftEngine.convertDocxToPdf(generatedBuffer, existingActive.draftCode, {
-            title,
-            draftCode: existingActive.draftCode,
-            matterNumber: matter.matterNumber,
-            clientName: matter.client?.name,
-          });
+          const pdf = await DraftEngine.convertDocxToPdf(generatedBuffer, existingActive.draftCode, pdfInfoFor(existingActive.draftCode));
+          existingPdfKey = (await StorageService.writeFile(`${base}.pdf`, pdf)).storageKey;
         } catch (pdfErr) {
-          console.warn(
-            `[DraftService] Companion PDF auto-generation warning for ${existingActive.draftCode}:`,
-            pdfErr
-          );
+          logger.warn('Draft PDF could not be prepared; it is made when someone asks for it', { draftCode: existingActive.draftCode, error: String(pdfErr) });
         }
-        const existingPdfKey = existingPdfBuffer
-          ? existingActive.pdfStorageKey || `drafts/${matter.id}/${existingActive.draftCode}.pdf`
-          : existingActive.pdfStorageKey;
+        const existingDocxKey = (await StorageService.writeFile(`${base}.docx`, generatedBuffer)).storageKey;
 
-        await StorageService.writeFile(existingDocxKey, generatedBuffer);
-        if (existingPdfBuffer && existingPdfKey) {
-          await StorageService.writeFile(existingPdfKey, existingPdfBuffer);
-        }
-
-        const updatedExisting = await prisma.documentDraft.update({
-          where: { id: existingActive.id },
+        const claim = await prisma.documentDraft.updateMany({
+          where: { id: existingActive.id, status: existingActive.status, updatedAt: existingActive.updatedAt },
           data: {
             title,
             status,
@@ -506,6 +572,12 @@ export class DraftService {
             pdfStorageKey: existingPdfKey,
             missingFieldsFlags: initialFlags,
           },
+        });
+        if (claim.count !== 1) {
+          throw AppError.conflict(`Draft '${existingActive.draftCode}' changed a moment ago. Try again.`, 'DRAFT_CHANGED');
+        }
+        const updatedExisting: any = await prisma.documentDraft.findUnique({
+          where: { id: existingActive.id },
           include: {
             matter: { select: { id: true, matterNumber: true, title: true } },
             client: { select: { id: true, clientNumber: true, name: true } },
@@ -541,12 +613,7 @@ export class DraftService {
 
     let pdfBuffer: Buffer | null = null;
     try {
-      pdfBuffer = await DraftEngine.convertDocxToPdf(generatedBuffer, initialDraftCode, {
-        title,
-        draftCode: initialDraftCode,
-        matterNumber: matter.matterNumber,
-        clientName: matter.client?.name,
-      });
+      pdfBuffer = await DraftEngine.convertDocxToPdf(generatedBuffer, initialDraftCode, pdfInfoFor(initialDraftCode));
     } catch (pdfErr) {
       console.warn(`[DraftService] Companion PDF auto-generation warning for ${initialDraftCode}:`, pdfErr);
     }
@@ -555,39 +622,42 @@ export class DraftService {
     let createAttempts = 0;
     let currentDraftCode = initialDraftCode;
     while (createAttempts < 8) {
-      const targetDocxKey = `drafts/${matter.id}/${currentDraftCode}.docx`;
-      const targetPdfKey = pdfBuffer ? `drafts/${matter.id}/${currentDraftCode}.pdf` : null;
       try {
-        await prisma.$transaction(async (tx) => {
-          // An intake conversion may be moving this matter to another client right now. The shared lock waits for it.
-          const [current] = await tx.$queryRaw<{ client_id: string }[]>`SELECT client_id FROM matters WHERE id = ${matter.id} LOCK IN SHARE MODE`;
-          const clientId = current?.client_id || matter.clientId;
-          draft = await tx.documentDraft.create({
-            data: {
-              draftCode: currentDraftCode,
-              matterId: matter.id,
-              clientId,
-              templateId: template.id,
-              templateVersionId: version.id,
-              settlementVersionId: resolvedSettlementVersionId,
-              settlementVersionNumber: resolvedSettlementVersionNumber,
-              title,
-              status,
-              docxStorageKey: targetDocxKey,
-              pdfStorageKey: targetPdfKey,
-              missingFieldsFlags: initialFlags,
-              generatedByUserId: currentUser.id,
-              hasManualEdits: false,
-              // Printed for the client the matter had a moment ago: it must be made again.
-              isStale: clientId !== matter.clientId,
-            },
-            include: {
-              matter: { select: { id: true, matterNumber: true, title: true } },
-              client: { select: { id: true, clientNumber: true, name: true } },
-              template: { select: { id: true, templateCode: true, templateName: true } },
-              templateVersion: { select: { id: true, versionNumber: true } },
-              generatedByUser: { select: { id: true, name: true } },
-            },
+        await this.whenNumberingIsFree(async () => {
+          currentDraftCode = await this.generateDraftCode();
+          const targetDocxKey = `drafts/${matter.id}/${currentDraftCode}.docx`;
+          const targetPdfKey = pdfBuffer ? `drafts/${matter.id}/${currentDraftCode}.pdf` : null;
+          await prisma.$transaction(async (tx) => {
+            // An intake conversion may be moving this matter to another client right now. The shared lock waits for it.
+            const [current] = await tx.$queryRaw<{ client_id: string }[]>`SELECT client_id FROM matters WHERE id = ${matter.id} LOCK IN SHARE MODE`;
+            const clientId = current?.client_id || matter.clientId;
+            draft = await tx.documentDraft.create({
+              data: {
+                draftCode: currentDraftCode,
+                matterId: matter.id,
+                clientId,
+                templateId: template.id,
+                templateVersionId: version.id,
+                settlementVersionId: resolvedSettlementVersionId,
+                settlementVersionNumber: resolvedSettlementVersionNumber,
+                title,
+                status,
+                docxStorageKey: targetDocxKey,
+                pdfStorageKey: targetPdfKey,
+                missingFieldsFlags: initialFlags,
+                generatedByUserId: currentUser.id,
+                hasManualEdits: false,
+                // Printed for the client the matter had a moment ago: it must be made again.
+                isStale: clientId !== matter.clientId,
+              },
+              include: {
+                matter: { select: { id: true, matterNumber: true, title: true } },
+                client: { select: { id: true, clientNumber: true, name: true } },
+                template: { select: { id: true, templateCode: true, templateName: true } },
+                templateVersion: { select: { id: true, versionNumber: true } },
+                generatedByUser: { select: { id: true, name: true } },
+              },
+            });
           });
         });
         break;
@@ -597,24 +667,25 @@ export class DraftService {
         if ((err.code === 'P2002' || isDeadlock) && createAttempts < 7) {
           createAttempts++;
           await new Promise((done) => setTimeout(done, 20 + Math.random() * 80 * createAttempts));
-          currentDraftCode = await this.generateDraftCode();
           continue;
         }
         throw err;
       }
     }
-    await StorageService.writeFile(draft.docxStorageKey, generatedBuffer);
-    if (pdfBuffer && draft.pdfStorageKey) {
-      // The PDF header prints the draft code, so it is made again if the code changed on the way.
-      if (currentDraftCode !== initialDraftCode) {
-        pdfBuffer = await DraftEngine.convertDocxToPdf(generatedBuffer, currentDraftCode, {
-          title,
-          draftCode: currentDraftCode,
-          matterNumber: matter.matterNumber,
-          clientName: matter.client?.name,
-        });
+    try {
+      await StorageService.writeFile(draft.docxStorageKey, generatedBuffer);
+      if (pdfBuffer && draft.pdfStorageKey) {
+        // The PDF header prints the draft code, so it is made again if the code changed on the way.
+        if (currentDraftCode !== initialDraftCode) {
+          pdfBuffer = await DraftEngine.convertDocxToPdf(generatedBuffer, currentDraftCode, pdfInfoFor(currentDraftCode));
+        }
+        await StorageService.writeFile(draft.pdfStorageKey, pdfBuffer);
       }
-      await StorageService.writeFile(draft.pdfStorageKey, pdfBuffer);
+    } catch (err) {
+      // A record without its file would look like a finished draft.
+      await prisma.documentDraft.delete({ where: { id: draft.id } });
+      logger.error('Draft file could not be stored; the draft record was removed', { draftCode: draft.draftCode, error: String(err) });
+      throw AppError.internal('The document file could not be stored, so no draft was created. Try again.', 'DRAFT_FILE_NOT_STORED');
     }
 
     await createAuditLog({
@@ -629,6 +700,8 @@ export class DraftService {
         matterNumber: matter.matterNumber,
         isComplete: resolved.isValid,
         missingFieldsCount: resolved.missingFields.length,
+        // Who supplied the legal text of this draft, and for which sections.
+        ...(given ? { [wordingIsCarried ? 'wordingCarriedFor' : 'wordingSuppliedFor']: typeof given === 'object' ? Object.keys(given) : 'whole document' } : {}),
       },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
@@ -663,6 +736,10 @@ export class DraftService {
     // Authorize matter access
     await MatterService.getMatterByIdOrNumber(draft.matterId, currentUser);
 
+    if (['Approved', 'Sent'].includes(draft.status)) {
+      throw AppError.conflict(`Draft '${draft.draftCode}' is approved. Its PDF is not made again.`, 'DRAFT_ALREADY_APPROVED');
+    }
+
     if (!draft.docxStorageKey) {
       throw AppError.badRequest('Draft does not have a valid DOCX file for PDF conversion.', 'NO_DOCX_FILE');
     }
@@ -676,12 +753,17 @@ export class DraftService {
     }
 
     // Convert to PDF using DraftEngine
-    const pdfBuffer = await DraftEngine.convertDocxToPdf(docxBuffer, draft.draftCode, {
-      title: draft.title,
-      draftCode: draft.draftCode,
-      matterNumber: draft.matter?.matterNumber || undefined,
-      clientName: draft.client?.name || undefined,
-    });
+    const pdfBuffer = await DraftEngine.convertDocxToPdf(
+      docxBuffer,
+      draft.draftCode,
+      this.pdfInfo({
+        title: draft.title,
+        draftCode: draft.draftCode,
+        templateCode: draft.template?.templateCode,
+        matterNumber: draft.matter?.matterNumber,
+        clientName: draft.client?.name,
+      })
+    );
 
     // Save PDF to storage
     const storedPdf = await StorageService.writeFile(`drafts/${draft.matterId}/${draft.draftCode}.pdf`, pdfBuffer);
@@ -755,7 +837,7 @@ export class DraftService {
     ]);
 
     return {
-      drafts: records.map(this.formatDraft),
+      drafts: records.map((d) => this.formatDraft(d)),
       pagination: {
         total,
         page,
@@ -790,7 +872,7 @@ export class DraftService {
     // Authorize matter access
     await MatterService.getMatterByIdOrNumber(draft.matterId, currentUser);
 
-    return this.formatDraft(draft);
+    return { ...this.formatDraft(draft), inputs: this.getDraftInputs(draft.missingFieldsFlags) };
   }
 
   /**
@@ -836,9 +918,22 @@ export class DraftService {
     const resolved = DraftDataResolver.resolve(
       matter,
       { ...(dbDraft.templateVersion as any), templateCode: draft.templateCode },
-      versionOverrides
+      versionOverrides,
+      dbDraft.createdAt
     );
     const regeneratedBuffer = DraftEngine.generateDocx(templateBuffer, resolved.resolvedData);
+
+    // An approved document is what the attorney read. A rebuilt file counts only if it is identical to that one.
+    if (dbDraft.finalDocumentId) {
+      const checksum = crypto.createHash('sha256').update(regeneratedBuffer).digest('hex');
+      const approved = await prisma.documentVersion.findFirst({ where: { documentId: dbDraft.finalDocumentId, sha256Checksum: checksum } });
+      if (!approved) {
+        throw AppError.conflict(
+          `The approved file of '${dbDraft.draftCode}' is missing from storage and cannot be rebuilt exactly. Restore it from a backup, or make and approve a new version.`,
+          'APPROVED_FILE_MISSING'
+        );
+      }
+    }
 
     const targetKey = dbDraft.docxStorageKey || `drafts/${dbDraft.matterId}/${dbDraft.draftCode}.docx`;
     const stored = await StorageService.writeFile(targetKey, regeneratedBuffer);
@@ -856,36 +951,33 @@ export class DraftService {
   static async downloadDraft(
     draftId: string,
     format: 'docx' | 'pdf',
-    currentUser: AuthenticatedUser
+    currentUser: AuthenticatedUser,
+    context: { ipAddress?: string; userAgent?: string } = {}
   ): Promise<{ buffer: Buffer; fileName: string; contentType: string; draftCode: string }> {
     const draft = await this.getDraftById(draftId, currentUser);
 
     const isPdf = format.toLowerCase() === 'pdf';
-    let storageKey = isPdf ? draft.pdfStorageKey : draft.docxStorageKey;
+    const approved = draft.reviewState === 'ATTORNEY_APPROVED';
 
     let buffer: Buffer;
-    if (isPdf) {
-      if (storageKey && StorageService.exists(storageKey)) {
-        buffer = await StorageService.readFile(storageKey);
-      } else {
-        // Automatically convert DOCX draft to PDF on demand (regenerating DOCX if needed)
-        const docxBuffer = await this.ensureDraftDocxBuffer(draft, currentUser);
-        buffer = await DraftEngine.convertDocxToPdf(docxBuffer, draft.draftCode, {
-          title: draft.title,
-          draftCode: draft.draftCode,
-          matterNumber: draft.matterNumber || undefined,
-          clientName: draft.clientName || undefined,
-        });
-        const storedPdf = await StorageService.writeFile(`drafts/${draft.matterId}/${draft.draftCode}.pdf`, buffer);
-        storageKey = storedPdf.storageKey;
-        await prisma.documentDraft.update({
-          where: { id: draft.id },
-          data: { pdfStorageKey: storageKey },
-        }).catch(() => {});
-      }
+    if (isPdf && approved && draft.pdfStorageKey && StorageService.exists(draft.pdfStorageKey)) {
+      buffer = await StorageService.readFile(draft.pdfStorageKey);
     } else {
-      buffer = await this.ensureDraftDocxBuffer(draft, currentUser);
+      const docxBuffer = await this.ensureDraftDocxBuffer(draft, currentUser);
+      // Until an attorney approves it, every copy that leaves the system says that it is a draft.
+      if (isPdf) buffer = await DraftEngine.convertDocxToPdf(docxBuffer, draft.draftCode, this.pdfInfo(draft, approved));
+      else buffer = approved ? docxBuffer : DraftEngine.markDocxAsDraft(docxBuffer);
     }
+
+    await createAuditLog({
+      userId: currentUser.id,
+      userRole: currentUser.role,
+      action: 'DOCUMENT_DRAFT_DOWNLOADED',
+      resourceType: 'DOCUMENT_DRAFT',
+      resourceId: draft.id,
+      details: { draftCode: draft.draftCode, format: isPdf ? 'pdf' : 'docx', reviewState: draft.reviewState },
+      ...context,
+    });
 
     const ext = isPdf ? 'pdf' : 'docx';
     const contentType = isPdf
@@ -894,7 +986,7 @@ export class DraftService {
 
     return {
       buffer,
-      fileName: `${draft.draftCode}_${draft.title.replace(/[^a-zA-Z0-9_-]/g, '_')}.${ext}`,
+      fileName: `${approved ? '' : 'DRAFT_'}${draft.draftCode}_${draft.title.replace(/[^a-zA-Z0-9_-]/g, '_')}.${ext}`,
       contentType,
       draftCode: draft.draftCode,
     };
@@ -1073,7 +1165,9 @@ export class DraftService {
         matter: { select: { id: true, matterNumber: true, title: true, responsibleAttorneyId: true } },
         client: { select: { id: true, clientNumber: true, name: true } },
         template: { select: { id: true, templateCode: true, templateName: true, category: true } },
-        templateVersion: { select: { id: true, versionNumber: true } },
+        templateVersion: {
+          select: { id: true, versionNumber: true, changeSummary: true, fieldMappings: { select: { sourceEntity: true } } },
+        },
         generatedByUser: { select: { id: true, name: true } },
         reviewedByUser: { select: { id: true, name: true } },
       },
@@ -1093,6 +1187,9 @@ export class DraftService {
     if (draft.status === 'Sent') {
       throw AppError.badRequest(`Draft '${draft.draftCode}' has already been sent and is immutable.`, 'INVALID_STATE_TRANSITION');
     }
+    if (['Candidate', 'Superseded', 'Archived'].includes(draft.status)) {
+      throw AppError.badRequest(`Draft '${draft.draftCode}' is '${draft.status}'. Only the active draft can be approved.`, 'INVALID_STATE_TRANSITION');
+    }
     if (draft.status === 'Rejected') {
       throw AppError.badRequest(`Draft '${draft.draftCode}' is currently rejected. Regenerate or revise the draft before approval.`, 'INVALID_STATE_TRANSITION');
     }
@@ -1105,6 +1202,16 @@ export class DraftService {
       throw AppError.unprocessable(
         `Cannot approve draft '${draft.draftCode}' while ${blockingFlags.length} required field(s) or validation flag(s) remain unresolved. Complete the missing data and regenerate before approval.`,
         { missingFields: blockingFlags },
+        'MISSING_REQUIRED_LEGAL_DATA'
+      );
+    }
+
+    // A draft made before wording was tracked has no flag for it.
+    const leftOut = wordingLeftOut(draft.template?.templateCode, draft.templateVersion);
+    if (leftOut.length > 0) {
+      throw AppError.unprocessable(
+        `Cannot approve draft '${draft.draftCode}': the firm's wording is missing (${leftOut.map((x) => x.title).join('; ')}). ${LEFT_OUT_HELP}`,
+        undefined,
         'MISSING_REQUIRED_LEGAL_DATA'
       );
     }
@@ -1153,6 +1260,22 @@ export class DraftService {
       });
     }
 
+    // The approved PDF is a new file without the draft mark; the draft's own PDF stays as it was.
+    let approvedPdfKey: string | null = null;
+    if (!isPdf) {
+      try {
+        const pdf = await DraftEngine.convertDocxToPdf(
+          fileBuffer,
+          draft.draftCode,
+          this.pdfInfo({ title: draft.title, draftCode: draft.draftCode, templateCode: draft.template?.templateCode }, true)
+        );
+        approvedPdfKey = (await StorageService.writeFile(`drafts/${draft.matterId}/${draft.draftCode}_approved.pdf`, pdf)).storageKey;
+      } catch (err) {
+        // The approved DOCX is the record. Its PDF is then made when someone asks for it, never the marked draft copy.
+        logger.warn('Approved PDF could not be prepared', { draftId: draft.id, error: String(err) });
+      }
+    }
+
     // Snapshot of the draft AFTER preparation (preparation may restore missing docxStorageKey).
     const snapshot = await prisma.documentDraft.findFirst({ where: { id: draft.id } });
     if (!snapshot) {
@@ -1179,7 +1302,7 @@ export class DraftService {
         if (current.status === 'Approved' || current.finalDocumentId) {
           throw AppError.badRequest(`Draft '${current.draftCode}' has already been approved.`, 'DRAFT_ALREADY_APPROVED');
         }
-        if (current.status === 'Sent' || current.status === 'Rejected') {
+        if (['Sent', 'Rejected', 'Candidate', 'Superseded', 'Archived'].includes(current.status)) {
           throw AppError.badRequest(
             `Draft '${current.draftCode}' is '${current.status}' and cannot be approved.`,
             'INVALID_STATE_TRANSITION'
@@ -1267,6 +1390,7 @@ export class DraftService {
             reviewedByUserId: currentUser.id,
             reviewedAt: new Date(),
             finalDocumentId: doc.id,
+            ...(isPdf ? {} : { pdfStorageKey: approvedPdfKey }),
           },
         });
         if (claim.count !== 1) {
@@ -1304,6 +1428,11 @@ export class DraftService {
             reviewedByUserId: currentUser.id,
             reviewedAt: new Date().toISOString(),
             notes: input.notes,
+            // What exactly was approved.
+            sha256Checksum,
+            templateCode: draft.template?.templateCode,
+            templateVersion: draft.templateVersion?.versionNumber,
+            ...(input.approvalEvidence ? { approvalEvidence: input.approvalEvidence } : {}),
           },
           ipAddress: context.ipAddress,
           userAgent: context.userAgent,
@@ -1377,7 +1506,7 @@ export class DraftService {
     }
     return parsedFlags.filter((f: any) => {
       const t = String(f?.type || '');
-      return !['REJECTION_NOTICE', 'TRANSMISSION_EVIDENCE', 'STALE_SOURCE_NOTICE', 'DRAFT_INPUTS'].includes(t);
+      return !['REJECTION_NOTICE', 'TRANSMISSION_EVIDENCE', 'STALE_SOURCE_NOTICE', 'DRAFT_INPUTS', 'REVIEW_REQUEST'].includes(t);
     });
   }
 
@@ -1392,6 +1521,73 @@ export class DraftService {
       d.updatedAt ? new Date(d.updatedAt).getTime() : null,
       typeof d.missingFieldsFlags === 'string' ? d.missingFieldsFlags : JSON.stringify(d.missingFieldsFlags ?? null),
     ]);
+  }
+
+  /**
+   * Asks the attorney to review a draft. Facts must be complete first; wording may still be open, because it is the
+   * attorney who supplies it.
+   */
+  static async submitForReview(
+    draftId: string,
+    input: { notes?: string },
+    currentUser: AuthenticatedUser,
+    context: { ipAddress?: string; userAgent?: string } = {}
+  ): Promise<{ draft: DocumentDraftResponse; reviewTask: any }> {
+    const draft = await prisma.documentDraft.findFirst({
+      where: { OR: [{ id: draftId }, { draftCode: draftId }] },
+      include: { matter: true, template: { select: { templateName: true } } },
+    });
+    if (!draft) throw AppError.notFound(`Draft '${draftId}' not found.`, 'DRAFT_NOT_FOUND');
+    await MatterService.getMatterByIdOrNumber(draft.matterId, currentUser);
+    if (!['Draft', 'Under Review'].includes(draft.status)) {
+      throw AppError.badRequest(`Draft '${draft.draftCode}' is '${draft.status}' and cannot be submitted for review.`, 'INVALID_STATE_TRANSITION');
+    }
+    if (draft.isStale) {
+      throw AppError.badRequest(`The matter changed after draft '${draft.draftCode}' was made. Make it again before review.`, 'DRAFT_STALE');
+    }
+    const flags = this.parseFlags(draft.missingFieldsFlags);
+    if (flags.some((x) => x?.type === 'REVIEW_REQUEST')) {
+      throw AppError.conflict(`Draft '${draft.draftCode}' is already waiting for the attorney.`, 'ALREADY_SUBMITTED');
+    }
+    const missing = this.getBlockingDraftFlags(flags).filter((x) => x?.reason !== 'APPROVED_WORDING_REQUIRED');
+    if (missing.length) {
+      throw AppError.unprocessable(
+        `Fill in ${missing.length} missing field(s) before sending draft '${draft.draftCode}' to the attorney.`,
+        { missingFields: missing },
+        'MISSING_REQUIRED_LEGAL_DATA'
+      );
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: currentUser.id }, select: { name: true } });
+    const request = {
+      type: 'REVIEW_REQUEST',
+      submittedByUserId: currentUser.id,
+      submittedByName: user?.name || null,
+      submittedAt: new Date().toISOString(),
+      notes: input.notes?.trim() || null,
+    };
+    await prisma.$transaction(async (tx) => {
+      const claim = await tx.documentDraft.updateMany({
+        where: { id: draft.id, status: draft.status, isStale: false, updatedAt: draft.updatedAt },
+        data: { status: 'Under Review', missingFieldsFlags: [...flags, request] as any },
+      });
+      if (claim.count !== 1) throw AppError.conflict(`Draft '${draft.draftCode}' changed a moment ago. Try again.`, 'DRAFT_CHANGED');
+      await createAuditLog({
+        userId: currentUser.id,
+        userName: user?.name,
+        userRole: currentUser.role,
+        action: 'DOCUMENT_DRAFT_SUBMITTED_FOR_REVIEW',
+        resourceType: 'DOCUMENT_DRAFT',
+        resourceId: draft.id,
+        details: { draftCode: draft.draftCode, notes: request.notes },
+        ...context,
+        client: tx,
+        throwOnError: true,
+      });
+    });
+    const { AutoDraftService } = await import('../events/auto-draft.service.js');
+    const task = await AutoDraftService.createDraftReviewTask(draft.matter, draft, draft.template.templateName, currentUser, context);
+    return { draft: await this.getDraftById(draft.id, currentUser), reviewTask: task?.task || null };
   }
 
   /**
@@ -1456,6 +1652,7 @@ export class DraftService {
 
     const rejectionEntry = {
       type: 'REJECTION_NOTICE',
+      needsCorrection: Boolean(input.needsCorrection),
       rejectionReason,
       rejectedByUserId: currentUser.id,
       rejectedAt: new Date().toISOString(),

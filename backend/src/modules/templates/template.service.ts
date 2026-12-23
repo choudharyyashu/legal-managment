@@ -20,6 +20,8 @@ import {
   TemplateListQuery,
 } from './template.types.js';
 import { DraftEngine } from '../documents/drafts/draft.engine.js';
+import { AutomationCatalogService } from '../documents/catalog/automation-catalog.service.js';
+import { catalogFieldMappings, requiredWording } from '../documents/catalog/catalog-content.js';
 import { StorageService } from '../documents/storage/storage.service.js';
 import { globalTemplateWhereConditions } from './template-scope.js';
 
@@ -442,6 +444,14 @@ export class TemplateService {
       detectedPlaceholders = [];
     }
 
+    // A document that needs firm wording takes a new version into use only after an attorney approves it.
+    const item = /^CAT-\d{3}$/.test(template.templateCode) ? AutomationCatalogService.findItem(template.templateCode) : null;
+    const requested = input.status || 'Published';
+    const status = item && requested === 'Published' && requiredWording(item) ? 'Under Review' : requested;
+    // Without field mappings nothing would be checked as missing, so known fields keep the catalog's rules.
+    const found = new Set(detectedPlaceholders.map((p) => p.toLowerCase()));
+    const fieldMappings = item ? catalogFieldMappings(item).filter((x) => found.has(x.placeholderTag.toLowerCase())) : [];
+
     // Atomically create version and update template currentVersion
     const [createdVersion] = await prisma.$transaction([
       prisma.templateVersion.create({
@@ -450,9 +460,10 @@ export class TemplateService {
           versionNumber,
           docxStorageKey: stored.storageKey,
           sha256Checksum: stored.sha256Checksum,
-          status: input.status || 'Published',
-          changeSummary: input.changeSummary?.trim(),
+          status,
+          changeSummary: item ? `Uploaded by the firm. ${input.changeSummary?.trim() || ''}`.trim() : input.changeSummary?.trim(),
           createdById: context.userId,
+          ...(fieldMappings.length ? { fieldMappings: { create: fieldMappings } } : {}),
         },
         include: {
           createdByUser: { select: { id: true, name: true } },
@@ -460,7 +471,7 @@ export class TemplateService {
       }),
       prisma.documentTemplate.update({
         where: { id: template.id },
-        data: { currentVersion: versionNumber },
+        data: status === 'Published' ? { currentVersion: versionNumber } : {},
       }),
     ]);
 

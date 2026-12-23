@@ -136,7 +136,7 @@ async function runFivePIWorkflowsTestSuite() {
       practiceAreaId: 'pa-pi',
       category: 'Correspondence',
       isActive: true,
-      versions: [{ id: 'ver-096', versionNumber: '1.0', docxStorageKey: 'storage/templates/test-fixtures/UT-PI-DEM-140.docx', fieldMappings: [] }],
+      versions: [{ id: 'ver-096', versionNumber: '1.0', status: 'Published', docxStorageKey: 'storage/templates/test-fixtures/UT-PI-DEM-140.docx', fieldMappings: [] }],
     },
     {
       id: 'tpl-112',
@@ -145,7 +145,7 @@ async function runFivePIWorkflowsTestSuite() {
       practiceAreaId: 'pa-pi',
       category: 'Authorizations',
       isActive: true,
-      versions: [{ id: 'ver-112', versionNumber: '1.0', docxStorageKey: 'storage/templates/test-fixtures/UT-PI-DEM-140.docx', fieldMappings: [] }],
+      versions: [{ id: 'ver-112', versionNumber: '1.0', status: 'Published', docxStorageKey: 'storage/templates/test-fixtures/UT-PI-DEM-140.docx', fieldMappings: [] }],
     },
     {
       id: 'tpl-113',
@@ -154,7 +154,7 @@ async function runFivePIWorkflowsTestSuite() {
       practiceAreaId: 'pa-pi',
       category: 'Medical',
       isActive: true,
-      versions: [{ id: 'ver-113', versionNumber: '1.0', docxStorageKey: 'storage/templates/test-fixtures/UT-PI-DEM-140.docx', fieldMappings: [] }],
+      versions: [{ id: 'ver-113', versionNumber: '1.0', status: 'Published', docxStorageKey: 'storage/templates/test-fixtures/UT-PI-DEM-140.docx', fieldMappings: [] }],
     },
     {
       id: 'tpl-116',
@@ -163,7 +163,7 @@ async function runFivePIWorkflowsTestSuite() {
       practiceAreaId: 'pa-pi',
       category: 'Medical',
       isActive: true,
-      versions: [{ id: 'ver-116', versionNumber: '1.0', docxStorageKey: 'storage/templates/test-fixtures/UT-PI-DEM-140.docx', fieldMappings: [] }],
+      versions: [{ id: 'ver-116', versionNumber: '1.0', status: 'Published', docxStorageKey: 'storage/templates/test-fixtures/UT-PI-DEM-140.docx', fieldMappings: [] }],
     },
     {
       id: 'tpl-140',
@@ -172,7 +172,7 @@ async function runFivePIWorkflowsTestSuite() {
       practiceAreaId: 'pa-pi',
       category: 'Demand',
       isActive: true,
-      versions: [{ id: 'ver-140', versionNumber: '1.0', docxStorageKey: 'storage/templates/test-fixtures/UT-PI-DEM-140.docx', fieldMappings: [] }],
+      versions: [{ id: 'ver-140', versionNumber: '1.0', status: 'Published', docxStorageKey: 'storage/templates/test-fixtures/UT-PI-DEM-140.docx', fieldMappings: [] }],
     },
   ];
   templates.forEach(t => db.documentTemplates.set(t.id, t));

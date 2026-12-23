@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  AlertCircle,
   CheckCircle2,
   ExternalLink,
   PlusCircle,
@@ -16,6 +15,9 @@ import { Button } from '../../../components/ui/Button';
 import { documentService } from '../../../services/documentService';
 import { templateService } from '../../../services/templateService';
 import { useToast } from '../../../components/ui/Toast';
+import { CatalogDocumentModal } from './CatalogDocumentModal';
+import { StatusBadge } from './StatusBadge';
+import { WORDING_STATES } from '../utils/documentStatus';
 
 export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] }) {
   const navigate = useNavigate();
@@ -37,7 +39,7 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
   const [catalogTotal, setCatalogTotal] = useState(300);
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogLoading, setCatalogLoading] = useState(false);
-  const [triggeringCatId, setTriggeringCatId] = useState(null);
+  const [openCatalogId, setOpenCatalogId] = useState(null);
 
   const currentMatter = useMemo(() => {
     return (
@@ -133,29 +135,13 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
     }
   }, [filteredTemplates, selectedTemplateId]);
 
-  const getAttorneyName = () => {
-    if (!currentMatter) return 'Assigned Counsel';
-    return (
-      currentMatter.responsibleAttorneyName ||
-      currentMatter.responsibleAttorney?.name ||
-      currentMatter.assignedAttorney ||
-      currentMatter.leadAttorney ||
-      'Assigned Counsel'
-    );
-  };
-
   const runValidation = async () => {
     if (!selectedMatterId || !selectedTemplateId) return;
     setValidating(true);
     try {
-      const attorneyName = getAttorneyName();
       const res = await documentService.validateDraftPrerequisites({
         matterId: selectedMatterId,
         templateId: selectedTemplateId,
-        customOverrides: {
-          'Attorney.Name': attorneyName,
-          'Attorney.name': attorneyName,
-        },
       });
       setValidationResult(res);
     } catch (err) {
@@ -206,17 +192,12 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
     }
     setGenerating(true);
     try {
-      const attorneyName = getAttorneyName();
       const res = await documentService.generateDraft({
         matterId: selectedMatterId,
         templateId: selectedTemplateId,
         allowIncomplete: false,
-        customOverrides: {
-          'Attorney.Name': attorneyName,
-          'Attorney.name': attorneyName,
-        },
       });
-      addToast(`Draft generated successfully: ${res?.draft?.draftCode || 'New Draft'}`, 'success');
+      addToast(`Draft ${res?.draft?.draftCode || ''} was made. It is not approved.`, 'success');
       if (onGenerated) onGenerated(res?.draft);
       onClose();
     } catch (err) {
@@ -226,30 +207,23 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
     }
   };
 
-  const handleTriggerAutomation = async (catItem) => {
-    if (!selectedMatterId) {
-      addToast('Select a target matter first.', 'warning');
-      return;
-    }
-    setTriggeringCatId(catItem.catalogId);
-    try {
-      const res = await documentService.triggerAutomation(catItem.catalogId, selectedMatterId, {
-        'Attorney.Name': getAttorneyName(),
-      });
-      addToast(
-        res?.isDuplicate
-          ? `Reused existing draft ${res?.draft?.draftCode} for ${catItem.catalogId}.`
-          : `Generated ${res?.draft?.draftCode} from ${catItem.catalogId} (${catItem.title}).`,
-        'success'
-      );
-      if (onGenerated) onGenerated(res?.draft);
-      onClose();
-    } catch (err) {
-      addToast(err?.message || `Failed to trigger ${catItem.catalogId}.`, 'error');
-    } finally {
-      setTriggeringCatId(null);
-    }
-  };
+  const selectedCode = templates.find((t) => t.id === selectedTemplateId || t.templateCode === selectedTemplateId)?.templateCode || '';
+
+  if (isOpen && openCatalogId) {
+    return (
+      <CatalogDocumentModal
+        catalogId={openCatalogId}
+        matters={matters}
+        defaultMatterId={selectedMatterId}
+        onClose={() => setOpenCatalogId(null)}
+        onGenerated={(draft) => {
+          setOpenCatalogId(null);
+          onGenerated?.(draft);
+          onClose();
+        }}
+      />
+    );
+  }
 
   return (
     <Modal
@@ -388,8 +362,13 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
                         {validationResult.missingRequiredCount} Required Field(s) Missing
                       </h4>
                       <p className="text-xs text-amber-800 mt-0.5">
-                        Draft will be flagged for review; create follow-up tasks or generate anyway as Under Review.
+                        Complete the matter’s records, or fill in the open fields for this draft.
                       </p>
+                      {/^CAT-\d{3}$/.test(selectedCode) && (
+                        <Button size="xs" variant="outline" onClick={() => setOpenCatalogId(selectedCode)} className="mt-2">
+                          Open {selectedCode} to fill them in
+                        </Button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -399,8 +378,8 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
                     {validationResult.missingFields.map((field, idx) => (
                       <div key={idx} className="p-3 flex flex-col md:flex-row md:items-center justify-between gap-2">
                         <div>
-                          <span className="font-mono text-xs font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded">
-                            {field.placeholderTag}
+                          <span className="text-xs font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded">
+                            {field.label || field.placeholderTag}
                           </span>
                           <p className="text-xs text-slate-700 mt-1">{field.description}</p>
                         </div>
@@ -470,18 +449,17 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-600 mt-1">
-                        <strong>Trigger:</strong> {item.trigger} • <strong>Fields:</strong> {item.fields}
+                        {item.purpose || item.fields}
                       </p>
+                      {item.attorneyReview && <div className="mt-1"><StatusBadge states={WORDING_STATES} value={item.attorneyReview.status} /></div>}
                     </div>
                     <Button
                       size="xs"
-                      variant="primary"
-                      icon={Zap}
-                      loading={triggeringCatId === item.catalogId}
-                      onClick={() => handleTriggerAutomation(item)}
-                      className="shrink-0 bg-[#06244B] text-white"
+                      variant="secondary"
+                      onClick={() => setOpenCatalogId(item.catalogId)}
+                      className="shrink-0"
                     >
-                      Trigger Draft
+                      Open
                     </Button>
                   </div>
                 ))}

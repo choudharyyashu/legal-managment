@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Briefcase,
   Link2,
+  Edit3,
 } from 'lucide-react';
 import { useClients } from '../../../context/ClientContext';
 import { useAuth } from '../../../hooks/useAuth';
@@ -97,6 +98,7 @@ export function IntakeList() {
   const {
     intakes,
     addIntake,
+    updateIntake,
     updateConflictCheck,
     convertIntakeToClient,
     refreshIntakes,
@@ -113,6 +115,7 @@ export function IntakeList() {
   );
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingIntakeId, setEditingIntakeId] = useState(null);
   const [selectedIntake, setSelectedIntake] = useState(null);
   const [convertingIntakeId, setConvertingIntakeId] = useState(null);
   const [isCreatingIntake, setIsCreatingIntake] = useState(false);
@@ -196,22 +199,65 @@ export function IntakeList() {
         disputeAmount: formData.disputeAmount ? Number(formData.disputeAmount) : 0,
         jurisdictionVenue: formData.jurisdictionVenue.trim() || undefined,
       };
-      const created = await addIntake(payload);
+      if (editingIntakeId) {
+        const updated = await updateIntake(editingIntakeId, payload);
+        if (selectedIntake?.id === editingIntakeId && updated) {
+          setSelectedIntake(updated);
+        }
+        addToast(
+          updated?.conflictStatus === 'Pending'
+            ? `Intake updated (${updated.intakeNumber || ''}). Conflict clearance reset per Utah RPC 1.7 after identity/party edit.`
+            : `Intake updated (${updated?.intakeNumber || formData.prospectiveClient}).`,
+          updated?.conflictStatus === 'Pending' ? 'warning' : 'success'
+        );
+      } else {
+        const created = await addIntake(payload);
 
-      addToast(
-        created?.conflictStatus === 'Conflict Identified'
-          ? `Intake created (${created.intakeNumber}): Potential conflict detected during automated scan. Review required.`
-          : `Intake created (${created?.intakeNumber || formData.prospectiveClient}). Initial scan complete — run/complete conflict review before conversion.`,
-        created?.conflictStatus === 'Conflict Identified' ? 'warning' : 'success'
-      );
+        addToast(
+          created?.conflictStatus === 'Conflict Identified'
+            ? `Intake created (${created.intakeNumber}): Potential conflict detected during automated scan. Review required.`
+            : `Intake created (${created?.intakeNumber || formData.prospectiveClient}). Initial scan complete — run/complete conflict review before conversion.`,
+          created?.conflictStatus === 'Conflict Identified' ? 'warning' : 'success'
+        );
+      }
       setIsAddModalOpen(false);
+      setEditingIntakeId(null);
       setFormData({ ...EMPTY_FORM_STATE });
       setPiData({ ...EMPTY_PI_DATA });
     } catch (err) {
-      addToast(err?.message || 'Failed to create intake record. Please verify all fields.', 'error');
+      addToast(err?.message || `Failed to ${editingIntakeId ? 'update' : 'create'} intake record. Please verify all fields.`, 'error');
     } finally {
       setIsCreatingIntake(false);
     }
+  };
+
+  const openNewIntakeModal = () => {
+    setEditingIntakeId(null);
+    setFormData({ ...EMPTY_FORM_STATE });
+    setPiData({ ...EMPTY_PI_DATA });
+    setIsAddModalOpen(true);
+  };
+
+  const openEditIntakeModal = (intake) => {
+    if (!intake) return;
+    const paId = normalizePracticeAreaId(intake.practiceAreaId) || intake.practiceAreaId || 'pa-civ';
+    const isPIIntake = paId === 'pa-pi';
+    const parsedPi = isPIIntake ? parsePIIntakeData(intake.matterSummary) : { ...EMPTY_PI_DATA };
+    setEditingIntakeId(intake.id);
+    setFormData({
+      prospectiveClient: intake.prospectiveClient || '',
+      contactPerson: intake.contactPerson || '',
+      email: intake.email || '',
+      phone: intake.phone || '',
+      practiceAreaId: paId,
+      adverseParties: intake.adverseParties === 'None identified' ? '' : (intake.adverseParties || ''),
+      matterSummary: getCleanMatterSummary(intake.matterSummary) || '',
+      disputeAmount: intake.disputeAmount ? String(intake.disputeAmount) : '',
+      jurisdictionVenue: intake.jurisdictionVenue || '',
+      practiceSpecificDetail: '',
+    });
+    setPiData(parsedPi);
+    setIsAddModalOpen(true);
   };
 
   const handleSetConflictStatus = async (intakeId, status, reviewerName, notes) => {
@@ -392,7 +438,7 @@ export function IntakeList() {
               <Sparkles className="w-3.5 h-3.5 mr-1 text-[#A4432B]" />
               End-to-End Walkthrough
             </Button>
-            <Button variant="primary" size="sm" icon={Plus} onClick={() => setIsAddModalOpen(true)}>
+            <Button variant="primary" size="sm" icon={Plus} onClick={openNewIntakeModal}>
               New Intake Form
             </Button>
           </div>
@@ -596,6 +642,17 @@ export function IntakeList() {
                   Run RPC 1.7 Conflict Check
                 </Button>
 
+                {!selectedIntake.convertedMatterId && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    icon={Edit3}
+                    onClick={() => openEditIntakeModal(selectedIntake)}
+                  >
+                    Edit Intake
+                  </Button>
+                )}
+
                 <Button size="sm" variant="outline" onClick={() => setIsEngagementModalOpen(true)}>
                   <FileText className="w-3.5 h-3.5 mr-1" />
                   Engagement Letter
@@ -640,12 +697,19 @@ export function IntakeList() {
         )}
       </Modal>
 
-      {/* New Intake Modal */}
+      {/* New / Edit Intake Modal */}
       <Modal
         isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
-        title="New Prospective Client Intake"
-        subtitle="Capture entity information, practice area details, and adverse parties for conflict screening."
+        onClose={() => {
+          setIsAddModalOpen(false);
+          setEditingIntakeId(null);
+        }}
+        title={editingIntakeId ? 'Edit Prospective Client Intake' : 'New Prospective Client Intake'}
+        subtitle={
+          editingIntakeId
+            ? 'Note: Updating client name, email, phone, contact person, or adverse parties resets conflict clearance per Utah RPC 1.7.'
+            : 'Capture entity information, practice area details, and adverse parties for conflict screening.'
+        }
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleCreateIntake} className="space-y-4">
@@ -775,11 +839,20 @@ export function IntakeList() {
           </div>
 
           <div className="flex justify-end gap-2.5 pt-4 border-t border-[#D9D6CF]">
-            <Button size="sm" variant="outline" type="button" disabled={isCreatingIntake} onClick={() => setIsAddModalOpen(false)}>
+            <Button
+              size="sm"
+              variant="outline"
+              type="button"
+              disabled={isCreatingIntake}
+              onClick={() => {
+                setIsAddModalOpen(false);
+                setEditingIntakeId(null);
+              }}
+            >
               Cancel
             </Button>
             <Button size="sm" variant="primary" type="submit" disabled={isCreatingIntake}>
-              {isCreatingIntake ? 'Submitting...' : 'Submit Intake & Run Initial Scan'}
+              {isCreatingIntake ? 'Saving...' : editingIntakeId ? 'Save Intake Changes' : 'Submit Intake & Run Initial Scan'}
             </Button>
           </div>
         </form>

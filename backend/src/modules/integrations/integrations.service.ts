@@ -714,6 +714,7 @@ export class IntegrationsService {
         case 'docusign': {
           const iKey = clientProvidedCredentials?.integrationKey || env.DOCUSIGN_INTEGRATION_KEY;
           const accId = clientProvidedCredentials?.accountId || env.DOCUSIGN_ACCOUNT_ID;
+          const dsEnv = (clientProvidedCredentials?.env || env.DOCUSIGN_ENV || 'demo').toLowerCase();
 
           if (!iKey || !accId) {
             return {
@@ -724,13 +725,46 @@ export class IntegrationsService {
             };
           }
 
+          const dsTok = OAuthTokenVaultService.getToken('docusign');
+          if (dsTok?.accessToken) {
+            const dsAuthHost = dsEnv === 'production' ? 'https://account.docusign.com' : 'https://account-d.docusign.com';
+            try {
+              const dsRes = await fetch(`${dsAuthHost}/oauth/userinfo`, {
+                headers: { Authorization: `Bearer ${dsTok.accessToken}` },
+                signal: AbortSignal.timeout(8000),
+              });
+              if (dsRes.ok) {
+                const dsUser: any = await dsRes.json().catch(() => ({}));
+                return {
+                  success: true,
+                  status: 'CONNECTED',
+                  message: `DocuSign ${dsEnv === 'production' ? 'Production' : 'Demo'} OAuth verified (${dsUser?.email || CredentialVaultService.maskIdentifier(accId)}).`,
+                  details: { providerId, testedAt, verified: true, mode: dsEnv },
+                };
+              }
+              return {
+                success: false,
+                status: 'TOKEN_EXPIRED',
+                message: `DocuSign OAuth token rejected (HTTP ${dsRes.status}). Re-authorize DocuSign OAuth.`,
+                details: { providerId, testedAt, verified: false, errorCode: String(dsRes.status) },
+              };
+            } catch (netErr: any) {
+              return {
+                success: false,
+                status: 'ERROR',
+                message: `DocuSign API handshake error: ${netErr.message}`,
+                details: { providerId, testedAt, verified: false, errorCode: 'NETWORK_TIMEOUT' },
+              };
+            }
+          }
+
           const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(iKey.trim());
           if (isUuid || iKey.length >= 16) {
             return {
               success: true,
               status: 'CONFIGURED',
-              message: `DocuSign credentials saved locally for Account "${CredentialVaultService.maskIdentifier(accId)}". Complete OAuth / JWT consent against DocuSign Sandbox or Production before sending live envelopes.`,
-              details: { providerId, testedAt, verified: false },
+              message: `DocuSign credentials saved locally for Account "${CredentialVaultService.maskIdentifier(accId)}". Complete OAuth / JWT consent against DocuSign ${dsEnv === 'production' ? 'Production' : 'Demo (account-d.docusign.com)'} before sending envelopes.`,
+              details: { providerId, testedAt, verified: false, mode: dsEnv },
             };
           }
 

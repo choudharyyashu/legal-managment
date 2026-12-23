@@ -397,12 +397,15 @@ export class UserService {
       }
     }
 
-    const updatedUser = await prisma.user.update({
-      where: { id },
-      data: { status },
-    });
-
-    const perms = await AuthService.getRolePermissions(updatedUser.role);
+    const [updatedUser, perms] = await Promise.all([
+      prisma.user.update({
+        where: { id },
+        data: { status },
+      }),
+      AuthService.getRolePermissions(user.role),
+    ]);
+    // Deactivation/activation must be enforced on the next request without waiting on cache TTL
+    invalidateAuthUserCache(id);
 
     await createAuditLog({
       userId: updaterContext.userId,
@@ -445,15 +448,16 @@ export class UserService {
     if (!strength.valid) throw AppError.badRequest(strength.reason!, 'WEAK_PASSWORD');
 
     const newHash = await PasswordService.hash(newPassword);
-    await prisma.$transaction(async (tx) => {
-      await tx.user.update({
-        where: { id: userId },
-        data: {
-          passwordHash: newHash,
-          tokenVersion: { increment: 1 },
-        },
-      });
+    // Single atomic UPDATE (no interactive transaction round trips)
+    await prisma.user.update({
+      where: { id: userId },
+      data: {
+        passwordHash: newHash,
+        tokenVersion: { increment: 1 },
+      },
     });
+    // tokenVersion changed -> invalidate immediately so old sessions are rejected without cache TTL wait
+    invalidateAuthUserCache(userId);
 
     await createAuditLog({
       userId,
@@ -489,15 +493,14 @@ export class UserService {
     if (!strength.valid) throw AppError.badRequest(strength.reason!, 'WEAK_PASSWORD');
 
     const newHash = await PasswordService.hash(newPassword);
-    await prisma.$transaction(async (tx) => {
-      await tx.user.update({
-        where: { id: targetUserId },
-        data: {
-          passwordHash: newHash,
-          tokenVersion: { increment: 1 },
-        },
-      });
+    await prisma.user.update({
+      where: { id: targetUserId },
+      data: {
+        passwordHash: newHash,
+        tokenVersion: { increment: 1 },
+      },
     });
+    invalidateAuthUserCache(targetUserId);
 
     const admin = await prisma.user.findUnique({ where: { id: adminId }, select: { name: true, userCode: true } });
 
@@ -578,6 +581,8 @@ export class UserService {
         });
       }
     });
+    // Role permissions affect every user holding this role -> clear all cached auth snapshots
+    invalidateAuthUserCache();
 
     await createAuditLog({
       userId: adminContext.userId,

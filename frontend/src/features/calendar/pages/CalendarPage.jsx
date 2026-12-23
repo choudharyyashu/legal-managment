@@ -10,6 +10,7 @@ import {
   Plus,
   Repeat,
   Trash2,
+  Edit3,
   Scale
 } from 'lucide-react';
 import { calendarService } from '../../../services/calendarService';
@@ -35,6 +36,7 @@ export function CalendarPage() {
   // Modals
   const [isRecurringModalOpen, setIsRecurringModalOpen] = useState(false);
   const [isAddEventOpen, setIsAddEventOpen] = useState(false);
+  const [editingEventId, setEditingEventId] = useState(null);
 
   // Form State for New Event
   const [eventTitle, setEventTitle] = useState('');
@@ -43,34 +45,35 @@ export function CalendarPage() {
   const [eventDate, setEventDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [eventStartTime, setEventStartTime] = useState('09:00');
   const [eventEndTime, setEventEndTime] = useState('10:00');
-  const [eventLocation, setEventLocation] = useState('Third Judicial District Court, Courtroom 3B');
-  const [eventJudge, setEventJudge] = useState('Hon. Carolyn B. McHugh');
+  const [eventLocation, setEventLocation] = useState('');
+  const [eventJudge, setEventJudge] = useState('');
   const [isCourtAppearance, setIsCourtAppearance] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const normalizeEvent = (e) => ({
-    ...e,
-    id: e.id,
-    title: e.title,
-    date: e.startTime ? new Date(e.startTime).toISOString().split('T')[0] : e.date,
-    time: e.startTime
-      ? new Date(e.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      : e.time,
-    startTime: e.startTime
-      ? new Date(e.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      : '09:00 AM',
-    endTime: e.endTime
-      ? new Date(e.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      : '10:00 AM',
-    type: e.isCourtAppearance ? 'Court Hearing' : (e.eventType || 'Client Appointment'),
-    matter: e.matter?.title || e.matter || 'Firm Matter',
-    matterTitle: e.matter?.title || e.matterTitle || 'Firm Matter',
-    clientName: e.matter?.client?.name || e.clientName || 'Heugly & Bludworth Client',
-    location: e.location || 'Third District Court - Salt Lake City',
-    presidingJudge: e.judge || e.presidingJudge || 'Hon. Carolyn B. Tanner',
-    notes: e.notes || (e.isCourtAppearance ? 'Mandatory in-person judicial appearance' : 'Office conference'),
-    isDbRecord: Boolean(e.createdAt || (e.id && e.id.length > 20)),
-  });
+  const normalizeEvent = (e) => {
+    const startDt = e.startTime ? new Date(e.startTime) : null;
+    const endDt = e.endTime ? new Date(e.endTime) : null;
+    return {
+      ...e,
+      id: e.id,
+      title: e.title,
+      date: startDt ? `${startDt.getFullYear()}-${String(startDt.getMonth() + 1).padStart(2, '0')}-${String(startDt.getDate()).padStart(2, '0')}` : e.date,
+      rawStartTime: startDt ? `${String(startDt.getHours()).padStart(2, '0')}:${String(startDt.getMinutes()).padStart(2, '0')}` : '09:00',
+      rawEndTime: endDt ? `${String(endDt.getHours()).padStart(2, '0')}:${String(endDt.getMinutes()).padStart(2, '0')}` : '10:00',
+      time: startDt ? startDt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : e.time,
+      startTime: startDt ? startDt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '09:00 AM',
+      endTime: endDt ? endDt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '10:00 AM',
+      rawEventType: e.eventType || 'Hearing',
+      type: e.isCourtAppearance ? 'Court Hearing' : (e.eventType || 'Client Appointment'),
+      matter: e.matter?.title || e.matter || 'Firm Matter',
+      matterTitle: e.matter?.title || e.matterTitle || 'Firm Matter',
+      clientName: e.matter?.client?.name || e.clientName || 'Firm Client',
+      location: e.location || '',
+      presidingJudge: e.judge || e.presidingJudge || '',
+      notes: e.notes || (e.isCourtAppearance ? 'Mandatory in-person judicial appearance' : 'Office conference'),
+      isDbRecord: Boolean(e.createdAt || (e.id && e.id.length > 20)),
+    };
+  };
 
   const loadEvents = useCallback(async () => {
     try {
@@ -96,6 +99,36 @@ export function CalendarPage() {
   useEffect(() => {
     loadEvents();
   }, [loadEvents]);
+
+  const openCreateEvent = () => {
+    setEditingEventId(null);
+    setEventTitle('');
+    setEventMatterId('');
+    setEventType('Hearing');
+    setEventDate(toDateStr(new Date()));
+    setEventStartTime('09:00');
+    setEventEndTime('10:00');
+    setEventLocation('');
+    setEventJudge('');
+    setIsCourtAppearance(true);
+    setIsAddEventOpen(true);
+  };
+
+  const openEditEvent = (evt) => {
+    if (!evt) return;
+    setEditingEventId(evt.id);
+    setEventTitle(evt.title || '');
+    setEventMatterId(evt.matterId || '');
+    setEventType(evt.rawEventType || 'Hearing');
+    setEventDate(evt.date || toDateStr(new Date()));
+    setEventStartTime(evt.rawStartTime || '09:00');
+    setEventEndTime(evt.rawEndTime || '10:00');
+    setEventLocation(evt.location || '');
+    setEventJudge(evt.presidingJudge || evt.judge || '');
+    setIsCourtAppearance(Boolean(evt.isCourtAppearance));
+    setSelectedEvent(null);
+    setIsAddEventOpen(true);
+  };
 
   const handleCreateEvent = async (e) => {
     e.preventDefault();
@@ -124,13 +157,19 @@ export function CalendarPage() {
         matterId: eventMatterId || undefined,
       };
 
-      await calendarService.createEvent(payload);
-      addToast(`Calendar event "${eventTitle}" scheduled and persisted to MySQL.`, 'success');
+      if (editingEventId) {
+        await calendarService.updateEvent(editingEventId, payload);
+        addToast(`Calendar event "${eventTitle}" updated.`, 'success');
+      } else {
+        await calendarService.createEvent(payload);
+        addToast(`Calendar event "${eventTitle}" scheduled and persisted to MySQL.`, 'success');
+      }
       setIsAddEventOpen(false);
+      setEditingEventId(null);
       setEventTitle('');
       await loadEvents();
     } catch (err) {
-      addToast(err?.message || 'Failed to schedule calendar event.', 'error');
+      addToast(err?.message || `Failed to ${editingEventId ? 'update' : 'schedule'} calendar event.`, 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -162,12 +201,15 @@ export function CalendarPage() {
         eventType: 'Filing Deadline',
         startTime: startDateTime.toISOString(),
         endTime: endDateTime.toISOString(),
-        location: 'Salt Lake City Docket',
+        location: 'Docket Milestone',
         isCourtAppearance: false,
         matterId: matchedMatter?.id || undefined,
       });
       await loadEvents();
-      addToast(`Recurring schedule "${newTask.title}" persisted to firm calendar.`, 'success');
+      addToast(
+        `Initial date (${newTask.startDate}) saved for "${newTask.title}". Note: recurring series rules require backend recurrence storage before multiple future occurrences are generated automatically.`,
+        'warning'
+      );
     } catch (err) {
       console.warn('Could not persist recurring event to API:', err?.message);
       addToast(
@@ -263,7 +305,7 @@ export function CalendarPage() {
               size="sm"
               variant="primary"
               icon={Plus}
-              onClick={() => setIsAddEventOpen(true)}
+              onClick={openCreateEvent}
               className="text-xs"
             >
               Schedule Event
@@ -377,7 +419,7 @@ export function CalendarPage() {
                   <div className="flex items-center justify-between mb-1.5">
                     <span
                       className={`text-xs font-bold ${
-                        day.dateStr === '2026-11-13'
+                        day.dateStr === toDateStr(new Date())
                           ? 'w-6 h-6 rounded-full bg-[#06244B] text-white flex items-center justify-center font-mono'
                           : 'text-[#202A35]'
                       }`}
@@ -632,15 +674,25 @@ export function CalendarPage() {
             )}
 
             <div className="flex items-center justify-between pt-3 border-t border-[#D9D6CF]">
-              <Button
-                size="sm"
-                variant="outline"
-                icon={Trash2}
-                onClick={() => handleDeleteEvent(selectedEvent.id)}
-                className="text-red-700 hover:bg-red-50 border-red-200"
-              >
-                Delete Event
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  icon={Edit3}
+                  onClick={() => openEditEvent(selectedEvent)}
+                >
+                  Edit Event
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  icon={Trash2}
+                  onClick={() => handleDeleteEvent(selectedEvent.id)}
+                  className="text-red-700 hover:bg-red-50 border-red-200"
+                >
+                  Delete Event
+                </Button>
+              </div>
               <Button size="sm" variant="outline" onClick={() => setSelectedEvent(null)}>
                 Close
               </Button>
@@ -649,11 +701,14 @@ export function CalendarPage() {
         )}
       </Modal>
 
-      {/* Schedule Event Modal */}
+      {/* Schedule / Edit Event Modal */}
       <Modal
         isOpen={isAddEventOpen}
-        onClose={() => setIsAddEventOpen(false)}
-        title="Schedule Court Appearance or Client Meeting"
+        onClose={() => {
+          setIsAddEventOpen(false);
+          setEditingEventId(null);
+        }}
+        title={editingEventId ? 'Edit Court Appearance or Calendar Event' : 'Schedule Court Appearance or Client Meeting'}
         subtitle="Persists to Utah District Court litigation docket in MySQL database"
         maxWidth="max-w-lg"
       >
@@ -791,11 +846,19 @@ export function CalendarPage() {
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">
-            <Button size="sm" variant="outline" type="button" onClick={() => setIsAddEventOpen(false)}>
+            <Button
+              size="sm"
+              variant="outline"
+              type="button"
+              onClick={() => {
+                setIsAddEventOpen(false);
+                setEditingEventId(null);
+              }}
+            >
               Cancel
             </Button>
             <Button size="sm" variant="primary" type="submit" disabled={isSubmitting}>
-              {isSubmitting ? 'Scheduling...' : 'Save & Persist to Docket'}
+              {isSubmitting ? 'Saving...' : editingEventId ? 'Update Calendar Event' : 'Save & Persist to Docket'}
             </Button>
           </div>
         </form>

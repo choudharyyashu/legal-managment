@@ -25,110 +25,110 @@ export const COMPLIANCE_REQUIREMENTS_DATA = [
   {
     reqNum: 'Req 1',
     category: 'Client & Matter Management',
-    title: 'Consolidated 360° Client Profile & Clio Parity',
-    status: 'Fully Compliant',
+    title: 'Consolidated 360° Client Profile & Matter Tracking',
+    status: 'Verified Architecture',
     route: '/clients',
     routeLabel: '/clients/:id',
-    techDetails: 'Interactive tabbed profile featuring Invoices & AR Aging, IOLTA Trust sub-ledger with anti-commingling safeguards, and consolidated Communications timeline (Emails, Calls, Portal).',
+    techDetails: 'Backend-persisted 360° profile featuring Invoices & AR Aging, IOLTA Trust sub-ledger with negative-balance database triggers, and consolidated Communications timeline.',
     citations: 'Utah RPC 1.15 (Safekeeping Property) • Utah RPC 1.4 (Client Communication)',
-    cosmolexStrategy: 'Standalone sub-ledger and transaction ledger embedded directly in ClientDetails; zero CosmoLex sync required.',
-    testSteps: 'Go to Clients > Open any client profile > Check "Invoices & Billing", "IOLTA Trust Ledger", and "Communications & Calls" tabs.'
+    cosmolexStrategy: 'Standalone sub-ledger and transaction ledger via Express/MySQL API; operates independently until CosmoLex sync is authorized.',
+    testSteps: 'Go to Clients > Open any client profile > Inspect "Invoices & Billing", "IOLTA Trust Ledger", and "Communications & Calls" tabs.'
   },
   {
     reqNum: 'Req 2',
     category: 'Workflows & Document Assembly',
-    title: 'Practice-Area Workflows, Merge Studio & Versioning',
-    status: 'Fully Compliant',
+    title: 'Practice-Area Workflows, Docxtemplater Automation & Versioning',
+    status: 'In Progress (Firm Wording Pending)',
     route: '/settings/templates',
     routeLabel: '/settings/templates & /settings/workflows',
-    techDetails: 'Dynamic Merge Studio replacing {{Client.Name}} and {{Court.Name}} tokens in real-time with conditional clauses; 9 practice-area workflows with checklist gatekeepers; document versioning history with Utah RPC 1.6 Privileged tags and OCR search.',
+    techDetails: 'Server-side DOCX/PDF assembly engine with 300-catalog metadata (14 built templates, 286 awaiting attorney wording), 9 practice-area workflows with checklist gatekeepers, and SHA-256 document versioning.',
     citations: 'Utah URCP Rule 6 (Computation of Time) • Utah RPC 1.1 (Competence) • Utah RPC 1.6 (Confidentiality)',
-    cosmolexStrategy: 'Native browser merge engine; documents stored in client-side vault without external document management dependencies.',
-    testSteps: 'Go to Settings > Templates > Click "Open Merge Studio" > Toggle conditional clauses and switch target matter to observe live document population.'
+    cosmolexStrategy: 'Server-side Express/Prisma document vault and assembly pipeline; zero external DMS dependency required.',
+    testSteps: 'Go to Settings > Templates or Workflows > Test Merge Studio or inspect practice-area stage gatekeepers.'
   },
   {
     reqNum: 'Req 3',
     category: 'Specialty Practice: Immigration',
-    title: 'Docketwise Multi-Form Auto-Fill & Package Assembly',
-    status: 'Fully Compliant',
+    title: 'Immigration Case Tracking, Parties Directory & USCIS Receipts',
+    status: 'Partially Implemented',
     route: '/immigration',
     routeLabel: '/immigration & /immigration/cases',
-    techDetails: 'Docketwise-modeled single-source-of-truth questionnaire mapping simultaneously across Forms G-28, I-130, I-485, I-765, and I-864; 7-tab indexed exhibit binder; fee check voucher ($1,975); and attorney clearance cover letter.',
+    techDetails: 'Persisted ImmigrationCase, ImmigrationParty, and USCISReceiptRecord tracking with interactive Form I-864 poverty guideline calculator; official multi-form packet assembly pending.',
     citations: '8 CFR § 245.2 (Concurrent Filing) • 8 CFR § 292.1 (Representation) • INA § 201(b)',
-    cosmolexStrategy: 'Native client-side form field synchronization engine with zero third-party immigration API dependencies.',
-    testSteps: 'Go to Immigration Docket > Click "Launch Multi-Form Studio" > Edit Beneficiary Name on left > Observe real-time update in Form I-130, I-485, and I-765 tabs.'
+    cosmolexStrategy: 'Internal MySQL persistence for immigration case records and USCIS receipt tracking.',
+    testSteps: 'Go to Immigration Docket > Open an immigration matter > Add/edit parties and USCIS receipt milestones.'
   },
   {
     reqNum: 'Req 4',
     category: 'Specialty Practice: Bankruptcy',
-    title: 'Best Case Structured Intake, Means-Test & CM/ECF Compiler',
-    status: 'Fully Compliant',
+    title: 'Bankruptcy Intake, Means Test & Schedules A/B–J Ledger',
+    status: 'Partially Implemented',
     route: '/bankruptcy',
     routeLabel: '/bankruptcy & /bankruptcy/cases',
-    techDetails: '5-step structured debtor/joint-debtor intake wizard; Form 122 median income screening ($72.4k-$118.6k+); Schedules A/B through J ledger; Utah statutory exemptions (§ 78B-5-501 & § 505); Section 521 compliance checklist; and CM/ECF package compiler with 14-day emergency stay clock.',
+    techDetails: 'Persisted BankruptcyCase, BankruptcyCreditor (D, E/F), and BankruptcyScheduleItem (A/B, C, G, H, I, J) with server totals; official CM/ECF filing forms and Chapter 13 plan storage pending.',
     citations: '11 U.S.C. § 521 • 11 U.S.C. § 707(b)(7) (Means Test) • Utah Code § 78B-5-501 • FRBP Rule 1007',
-    cosmolexStrategy: 'Self-contained bankruptcy accounting and schedules ledger independent of any external accounting suite.',
-    testSteps: 'Go to Bankruptcy Docket > Click "New Debtor Intake Wizard" > Step through 5 intake tabs > Or click "Compile ECF Package" in top banner.'
+    cosmolexStrategy: 'Self-contained bankruptcy creditor and schedule persistence independent of external accounting.',
+    testSteps: 'Go to Bankruptcy Schedules > Select a debtor matter > Add/edit schedule items and creditors and confirm totals.'
   },
   {
     reqNum: 'Req 5',
     category: 'Billing & Trust Accounting',
     title: 'Standalone Three-Way Reconciliation & Settlement Calculator',
-    status: 'Fully Compliant',
+    status: 'Verified Architecture',
     route: '/billing/reconciliation',
     routeLabel: '/billing/reconciliation & /billing/settlements',
-    techDetails: 'Full 3-way reconciliation matrix balancing Adjusted Bank Balance, General Ledger, and Individual Client Sub-ledgers with zero variance; uncleared item matcher; printable Utah RPC 1.15 Audit Certificate; contingency recovery calculator itemizing gross recovery, legal fee %, costs, and medical liens.',
+    techDetails: '3-way trust reconciliation balancing Adjusted Bank Balance, GL 2100, and Individual Client Sub-ledgers with certified-period locks; server-verified PI settlement disbursement calculations and atomic IOLTA execution.',
     citations: 'Utah RPC 1.15(a)-(d) (Trust Accounting) • Utah RPC 1.5(c) (Contingency Settlement Statements)',
     cosmolexStrategy: 'Independent internal ledger and three-way reconciliation operate with zero CosmoLex dependency; CosmoLex remains the firm\'s external System of Record until Dusten approves a reconciled transition.',
-    testSteps: 'Go to Billing > Three-Way Reconciliation > Review $0 variance cards and click "Generate Audit Certificate". Then check Billing > Settlement Calculator.'
+    testSteps: 'Go to Billing > Three-Way Reconciliation > Verify period reconciliation or run PI > Settlement Calculator.'
   },
   {
     reqNum: 'Req 6',
     category: 'Time Tracking & Capture',
-    title: 'Passive Activity Capture, Duplicate Prevention & Telephony Proposal',
-    status: 'Fully Compliant',
+    title: 'Suggested Billing Capture & Telephony Architecture',
+    status: 'Partially Implemented (Provider Credentials Pending)',
     route: '/time/suggested',
     routeLabel: '/time/suggested & /time',
-    techDetails: 'Separation of Actual Duration (min) from Proposed Billed Units (tenths of hour); duplicate-safe import deduplication simulator; matter re-assignment modal; and formal telephony/SMS capture architecture proposal covering VoIP vs cellular, Apple encryption, and Utah RPC 1.6.',
+    techDetails: 'SuggestedBillingCapture queue converting Timing/Twilio activities into reviewable time entries with duplicate prevention; native Apple iPhone/iMessage extraction excluded due to iOS restrictions (Twilio webhooks supported).',
     citations: 'Utah RPC 1.5 (Reasonable Fees) • Utah RPC 1.6 (Confidentiality) • ABA Formal Opinion 477R',
-    cosmolexStrategy: 'All billing entries capture natively into local ledger; exports directly to standard LEDES 1998B format.',
-    testSteps: 'Go to Time Tracking > Suggested Activities > Click "Review & Accept" on 14-min email > Check "Test Duplicate-Safe Import" simulation.'
+    cosmolexStrategy: 'Captures entries in local MySQL billing tables with optional staged batch export when CosmoLex credentials are configured.',
+    testSteps: 'Go to Time Tracking > Suggested Activities > Review, re-assign, or approve pending captured entries.'
   },
   {
     reqNum: 'Req 7',
     category: 'Management & Practice Analytics',
-    title: 'Operational Integrity & Practice Bottleneck Reports',
-    status: 'Fully Compliant',
-    route: '/reports/matters',
-    routeLabel: '/reports/matters & /reports/staff',
-    techDetails: 'Executive KPI cards and dedicated interactive tabs tracking Stalled Matters (>30 Days Inactive), Missing Key Documents, Approaching Deadlines (<30 Days), Overdue Staff Tasks, and Master Roster Budget vs Actual realization.',
+    title: 'Executive Dashboard, AR Aging & Audit Logs',
+    status: 'Partially Implemented',
+    route: '/reports/financial',
+    routeLabel: '/reports/financial & /reports/matters',
+    techDetails: 'Database-backed Dashboard KPIs, AR Aging, and Audit Logs filtered by ethical walls; staff and matter bottleneck views aggregate live client/matter contexts.',
     citations: 'Utah RPC 1.3 (Diligence) • Utah URCP Rule 6 (Court Deadlines) • Utah RPC 5.1 (Supervisory Responsibilities)',
-    cosmolexStrategy: 'Calculated in-memory from unified matter data models; zero external BI or reporting tools required.',
-    testSteps: 'Go to Reports > Matter & Practice Reports > Click tabs: "Stalled Matters (>30d)", "Missing Documents", and "Approaching Deadlines".'
+    cosmolexStrategy: 'Calculated from live Express/MySQL API endpoints without external BI dependencies.',
+    testSteps: 'Go to Reports > Financial & Trust Reports or Audit Logs to inspect live aggregated API metrics.'
   },
   {
     reqNum: 'Req 8',
     category: 'Security & Disaster Recovery',
-    title: 'Automated Daily Backups, RPO/RTO SLAs & Point-in-Time Restore',
-    status: 'Fully Compliant',
+    title: 'Encrypted Vaults, Backups, RBAC & Ethical Walls',
+    status: 'In Progress (Prod Env Hardening Pending)',
     route: '/settings/security',
     routeLabel: '/settings/security',
-    techDetails: 'Automated daily snapshot status display (02:00 UTC); multi-region replication (SLC to Virginia); AES-256 GCM encryption at rest; RPO ≤ 24h & RTO ≤ 4h SLA metrics; interactive point-in-time restore dry-run drill; and zero-training AI confidentiality disclosure.',
-    citations: 'Utah RPC 1.6 (Confidentiality) • ABA Formal Opinion 512 (Generative AI) • ABA Formal Opinion 477R',
-    cosmolexStrategy: 'All residual CosmoLex references purged from security policies; firm retains 100% proprietary data ownership with open JSON/SQL export.',
-    testSteps: 'Go to Settings > Security > Click "Run Restore Dry-Run Drill" > Watch 4-phase sandbox verification test complete with 0 errors.'
+    techDetails: 'AES-256-GCM integration/portal vault encryption, TOTP MFA, persistent JWT revocation, ethical wall access guards, and Restic backup endpoints (requires production persistent STORAGE_ROOT volume and NODE_ENV=production on deployment).',
+    citations: 'Utah RPC 1.6 (Confidentiality) • ABA Formal Opinion 477R',
+    cosmolexStrategy: 'Zero residual third-party lock-in; firm retains direct MySQL/SQL/JSON export control.',
+    testSteps: 'Go to Settings > Security > Inspect MFA and backup verification controls.'
   },
   {
     reqNum: 'Req 9',
-    category: 'Governance & Response Verification',
-    title: 'Official Written Response Matrix & Verification Suite',
-    status: 'Fully Compliant',
+    category: 'Governance & Verification Ledger',
+    title: 'Architectural Compliance & Live System Telemetry',
+    status: 'Verified Architecture',
     route: '/reports/compliance',
     routeLabel: '/reports/compliance',
-    techDetails: 'Standardized 8-column compliance table cross-referencing all 9 RFP requirements, route locations, statutory citations, CosmoLex independence rationale, and test steps; printable audit artifact.',
+    techDetails: 'Live status matrix pairing static Utah RPC citations with real-time database metrics from /api/v1/reports/dashboard so administrators do not rely on static placeholder counts.',
     citations: 'Utah State Bar Rules of Professional Conduct • Federal Rules of Civil and Bankruptcy Procedure',
-    cosmolexStrategy: 'Comprehensive documentation and verification of 100% CosmoLex-free architecture across all modules.',
-    testSteps: 'Review this 8-column compliance ledger and test each direct "Test Feature in App" shortcut link.'
+    cosmolexStrategy: 'Tracks internal readiness separately from external vendor credentials and firm legal wording approvals.',
+    testSteps: 'Review this compliance matrix and verify live DB metrics above against live module routes.'
   }
 ];
 

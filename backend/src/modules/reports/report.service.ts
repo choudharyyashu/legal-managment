@@ -1,8 +1,25 @@
 import { prisma } from '../../config/database.js';
+import { getScreenedMatterIds } from '../../middleware/matterAccess.js';
+import { AuthenticatedUser } from '../auth/auth.types.js';
 import { DashboardSummaryResponse, ArAgingResponse } from './report.types.js';
 
 export class ReportService {
-  static async getDashboardSummary(): Promise<DashboardSummaryResponse> {
+  static async getDashboardSummary(currentUser?: AuthenticatedUser): Promise<DashboardSummaryResponse> {
+    const screenedIds = currentUser ? await getScreenedMatterIds(currentUser) : [];
+    const hasScreened = screenedIds.length > 0;
+    const matterWhere = hasScreened ? { id: { notIn: screenedIds } } : {};
+    const matterLinkedWhere = hasScreened ? { matterId: { notIn: screenedIds } } : {};
+    const calendarWhere = hasScreened
+      ? {
+          isCourtAppearance: true,
+          startTime: { gte: new Date() },
+          OR: [{ matterId: null }, { matterId: { notIn: screenedIds } }],
+        }
+      : {
+          isCourtAppearance: true,
+          startTime: { gte: new Date() },
+        };
+
     const [
       totalClients,
       activeClients,
@@ -22,29 +39,24 @@ export class ReportService {
       prisma.client.count(),
       prisma.client.count({ where: { status: 'Active' } }),
       prisma.client.count({ where: { status: 'Prospective' } }),
-      prisma.matter.count(),
-      prisma.matter.count({ where: { status: 'Active' } }),
-      prisma.matter.count({ where: { status: 'In Discovery' } }),
-      prisma.matter.count({ where: { status: 'Trial Prep' } }),
-      prisma.matter.count({ where: { status: 'Concluded' } }),
-      prisma.task.count(),
-      prisma.task.count({ where: { status: 'Completed' } }),
-      prisma.calendarEvent.count({
-        where: {
-          isCourtAppearance: true,
-          startTime: { gte: new Date() },
-        },
-      }),
+      prisma.matter.count({ where: matterWhere }),
+      prisma.matter.count({ where: { ...matterWhere, status: 'Active' } }),
+      prisma.matter.count({ where: { ...matterWhere, status: 'In Discovery' } }),
+      prisma.matter.count({ where: { ...matterWhere, status: 'Trial Prep' } }),
+      prisma.matter.count({ where: { ...matterWhere, status: 'Concluded' } }),
+      prisma.task.count({ where: matterLinkedWhere }),
+      prisma.task.count({ where: { ...matterLinkedWhere, status: 'Completed' } }),
+      prisma.calendarEvent.count({ where: calendarWhere }),
       prisma.invoice.findMany({
-        where: { status: { notIn: ['Void', 'Cancelled', 'Draft'] } },
+        where: { ...matterLinkedWhere, status: { notIn: ['Void', 'Cancelled', 'Draft'] } },
         select: { totalAmount: true, paidAmount: true, balanceDue: true },
       }),
-      prisma.trustSubLedger.findMany({ select: { balance: true } }),
+      prisma.trustSubLedger.findMany({ where: matterLinkedWhere, select: { balance: true } }),
       prisma.practiceArea.findMany({
         select: {
           name: true,
           code: true,
-          _count: { select: { matters: true } },
+          _count: { select: { matters: hasScreened ? { where: matterWhere } : true } },
         },
       }),
     ]);
@@ -89,9 +101,11 @@ export class ReportService {
     };
   }
 
-  static async getArAging(): Promise<ArAgingResponse> {
+  static async getArAging(currentUser?: AuthenticatedUser): Promise<ArAgingResponse> {
+    const screenedIds = currentUser ? await getScreenedMatterIds(currentUser) : [];
     const unpaidInvoices = await prisma.invoice.findMany({
       where: {
+        ...(screenedIds.length > 0 ? { matterId: { notIn: screenedIds } } : {}),
         balanceDue: { gt: 0 },
         status: { notIn: ['Void', 'Cancelled', 'Draft'] },
       },
@@ -130,13 +144,46 @@ export class ReportService {
     };
   }
 
-  static async getAuditLogs(limit: number = 50) {
+  static async getAuditLogs(limit: number = 50, currentUser?: AuthenticatedUser) {
+    const screenedIds = currentUser ? await getScreenedMatterIds(currentUser) : [];
+    let blockedResourceIds = new Set<string>(screenedIds);
+    let blockedMatterNumbers = new Set<string>();
+
+    if (screenedIds.length > 0) {
+      const [screenedMatters, screenedDocs, screenedDrafts, screenedLedgers] = await Promise.all([
+        prisma.matter.findMany({ where: { id: { in: screenedIds } }, select: { matterNumber: true } }),
+        prisma.document.findMany({ where: { matterId: { in: screenedIds } }, select: { id: true } }),
+        prisma.documentDraft.findMany({ where: { matterId: { in: screenedIds } }, select: { id: true } }),
+        prisma.trustSubLedger.findMany({ where: { matterId: { in: screenedIds } }, select: { id: true } }),
+      ]);
+      screenedMatters.forEach((m) => m.matterNumber && blockedMatterNumbers.add(m.matterNumber));
+      screenedDocs.forEach((d) => blockedResourceIds.add(d.id));
+      screenedDrafts.forEach((d) => blockedResourceIds.add(d.id));
+      screenedLedgers.forEach((l) => blockedResourceIds.add(l.id));
+    }
+
+    const fetchCount = screenedIds.length > 0 ? Math.min(limit * 4, 250) : limit;
     const rawLogs = await prisma.auditLog.findMany({
-      take: limit,
+      take: fetchCount,
       orderBy: { timestamp: 'desc' },
     });
 
-    return rawLogs.map((l) => ({
+    const visibleLogs =
+      screenedIds.length > 0
+        ? rawLogs
+            .filter((l) => {
+              if (l.resourceId && blockedResourceIds.has(l.resourceId)) return false;
+              const d = l.details as Record<string, any> | null;
+              if (d && typeof d === 'object') {
+                if (typeof d.matterId === 'string' && blockedResourceIds.has(d.matterId)) return false;
+                if (typeof d.matterNumber === 'string' && blockedMatterNumbers.has(d.matterNumber)) return false;
+              }
+              return true;
+            })
+            .slice(0, limit)
+        : rawLogs;
+
+    return visibleLogs.map((l) => ({
       id: l.id,
       timestamp: l.timestamp.toISOString().replace('T', ' ').substring(0, 16),
       user: l.userName || 'System / Auto Engine',

@@ -11,11 +11,16 @@ import { MatterService } from '../../matters/matter.service.js';
 import { createAuditLog } from '../../../utils/auditLogger.js';
 import {
   CATALOG_CONTENT_VERSION,
-  PRIORITY_CATALOG_IDS,
+  FirmText,
   catalogFieldMappings,
+  catalogRequirements,
   catalogTemplateText,
+  CATALOG_MADE,
   requiredWording,
+  sectionsOf,
+  specOf,
 } from './catalog-content.js';
+import { TemplateWordingService } from './wording.service.js';
 
 export interface CatalogAutomationItem {
   catalogId: string;
@@ -83,6 +88,15 @@ export class AutomationCatalogService {
     throw AppError.internal('300-document automation catalog dataset not found.', 'CATALOG_DATA_MISSING');
   }
 
+  static findItem(idOrCode: string): CatalogAutomationItem {
+    const wanted = idOrCode.trim().toUpperCase();
+    const item = this.loadCatalog().items.find(
+      (i) => i.catalogId.toUpperCase() === wanted || i.templateCode.toUpperCase() === wanted || String(i.number) === wanted
+    );
+    if (!item) throw AppError.notFound(`Catalog automation '${idOrCode}'`, 'AUTOMATION_NOT_FOUND');
+    return item;
+  }
+
   /**
    * The fields a catalog document prints and which of them it cannot be released without.
    */
@@ -93,41 +107,11 @@ export class AutomationCatalogService {
     isRequired: boolean;
     formattingRule: string;
   }> {
-    const mappings = catalogFieldMappings(item);
-    const seen = new Set(mappings.map((m) => m.placeholderTag.toLowerCase()));
-    const addMapping = (
-      placeholderTag: string,
-      sourceEntity: string,
-      sourceField: string,
-      isRequired = false,
-      formattingRule = 'NONE'
-    ) => {
-      if (!seen.has(placeholderTag.toLowerCase())) {
-        seen.add(placeholderTag.toLowerCase());
-        mappings.push({ placeholderTag, sourceEntity, sourceField, isRequired, formattingRule });
-      }
-    };
-
-    if (item.catalogId === 'CAT-143' || item.catalogId === 'CAT-144') {
-      addMapping('{{Settlement.GrossRecoveryFormatted}}', 'Settlement', 'grossRecoveryFormatted', true, 'CURRENCY_USD');
-      addMapping('{{Settlement.AttorneyFeeFormatted}}', 'Settlement', 'attorneyFeeFormatted', true, 'CURRENCY_USD');
-      addMapping('{{Settlement.TotalExpensesFormatted}}', 'Settlement', 'totalExpensesFormatted', true, 'CURRENCY_USD');
-      addMapping('{{Settlement.TotalLiensFormatted}}', 'Settlement', 'totalLiensFormatted', true, 'CURRENCY_USD');
-      addMapping('{{Settlement.NetClientRecoveryFormatted}}', 'Settlement', 'netClientRecoveryFormatted', true, 'CURRENCY_USD');
-    }
-
-    if (item.catalogId === 'CAT-144') {
-      addMapping('{{TrustLedger.PayorName}}', 'TrustLedger', 'payorName', true);
-      addMapping('{{TrustLedger.LedgerCode}}', 'TrustLedger', 'ledgerCode', true);
-      addMapping('{{TrustLedger.DepositAmountFormatted}}', 'TrustLedger', 'depositAmountFormatted', true, 'CURRENCY_USD');
-      addMapping('{{TrustLedger.BalanceFormatted}}', 'TrustLedger', 'balanceFormatted', true, 'CURRENCY_USD');
-      addMapping('{{TrustLedger.AvailabilityStatus}}', 'TrustLedger', 'availabilityStatus', true);
-    }
-
-    return mappings;
+    return catalogFieldMappings(item);
   }
 
-  static buildCatalogTemplateDocx(item: CatalogAutomationItem): Buffer {
+  /** firmText: approved text for the sections that are the same in every matter, by section key. */
+  static buildCatalogTemplateDocx(item: CatalogAutomationItem, firmText: FirmText = {}): Buffer {
     if (item.catalogId === 'CAT-143') {
       const cat143Lines = [
         'HEUGLY & BLUDWORTH, ATTORNEYS AT LAW — PERSONAL INJURY',
@@ -213,7 +197,9 @@ export class AutomationCatalogService {
       return DraftEngine.buildDocxFromText(item.title, cat144Lines.join('\n'));
     }
 
-    return DraftEngine.buildDocxFromText(item.title, catalogTemplateText(item));
+    return DraftEngine.buildDocxFromText(item.title, catalogTemplateText(item, firmText), {
+      letterhead: specOf(item).to !== 'court',
+    });
   }
 
   /**
@@ -234,6 +220,10 @@ export class AutomationCatalogService {
   static async listAutomations(query: {
     practiceAreaId?: string;
     practiceArea?: string;
+    category?: string;
+    kind?: string;
+    contentStatus?: string;
+    reviewStatus?: string;
     trigger?: string;
     search?: string;
     page?: number;
@@ -251,6 +241,9 @@ export class AutomationCatalogService {
       const paLower = query.practiceArea.toLowerCase();
       filtered = filtered.filter((i) => i.practiceArea.toLowerCase().includes(paLower));
     }
+    if (query.category) filtered = filtered.filter((i) => i.category === query.category);
+    if (query.kind) filtered = filtered.filter((i) => specOf(i).kind === query.kind);
+    if (query.contentStatus) filtered = filtered.filter((i) => this.contentStatus(i) === query.contentStatus);
     if (query.trigger) {
       const tLower = query.trigger.toLowerCase();
       filtered = filtered.filter((i) => i.trigger.toLowerCase().includes(tLower));
@@ -264,9 +257,13 @@ export class AutomationCatalogService {
           i.title.toLowerCase().includes(s) ||
           i.trigger.toLowerCase().includes(s) ||
           i.fields.toLowerCase().includes(s) ||
+          specOf(i).purpose.toLowerCase().includes(s) ||
           i.practiceArea.toLowerCase().includes(s)
       );
     }
+
+    const reviews = await TemplateWordingService.reviewStates(filtered).catch(() => new Map());
+    if (query.reviewStatus) filtered = filtered.filter((i) => reviews.get(i.templateCode)?.status === query.reviewStatus);
 
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(300, Math.max(1, Number(query.limit) || 50));
@@ -292,18 +289,32 @@ export class AutomationCatalogService {
       totalPages: Math.ceil(filtered.length / limit) || 1,
       items: paged.map((item) => ({
         ...item,
-        contentStatus: this.contentStatus(item),
+        ...this.describe(item),
+        attorneyReview: reviews.get(item.templateCode) || null,
         isMaterialized: materializedCodes.has(item.templateCode) || materializedCodes.has(item.catalogId),
       })),
     };
+  }
+
+  /** What the document is for and who it goes to, from its specification. */
+  private static describe(item: CatalogAutomationItem) {
+    const spec = specOf(item);
+    return { contentStatus: this.contentStatus(item), kind: spec.kind, purpose: spec.purpose, recipient: spec.recipient || spec.to };
   }
 
   static getSummary() {
     const catalog = this.loadCatalog();
     const byPracticeArea: Record<string, { practiceArea: string; practiceAreaId: string; count: number }> = {};
     const triggerSet = new Set<string>();
+    const categories: Record<string, number> = {};
+    const kinds: Record<string, number> = {};
+    const contentStatus: Record<string, number> = {};
+    const count = (bag: Record<string, number>, key: string) => (bag[key] = (bag[key] || 0) + 1);
 
     for (const item of catalog.items) {
+      count(categories, item.category);
+      count(kinds, specOf(item).kind);
+      count(contentStatus, this.contentStatus(item));
       if (!byPracticeArea[item.practiceArea]) {
         byPracticeArea[item.practiceArea] = {
           practiceArea: item.practiceArea,
@@ -320,36 +331,36 @@ export class AutomationCatalogService {
       uniqueTriggersCount: triggerSet.size,
       practiceAreas: Object.values(byPracticeArea),
       triggers: Array.from(triggerSet).sort(),
+      categories: Object.entries(categories).map(([category, n]) => ({ category, count: n })),
+      kinds: Object.entries(kinds).map(([kind, n]) => ({ kind, count: n })),
+      contentStatus,
     };
   }
 
   static async getAutomationById(idOrCode: string) {
-    const catalog = this.loadCatalog();
-    const normalized = idOrCode.trim().toUpperCase();
-    const item = catalog.items.find(
-      (i) =>
-        i.catalogId.toUpperCase() === normalized ||
-        i.templateCode.toUpperCase() === normalized ||
-        String(i.number) === idOrCode.trim()
-    );
-    if (!item) {
-      throw AppError.notFound(`Catalog automation '${idOrCode}' not found.`, 'AUTOMATION_NOT_FOUND');
-    }
+    const item = this.findItem(idOrCode);
 
     let dbTemplate: any = null;
     try {
       dbTemplate = await prisma.documentTemplate.findFirst({
         where: { OR: [{ templateCode: item.templateCode }, { templateCode: item.catalogId }] },
-        include: { versions: { orderBy: { createdAt: 'desc' }, take: 1 } },
+        include: { versions: { where: { status: 'Published' }, orderBy: { createdAt: 'desc' }, take: 1 } },
       });
     } catch {
       // ignore if DB not connected
     }
 
+    const inUse = dbTemplate?.versions?.[0] || null;
     return {
       ...item,
-      contentStatus: this.contentStatus(item),
+      ...this.describe(item),
       requiredWording: requiredWording(item),
+      sections: sectionsOf(item).map(({ key, title, perMatter }) => ({ key, title, perMatter })),
+      requirements: catalogRequirements(item),
+      signatures: specOf(item).sign || [],
+      attachments: specOf(item).attach || [],
+      attorneyReview: (await TemplateWordingService.reviewStates([item]).catch(() => new Map())).get(item.templateCode) || null,
+      activeVersion: inUse ? { versionNumber: inUse.versionNumber, isCurrentContent: inUse.versionNumber.startsWith(CATALOG_CONTENT_VERSION) } : null,
       inferredMappings: this.inferFieldMappings(item),
       isMaterialized: Boolean(dbTemplate),
       templateId: dbTemplate?.id || null,
@@ -456,12 +467,11 @@ export class AutomationCatalogService {
   }
 
   /**
-   * BUILT: laid out for this document and needs no firm wording. NEEDS_FIRM_WORDING: the facts print, but it cannot be
-   * approved until the firm supplies the legal text. Only documents with their own layout can be BUILT.
+   * BUILT: needs no firm wording. NEEDS_FIRM_WORDING: the facts print, but it cannot be approved until the firm supplies
+   * the legal text. This is what the document needs, not what was decided: see attorneyReview for that.
    */
   static contentStatus(item: CatalogAutomationItem): 'BUILT' | 'NEEDS_FIRM_WORDING' {
-    const own = PRIORITY_CATALOG_IDS.includes(item.catalogId) || ['CAT-143', 'CAT-144'].includes(item.catalogId);
-    return own && !requiredWording(item) ? 'BUILT' : 'NEEDS_FIRM_WORDING';
+    return requiredWording(item) ? 'NEEDS_FIRM_WORDING' : 'BUILT';
   }
 
   /**
@@ -496,8 +506,8 @@ export class AutomationCatalogService {
         upToDate.push(item.catalogId);
         continue;
       }
-      const latest = template.versions[0];
-      if (latest && !/^(Initial (automated )?catalog|Materialized from)/i.test(latest.changeSummary || '')) {
+      const latest = template.versions.find((v: any) => v.status !== 'Rejected');
+      if (latest && !CATALOG_MADE.test(latest.changeSummary || '')) {
         firmVersionKept.push(item.catalogId);
         continue;
       }
@@ -584,18 +594,7 @@ export class AutomationCatalogService {
     customOverrides: Record<string, any> = {},
     context: { ipAddress?: string; userAgent?: string } = {}
   ) {
-    const catalog = this.loadCatalog();
-    const normalized = idOrCode.trim().toUpperCase();
-    const item = catalog.items.find(
-      (i) =>
-        i.catalogId.toUpperCase() === normalized ||
-        i.templateCode.toUpperCase() === normalized ||
-        String(i.number) === idOrCode.trim()
-    );
-
-    if (!item) {
-      throw AppError.notFound(`Catalog automation '${idOrCode}' not found.`, 'AUTOMATION_NOT_FOUND');
-    }
+    const item = this.findItem(idOrCode);
 
     // Enforce ethical wall & canonical matter ID resolution (prevents cross-matter leaks)
     const authorizedMatter = await MatterService.getMatterByIdOrNumber(matterId, currentUser);

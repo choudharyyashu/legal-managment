@@ -64,7 +64,11 @@ export function AppLayout() {
       path.startsWith('/immigration') ||
       path.startsWith('/bankruptcy') ||
       path.startsWith('/litigation') ||
-      path.startsWith('/specialty-practices')
+      path.startsWith('/probate') ||
+      path.startsWith('/family-law') ||
+      path.startsWith('/criminal') ||
+      path.startsWith('/appeals') ||
+      path.startsWith('/evictions')
     ) {
       refreshMatters();
     } else if (

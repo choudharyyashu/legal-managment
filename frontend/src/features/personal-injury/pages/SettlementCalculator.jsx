@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { PINavigationHeader } from '../components/PINavigationHeader';
 import { ClosingStatementModal } from '../components/ClosingStatementModal';
+import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
@@ -58,6 +59,14 @@ export function SettlementCalculator() {
   const [newOtherAmt, setNewOtherAmt] = useState('');
 
   const [isClosingModalOpen, setIsClosingModalOpen] = useState(false);
+  const [isExecuteModalOpen, setIsExecuteModalOpen] = useState(false);
+  const [executeForm, setExecuteForm] = useState({
+    clientApprovalDate: '',
+    clientApprovalEvidence: '',
+    signedClosingStatementDocId: '',
+    clientAdvancePayee: '',
+    otherDeductionsPayee: '',
+  });
   const [isSaving, setIsSaving] = useState(false);
   const [isExecuting, setIsExecuting] = useState(false);
   const [activeSettlementVersionNumber, setActiveSettlementVersionNumber] = useState(null);
@@ -439,7 +448,8 @@ export function SettlementCalculator() {
     }
   };
 
-  const handleExecuteSettlement = async () => {
+  const handleExecuteSettlement = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
     if (isExecuting) return;
     if (!activeCaseId || activeCaseId === 'ALL' || !activeSettlementVersionId) {
       addToast('Save the settlement calculation to a specific matter before executing trust disbursements.', 'warning');
@@ -447,8 +457,16 @@ export function SettlementCalculator() {
     }
     setIsExecuting(true);
     try {
-      const result = await piService.executeSettlement(activeCaseId, activeSettlementVersionId);
+      const payload = {
+        ...(executeForm.clientApprovalDate ? { clientApprovalDate: executeForm.clientApprovalDate } : {}),
+        ...(executeForm.clientApprovalEvidence.trim() ? { clientApprovalEvidence: executeForm.clientApprovalEvidence.trim() } : {}),
+        ...(executeForm.signedClosingStatementDocId.trim() ? { signedClosingStatementDocId: executeForm.signedClosingStatementDocId.trim() } : {}),
+        ...(executeForm.clientAdvancePayee.trim() ? { clientAdvancePayee: executeForm.clientAdvancePayee.trim() } : {}),
+        ...(executeForm.otherDeductionsPayee.trim() ? { otherDeductionsPayee: executeForm.otherDeductionsPayee.trim() } : {}),
+      };
+      const result = await piService.executeSettlement(activeCaseId, activeSettlementVersionId, payload);
       setExecutedRecord(result?.execution || { id: 'executed', totalDisbursed: result?.totalDisbursed });
+      setIsExecuteModalOpen(false);
       if (result?.idempotent) {
         addToast('Settlement was already executed to IOLTA Trust (no duplicate transactions posted).', 'info');
       } else {
@@ -485,7 +503,7 @@ export function SettlementCalculator() {
                 size="sm"
                 variant="outline"
                 icon={ShieldCheck}
-                onClick={handleExecuteSettlement}
+                onClick={() => setIsExecuteModalOpen(true)}
                 disabled={isExecuting || Boolean(executedRecord)}
                 className={executedRecord ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : ''}
               >
@@ -903,6 +921,64 @@ export function SettlementCalculator() {
         settlementVersionNumber={activeSettlementVersionNumber}
         hasUnsavedChanges={hasUnsavedChanges}
       />
+
+      <Modal
+        isOpen={isExecuteModalOpen}
+        onClose={() => setIsExecuteModalOpen(false)}
+        title="Execute Settlement to IOLTA Trust"
+        subtitle="Record client closing approval evidence and payee overrides before atomic trust execution."
+        size="md"
+      >
+        <form onSubmit={handleExecuteSettlement} className="space-y-3 text-xs">
+          <div className="p-2.5 rounded bg-amber-50 border border-amber-200 text-amber-900">
+            Without a client approval date or signed closing statement document ID, the backend will log a missing-approval warning.
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              label="Client Approval Date"
+              type="date"
+              value={executeForm.clientApprovalDate}
+              onChange={(e) => setExecuteForm((p) => ({ ...p, clientApprovalDate: e.target.value }))}
+            />
+            <Input
+              label="Signed Closing Statement Doc ID"
+              placeholder="e.g. DOC-26-0001 or UUID"
+              value={executeForm.signedClosingStatementDocId}
+              onChange={(e) => setExecuteForm((p) => ({ ...p, signedClosingStatementDocId: e.target.value }))}
+            />
+          </div>
+          <Input
+            label="Client Approval Evidence / Reference"
+            placeholder="e.g. Signed Closing Statement received in portal"
+            value={executeForm.clientApprovalEvidence}
+            onChange={(e) => setExecuteForm((p) => ({ ...p, clientApprovalEvidence: e.target.value }))}
+          />
+          {totalClientAdvances > 0 && (
+            <Input
+              label="Client Advance Payee"
+              placeholder="e.g. Client Funding Co. / Matter Client"
+              value={executeForm.clientAdvancePayee}
+              onChange={(e) => setExecuteForm((p) => ({ ...p, clientAdvancePayee: e.target.value }))}
+            />
+          )}
+          {totalOtherDeductions > 0 && (
+            <Input
+              label="Other Deductions Payee"
+              placeholder="e.g. Third-Party Lienholder / Payee"
+              value={executeForm.otherDeductionsPayee}
+              onChange={(e) => setExecuteForm((p) => ({ ...p, otherDeductionsPayee: e.target.value }))}
+            />
+          )}
+          <div className="flex justify-end gap-2 pt-3 border-t border-[#D9D6CF]">
+            <Button type="button" variant="outline" size="sm" onClick={() => setIsExecuteModalOpen(false)} disabled={isExecuting}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" disabled={isExecuting}>
+              {isExecuting ? 'Executing Trust Payout...' : 'Confirm & Execute Settlement'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

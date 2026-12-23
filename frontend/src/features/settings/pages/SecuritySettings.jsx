@@ -30,6 +30,7 @@ export function SecuritySettings() {
 
   const [policy, setPolicy] = useState(DEFAULT_SECURITY);
   const [savingPolicy, setSavingPolicy] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   const mfaEnforced = policy.mfaEnforced;
   const setMfaEnforced = (val) => setPolicy(prev => ({ ...prev, mfaEnforced: typeof val === 'function' ? val(prev.mfaEnforced) : val }));
@@ -46,6 +47,7 @@ export function SecuritySettings() {
   const [drillResult, setDrillResult] = useState(null);
 
   const loadSettingsAndBackupStatus = useCallback(async () => {
+    setLoadError('');
     try {
       const [secRes, bkRes] = await Promise.allSettled([
         apiClient.get('/settings/security'),
@@ -53,12 +55,15 @@ export function SecuritySettings() {
       ]);
       if (secRes.status === 'fulfilled' && secRes.value?.data) {
         setPolicy({ ...DEFAULT_SECURITY, ...secRes.value.data });
+      } else if (secRes.status === 'rejected') {
+        const msg = secRes.reason?.message || 'Failed to load security policy from backend.';
+        setLoadError(msg);
       }
       if (bkRes.status === 'fulfilled' && bkRes.value) {
         setBackupStatus(bkRes.value);
       }
-    } catch {
-      // ignore initial load error
+    } catch (err) {
+      setLoadError(err?.message || 'Failed to load security & backup settings.');
     }
   }, []);
 
@@ -131,6 +136,12 @@ export function SecuritySettings() {
       />
 
       {/* Automated Backup Schedule & Disaster Recovery Architecture Card (Requirement 8) */}
+      {loadError && (
+        <div className="p-3 rounded-lg border border-red-300 bg-red-50 text-xs text-red-900 flex items-center justify-between gap-2">
+          <span><strong>Security Settings Load Error:</strong> {loadError}</span>
+          <Button size="sm" variant="outline" onClick={loadSettingsAndBackupStatus}>Retry</Button>
+        </div>
+      )}
       <div className="bg-white p-6 rounded-xl border border-[#D9D6CF] shadow-sm space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D9D6CF] pb-4">
           <div className="flex items-center gap-3">

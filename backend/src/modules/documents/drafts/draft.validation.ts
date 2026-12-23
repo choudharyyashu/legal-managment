@@ -64,8 +64,12 @@ export const rejectDraftSchema = z.preprocess(
       .min(3, 'rejectionReason must be at least 3 characters')
       .max(1000, 'rejectionReason must not exceed 1000 characters'),
     notes: z.string().max(1000).optional(),
+    /** true: send it back to be corrected. Otherwise it is rejected outright. */
+    needsCorrection: z.boolean().optional(),
   })
 );
+
+export const submitDraftSchema = z.object({ notes: z.string().max(1000).optional() });
 
 export const sendDraftSchema = z.object({
   recipient: z

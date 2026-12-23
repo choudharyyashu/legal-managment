@@ -587,16 +587,16 @@ export function CriminalWorkspace() {
                   <input type="text" value={caseForm.prosecutingAgency} onChange={(e) => setCaseForm({ ...caseForm, prosecutingAgency: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#344054]">Custody Status</label>
-                  <input type="text" value={caseForm.custodyStatus} onChange={(e) => setCaseForm({ ...caseForm, custodyStatus: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                  <label className="font-semibold text-[#344054]">Custody Status *</label>
+                  <input type="text" required value={caseForm.custodyStatus} onChange={(e) => setCaseForm({ ...caseForm, custodyStatus: e.target.value })} placeholder="e.g. Released on Bail, Pre-Trial Release, In Custody" className="w-full mt-1 p-2 border rounded-lg" />
                 </div>
                 <div>
                   <label className="font-semibold text-[#344054]">Bail Amount ($)</label>
                   <input type="number" step="0.01" value={caseForm.bailAmount} onChange={(e) => setCaseForm({ ...caseForm, bailAmount: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#344054]">Status</label>
-                  <input type="text" value={caseForm.status} onChange={(e) => setCaseForm({ ...caseForm, status: e.target.value })} className="w-full mt-1 p-2 border rounded-lg" />
+                  <label className="font-semibold text-[#344054]">Status *</label>
+                  <input type="text" required value={caseForm.status} onChange={(e) => setCaseForm({ ...caseForm, status: e.target.value })} placeholder="e.g. Pre-Trial, Arraignment, Discovery" className="w-full mt-1 p-2 border rounded-lg" />
                 </div>
                 <div>
                   <label className="font-semibold text-[#344054]">Arraignment Date</label>

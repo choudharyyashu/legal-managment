@@ -162,6 +162,32 @@ export const documentService = {
     return res?.data;
   },
 
+  // The firm's legal text for one document type
+  async getWording(catalogId) {
+    const res = await apiClient.get(`/documents/automations/${catalogId}/wording`);
+    return res?.data;
+  },
+
+  async saveWording(catalogId, data) {
+    const res = await apiClient.post(`/documents/automations/${catalogId}/wording`, data);
+    return res?.data;
+  },
+
+  async approveWording(catalogId, versionId, data) {
+    const res = await apiClient.post(`/documents/automations/${catalogId}/wording/${versionId}/approve`, data);
+    return res?.data;
+  },
+
+  async rejectWording(catalogId, versionId, data) {
+    const res = await apiClient.post(`/documents/automations/${catalogId}/wording/${versionId}/reject`, data);
+    return res?.data;
+  },
+
+  async submitDraftForReview(id, data = {}) {
+    const res = await apiClient.post(`/documents/drafts/${id}/submit-review`, data);
+    return res?.data;
+  },
+
   async validateDraftPrerequisites(data) {
     const res = await apiClient.post('/documents/drafts/validate', data);
     return res?.data;

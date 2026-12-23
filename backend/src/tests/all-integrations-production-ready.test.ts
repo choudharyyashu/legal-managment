@@ -808,6 +808,86 @@ async function main() {
     }
   });
 
+  await runTest('18. CosmolexBridgeService.stageExportBatch refuses to mark entries exported without credentials/Base URL and succeeds when configured', async () => {
+    const prevKey = process.env.COSMOLEX_API_KEY;
+    const prevFirm = process.env.COSMOLEX_FIRM_ID;
+    const prevBase = process.env.COSMOLEX_API_BASE_URL;
+
+    const origFindMany = (prisma.timeEntry as any).findMany;
+    const origUpdate = (prisma.timeEntry as any).update;
+    const origTx = (prisma as any).$transaction;
+    const origAuditCreate = (prisma.auditLog as any).create;
+
+    let updatedCount = 0;
+    const entryRow = {
+      id: 'te-stage-1',
+      entryCode: 'TE-101',
+      matterId: 'm-1',
+      userId: 'u-1',
+      date: new Date('2026-12-23T00:00:00Z'),
+      hours: 1.5,
+      rate: 300,
+      amount: 450,
+      activityCode: 'A101',
+      description: 'Draft motion',
+      status: 'Approved',
+      exportedToCosmolex: false,
+      exportBatchId: null,
+      matter: { matterNumber: '26-PI-001', clientId: 'c-1', client: { clientNumber: 'CLI-1' } },
+      user: { id: 'u-1', name: 'Attorney', userCode: 'ATT-1' },
+    };
+
+    (prisma.timeEntry as any).findMany = async ({ where }: any) => {
+      if (where?.id?.in) return [entryRow];
+      return [];
+    };
+    (prisma.timeEntry as any).update = async ({ data }: any) => {
+      updatedCount++;
+      return { ...entryRow, ...data };
+    };
+    (prisma as any).$transaction = async (fn: any) => fn({ timeEntry: prisma.timeEntry });
+    (prisma.auditLog as any).create = async () => ({});
+
+    try {
+      delete process.env.COSMOLEX_API_KEY;
+      delete process.env.COSMOLEX_FIRM_ID;
+      delete process.env.COSMOLEX_API_BASE_URL;
+
+      let blockedCode = '';
+      try {
+        await CosmolexBridgeService.stageExportBatch(['te-stage-1'], {
+          userId: 'u-1',
+          userName: 'Test Attorney',
+          userRole: 'attorney',
+        });
+      } catch (err: any) {
+        blockedCode = err?.errorCode || err?.code || err?.message || '';
+      }
+      assert.equal(blockedCode, 'COSMOLEX_CREDENTIALS_REQUIRED');
+      assert.equal(updatedCount, 0, 'Entries must not be marked exported when credentials are missing');
+
+      process.env.COSMOLEX_API_KEY = 'clx_key_valid_123';
+      process.env.COSMOLEX_FIRM_ID = 'FIRM-UT-1';
+      process.env.COSMOLEX_API_BASE_URL = 'https://sandbox-api.cosmolex.com/v1';
+
+      const manifest = await CosmolexBridgeService.stageExportBatch(['te-stage-1'], {
+        userId: 'u-1',
+        userName: 'Test Attorney',
+        userRole: 'attorney',
+      });
+      assert.equal(manifest.status, 'CONFIGURED_READY');
+      assert.equal(updatedCount, 1, 'Configured credentials should allow staging export');
+    } finally {
+      (prisma.timeEntry as any).findMany = origFindMany;
+      (prisma.timeEntry as any).update = origUpdate;
+      (prisma as any).$transaction = origTx;
+      (prisma.auditLog as any).create = origAuditCreate;
+      if (prevKey === undefined) delete process.env.COSMOLEX_API_KEY; else process.env.COSMOLEX_API_KEY = prevKey;
+      if (prevFirm === undefined) delete process.env.COSMOLEX_FIRM_ID; else process.env.COSMOLEX_FIRM_ID = prevFirm;
+      if (prevBase === undefined) delete process.env.COSMOLEX_API_BASE_URL; else process.env.COSMOLEX_API_BASE_URL = prevBase;
+    }
+  });
+
   fs.rmSync(tempStorageRoot, { recursive: true, force: true });
   console.log(`\nSummary: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);

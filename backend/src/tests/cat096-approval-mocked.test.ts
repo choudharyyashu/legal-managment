@@ -215,7 +215,7 @@ function makeTemplate() {
   return {
     id: 't-096', templateCode: 'CAT-096', templateName: item096.title, isActive: true, isSystemDefault: false,
     category: 'Personal Injury', practiceAreaId: 'pa-pi', practiceArea: { name: 'Personal Injury' },
-    versions: [{ id: 'tv-1', versionNumber: 'v1.0', docxStorageKey: 'templates/CAT-096/t.docx', fieldMappings: mappings.map((m, i) => ({ id: `fm-${i}`, ...m })) }],
+    versions: [{ id: 'tv-1', versionNumber: 'v1.0', status: 'Published', docxStorageKey: 'templates/CAT-096/t.docx', fieldMappings: mappings.map((m, i) => ({ id: `fm-${i}`, ...m })) }],
   };
 }
 function makeMatter(opts: { complete?: boolean; includeInsured?: boolean } = {}) {
@@ -245,7 +245,8 @@ async function main() {
     assert.deepEqual(reqTags, [
       '{{Attorney.Name}}', '{{Client.Name}}', '{{Incident.AccidentDate}}', '{{Insurance.AdjusterName}}',
       '{{Insurance.CarrierName}}', '{{Insurance.ClaimNumber}}', '{{Insurance.InsuredName}}',
-      '{{Matter.MatterNumber}}', '{{Matter.Title}}', '{{Content.ApprovedWording}}',
+      '{{Matter.MatterNumber}}', '{{Matter.Title}}', '{{Content.Statement_of_representation}}',
+      '{{Content.Contact_with_the_client}}', '{{Content.Preservation_and_disclosure_requests}}',
     ].sort());
     const ins = mappings.find((m) => m.placeholderTag === '{{Insurance.InsuredName}}')!;
     assert.equal(ins.sourceEntity, 'Insurance'); assert.equal(ins.sourceField, 'insuredName');
@@ -388,7 +389,7 @@ async function main() {
     wallDenies = false;
     const resObj: any = { headers: {}, statusCode: 0, body: null, setHeader(k: string, v: string) { this.headers[k] = v; }, status(c: number) { this.statusCode = c; return this; }, send(b: any) { this.body = b; return this; } };
     let nextErr: any = null;
-    await DraftController.downloadDraft({ params: { id: 'd-096' }, query: { format: 'pdf' }, user: att } as any, resObj, (e?: any) => { nextErr = e; });
+    await DraftController.downloadDraft({ params: { id: 'd-096' }, query: { format: 'pdf' }, user: att, get: () => undefined } as any, resObj, (e?: any) => { nextErr = e; });
     assert.equal(nextErr, null);
     assert.equal(resObj.statusCode, 200);
     assert.deepEqual(resObj.body, PDF_BYTES);

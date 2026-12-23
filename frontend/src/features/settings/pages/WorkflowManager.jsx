@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
+  AlertCircle,
   Layers,
   Plus,
   CheckCircle2,
@@ -340,8 +341,8 @@ export function WorkflowManager() {
     });
     const restored = currentEnhancements.versions.find((v) => v.id === versionId);
     addToast(
-      `Workflow schema restored to ${restored?.versionNumber || 'selected version'}.`,
-      'success'
+      `Workflow schema "${restored?.versionNumber || 'selected version'}" activated in preview only (backend persistence not yet supported).`,
+      'warning'
     );
   };
 

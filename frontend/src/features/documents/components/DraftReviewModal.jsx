@@ -17,8 +17,11 @@ import { Button } from '../../../components/ui/Button';
 import { documentService } from '../../../services/documentService';
 import { useToast } from '../../../components/ui/Toast';
 import { useAuth } from '../../../hooks/useAuth';
+import { REVIEW_STATES, gapsOf, isAttorney, isWordingGap, may, reviewStateOf } from '../utils/documentStatus';
+import { StatusBadge } from './StatusBadge';
+import { FactInputs, WordingInputs, filledIn } from './DocumentFields';
 
-export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
+export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChanged }) {
   const navigate = useNavigate();
   const { addToast } = useToast();
   const { currentUser } = useAuth();
@@ -40,6 +43,13 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
   const [candidateResult, setCandidateResult] = useState(null);
   const [regenerating, setRegenerating] = useState(false);
 
+  // The list may be minutes old and does not carry what was typed in, so the draft is read again when it is opened.
+  const [loaded, setLoaded] = useState(null);
+  const [spec, setSpec] = useState({ requirements: [], sections: [] });
+  const [facts, setFacts] = useState({});
+  const [draftText, setDraftText] = useState({});
+  const draft = loaded && loaded.id === listed?.id ? loaded : listed;
+
   // Reset local review/form state whenever switching drafts or reopening modal
   useEffect(() => {
     setActiveTab('overview');
@@ -54,23 +64,34 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
     setSendChannel('EMAIL');
     setSendNotes('');
     setCandidateResult(null);
-  }, [draft?.id, isOpen]);
+    setLoaded(null);
+    setSpec({ requirements: [], sections: [] });
+    setFacts({});
+    setDraftText({});
+    if (!isOpen || !listed?.id) return undefined;
+    let current = true;
+    documentService.getDraftById(listed.id).then((d) => current && d && setLoaded(d)).catch(() => {});
+    const code = listed.templateCode || listed.template?.templateCode || '';
+    if (/^CAT-\d{3}$/.test(code)) {
+      documentService.getAutomationById(code).then((d) => current && setSpec({ requirements: d?.requirements || [], sections: d?.sections || [] })).catch(() => {});
+    }
+    return () => {
+      current = false;
+    };
+  }, [listed?.id, isOpen]);
 
   if (!draft) return null;
 
-  const userRole = (currentUser?.role || '').toLowerCase();
-  const canApprove =
-    userRole === 'super_admin' ||
-    Boolean(currentUser?.permissions?.includes('documents:approve'));
-  const canSend =
-    userRole === 'super_admin' ||
-    Boolean(currentUser?.permissions?.includes('documents:send'));
+  const canApprove = may(currentUser, 'documents:approve');
+  const canSend = may(currentUser, 'documents:send');
+  const canMake = may(currentUser, 'documents:upload');
+  const attorney = isAttorney(currentUser);
 
   const handleApprove = async () => {
     setLoadingAction(true);
     try {
       const res = await documentService.approveDraft(draft.id, {
-        notes: approvalNotes || 'Approved by responsible attorney for legal issuance.',
+        notes: approvalNotes.trim() || undefined,
       });
       addToast(
         `Draft '${draft.draftCode}' approved and finalized (${res?.finalDocument?.documentCode || 'Document Created'}).`,
@@ -86,7 +107,7 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
     }
   };
 
-  const handleReject = async () => {
+  const handleReject = async (needsCorrection) => {
     if (!rejectionReason || rejectionReason.trim().length < 3) {
       addToast('A substantive rejection reason (at least 3 characters) is required.', 'warning');
       return;
@@ -95,9 +116,10 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
     try {
       const res = await documentService.rejectDraft(draft.id, {
         rejectionReason: rejectionReason.trim(),
+        needsCorrection,
       });
       addToast(
-        `Draft '${draft.draftCode}' rejected. Correction task ${res?.correctionTask?.taskCode || ''} assigned.`,
+        needsCorrection ? `Draft '${draft.draftCode}' was sent back for correction.` : `Draft '${draft.draftCode}' was rejected.`,
         'info'
       );
       setIsRejecting(false);
@@ -148,6 +170,57 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
       addToast(`Draft ${format.toUpperCase()} downloaded successfully!`, 'success');
     } catch (err) {
       addToast(err?.message || 'Download failed.', 'error');
+    }
+  };
+
+  const handleSubmitForReview = async () => {
+    setLoadingAction(true);
+    try {
+      const res = await documentService.submitDraftForReview(draft.id);
+      addToast(`Draft '${draft.draftCode}' was sent to the attorney.`, 'success');
+      if (res?.draft) setLoaded(res.draft);
+      onStatusChanged?.(res?.draft || draft);
+    } catch (err) {
+      addToast(err?.message || 'The draft could not be sent for review.', 'error');
+    } finally {
+      setLoadingAction(false);
+    }
+  };
+
+  // Filling in what is missing makes a new version; the file that people have already read is never changed.
+  const handleComplete = async () => {
+    setLoadingAction(true);
+    try {
+      const text = attorney ? filledIn(draftText) : {};
+      const added = { ...filledIn(facts), ...(Object.keys(text).length ? { approvedWording: text } : {}) };
+      let next;
+      if (canApprove) {
+        const made = await documentService.regenerateCandidate(draft.id, added);
+        await documentService.acceptCandidate(draft.id, made.candidateDraftId);
+        next = await documentService.getDraftById(made.candidateDraftId);
+      } else if (draft.inputs?.approvedWording) {
+        const made = await documentService.regenerateCandidate(draft.id, added);
+        addToast(`Version '${made.candidateDraftCode}' was made. An attorney has to accept it, because this draft has attorney wording.`, 'info');
+        onStatusChanged?.(draft);
+        onClose();
+        return;
+      } else {
+        const res = await documentService.generateDraft({
+          matterId: draft.matterId,
+          templateId: draft.templateId || draft.templateCode,
+          title: draft.title,
+          allowIncomplete: true,
+          customOverrides: { ...(draft.inputs || {}), ...added },
+        });
+        next = res?.draft;
+      }
+      addToast(`Saved as '${next?.draftCode}'. The earlier draft stays on record.`, 'success');
+      onStatusChanged?.(next);
+      onClose();
+    } catch (err) {
+      addToast(err?.message || 'The new version could not be made.', 'error');
+    } finally {
+      setLoadingAction(false);
     }
   };
 
@@ -210,15 +283,34 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
   };
 
   const rawFlags = Array.isArray(draft.missingFieldsFlags) ? draft.missingFieldsFlags : [];
-  const missingFlags = rawFlags.filter((f) => f && f.type !== 'TRANSMISSION_EVIDENCE' && f.type !== 'REJECTION_NOTICE');
+  const missingFlags = gapsOf(draft);
+  const wordingGaps = missingFlags.filter(isWordingGap);
+  const factGaps = missingFlags.filter((f) => !isWordingGap(f));
+  // Everything typed in for this draft can be corrected, not only what is still empty.
+  const typed = draft.inputs || {};
+  const inputSpecs = spec.requirements.filter((r) => r.source === 'input');
+  const typedFields = [
+    ...inputSpecs,
+    ...factGaps
+      .filter((f) => f.sourceEntity === 'CustomField' && !inputSpecs.some((r) => r.key === f.sourceField))
+      .map((f) => ({ key: f.sourceField, label: f.label || f.sourceField, type: 'text', required: true })),
+  ];
+  const ownWording = typeof typed.approvedWording === 'object' && typed.approvedWording ? typed.approvedWording : {};
+  const titleOf = new Map(spec.sections.map((x) => [x.key, x.title]));
+  const wordingSections = [...new Set([...spec.sections.map((x) => x.key), ...wordingGaps.map((g) => g.sourceField)])]
+    .filter((key) => ownWording[key] || wordingGaps.some((g) => g.sourceField === key))
+    .map((key) => ({ key, title: titleOf.get(key) || wordingGaps.find((g) => g.sourceField === key)?.label || key }));
+  const recordGaps = factGaps.filter((f) => f.sourceEntity !== 'CustomField');
+  const rejection = [...rawFlags].reverse().find((f) => f && f.type === 'REJECTION_NOTICE');
+  const state = reviewStateOf(draft);
+  const editable = canMake && !['ATTORNEY_APPROVED', 'REPLACED', 'CANDIDATE'].includes(state);
+  const undecided = ['DRAFT', 'TECHNICALLY_GENERATED', 'AWAITING_ATTORNEY_REVIEW'].includes(state);
+  const cannotApprove = draft.isStale
+    ? 'The matter changed after this draft was made. Make a new version first.'
+    : missingFlags.length
+    ? `Cannot be approved yet: ${[factGaps.length && `${factGaps.length} field(s) missing`, wordingGaps.length && `attorney wording missing in ${wordingGaps.length} section(s)`].filter(Boolean).join(', ')}.`
+    : '';
   const transmissionEvidence = rawFlags.find((f) => f && f.type === 'TRANSMISSION_EVIDENCE') || draft.metadata?.transmissionEvidence;
-
-  const statusColor =
-    draft.status === 'Approved' || draft.status === 'Sent'
-      ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-      : draft.status === 'Rejected'
-      ? 'bg-rose-100 text-rose-800 border-rose-200'
-      : 'bg-amber-100 text-amber-800 border-amber-200';
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={draft.title || 'Document Draft Review'} size="lg">
@@ -229,9 +321,8 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
             <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-[#06244B] text-white">
               {draft.draftCode || 'DFT-DRAFT'}
             </span>
-            <span className={`px-2 py-0.5 rounded font-bold border text-[11px] ${statusColor}`}>
-              {draft.status || 'Draft'}
-            </span>
+            <StatusBadge states={REVIEW_STATES} value={state} />
+            {draft.status === 'Sent' && <span className="font-semibold text-emerald-800">Sent</span>}
             {draft.hasManualEdits && (
               <span className="px-2 py-0.5 rounded font-bold border text-[11px] bg-purple-100 text-purple-800 border-purple-200">
                 Attorney Edits Protected
@@ -249,11 +340,17 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
           </div>
         </div>
 
+        <p className="text-slate-700">
+          {REVIEW_STATES[state]?.hint}
+          {draft.submittedForReview && state === 'AWAITING_ATTORNEY_REVIEW' && ` Sent by ${draft.submittedForReview.byName || 'staff'} on ${new Date(draft.submittedForReview.at).toLocaleString()}.`}
+          {rejection && ['REJECTED', 'NEEDS_CORRECTION'].includes(state) && ` Reason: ${rejection.rejectionReason}`}
+        </p>
+
         {/* Tab Navigation */}
         <div className="flex border-b border-[#EAECF0] gap-4 overflow-x-auto">
           {[
             { id: 'overview', label: 'Overview & Approval' },
-            { id: 'missingFields', label: 'Missing Fields', count: missingFlags.length },
+            { id: 'missingFields', label: 'Fill In & Correct', count: missingFlags.length },
             { id: 'versions', label: 'Versioning & Regeneration' },
             { id: 'transmission', label: 'Transmission & Evidence' },
           ].map((t) => (
@@ -287,21 +384,24 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
               </div>
               <div>
                 <span className="text-[11px] font-semibold text-slate-400 block uppercase">Template Version</span>
-                <span className="font-medium text-slate-800 text-xs">{draft.versionNumber || 'v1.0'}</span>
+                <span className="font-medium text-slate-800 text-xs">{draft.versionNumber || draft.templateVersion?.versionNumber || '—'}</span>
               </div>
               <div>
                 <span className="text-[11px] font-semibold text-slate-400 block uppercase">Associated Matter</span>
                 <span className="font-semibold text-[#06244B] text-xs">{draft.matterNumber || draft.matter?.matterNumber || draft.matterId}</span>
               </div>
               <div>
-                <span className="text-[11px] font-semibold text-slate-400 block uppercase">Storage Key</span>
-                <span className="font-mono text-[11px] text-slate-600 truncate block">{draft.docxStorageKey || 'storage/drafts/'}</span>
+                <span className="text-[11px] font-semibold text-slate-400 block uppercase">Reviewed By</span>
+                <span className="font-medium text-slate-800 text-xs">
+                  {draft.reviewedByName ? `${draft.reviewedByName}${draft.reviewedAt ? `, ${new Date(draft.reviewedAt).toLocaleDateString()}` : ''}` : 'Nobody yet'}
+                </span>
               </div>
             </div>
 
             {/* Action Box */}
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
-              <span className="font-semibold text-slate-700 block">Word / PDF Export &amp; Approval Actions</span>
+              <span className="font-semibold text-slate-700 block">Download and Review</span>
+              {state !== 'ATTORNEY_APPROVED' && <p className="text-[11px] text-slate-600">Until it is approved, every downloaded copy is marked as a draft.</p>}
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" icon={Download} onClick={() => handleDownload('docx')} className="text-xs">
                   Download Word (.DOCX)
@@ -309,7 +409,12 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
                 <Button size="sm" variant="outline" icon={Download} onClick={() => handleDownload('pdf')} className="text-xs">
                   Download PDF (.PDF)
                 </Button>
-                {canApprove && !['Approved', 'Sent'].includes(draft.status) && (
+                {canMake && ['DRAFT', 'TECHNICALLY_GENERATED'].includes(state) && (
+                  <Button size="sm" variant="secondary" icon={Send} onClick={handleSubmitForReview} disabled={loadingAction || factGaps.length > 0} className="text-xs">
+                    Send to attorney for review
+                  </Button>
+                )}
+                {canApprove && undecided && (
                   <Button
                     size="sm"
                     variant="primary"
@@ -318,12 +423,13 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
                       setIsRejecting(false);
                       setIsApproving(true);
                     }}
+                    disabled={Boolean(cannotApprove)}
                     className="text-xs bg-emerald-700 hover:bg-emerald-800 text-white"
                   >
                     Approve Draft
                   </Button>
                 )}
-                {canApprove && !['Approved', 'Sent', 'Rejected'].includes(draft.status) && (
+                {canApprove && undecided && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -334,7 +440,7 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
                     }}
                     className="text-xs text-rose-700 border-rose-300 hover:bg-rose-50"
                   >
-                    Reject with Reason
+                    Reject or Send Back
                   </Button>
                 )}
                 {canSend && draft.status === 'Approved' && (
@@ -349,6 +455,8 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
                   </Button>
                 )}
               </div>
+              {canMake && state === 'DRAFT' && factGaps.length > 0 && <p className="text-[11px] text-amber-800">Fill in {factGaps.length} missing field(s) before sending it to the attorney.</p>}
+              {canApprove && undecided && cannotApprove && <p className="text-[11px] text-amber-800">{cannotApprove}</p>}
             </div>
 
             {/* Approval Form */}
@@ -359,7 +467,7 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
                   Attorney Approval Confirmation
                 </span>
                 <p className="text-[11px] text-emerald-800 leading-relaxed">
-                  Approving finalizes this draft into the permanent Matter Document Repository (with OCR indexing &amp; SHA-256 checksum) and completes associated review tasks.
+                  By confirming, you state that you have read this document and approve it. Your name and the time are recorded, and the file is stored with the matter unchanged.
                 </p>
                 <textarea
                   value={approvalNotes}
@@ -388,7 +496,7 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
               <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg space-y-2 mt-2">
                 <span className="font-bold text-rose-900 flex items-center gap-1.5">
                   <XCircle className="w-4 h-4 text-rose-700" />
-                  Reject Document Draft
+                  Reject or Send Back
                 </span>
                 <textarea
                   value={rejectionReason}
@@ -402,11 +510,20 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
                   <Button
                     size="sm"
                     variant="primary"
-                    onClick={handleReject}
+                    onClick={() => handleReject(true)}
+                    disabled={loadingAction || rejectionReason.trim().length < 3}
+                    className="bg-orange-700 hover:bg-orange-800 text-white"
+                  >
+                    Send back for correction
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => handleReject(false)}
                     disabled={loadingAction || rejectionReason.trim().length < 3}
                     className="bg-rose-700 hover:bg-rose-800 text-white"
                   >
-                    {loadingAction ? 'Rejecting...' : 'Confirm Rejection'}
+                    Reject
                   </Button>
                 </div>
               </div>
@@ -492,35 +609,52 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
         {/* Tab 2: Missing Fields */}
         {activeTab === 'missingFields' && (
           <div className="space-y-2">
-            {missingFlags.length === 0 ? (
+            {missingFlags.length === 0 && !(editable && (typedFields.length > 0 || wordingSections.length > 0 || state === 'NEEDS_CORRECTION')) ? (
               <div className="p-6 text-center text-slate-500 bg-slate-50 border border-slate-200 rounded-lg">
                 <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
-                <span className="font-semibold text-slate-800 block">All Template Tokens Resolved</span>
-                <span className="text-[11px] text-slate-500">No missing fields were flagged during generation.</span>
+                <span className="font-semibold text-slate-800 block">Nothing is missing</span>
+                <span className="text-[11px] text-slate-500">This does not mean the document is approved.</span>
               </div>
             ) : (
               <div className="space-y-2">
-                <div className="flex items-center gap-1.5 text-amber-800 bg-amber-50 border border-amber-200 p-2.5 rounded-lg text-[11px]">
+                {editable && typedFields.length > 0 && (
+                  <FactInputs fields={typedFields} values={{ ...typed, ...facts }} onChange={(k, v) => setFacts((x) => ({ ...x, [k]: v }))} />
+                )}
+                {wordingSections.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] text-slate-700">{attorney ? 'Your wording for this matter. It is used in this document only.' : 'Written by the attorney:'}</p>
+                    <WordingInputs sections={wordingSections} values={{ ...ownWording, ...draftText }} readOnly={!attorney || !editable} onChange={(k, v) => setDraftText((x) => ({ ...x, [k]: v }))} />
+                  </div>
+                )}
+                {editable && (
+                  <div className="flex items-center justify-end gap-3">
+                    <span className="text-[11px] text-slate-600">The earlier draft stays on record.</span>
+                    <Button size="sm" variant="secondary" onClick={handleComplete} disabled={loadingAction || (state !== 'NEEDS_CORRECTION' && Object.keys({ ...filledIn(facts), ...filledIn(draftText) }).length === 0)}>
+                      {loadingAction ? 'Saving...' : 'Save as a new version'}
+                    </Button>
+                  </div>
+                )}
+                {recordGaps.length > 0 && <div className="flex items-center gap-1.5 text-amber-800 bg-amber-50 border border-amber-200 p-2.5 rounded-lg text-[11px]">
                   <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                   <span>
-                    <strong>{missingFlags.length} field(s)</strong> were missing from case records during generation.
+                    <strong>{recordGaps.length} field(s)</strong> are missing in the matter’s records. Complete the record, then make a new version.
                   </span>
-                </div>
-                <div className="border border-[#EAECF0] rounded-lg overflow-hidden">
+                </div>}
+                {recordGaps.length > 0 && <div className="border border-[#EAECF0] rounded-lg overflow-hidden">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#F9FAFB] text-slate-500 font-semibold border-b border-[#EAECF0]">
                       <tr>
-                        <th className="py-2 px-3">Missing Field Tag</th>
+                        <th className="py-2 px-3">Missing Field</th>
                         <th className="py-2 px-3">Entity</th>
                         <th className="py-2 px-3">Remedy</th>
                         <th className="py-2 px-3 text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EAECF0]">
-                      {missingFlags.map((flag, idx) => (
+                      {recordGaps.map((flag, idx) => (
                         <tr key={idx} className="hover:bg-slate-50">
-                          <td className="py-2 px-3 font-mono font-semibold text-[#06244B]">
-                            {typeof flag === 'string' ? flag : flag.placeholderTag || flag.field}
+                          <td className="py-2 px-3 font-semibold text-[#06244B]">
+                            {typeof flag === 'string' ? flag : flag.label || flag.placeholderTag || flag.field}
                           </td>
                           <td className="py-2 px-3 text-slate-600">{flag.sourceEntity || 'Matter'}</td>
                           <td className="py-2 px-3 text-slate-500 text-[11px]">
@@ -530,7 +664,7 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
                             <button
                               type="button"
                               onClick={() => {
-                                const target = flag.sourceRecordNavigationUrl || flag.navigationUrl || '/personal-injury/insurance';
+                                const target = flag.sourceRecordNavigationUrl || flag.navigationUrl || `/matters/${draft.matterId}`;
                                 onClose?.();
                                 navigate(target);
                               }}
@@ -567,7 +701,7 @@ export function DraftReviewModal({ isOpen, onClose, draft, onStatusChanged }) {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </div>}
               </div>
             )}
           </div>

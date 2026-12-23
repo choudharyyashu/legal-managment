@@ -4,16 +4,19 @@ import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 
-export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, cases = [], defaultCaseId = '' }) {
+export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, vendors = [], cases = [], defaultCaseId = '' }) {
   const [formData, setFormData] = useState({
     matterId: '',
+    vendorId: '',
+    vendorMode: 'existing',
     vendorName: '',
     vendorType: 'Medical Chronology',
-    assignmentDate: '',
+    contactPerson: '',
+    phone: '',
+    email: '',
+    serviceScope: '',
+    authorizedAmount: '',
     dueDate: '',
-    assignedBy: '',
-    assignmentStatus: 'In Progress',
-    deliverableStatus: 'Pending',
     notes: '',
   });
 
@@ -21,48 +24,59 @@ export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, cas
     if (assignment) {
       setFormData({
         matterId: assignment.matterId || defaultCaseId || cases[0]?.id || '',
+        vendorId: assignment.vendorId || '',
+        vendorMode: 'existing',
         vendorName: assignment.vendorName || '',
         vendorType: assignment.vendorType || 'Medical Chronology',
-        assignmentDate: assignment.assignmentDate || '',
-        dueDate: assignment.dueDate || '',
-        assignedBy: assignment.assignedBy || '',
-        assignmentStatus: assignment.assignmentStatus || 'In Progress',
-        deliverableStatus: assignment.deliverableStatus || 'Pending',
+        contactPerson: assignment.vendor?.contactPerson || '',
+        phone: assignment.vendor?.phone || '',
+        email: assignment.vendor?.email || '',
+        serviceScope: assignment.serviceScope || assignment.assignedMatter || '',
+        authorizedAmount: assignment.authorizedAmount ?? assignment.feeBudget ?? '',
+        dueDate: assignment.dueDate ? String(assignment.dueDate).slice(0, 10) : '',
         notes: assignment.notes || '',
       });
     } else {
+      const hasVendors = vendors.length > 0;
       setFormData({
-        matterId: defaultCaseId || cases[0]?.id || '',
+        matterId: defaultCaseId && defaultCaseId !== 'ALL' ? defaultCaseId : (cases[0]?.id || ''),
+        vendorId: hasVendors ? vendors[0].id : '',
+        vendorMode: hasVendors ? 'existing' : 'new',
         vendorName: '',
         vendorType: 'Medical Chronology',
-        assignmentDate: new Date().toISOString().split('T')[0],
-        dueDate: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
-        assignedBy: '',
-        assignmentStatus: 'In Progress',
-        deliverableStatus: 'Pending',
+        contactPerson: '',
+        phone: '',
+        email: '',
+        serviceScope: '',
+        authorizedAmount: '',
+        dueDate: '',
         notes: '',
       });
     }
-  }, [assignment, cases, defaultCaseId, isOpen]);
+  }, [assignment, vendors, cases, defaultCaseId, isOpen]);
+
+  const isReadOnlyExisting = Boolean(assignment?.id);
 
   const handleSubmit = (e) => {
     e.preventDefault();
-
-    const selectedMatter = cases.find(c => c.id === formData.matterId);
-
+    if (isReadOnlyExisting) {
+      onClose();
+      return;
+    }
+    const chosenVendor = vendors.find((v) => v.id === formData.vendorId);
     const savedRecord = {
-      id: assignment?.id || `VND-${Date.now()}`,
       matterId: formData.matterId,
-      assignedMatter: selectedMatter ? `${selectedMatter.clientName} (${selectedMatter.matterNumber})` : 'Personal Injury Matter',
-      vendorName: formData.vendorName,
-      vendorType: formData.vendorType,
-      assignmentDate: formData.assignmentDate,
-      dueDate: formData.dueDate,
-      assignedBy: formData.assignedBy,
-      assignmentStatus: formData.assignmentStatus,
-      deliverableStatus: formData.deliverableStatus,
-      deliverableUrl: '#',
-      notes: formData.notes,
+      vendorId: formData.vendorMode === 'existing' ? formData.vendorId : null,
+      createNewVendor: formData.vendorMode === 'new',
+      vendorName: formData.vendorMode === 'existing' ? (chosenVendor?.vendorName || '') : formData.vendorName.trim(),
+      vendorType: formData.vendorMode === 'existing' ? (chosenVendor?.category || formData.vendorType) : formData.vendorType,
+      contactPerson: formData.contactPerson.trim(),
+      phone: formData.phone.trim(),
+      email: formData.email.trim(),
+      serviceScope: formData.serviceScope.trim(),
+      authorizedAmount: formData.authorizedAmount ? Number(formData.authorizedAmount) : 0,
+      dueDate: formData.dueDate || undefined,
+      notes: formData.notes.trim(),
     };
 
     onSave(savedRecord);
@@ -73,14 +87,21 @@ export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, cas
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={assignment ? 'Edit Vendor Assignment Task' : 'Dispatch New Outside Vendor Assignment'}
+      title={isReadOnlyExisting ? 'Vendor Assignment Details (Read-Only)' : 'Dispatch New Outside Vendor Assignment'}
       size="lg"
     >
       <form onSubmit={handleSubmit} className="space-y-4 max-h-[75vh] overflow-y-auto px-1">
+        {isReadOnlyExisting && (
+          <div className="p-2.5 rounded bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            Existing vendor assignment rows are read-only because backend PATCH/DELETE endpoints for matter vendor assignments are not yet implemented.
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Select
             label="Assigned PI Matter *"
             value={formData.matterId}
+            disabled={isReadOnlyExisting}
             onChange={(e) => setFormData({ ...formData, matterId: e.target.value })}
             required
             options={cases.map((c) => ({
@@ -89,99 +110,129 @@ export function VendorAssignmentModal({ isOpen, onClose, onSave, assignment, cas
             }))}
           />
 
-          <Select
-            label="Vendor Category / Discipline *"
-            value={formData.vendorType}
-            onChange={(e) => setFormData({ ...formData, vendorType: e.target.value })}
-            required
-            options={[
-              { value: 'Medical Record Retrieval', label: 'Medical Record Retrieval' },
-              { value: 'Medical Chronology', label: 'Medical Chronology' },
-              { value: 'Medical Bill Review', label: 'Medical Bill Review' },
-              { value: 'Investigation Services', label: 'Investigation Services' },
-              { value: 'Expert Services', label: 'Expert Services (Biomechanical / Accident Recon)' },
-            ]}
-          />
+          {!isReadOnlyExisting && (
+            <Select
+              label="Vendor Source *"
+              value={formData.vendorMode}
+              onChange={(e) => setFormData({ ...formData, vendorMode: e.target.value })}
+              options={[
+                ...(vendors.length > 0 ? [{ value: 'existing', label: `Select Existing Directory Vendor (${vendors.length})` }] : []),
+                { value: 'new', label: 'Register New Vendor in Directory' },
+              ]}
+            />
+          )}
         </div>
 
-        <Input
-          label="Vendor / Expert Entity Name *"
-          value={formData.vendorName}
-          placeholder="e.g. Apex Med-Legal Chronology Solutions"
-          onChange={(e) => setFormData({ ...formData, vendorName: e.target.value })}
-          required
-        />
+        {!isReadOnlyExisting && formData.vendorMode === 'existing' && vendors.length > 0 ? (
+          <Select
+            label="Registered Vendor Entity *"
+            value={formData.vendorId}
+            onChange={(e) => setFormData({ ...formData, vendorId: e.target.value })}
+            required
+            options={vendors.map((v) => ({
+              value: v.id,
+              label: `${v.vendorName} (${v.category})`,
+            }))}
+          />
+        ) : (
+          <div className="space-y-3 p-3 rounded border border-[#D9D6CF] bg-[#F5F0E5]/40">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Vendor / Expert Entity Name *"
+                value={formData.vendorName}
+                disabled={isReadOnlyExisting}
+                placeholder="e.g. Apex Med-Legal Chronology Solutions"
+                onChange={(e) => setFormData({ ...formData, vendorName: e.target.value })}
+                required
+              />
+              <Select
+                label="Vendor Category / Discipline *"
+                value={formData.vendorType}
+                disabled={isReadOnlyExisting}
+                onChange={(e) => setFormData({ ...formData, vendorType: e.target.value })}
+                required
+                options={[
+                  { value: 'Medical Record Retrieval', label: 'Medical Record Retrieval' },
+                  { value: 'Medical Chronology', label: 'Medical Chronology' },
+                  { value: 'Medical Bill Review', label: 'Medical Bill Review' },
+                  { value: 'Investigation Services', label: 'Investigation Services' },
+                  { value: 'Expert Services', label: 'Expert Services (Biomechanical / Accident Recon)' },
+                ]}
+              />
+            </div>
+            {!isReadOnlyExisting && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Input
+                  label="Contact Person"
+                  value={formData.contactPerson}
+                  onChange={(e) => setFormData({ ...formData, contactPerson: e.target.value })}
+                />
+                <Input
+                  label="Phone"
+                  value={formData.phone}
+                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                />
+                <Input
+                  label="Email"
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Input
-            label="Assignment Date *"
-            type="date"
-            value={formData.assignmentDate}
-            onChange={(e) => setFormData({ ...formData, assignmentDate: e.target.value })}
+            label="Service Scope *"
+            value={formData.serviceScope}
+            disabled={isReadOnlyExisting}
+            placeholder="e.g. Accident Reconstruction Report"
+            onChange={(e) => setFormData({ ...formData, serviceScope: e.target.value })}
             required
           />
-
           <Input
-            label="Target Delivery Due Date *"
+            label="Authorized Fee Budget ($)"
+            type="number"
+            step="0.01"
+            min="0"
+            value={formData.authorizedAmount}
+            disabled={isReadOnlyExisting}
+            onChange={(e) => setFormData({ ...formData, authorizedAmount: e.target.value })}
+          />
+          <Input
+            label="Target Delivery Due Date"
             type="date"
             value={formData.dueDate}
+            disabled={isReadOnlyExisting}
             onChange={(e) => setFormData({ ...formData, dueDate: e.target.value })}
-            required
-          />
-
-          <Input
-            label="Assigned By (Attorney / Staff)"
-            value={formData.assignedBy}
-            placeholder="e.g. Assigned Counsel"
-            onChange={(e) => setFormData({ ...formData, assignedBy: e.target.value })}
-          />
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Select
-            label="Assignment Execution Status"
-            value={formData.assignmentStatus}
-            onChange={(e) => setFormData({ ...formData, assignmentStatus: e.target.value })}
-            options={[
-              { value: 'Requested / Dispatched', label: 'Requested / Dispatched' },
-              { value: 'In Progress', label: 'In Progress' },
-              { value: 'Reviewing Draft', label: 'Reviewing Draft' },
-              { value: 'Completed', label: 'Completed' },
-            ]}
-          />
-
-          <Select
-            label="Deliverable Verification Status"
-            value={formData.deliverableStatus}
-            onChange={(e) => setFormData({ ...formData, deliverableStatus: e.target.value })}
-            options={[
-              { value: 'Pending', label: 'Pending' },
-              { value: 'Received - Approved', label: 'Received - Approved' },
-              { value: 'Revisions Requested', label: 'Revisions Requested' },
-            ]}
           />
         </div>
 
         <div>
           <label className="block text-xs font-semibold text-[#06244B] uppercase tracking-wider mb-1">
-            Scope of Work &amp; Assignment Instructions
+            Assignment Notes
           </label>
           <textarea
             rows={3}
             value={formData.notes}
+            disabled={isReadOnlyExisting}
             onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-            placeholder="Specific instructions, Bates ranges to prioritize, specific pre-existing conditions to distinguish, turnaround targets..."
+            placeholder="Specific instructions, Bates ranges, turnaround targets..."
             className="w-full text-xs p-2.5 rounded border border-[#D9D6CF] focus:outline-none focus:ring-1 focus:ring-[#A4432B]"
           />
         </div>
 
         <div className="flex justify-end gap-2 pt-3 border-t border-[#D9D6CF]">
           <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
+            {isReadOnlyExisting ? 'Close' : 'Cancel'}
           </Button>
-          <Button type="submit" variant="primary">
-            {assignment ? 'Save Assignment' : 'Dispatch Assignment'}
-          </Button>
+          {!isReadOnlyExisting && (
+            <Button type="submit" variant="primary">
+              Dispatch Assignment
+            </Button>
+          )}
         </div>
       </form>
     </Modal>

@@ -7,6 +7,7 @@ import { MailerService } from '../../utils/mailer.js';
 import { LoginInput, ResetPasswordInput } from './auth.validation.js';
 import { LoginResult, SafeUser } from './auth.types.js';
 import { config } from '../../config/env.js';
+import { invalidateAuthUserCache } from '../../utils/authCache.js';
 
 export class AuthService {
   /**
@@ -433,15 +434,15 @@ export class AuthService {
 
     const passwordHash = await PasswordService.hash(input.newPassword);
 
-    await prisma.$transaction(async (tx) => {
-      await tx.user.update({
-        where: { id: user.id },
-        data: {
-          passwordHash,
-          tokenVersion: { increment: 1 },
-        },
-      });
+    // Single atomic UPDATE (no interactive transaction round trips)
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash,
+        tokenVersion: { increment: 1 },
+      },
     });
+    invalidateAuthUserCache(user.id);
 
     // Invalidate reset token persistently
     await TokenService.revoke(input.token, 60 * 60 * 1000, {

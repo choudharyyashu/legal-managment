@@ -309,8 +309,8 @@ export function AppealsWorkspace() {
             <form onSubmit={handleSaveAppealsCase} className="space-y-3 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-[#344054]">Appellate Court</label>
-                  <input type="text" value={caseForm.appellateCourt} onChange={(e) => setCaseForm({ ...caseForm, appellateCourt: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                  <label className="font-semibold text-[#344054]">Appellate Court *</label>
+                  <input type="text" required value={caseForm.appellateCourt} onChange={(e) => setCaseForm({ ...caseForm, appellateCourt: e.target.value })} placeholder="e.g. Utah Court of Appeals" className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
                 </div>
                 <div>
                   <label className="font-semibold text-[#344054]">Appellate Docket #</label>
@@ -335,8 +335,8 @@ export function AppealsWorkspace() {
                   </select>
                 </div>
                 <div>
-                  <label className="font-semibold text-[#344054]">Status</label>
-                  <input type="text" value={caseForm.status} onChange={(e) => setCaseForm({ ...caseForm, status: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                  <label className="font-semibold text-[#344054]">Status *</label>
+                  <input type="text" required value={caseForm.status} onChange={(e) => setCaseForm({ ...caseForm, status: e.target.value })} placeholder="e.g. Notice Filed, Record Pending, Briefing" className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
                 </div>
                 <div>
                   <label className="font-semibold text-[#344054]">Notice of Appeal Date</label>

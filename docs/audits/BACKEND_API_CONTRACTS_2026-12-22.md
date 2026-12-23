@@ -126,16 +126,42 @@ Test: `financial-rules-isolated.test.ts`
 
 Test: `intake-rules-isolated.test.ts`
 
-## 9. Documents
+## 9. Documents (updated 23 December 2026)
 
-- `GET /documents/automations`: each item has `contentStatus` (`BUILT` or `NEEDS_FIRM_WORDING`) and `requiredWording`. Show the second kind as not ready.
-- Validate and generate return `missingFields`. For each required one with `sourceEntity: "CustomField"`, show an input and send the answer in `customOverrides`. For `APPROVED_WORDING_REQUIRED`, show a text box to attorneys only and send `customOverrides.approvedWording`. Other roles get 403 `ATTORNEY_WORDING_ONLY`.
+The screens in `frontend/src/features/documents` were changed for this. `review-package` has no screen yet.
+
+**Catalog**
+
+- `GET /documents/automations` (`documents:view`): new filters `category`, `kind`, `contentStatus`, `reviewStatus`. Each item also has `kind`, `purpose`, `recipient` and `attorneyReview: { status, versionNumber, reviewerName, approvedAt }`.
+- `attorneyReview.status`: `NOT_NEEDED`, `AWAITING_WORDING`, `INCOMPLETE`, `AWAITING_REVIEW`, `APPROVED`, `REJECTED`, `NO_APPROVAL_RECORD`. Only `APPROVED` may be shown as approved.
+- `GET /documents/automations/:catalogId`: adds `sections: [{ key, title, perMatter }]`, `requirements: [{ key, label, source: "record" | "input", type, required }]`, `signatures`, `attachments`, `activeVersion`. Send answers for `source: "input"` in `customOverrides` under `key`.
+- `GET /documents/automations/review-package` (`documents:view`): the 286 documents that need wording, with their review status. `?scope=all` gives all 300.
+- `POST /documents/automations/publish-content` (`templates:manage`), body `{ dryRun, catalogIds? }`: moves the templates to the new version. `dryRun` is `true` unless you send `false`. A version the firm made is kept.
+
+**Attorney wording** (attorney or super admin only; other roles get 403)
+
+| Call | Body | Result |
+|---|---|---|
+| `GET /documents/automations/:catalogId/wording` | | `sections` with text, `versions`, `review`, `allowedFields`. Open to `documents:view` |
+| `POST .../wording` | `{ sections: { key: text } }` | 201. A new version in `Under Review`; the version in use stays |
+| `POST .../wording/:versionId/approve` | `{ confirm: true, notes? }` | The version is `Published`; name, time and text are recorded |
+| `POST .../wording/:versionId/reject` | `{ notes }` | The version is `Rejected` and kept |
+
+Errors: 400 `UNKNOWN_WORDING_SECTION`. Text may contain only the fields listed in the answer.
+
+**Drafts**
+
+- Every draft has `reviewState`: `DRAFT`, `TECHNICALLY_GENERATED`, `AWAITING_ATTORNEY_REVIEW`, `ATTORNEY_APPROVED`, `REJECTED`, `NEEDS_CORRECTION`, `CANDIDATE`, `REPLACED`. Use it instead of `status`.
+- Also `missingDataCount`, `pendingWording: [{ key, label }]`, `submittedForReview: { byName, at, notes }`. The single draft adds `inputs`, the values typed in for it.
+- `POST /documents/drafts/:id/submit-review` (`documents:upload`), body `{ notes? }`: 422 `MISSING_REQUIRED_LEGAL_DATA` while facts are missing, 409 `ALREADY_SUBMITTED` the second time. Missing wording does not stop it.
+- `POST /documents/drafts/:id/reject`: new optional `needsCorrection: true` sends the draft back instead of rejecting it.
+- Validate and generate return `missingFields`. For `APPROVED_WORDING_REQUIRED`, show a text box to attorneys only and send `customOverrides.approvedWording: { sectionKey: text }`. Other roles get 403 `ATTORNEY_WORDING_ONLY`.
 - To complete an existing draft: `POST /documents/drafts/:id/regenerate` with `{ customOverrides }`, then `POST /documents/drafts/:id/accept/:candidateId`. Errors: 409 `NOT_A_CANDIDATE`.
-- Generate accepts `initialStatus` `Draft` or `Under Review` only, and refuses `missingFieldsFlags`.
-- `GenerateDraftModal.jsx` and `ClosingStatementModal.jsx` send `Attorney.Name: "Assigned Counsel"`. It is now ignored; please remove it.
-- `POST /documents/automations/publish-content` (`templates:manage`), body `{ dryRun, catalogIds? }`: moves the templates to the new version. `dryRun` is `true` unless you send `false`. Returns `published`, `upToDate`, `firmVersionKept`, `notRegistered`.
+- Client, matter and attorney names come from the records. Values sent for them are ignored.
+- New errors: 400 `INVALID_FIELD_VALUE` (braces in a value), 400 `TEMPLATE_VERSION_NOT_PUBLISHED`, 409 `DRAFT_CHANGED` (load it again), 409 `APPROVED_FILE_MISSING`, 404 `DOCUMENT_FILE_MISSING`.
+- Every copy of an unapproved draft says "DRAFT - NOT APPROVED BY AN ATTORNEY", and its file name starts with `DRAFT_`.
 
-Tests: `document-content-isolated.test.ts`, `document-sweep-isolated.test.ts`
+Tests: `document-templates-300-isolated.test.ts`, `document-approval-workflow-isolated.test.ts`, `document-content-isolated.test.ts`, `document-sweep-isolated.test.ts`
 
 ## 10. Portal, users, notifications
 

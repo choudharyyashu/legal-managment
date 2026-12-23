@@ -22,6 +22,16 @@ const ACCESS_SELECT = {
   staffAssignments: { select: { userId: true } },
 };
 
+// Short-lived cache of screened matter ids per user. Ethical-wall lists change only when a matter is
+// created/updated, and those code paths call invalidateScreenedMatterCache() so changes apply immediately.
+const parsedScreenedTtl = Number(process.env.SCREENED_MATTER_CACHE_TTL_MS);
+const SCREENED_MATTER_CACHE_TTL_MS = Number.isFinite(parsedScreenedTtl) ? parsedScreenedTtl : 10000;
+const screenedMatterCache = new Map<string, { ids: string[]; expiresAt: number }>();
+
+export function invalidateScreenedMatterCache(): void {
+  screenedMatterCache.clear();
+}
+
 /**
  * Throws 403 when the user is screened from the matter (given by id or matter number).
  * An unknown matter is left to the route handler, which owns the "not found" response.
@@ -46,11 +56,26 @@ export async function assertMatterAccess(idOrNumber: string, user: Authenticated
 export async function getScreenedMatterIds(user: AuthenticatedUser): Promise<string[]> {
   if (user.role === 'super_admin') return [];
 
+  const cacheKey = `${user.id}|${user.role}`;
+  if (SCREENED_MATTER_CACHE_TTL_MS > 0) {
+    const cached = screenedMatterCache.get(cacheKey);
+    if (cached) {
+      if (cached.expiresAt > Date.now()) return cached.ids;
+      screenedMatterCache.delete(cacheKey);
+    }
+  }
+
   const walled = await prisma.matter.findMany({
     where: { description: { contains: '[ETHICAL_WALL:ENABLED' } },
     select: ACCESS_SELECT,
   });
-  return walled.filter((m) => !MatterService.isUserAuthorizedForMatter(m, user)).map((m) => m.id);
+  const ids = walled.filter((m) => !MatterService.isUserAuthorizedForMatter(m, user)).map((m) => m.id);
+
+  if (SCREENED_MATTER_CACHE_TTL_MS > 0) {
+    if (screenedMatterCache.size > 2000) screenedMatterCache.clear();
+    screenedMatterCache.set(cacheKey, { ids, expiresAt: Date.now() + SCREENED_MATTER_CACHE_TTL_MS });
+  }
+  return ids;
 }
 
 /**
@@ -94,6 +119,8 @@ export function guardRecordParam(loadMatterId: MatterIdLoader) {
   return async (req: AuthenticatedRequest, _res: Response, next: NextFunction, value: string): Promise<void> => {
     try {
       const user = requireUser(req);
+      // Super Admin is never screened (RPC 5.1 supervisory authority) -> skip the lookup entirely
+      if (user.role === 'super_admin') return next();
       const matterId = await loadMatterId(value);
       if (matterId) await assertMatterAccess(matterId, user);
       next();

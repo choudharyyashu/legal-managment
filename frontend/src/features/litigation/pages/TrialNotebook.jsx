@@ -72,6 +72,7 @@ export function TrialNotebook() {
     const witnesses = dbNotebook
       .filter((item) => item.section === 'Witness Lists')
       .map((item, idx) => ({
+        id: item.id,
         order: item.orderIndex ?? idx + 1,
         name: item.title,
         willCall: item.admissibility || 'Witness',
@@ -81,6 +82,7 @@ export function TrialNotebook() {
     const exhibits = dbNotebook
       .filter((item) => item.section === 'Exhibits')
       .map((item, idx) => ({
+        id: item.id,
         num: item.orderIndex ?? idx + 1,
         description: item.title,
         status: item.admissibility || 'Pending',
@@ -103,6 +105,29 @@ export function TrialNotebook() {
       motionsInLimine: motions,
     };
   }, [dbNotebook, activeCase?.trialDate]);
+
+  const handleToggleNotebookStatus = async (itemId, nextStatus) => {
+    if (!activeCase?.id || !itemId) return;
+    try {
+      await litigationService.updateTrialNotebookItem(activeCase.id, itemId, { admissibility: nextStatus });
+      await loadNotebook(activeCase.id);
+      addToast(`Updated admissibility/status to "${nextStatus}".`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to update trial notebook item.', 'error');
+    }
+  };
+
+  const handleDeleteNotebookItem = async (itemId) => {
+    if (!activeCase?.id || !itemId) return;
+    if (!window.confirm('Delete this trial notebook entry?')) return;
+    try {
+      await litigationService.deleteTrialNotebookItem(activeCase.id, itemId);
+      await loadNotebook(activeCase.id);
+      addToast('Trial notebook item removed.', 'info');
+    } catch (err) {
+      addToast(err?.message || 'Failed to delete trial notebook item.', 'error');
+    }
+  };
 
   // Add witness state
   const [wName, setWName] = useState('');
@@ -283,11 +308,12 @@ export function TrialNotebook() {
                   <th className="p-3">Designation</th>
                   <th className="p-3">Estimated Time</th>
                   <th className="p-3">Substantive Scope &amp; Examination Purpose</th>
+                  <th className="p-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#D9D6CF] text-[#202A35]">
                 {(trial.plaintiffWitnesses || []).map((w) => (
-                  <tr key={w.order} className="hover:bg-slate-50">
+                  <tr key={w.id || w.order} className="hover:bg-slate-50">
                     <td className="p-3 font-mono font-bold text-sm text-[#A4432B]">#{w.order}</td>
                     <td className="p-3 font-bold text-[#06244B]">{w.name}</td>
                     <td className="p-3">
@@ -301,6 +327,22 @@ export function TrialNotebook() {
                     </td>
                     <td className="p-3 font-mono">{w.estimateTime}</td>
                     <td className="p-3 text-slate-700 leading-relaxed">{w.purpose}</td>
+                    <td className="p-3 text-right space-x-2">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleNotebookStatus(w.id, w.willCall === 'Will Call' ? 'May Call' : 'Will Call')}
+                        className="text-xs font-semibold text-[#06244B] hover:underline"
+                      >
+                        Toggle
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteNotebookItem(w.id)}
+                        className="text-xs font-semibold text-rose-700 hover:underline"
+                      >
+                        Delete
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -335,11 +377,12 @@ export function TrialNotebook() {
                   <th className="p-3">Document Description</th>
                   <th className="p-3">Admissibility Status</th>
                   <th className="p-3">Defense Objections / Foundation</th>
+                  <th className="p-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#D9D6CF] text-[#202A35]">
                 {(trial.exhibitBinder || []).map((ex) => (
-                  <tr key={ex.num} className="hover:bg-slate-50">
+                  <tr key={ex.id || ex.num} className="hover:bg-slate-50">
                     <td className="p-3 font-mono font-bold text-sm text-[#A4432B]">{ex.num}</td>
                     <td className="p-3 font-medium text-[#06244B]">{ex.description}</td>
                     <td className="p-3">
@@ -352,6 +395,22 @@ export function TrialNotebook() {
                       </span>
                     </td>
                     <td className="p-3 text-slate-600 text-xs italic">{ex.objections}</td>
+                    <td className="p-3 text-right space-x-2">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleNotebookStatus(ex.id, ex.status.includes('Stipulated') ? 'Admitted' : 'Stipulated Admissible')}
+                        className="text-xs font-semibold text-[#06244B] hover:underline"
+                      >
+                        Mark Status
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteNotebookItem(ex.id)}
+                        className="text-xs font-semibold text-rose-700 hover:underline"
+                      >
+                        Delete
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

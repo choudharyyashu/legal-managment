@@ -20,7 +20,7 @@ import { useBranding } from '../../../context/BrandingContext';
 import { useAuth } from '../../../hooks/useAuth';
 
 export function FirmBranding() {
-  const { branding, loading, updateBranding, resetBranding } = useBranding();
+  const { branding, loading, error: brandingError, refreshBranding, updateBranding, resetBranding } = useBranding();
   const { currentUser } = useAuth();
   const { addToast } = useToast();
   const fileInputRef = useRef(null);
@@ -152,6 +152,13 @@ export function FirmBranding() {
         subtitle="Visual identity system inspired by Utah's Lawyers: Deep Navy, Warm Cream, and Terracotta."
         breadcrumbs={[{ label: 'Reports & Settings', to: '/settings/users' }, { label: 'Firm Branding' }]}
       />
+
+      {brandingError && (
+        <div className="p-3 rounded border border-red-300 bg-red-50 text-xs text-red-900 flex items-center justify-between gap-2">
+          <span><strong>Branding Load Error:</strong> {brandingError}</span>
+          <Button size="sm" variant="outline" onClick={refreshBranding} disabled={loading}>Retry</Button>
+        </div>
+      )}
 
       {/* Read-Only Mode Banner for Non-Admin Personnel */}
       {!isAuthorized && (

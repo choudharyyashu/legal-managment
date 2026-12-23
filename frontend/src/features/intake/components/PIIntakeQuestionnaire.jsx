@@ -63,8 +63,9 @@ export function PIIntakeQuestionnaire({ piData, onChange }) {
           <div>
             <Select
               label="Incident / Collision Type"
+              placeholder="-- Select Incident / Collision Type --"
               options={ACCIDENT_TYPES}
-              value={piData.accidentType || ACCIDENT_TYPES[0].value}
+              value={piData.accidentType || ''}
               onChange={(e) => update('accidentType', e.target.value)}
             />
           </div>

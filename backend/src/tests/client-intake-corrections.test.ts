@@ -380,6 +380,7 @@ async function runTests() {
       {
         id: 'ver-096-1',
         versionNumber: 'v1.0',
+        status: 'Published',
         docxStorageKey: 'templates/test-fixtures/UT-PI-DEM-140.docx',
         fieldMappings: [
           { placeholderTag: '{{INSURANCE_COMPANY}}', sourceEntity: 'InsurancePolicy', sourceField: 'insuranceCompany', isRequired: true },

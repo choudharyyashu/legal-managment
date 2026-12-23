@@ -70,6 +70,7 @@ export function ClientDamages() {
                 {
                   id: d.id,
                   bodyArea: d.anatomicalLocation,
+                  category: d.injuryCategory,
                   diagnosis: d.injuryCategory,
                   severity: d.severityGrade,
                   icdCode: d.icdCode,
@@ -153,7 +154,29 @@ export function ClientDamages() {
       const targetMatterId = savedRecord.matterId || selectedDamage.matterId || activeCaseId;
       try {
         const updated = await piService.updateDamage(targetMatterId, selectedDamage.id, payload);
-        setDamagesList((prev) => prev.map((d) => (d.id === selectedDamage.id ? { ...d, ...savedRecord, ...updated } : d)));
+        setDamagesList((prev) =>
+          prev.map((d) =>
+            d.id === selectedDamage.id
+              ? {
+                  ...d,
+                  ...savedRecord,
+                  id: updated?.id || selectedDamage.id,
+                  matterTitle: updated?.anatomicalLocation ? `Damages Record - ${updated.anatomicalLocation}` : savedRecord.matterTitle,
+                  injuries: [
+                    {
+                      id: updated?.id || selectedDamage.id,
+                      bodyArea: updated?.anatomicalLocation || anatomicalLocation,
+                      category: updated?.injuryCategory || injuryCategory,
+                      diagnosis: updated?.injuryCategory || injuryCategory,
+                      severity: updated?.severityGrade || severityGrade,
+                      futureCare: updated?.futureTreatmentProjected ?? Boolean(injury.futureCare),
+                      treatmentSummary: updated?.treatmentSummary ?? payload.treatmentSummary,
+                    },
+                  ],
+                }
+              : d
+          )
+        );
         addToast('Injury & damages record updated (pending drafts marked out of date).', 'success');
       } catch (err) {
         addToast(err?.response?.data?.message || err?.message || 'Failed to update damages record.', 'error');
