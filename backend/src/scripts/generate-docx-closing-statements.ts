@@ -16,7 +16,7 @@ function makeDocx(title: string, net: string, lien: string): Buffer {
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:body>
     <w:p><w:r><w:rPr><w:b/><w:sz w:val="32"/><w:color w:val="06244B"/></w:rPr><w:t>HEUGLY &amp; BLUDWORTH, P.C.</w:t></w:r></w:p>
-    <w:p><w:r><w:rPr><w:sz w:val="20"/><w:color w:val="666666"/></w:rPr><w:t>Attorneys at Law • 175 South Main Street, Salt Lake City, Utah 84111</w:t></w:r></w:p>
+    <w:p><w:r><w:rPr><w:sz w:val="20"/><w:color w:val="666666"/></w:rPr><w:t>Attorneys at Law • 136 E South Temple, Suite 1400, Salt Lake City, UT 84111</w:t></w:r></w:p>
     <w:p><w:r><w:rPr><w:b/><w:sz w:val="24"/><w:color w:val="06244B"/></w:rPr><w:t>${title}</w:t></w:r></w:p>
     <w:p><w:r><w:t xml:space="preserve">Pursuant to Utah Rules of Professional Conduct, Rule 1.5(c)</w:t></w:r></w:p>
     <w:p><w:r><w:t xml:space="preserve">Client: Johnathan Smith (CLI-1001) | Matter: 26-PI-0101 (Smith v. Intermountain Logistics)</w:t></w:r></w:p>

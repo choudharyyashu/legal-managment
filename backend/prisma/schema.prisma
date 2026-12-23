@@ -155,7 +155,11 @@ model Client {
   assignedAttorneyId  String?  @map("assigned_attorney_id") @db.VarChar(36)
   status              String   @default("Active") @db.VarChar(20)
   notes               String?  @db.Text
-  portalAccessEnabled Boolean  @default(false) @map("portal_access_enabled")
+  portalAccessEnabled  Boolean   @default(false) @map("portal_access_enabled")
+  /// Legacy raw-SQL columns retained on live DB; ignored by Prisma client (passwords now live in portal_credentials).
+  portalPasswordHash   String?   @map("portal_password_hash") @db.VarChar(255) @ignore
+  portalFailedAttempts Int       @default(0) @map("portal_failed_attempts") @ignore
+  portalLockedUntil    DateTime? @map("portal_locked_until") @db.DateTime(3) @ignore
   createdAt           DateTime @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt           DateTime @updatedAt @map("updated_at") @db.DateTime(3)
 
@@ -451,12 +455,16 @@ model CalendarEvent {
   location          String?  @db.VarChar(255)
   judge             String?  @db.VarChar(150)
   isCourtAppearance Boolean  @default(false) @map("is_court_appearance")
+  /// Legacy raw-SQL sync columns retained on live DB; ignored by Prisma client.
+  externalProvider  String?  @map("external_provider") @db.VarChar(30) @ignore
+  externalEventId   String?  @map("external_event_id") @db.VarChar(255) @ignore
   createdByUserId   String   @map("created_by_user_id") @db.VarChar(36)
   createdAt         DateTime @default(now()) @map("created_at") @db.DateTime(3)
 
   matter  Matter? @relation(fields: [matterId], references: [id], onDelete: Cascade)
   creator User    @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
 
+  @@unique([externalProvider, externalEventId], name: "uq_calendar_external_event")
   @@map("calendar_events")
 }
 
@@ -744,7 +752,11 @@ model Document {
   privilegeType    String?  @map("privilege_type") @db.VarChar(100)
   ocrContent       String?  @map("ocr_content") @db.LongText
   batesNumberStart String?  @map("bates_number_start") @db.VarChar(50)
-  batesNumberEnd   String?  @map("bates_number_end") @db.VarChar(50)
+  batesNumberEnd     String?  @map("bates_number_end") @db.VarChar(50)
+  /// Legacy raw-SQL sync columns retained on live DB; ignored by Prisma client.
+  externalProvider   String?  @map("external_provider") @db.VarChar(30) @ignore
+  externalFileId     String?  @map("external_file_id") @db.VarChar(255) @ignore
+  externalFolderPath String?  @map("external_folder_path") @db.VarChar(500) @ignore
   createdAt        DateTime @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt        DateTime @updatedAt @map("updated_at") @db.DateTime(3)
 
