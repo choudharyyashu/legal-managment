@@ -207,7 +207,15 @@ export class CosmolexBridgeService {
     const checksum = crypto.createHash('sha256').update(payloadForHash).digest('hex');
 
     const boundaryStatus = await this.getBoundaryStatus();
-    const manifestStatus = boundaryStatus.hasCredentials ? 'CONFIGURED_READY' : 'STAGED_AWAITING_CREDENTIALS';
+    const apiBaseUrl = process.env.COSMOLEX_API_BASE_URL?.trim();
+    if (!boundaryStatus.hasCredentials || !apiBaseUrl) {
+      throw AppError.badRequest(
+        'CosmoLex API credentials and official Partner API Base URL are required before staging entries as exported. Time entries remain unexported.',
+        'COSMOLEX_CREDENTIALS_REQUIRED'
+      );
+    }
+
+    const manifestStatus = 'CONFIGURED_READY';
 
     // Mark entries as exported with batch reference in transaction
     await prisma.$transaction(async (tx) => {
@@ -234,9 +242,7 @@ export class CosmolexBridgeService {
       totalHours,
       totalAmount,
       entries: batchItems,
-      notes: boundaryStatus.hasCredentials
-        ? 'Staged and formatted for CosmoLex General Ledger synchronization.'
-        : 'Staged locally. Live transmission awaiting CosmoLex Partner API credentials.',
+      notes: 'Staged and formatted for CosmoLex General Ledger synchronization.',
     };
 
     await createAuditLog({

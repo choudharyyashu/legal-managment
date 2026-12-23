@@ -17,7 +17,7 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated }) {
   const [endDate, setEndDate] = useState('2027-05-15');
   const [reminderDays, setReminderDays] = useState('3');
   const [excludeWeekends, setExcludeWeekends] = useState(true);
-  const [syncToOutlook, setSyncToOutlook] = useState(true);
+  const [syncToOutlook] = useState(false);
 
   useEffect(() => {
     if (matters.length > 0 && (!matterId || !matters.some(m => m.id === matterId))) {
@@ -216,14 +216,20 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated }) {
               />
               <span className="font-semibold text-[#202A35]">Utah URCP Rule 6 Weekend Rollover</span>
             </label>
-            <label className="flex items-center gap-2 cursor-pointer">
+            <label
+              className="flex items-center gap-2 opacity-60 cursor-not-allowed"
+              title="Outlook synchronization is not active for recurring schedule rules"
+            >
               <input
                 type="checkbox"
                 checked={syncToOutlook}
-                onChange={(e) => setSyncToOutlook(e.target.checked)}
-                className="rounded border-[#D9D6CF] text-[#06244B]"
+                disabled
+                readOnly
+                className="rounded border-[#D9D6CF] text-[#06244B] cursor-not-allowed"
               />
-              <span className="font-semibold text-[#202A35]">Sync into Firm Outlook / Exchange</span>
+              <span className="font-semibold text-[#667085]">
+                Sync into Firm Outlook / Exchange (Unavailable for recurring rules)
+              </span>
             </label>
           </div>
         </div>
@@ -231,7 +237,7 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated }) {
         <div className="p-2.5 bg-blue-50 border border-blue-200 rounded text-[11px] text-blue-900 flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0" />
           <span>
-            <strong>Utah URCP Rule 6 Docket Schedule:</strong> Persists the scheduled deadline or task to the firm database. External Outlook calendar sync runs when Microsoft 365 is authorized in Settings &gt; Integrations.
+            <strong>Utah URCP Rule 6 Docket Schedule:</strong> Persists the scheduled deadline or task to the LegalPro database only. Recurring rules do not sync to Outlook.
           </span>
         </div>
 

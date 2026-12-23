@@ -15,7 +15,7 @@ import { formatCurrency, formatHours } from '../../../utils/formatCurrency';
 
 export function BillableHours() {
   const navigate = useNavigate();
-  const { timeEntries, exportApprovedToCosmoLex } = useTime();
+  const { timeEntries, refreshTimeEntries } = useTime();
   const { currentUser } = useAuth();
   const { addToast } = useToast();
 
@@ -57,13 +57,26 @@ export function BillableHours() {
     try {
       const res = await apiClient.post('/integrations/cosmolex/export-batch', { entryIds: selectedIds });
       const batch = res?.data;
+      if (!res?.success || !batch || batch?.status === 'STAGED_AWAITING_CREDENTIALS') {
+        addToast(
+          batch?.notes ||
+            res?.error?.message ||
+            'CosmoLex export could not be staged: Partner API credentials and Base URL are required. Entries remain unexported.',
+          'error'
+        );
+        return;
+      }
+      await refreshTimeEntries?.();
       addToast(
         `Batch ${batch?.batchId || ''} (${batch?.entriesCount || selectedIds.length} entries) staged for CosmoLex sync.`,
         'success'
       );
       setSelectedIds([]);
     } catch (err) {
-      addToast(err?.message || 'Unable to stage CosmoLex export batch.', 'error');
+      addToast(
+        err?.response?.data?.error?.message || err?.message || 'Unable to stage CosmoLex export batch.',
+        'error'
+      );
     }
   };
 
@@ -76,19 +89,46 @@ export function BillableHours() {
     try {
       const res = await apiClient.post('/integrations/cosmolex/transmit-batch', { entryIds: selectedIds });
       const data = res?.data || {};
-      const transmitted = data.transmitted ?? 0;
-      const failed = data.failed ?? 0;
-      if (failed > 0 && transmitted === 0) {
+      const isBlockedOrFailed =
+        res?.success === false ||
+        data.transmitted === false ||
+        ['BLOCKED_CREDENTIALS_REQUIRED', 'BLOCKED_PROVIDER_APPROVAL', 'ERROR'].includes(data.status);
+
+      if (isBlockedOrFailed) {
         addToast(
-          `CosmoLex transmission failed for ${failed} entries. ${data.results?.[0]?.error || 'Verify CosmoLex API credentials and partner approval.'}`,
+          data.message ||
+            data.results?.[0]?.error ||
+            'CosmoLex transmission did not run. Verify CosmoLex API credentials, Partner API Base URL, and partner approval.',
           'error'
         );
-      } else {
+        return;
+      }
+
+      const transmittedCount =
+        typeof data.transmitted === 'number'
+          ? data.transmitted
+          : data.transmitted === true
+          ? data.batch?.entriesCount || selectedIds.length
+          : 0;
+      const failedCount = typeof data.failed === 'number' ? data.failed : 0;
+
+      if (failedCount > 0 && transmittedCount === 0) {
         addToast(
-          `CosmoLex transmit complete: ${transmitted} transmitted${failed > 0 ? `, ${failed} failed` : ''}.`,
-          failed > 0 ? 'warning' : 'success'
+          `CosmoLex transmission failed for ${failedCount} entries. ${data.results?.[0]?.error || 'Verify CosmoLex API credentials and partner approval.'}`,
+          'error'
         );
-        if (transmitted > 0) setSelectedIds([]);
+        return;
+      }
+
+      if (transmittedCount > 0) {
+        await refreshTimeEntries?.();
+        addToast(
+          `CosmoLex transmit complete: ${transmittedCount} transmitted${failedCount > 0 ? `, ${failedCount} failed` : ''}.`,
+          failedCount > 0 ? 'warning' : 'success'
+        );
+        setSelectedIds([]);
+      } else {
+        addToast(data.message || 'No entries were transmitted to CosmoLex.', 'warning');
       }
     } catch (err) {
       addToast(

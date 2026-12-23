@@ -357,6 +357,7 @@ export function ExternalIntegrations() {
 
   const [integrations, setIntegrations] = useState(DEFAULT_INTEGRATIONS);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [selectedIntegration, setSelectedIntegration] = useState(null);
   const [modalForm, setModalForm] = useState({});
   const [showSecrets, setShowSecrets] = useState({});
@@ -407,6 +408,7 @@ export function ExternalIntegrations() {
   // Load authoritative server-side integration status
   const loadStatuses = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const serverList = await integrationService.getStatuses();
       if (Array.isArray(serverList) && serverList.length > 0) {
@@ -448,6 +450,11 @@ export function ExternalIntegrations() {
         );
       }
     } catch (err) {
+      const msg =
+        err?.response?.data?.error?.message ||
+        err?.message ||
+        'Could not load integration statuses from the backend API. Shown connection states may be incomplete.';
+      setLoadError(msg);
       console.warn('Could not load integrations status from backend:', err?.message);
     } finally {
       setLoading(false);
@@ -503,7 +510,14 @@ export function ExternalIntegrations() {
   // Open modal for specific integration
   const handleOpenConfig = (item) => {
     setSelectedIntegration(item);
-    setModalForm({ ...item.credentials, ...(item.savedConfig || {}) });
+    const sc = item.savedConfig || {};
+    setModalForm({
+      ...item.credentials,
+      ...sc,
+      ...(sc.firmId !== undefined && sc.accountNumber === undefined ? { accountNumber: sc.firmId } : {}),
+      ...(sc.env !== undefined && sc.environment === undefined ? { environment: sc.env } : {}),
+      ...(sc.phone !== undefined && sc.phoneNumber === undefined ? { phoneNumber: sc.phone } : {}),
+    });
     setShowSecrets({});
     setTestResult(null);
   };
@@ -558,10 +572,18 @@ export function ExternalIntegrations() {
     try {
       const res = await integrationService.testConnection(selectedIntegration.id, modalForm);
       setTestResult(res);
-      if (res?.success) {
+      const isVerifiedConnection = Boolean(
+        res?.success && res?.details?.verified === true && res?.status === 'CONNECTED'
+      );
+      if (isVerifiedConnection) {
         addToast(`${selectedIntegration.name} connection verified!`, 'success');
+      } else if (res?.success) {
+        addToast(
+          res?.message || `${selectedIntegration.name} credentials accepted, pending full OAuth / upstream verification.`,
+          'info'
+        );
       } else {
-        addToast(res?.message || 'Server reports integration credentials required.', 'warning');
+        addToast(res?.message || 'Server reports integration connection is not active.', 'warning');
       }
     } catch (err) {
       setTestResult({
@@ -604,17 +626,30 @@ export function ExternalIntegrations() {
       const testRes = await integrationService.testConnection(selectedIntegration.id, modalForm);
       setTestResult(testRes);
 
-      if (testRes?.success) {
+      const isVerifiedConnection = Boolean(
+        testRes?.success && testRes?.details?.verified === true && testRes?.status === 'CONNECTED'
+      );
+
+      if (isVerifiedConnection) {
         addToast(`${selectedIntegration.name} configuration saved & verified! Connection active.`, 'success');
+      } else if (testRes?.success) {
+        addToast(
+          testRes?.message ||
+            saveRes?.message ||
+            `${selectedIntegration.name} credentials saved. Complete OAuth or live verification before syncing.`,
+          'info'
+        );
       } else {
         addToast(
-          saveRes?.message || `${selectedIntegration.name} credentials saved. Live status updated.`,
-          testRes?.status === 'AWAITING_CREDENTIALS' ? 'info' : 'warning'
+          testRes?.message ||
+            saveRes?.message ||
+            `${selectedIntegration.name} configuration saved, but live connection is not verified.`,
+          'warning'
         );
       }
 
       await loadStatuses();
-      if (testRes?.success || testRes?.status === 'AWAITING_CREDENTIALS') {
+      if (isVerifiedConnection || testRes?.status === 'AWAITING_CREDENTIALS' || testRes?.status === 'CONFIGURED') {
         handleCloseModal();
       }
     } catch (err) {
@@ -629,12 +664,18 @@ export function ExternalIntegrations() {
     try {
       await integrationService.disconnect(id);
       addToast('Integration disconnected and credentials cleared from backend session.', 'info');
-    } catch {
-      addToast('Integration status reset to unconfigured.', 'info');
-    }
-    loadStatuses();
-    if (selectedIntegration?.id === id) {
-      handleCloseModal();
+      await loadStatuses();
+      if (selectedIntegration?.id === id) {
+        handleCloseModal();
+      }
+    } catch (err) {
+      addToast(
+        err?.response?.data?.error?.message ||
+          err?.message ||
+          'Failed to disconnect integration on the backend server.',
+        'error'
+      );
+      await loadStatuses();
     }
   };
 
@@ -796,6 +837,18 @@ export function ExternalIntegrations() {
           <span className="text-[#202A35] font-semibold">AES-256-GCM Encrypted Server Vault</span>
         </div>
       </div>
+
+      {/* Status Loading Error Banner */}
+      {loadError && (
+        <div className="p-3 bg-red-50 border border-red-200 rounded-lg flex items-center justify-between gap-3 text-xs text-red-800">
+          <span>
+            <strong>Integration status error:</strong> {loadError}
+          </span>
+          <Button size="sm" variant="outline" onClick={loadStatuses}>
+            Retry
+          </Button>
+        </div>
+      )}
 
       {/* Primary 5 Firm Integrations */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
