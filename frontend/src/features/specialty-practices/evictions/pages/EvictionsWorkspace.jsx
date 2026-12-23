@@ -485,24 +485,24 @@ export function EvictionsWorkspace() {
             <form onSubmit={handleSaveEvictionCase} className="space-y-3 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-[#344054]">Property Address</label>
-                  <input type="text" value={caseForm.propertyAddress} onChange={(e) => setCaseForm({ ...caseForm, propertyAddress: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                  <label className="font-semibold text-[#344054]">Property Address *</label>
+                  <input type="text" required value={caseForm.propertyAddress} onChange={(e) => setCaseForm({ ...caseForm, propertyAddress: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
                 </div>
                 <div>
                   <label className="font-semibold text-[#344054]">Unit #</label>
                   <input type="text" value={caseForm.unitNumber} onChange={(e) => setCaseForm({ ...caseForm, unitNumber: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#344054]">Tenant Name</label>
-                  <input type="text" value={caseForm.tenantName} onChange={(e) => setCaseForm({ ...caseForm, tenantName: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                  <label className="font-semibold text-[#344054]">Tenant Name *</label>
+                  <input type="text" required value={caseForm.tenantName} onChange={(e) => setCaseForm({ ...caseForm, tenantName: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#344054]">Landlord Name</label>
-                  <input type="text" value={caseForm.landlordName} onChange={(e) => setCaseForm({ ...caseForm, landlordName: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                  <label className="font-semibold text-[#344054]">Landlord Name *</label>
+                  <input type="text" required value={caseForm.landlordName} onChange={(e) => setCaseForm({ ...caseForm, landlordName: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#344054]">Monthly Rent ($)</label>
-                  <input type="number" step="0.01" value={caseForm.monthlyRent} onChange={(e) => setCaseForm({ ...caseForm, monthlyRent: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                  <label className="font-semibold text-[#344054]">Monthly Rent ($) *</label>
+                  <input type="number" step="0.01" min="0" required value={caseForm.monthlyRent} onChange={(e) => setCaseForm({ ...caseForm, monthlyRent: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
                 </div>
                 <div>
                   <label className="font-semibold text-[#344054]">Outstanding Balance ($)</label>

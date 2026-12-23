@@ -5,6 +5,7 @@ import { draftRouter } from './drafts/draft.routes.js';
 import { documentEventRouter } from './events/event.routes.js';
 import { automationRouter } from './catalog/automation.routes.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
+import { guardMatterReference } from '../../middleware/matterAccess.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createDocumentSchema,
@@ -52,6 +53,7 @@ documentRouter.post(
   '/upload',
   requirePermission('documents:upload'),
   optionalMultipartOrJson,
+  guardMatterReference,
   DocumentController.uploadNewDocument
 );
 
@@ -59,6 +61,7 @@ documentRouter.get(
   '/',
   requirePermission('documents:view'),
   validateRequest({ query: documentQuerySchema }),
+  guardMatterReference,
   DocumentController.getDocuments
 );
 
@@ -72,6 +75,7 @@ documentRouter.post(
   '/',
   requirePermission('documents:upload'),
   validateRequest({ body: createDocumentSchema }),
+  guardMatterReference,
   DocumentController.createDocument
 );
 

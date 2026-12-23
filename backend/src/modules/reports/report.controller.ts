@@ -5,7 +5,7 @@ import { AuthenticatedRequest } from '../auth/auth.types.js';
 export class ReportController {
   static async getDashboardSummary(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const summary = await ReportService.getDashboardSummary();
+      const summary = await ReportService.getDashboardSummary(req.user!);
       res.status(200).json({
         success: true,
         data: summary,
@@ -17,7 +17,7 @@ export class ReportController {
 
   static async getArAging(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const ar = await ReportService.getArAging();
+      const ar = await ReportService.getArAging(req.user!);
       res.status(200).json({
         success: true,
         data: ar,
@@ -30,7 +30,7 @@ export class ReportController {
   static async getAuditLogs(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const limit = req.query.limit ? Number(req.query.limit) : 50;
-      const logs = await ReportService.getAuditLogs(limit);
+      const logs = await ReportService.getAuditLogs(limit, req.user!);
       res.status(200).json({
         success: true,
         data: logs,

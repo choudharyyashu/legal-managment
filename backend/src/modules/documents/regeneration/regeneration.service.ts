@@ -8,6 +8,7 @@ import { prisma } from '../../../config/database.js';
 import { AppError } from '../../../errors/AppError.js';
 import { createAuditLog } from '../../../utils/auditLogger.js';
 import { MatterService } from '../../matters/matter.service.js';
+import { screenedMatterConditions } from '../../../middleware/matterAccess.js';
 import { AuthenticatedUser } from '../../auth/auth.types.js';
 import { DraftService } from '../drafts/draft.service.js';
 import { DraftDataResolver } from '../drafts/draft.data-resolver.js';
@@ -122,7 +123,14 @@ export class RegenerationService {
     }
 
     const where: any = { isStale: true };
-    if (matterId) where.matterId = matterId;
+    if (matterId) {
+      where.matterId = matterId;
+    } else if (currentUser) {
+      const accessFilters = await screenedMatterConditions(currentUser);
+      if (accessFilters.length > 0) {
+        where.AND = accessFilters;
+      }
+    }
 
     const drafts = await prisma.documentDraft.findMany({
       where,

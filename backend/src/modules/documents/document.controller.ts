@@ -43,12 +43,16 @@ export class DocumentController {
 
   static async createDocument(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const document = await DocumentService.createDocument(req.body, {
-        userId: req.user!.id,
-        userRole: req.user!.role,
-        ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
-      });
+      const document = await DocumentService.createDocument(
+        req.body,
+        {
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          ipAddress: req.ip,
+          userAgent: req.get('user-agent'),
+        },
+        req.user!
+      );
 
       res.status(201).json({
         success: true,
@@ -88,7 +92,8 @@ export class DocumentController {
           userRole: req.user!.role,
           ipAddress: req.ip,
           userAgent: req.get('user-agent'),
-        }
+        },
+        req.user!
       );
 
       res.status(201).json({
@@ -121,7 +126,8 @@ export class DocumentController {
           ipAddress: req.ip,
           userAgent: req.get('user-agent'),
         },
-        file?.buffer
+        file?.buffer,
+        req.user!
       );
 
       res.status(201).json({
@@ -162,12 +168,17 @@ export class DocumentController {
 
   static async restoreVersion(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const version = await DocumentService.restoreVersion(req.params.id, req.params.versionId, {
-        userId: req.user!.id,
-        userRole: req.user!.role,
-        ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
-      });
+      const version = await DocumentService.restoreVersion(
+        req.params.id,
+        req.params.versionId,
+        {
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          ipAddress: req.ip,
+          userAgent: req.get('user-agent'),
+        },
+        req.user!
+      );
       res.status(201).json({
         success: true,
         message: `Historical version restored as new version '${version.versionLabel}'.`,
@@ -181,12 +192,17 @@ export class DocumentController {
   static async runOcrExtraction(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const versionId = (req.body?.versionId as string | undefined) || (req.query.versionId as string | undefined);
-      const result = await DocumentService.runOcrExtraction(req.params.id, versionId, {
-        userId: req.user!.id,
-        userRole: req.user!.role,
-        ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
-      });
+      const result = await DocumentService.runOcrExtraction(
+        req.params.id,
+        versionId,
+        {
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          ipAddress: req.ip,
+          userAgent: req.get('user-agent'),
+        },
+        req.user!
+      );
       res.status(200).json({
         success: true,
         message: `OCR & entity extraction completed (${result.extraction.method}).`,
@@ -223,12 +239,17 @@ export class DocumentController {
 
   static async updateDocument(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const document = await DocumentService.updateDocumentMetadata(req.params.id, req.body, {
-        userId: req.user!.id,
-        userRole: req.user!.role,
-        ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
-      });
+      const document = await DocumentService.updateDocumentMetadata(
+        req.params.id,
+        req.body,
+        {
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          ipAddress: req.ip,
+          userAgent: req.get('user-agent'),
+        },
+        req.user!
+      );
 
       res.status(200).json({
         success: true,
@@ -242,12 +263,16 @@ export class DocumentController {
 
   static async deleteDocument(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      await DocumentService.deleteDocument(req.params.id, {
-        userId: req.user!.id,
-        userRole: req.user!.role,
-        ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
-      });
+      await DocumentService.deleteDocument(
+        req.params.id,
+        {
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          ipAddress: req.ip,
+          userAgent: req.get('user-agent'),
+        },
+        req.user!
+      );
 
       res.status(200).json({
         success: true,

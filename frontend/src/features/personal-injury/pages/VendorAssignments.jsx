@@ -34,6 +34,7 @@ export function VendorAssignments() {
     );
   }, [matters]);
   const [assignments, setAssignments] = useState([]);
+  const [vendors, setVendors] = useState([]);
   const [loading, setLoading] = useState(false);
   const [activeCaseId, setActiveCaseId] = useState(() => activeMatter?.id || (cases[0]?.id || 'ALL'));
   const [searchQuery, setSearchQuery] = useState('');
@@ -47,6 +48,20 @@ export function VendorAssignments() {
       setActiveCaseId(activeMatter.id);
     }
   }, [activeMatter]);
+
+  useEffect(() => {
+    let isMounted = true;
+    piService.getVendors()
+      .then((res) => {
+        if (!isMounted) return;
+        const list = Array.isArray(res) ? res : (res?.vendors || res?.data || []);
+        setVendors(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (isMounted) setVendors([]);
+      });
+    return () => { isMounted = false; };
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -100,24 +115,53 @@ export function VendorAssignments() {
   });
 
   const handleSaveAssignment = async (savedRecord) => {
+    const targetMatterId = savedRecord.matterId || (activeCaseId !== 'ALL' ? activeCaseId : '');
+    if (!targetMatterId) {
+      addToast('Select a specific PI matter before dispatching a vendor assignment.', 'warning');
+      return;
+    }
     try {
-      if (activeCaseId && activeCaseId !== 'ALL') {
-        const payload = {
-          vendorId: savedRecord.vendorId || savedRecord.id,
-          serviceScope: savedRecord.assignedMatter || savedRecord.serviceScope || 'Case Assignment',
-          authorizedAmount: savedRecord.feeBudget || 0,
-        };
-        const created = await piService.createVendorAssignment(activeCaseId, payload);
-        savedRecord = created ? { ...savedRecord, id: created.id } : savedRecord;
-        addToast('New outside vendor assignment dispatched and saved to database.', 'success');
-      }
-      setAssignments((prev) => {
-        const exists = prev.some((a) => a.id === savedRecord.id);
-        if (exists) {
-          return prev.map((a) => (a.id === savedRecord.id ? savedRecord : a));
+      let vendorId = savedRecord.vendorId;
+      if (!vendorId && savedRecord.createNewVendor) {
+        const createdVendorRes = await piService.createVendor({
+          vendorName: savedRecord.vendorName,
+          category: savedRecord.vendorType,
+          contactPerson: savedRecord.contactPerson || undefined,
+          phone: savedRecord.phone || undefined,
+          email: savedRecord.email || undefined,
+        });
+        const createdVendor = createdVendorRes?.vendor || createdVendorRes;
+        vendorId = createdVendor?.id;
+        if (createdVendor?.id) {
+          setVendors((prev) => [createdVendor, ...prev]);
         }
-        return [savedRecord, ...prev];
-      });
+      }
+      if (!vendorId) {
+        addToast('Select an existing vendor or enter a new vendor name to register.', 'error');
+        return;
+      }
+
+      const payload = {
+        vendorId,
+        serviceScope: savedRecord.serviceScope || savedRecord.notes || savedRecord.vendorType || 'Case Assignment',
+        authorizedAmount: Number(savedRecord.authorizedAmount || 0),
+        dueDate: savedRecord.dueDate || undefined,
+        notes: savedRecord.notes || undefined,
+      };
+      const createdRes = await piService.createVendorAssignment(targetMatterId, payload);
+      const created = createdRes?.assignment || createdRes;
+      const hydrated = {
+        ...savedRecord,
+        ...(created || {}),
+        vendorId,
+        vendorName: created?.vendor?.vendorName || savedRecord.vendorName,
+        vendorType: created?.vendor?.category || savedRecord.vendorType,
+        assignedMatter: created?.serviceScope || payload.serviceScope,
+        assignmentStatus: created?.status || 'ASSIGNED',
+        feeBudget: Number(created?.authorizedAmount ?? payload.authorizedAmount ?? 0),
+      };
+      setAssignments((prev) => [hydrated, ...prev]);
+      addToast('Outside vendor assignment saved to database.', 'success');
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || 'Error dispatching vendor', 'error');
     }
@@ -209,7 +253,7 @@ export function VendorAssignments() {
           className="text-xs py-1 text-[#06244B]"
           onClick={() => openEditModal(a)}
         >
-          <Edit className="w-3.5 h-3.5 mr-1" /> Edit
+          View Details
         </Button>
       ),
     },
@@ -282,12 +326,13 @@ export function VendorAssignments() {
         />
       </div>
 
-      {/* Add / Edit Modal */}
+      {/* Add / Details Modal */}
       <VendorAssignmentModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onSave={handleSaveAssignment}
         assignment={selectedAssignment}
+        vendors={vendors}
         cases={cases}
         defaultCaseId={activeMatter?.id || activeCaseId}
       />

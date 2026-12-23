@@ -652,12 +652,12 @@ export function ProbateWorkspace() {
             <form onSubmit={handleSaveCase} className="space-y-3 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-[#344054]">Decedent Name</label>
-                  <input type="text" value={caseForm.decedentName} onChange={(e) => setCaseForm({ ...caseForm, decedentName: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                  <label className="font-semibold text-[#344054]">Decedent Name *</label>
+                  <input type="text" required value={caseForm.decedentName} onChange={(e) => setCaseForm({ ...caseForm, decedentName: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#344054]">Date of Death</label>
-                  <input type="date" value={caseForm.dateOfDeath} onChange={(e) => setCaseForm({ ...caseForm, dateOfDeath: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
+                  <label className="font-semibold text-[#344054]">Date of Death *</label>
+                  <input type="date" required value={caseForm.dateOfDeath} onChange={(e) => setCaseForm({ ...caseForm, dateOfDeath: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
                 </div>
                 <div>
                   <label className="font-semibold text-[#344054]">County / Court Jurisdiction</label>

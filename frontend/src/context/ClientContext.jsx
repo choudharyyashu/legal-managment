@@ -145,6 +145,19 @@ export function ClientProvider({ children }) {
     }
   };
 
+  const updateIntake = async (id, intakeData) => {
+    try {
+      const updated = await intakeService.updateIntake(id, intakeData);
+      const normalized = normalizeIntake(updated);
+      setIntakes((prev) =>
+        prev.map((i) => (i.id === id || i.intakeNumber === id || i.id === normalized.id ? normalized : i))
+      );
+      return normalized;
+    } catch (err) {
+      throw err;
+    }
+  };
+
   const updateConflictCheck = async (id, status, reviewerName, notes) => {
     const payload = {
       status: status || 'Review Completed',
@@ -197,6 +210,7 @@ export function ClientProvider({ children }) {
         intakes,
         refreshIntakes,
         addIntake,
+        updateIntake,
         updateConflictCheck,
         convertIntakeToClient,
         convertIntakeToMatter,

@@ -182,12 +182,31 @@ export class DocumentService {
     return this.formatResponse(doc);
   }
 
+  private static actorFromContext(
+    context: { userId: string; userRole: string },
+    currentUser?: AuthenticatedUser
+  ): AuthenticatedUser {
+    return (
+      currentUser ||
+      ({
+        id: context.userId,
+        role: context.userRole as AuthenticatedUser['role'],
+        email: '',
+        name: '',
+        initials: '',
+        userCode: '',
+        permissions: [],
+      } as unknown as AuthenticatedUser)
+    );
+  }
+
   static async createDocument(
     input: CreateDocumentInput,
-    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string },
+    currentUser?: AuthenticatedUser
   ): Promise<DocumentResponse> {
-    const matter = await prisma.matter.findUnique({ where: { id: input.matterId } });
-    if (!matter) throw AppError.badRequest('Referenced legal matter not found.', 'MATTER_NOT_FOUND');
+    const actor = this.actorFromContext(context, currentUser);
+    const matter = await MatterService.getMatterByIdOrNumber(input.matterId, actor);
 
     const client = await prisma.client.findUnique({ where: { id: input.clientId } });
     if (!client) throw AppError.badRequest('Referenced client not found.', 'CLIENT_NOT_FOUND');
@@ -197,7 +216,7 @@ export class DocumentService {
     const created = await prisma.document.create({
       data: {
         documentCode,
-        matterId: input.matterId,
+        matterId: matter.id,
         clientId: input.clientId,
         title: input.title,
         category: input.category,
@@ -245,12 +264,11 @@ export class DocumentService {
       fileBuffer?: Buffer;
       fileContentBase64?: string;
     },
-    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string },
+    currentUser?: AuthenticatedUser
   ): Promise<{ document: DocumentResponse; version: DocumentVersionResponse; ocrExtraction: OcrExtractionResult }> {
-    const matter = await prisma.matter.findFirst({
-      where: { OR: [{ id: input.matterId }, { matterNumber: input.matterId }] },
-    });
-    if (!matter) throw AppError.badRequest('Referenced legal matter not found.', 'MATTER_NOT_FOUND');
+    const actor = this.actorFromContext(context, currentUser);
+    const matter = await MatterService.getMatterByIdOrNumber(input.matterId, actor);
 
     const clientId = input.clientId || matter.clientId;
     const doc = await this.createDocument(
@@ -262,7 +280,8 @@ export class DocumentService {
         isPrivileged: Boolean(input.isPrivileged),
         privilegeType: input.privilegeType,
       },
-      context
+      context,
+      actor
     );
 
     const uploadResult = await this.uploadVersion(
@@ -275,10 +294,11 @@ export class DocumentService {
         revisionNotes: input.revisionNotes || 'Initial document upload & OCR indexing.',
       },
       context,
-      input.fileBuffer
+      input.fileBuffer,
+      actor
     );
 
-    const refreshed = await this.getDocumentByIdOrCode(doc.id);
+    const refreshed = await this.getDocumentByIdOrCode(doc.id, actor);
     return {
       document: refreshed,
       version: uploadResult,
@@ -290,9 +310,11 @@ export class DocumentService {
     documentId: string,
     input: UploadVersionInput,
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string },
-    rawFileBuffer?: Buffer
+    rawFileBuffer?: Buffer,
+    currentUser?: AuthenticatedUser
   ): Promise<DocumentVersionResponse & { ocrExtraction: OcrExtractionResult }> {
-    const doc = await this.getDocumentByIdOrCode(documentId);
+    const actor = this.actorFromContext(context, currentUser);
+    const doc = await this.getDocumentByIdOrCode(documentId, actor);
 
     const existingVersions = await prisma.documentVersion.count({ where: { documentId: doc.id } });
     const versionNumber = existingVersions + 1;
@@ -424,9 +446,11 @@ export class DocumentService {
   static async restoreVersion(
     documentId: string,
     versionIdOrLabel: string,
-    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string },
+    currentUser?: AuthenticatedUser
   ): Promise<DocumentVersionResponse> {
-    const doc = await this.getDocumentByIdOrCode(documentId);
+    const actor = this.actorFromContext(context, currentUser);
+    const doc = await this.getDocumentByIdOrCode(documentId, actor);
     const targetVersion = await prisma.documentVersion.findFirst({
       where: {
         documentId: doc.id,
@@ -450,7 +474,8 @@ export class DocumentService {
         revisionNotes: `Restored from historical version ${targetVersion.versionLabel} (${targetVersion.fileName}).`,
       },
       context,
-      buffer
+      buffer,
+      actor
     );
 
     await createAuditLog({
@@ -474,7 +499,8 @@ export class DocumentService {
   static async runOcrExtraction(
     documentId: string,
     versionIdOrLabel: string | undefined,
-    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string },
+    currentUser?: AuthenticatedUser
   ): Promise<{
     documentId: string;
     documentCode: string;
@@ -482,8 +508,9 @@ export class DocumentService {
     ocrContent: string;
     extraction: OcrExtractionResult;
   }> {
-    const doc = await this.getDocumentByIdOrCode(documentId);
-    const { version, content } = await this.downloadDocument(doc.id, versionIdOrLabel);
+    const actor = this.actorFromContext(context, currentUser);
+    const doc = await this.getDocumentByIdOrCode(documentId, actor);
+    const { version, content } = await this.downloadDocument(doc.id, versionIdOrLabel, actor);
     const extraction = await OcrService.extract(content, version.fileName, version.fileType);
 
     await prisma.document.update({
@@ -549,7 +576,7 @@ export class DocumentService {
       fileSizeBytes: number;
     }>;
   }> {
-    const doc = await this.getDocumentByIdOrCode(documentId);
+    const doc = await this.getDocumentByIdOrCode(documentId, currentUser);
     const versions = doc.versions || [];
 
     const checks = await Promise.all(
@@ -600,9 +627,11 @@ export class DocumentService {
   static async updateDocumentMetadata(
     idOrCode: string,
     input: UpdateDocumentInput,
-    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string },
+    currentUser?: AuthenticatedUser
   ): Promise<DocumentResponse> {
-    const existing = await this.getDocumentByIdOrCode(idOrCode);
+    const actor = this.actorFromContext(context, currentUser);
+    const existing = await this.getDocumentByIdOrCode(idOrCode, actor);
 
     const updated = await prisma.document.update({
       where: { id: existing.id },
@@ -644,9 +673,11 @@ export class DocumentService {
 
   static async deleteDocument(
     id: string,
-    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string },
+    currentUser?: AuthenticatedUser
   ): Promise<void> {
-    const existing = await this.getDocumentByIdOrCode(id);
+    const actor = this.actorFromContext(context, currentUser);
+    const existing = await this.getDocumentByIdOrCode(id, actor);
 
     await prisma.document.delete({ where: { id: existing.id } });
 

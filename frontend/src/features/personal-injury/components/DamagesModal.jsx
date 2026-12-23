@@ -32,8 +32,8 @@ export function DamagesModal({ isOpen, onClose, onSave, damagesRecord, cases = [
       setFormData({
         matterId: damagesRecord.matterId || defaultCaseId || cases[0]?.id || '',
         bodyArea: primaryInjury.bodyArea || '',
-        category: primaryInjury.category || '',
-        description: primaryInjury.description || '',
+        category: primaryInjury.category || primaryInjury.diagnosis || '',
+        description: primaryInjury.description || primaryInjury.treatmentSummary || '',
         severity: primaryInjury.severity || '',
         preExistingConditions: damagesRecord.preExistingConditions || '',
         functionalLimitations: damagesRecord.functionalLimitations || '',
@@ -127,7 +127,7 @@ export function DamagesModal({ isOpen, onClose, onSave, damagesRecord, cases = [
     >
       <form onSubmit={handleSubmit} className="space-y-4 max-h-[75vh] overflow-y-auto px-1">
         {/* Matter & Injury Category */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <Select
             label="Associated PI Matter *"
             value={formData.matterId}
@@ -137,6 +137,30 @@ export function DamagesModal({ isOpen, onClose, onSave, damagesRecord, cases = [
               value: c.id,
               label: `${c.matterNumber} - ${c.clientName}`,
             }))}
+          />
+
+          <Select
+            label="Injury Category *"
+            value={formData.category}
+            onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+            placeholder="-- Select Category --"
+            required
+            options={(() => {
+              const base = [
+                { value: 'Orthopedic / Musculoskeletal', label: 'Orthopedic / Musculoskeletal' },
+                { value: 'Spinal / Disc Pathology', label: 'Spinal / Disc Pathology' },
+                { value: 'Neurological / TBI', label: 'Neurological / TBI' },
+                { value: 'Soft Tissue / Sprain-Strain', label: 'Soft Tissue / Sprain-Strain' },
+                { value: 'Internal / Organ Trauma', label: 'Internal / Organ Trauma' },
+                { value: 'Psychological / PTSD', label: 'Psychological / PTSD' },
+                { value: 'Scarring / Disfigurement', label: 'Scarring / Disfigurement' },
+                { value: 'Other', label: 'Other' },
+              ];
+              if (formData.category && !base.some((o) => o.value === formData.category)) {
+                return [{ value: formData.category, label: formData.category }, ...base];
+              }
+              return base;
+            })()}
           />
 
           <Select
