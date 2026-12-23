@@ -5,6 +5,23 @@ import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { CheckSquare, Square, Eye, FileText, Printer, ShieldCheck } from 'lucide-react';
 
+export const DEMAND_CHECKLIST = [
+  { key: 'incidentReport', label: '1. Incident / Police Crash Report & Citations' },
+  { key: 'liabilityEvidence', label: '2. Liability Evidence (Scene Photos, Traffic Cam Video)' },
+  { key: 'witnessStatements', label: '3. Signed Witness Statements & Transcribed Interviews' },
+  { key: 'medicalRecords', label: '4. Complete Certified Medical Records (ER, Surgery, PT)' },
+  { key: 'medicalBills', label: '5. Itemized Medical Bills Ledger & Statutory Lien Notices' },
+  { key: 'lostWageDocuments', label: '6. Verified Lost Wage Documentation (HR Letter & W-2s)' },
+  { key: 'insuranceInformation', label: '7. Certified Dec Sheets & Policy Limits Confirmations' },
+  { key: 'medicalChronology', label: '8. Professional Forensic Medical Chronology' },
+  { key: 'supportingPhotographs', label: '9. Property Damage & Injury / Scarring Photographs' },
+  { key: 'otherSupportingEvidence', label: '10. Expert Biomechanical / Reconstruction Reports' },
+];
+
+/** The saved ticks. A point nobody has ticked stays open; it is never assumed to be in the file. */
+export const readChecklist = (saved) =>
+  Object.fromEntries(DEMAND_CHECKLIST.map(({ key }) => [key, saved?.[key] === true]));
+
 export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cases = [], defaultCaseId = '' }) {
   const [activeTab, setActiveTab] = useState('edit'); // 'edit' | 'preview'
   const [formData, setFormData] = useState({
@@ -17,20 +34,10 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
     carrierRecipient: '',
     packageStatus: 'In Progress (Ready for Partner Review)',
     attorneyReviewStatus: 'Under Partner Review',
-    checklist: {
-      incidentReport: true,
-      liabilityEvidence: true,
-      witnessStatements: true,
-      medicalRecords: true,
-      medicalBills: true,
-      lostWageDocuments: true,
-      insuranceInformation: true,
-      medicalChronology: true,
-      supportingPhotographs: true,
-      otherSupportingEvidence: false,
-    },
+    checklist: readChecklist(),
     narrative: '',
   });
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (demandPackage) {
@@ -44,18 +51,7 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
         carrierRecipient: demandPackage.carrierRecipient || demandPackage.recipientCarrier || '',
         packageStatus: demandPackage.packageStatus || 'In Progress',
         attorneyReviewStatus: demandPackage.attorneyReviewStatus || 'Under Partner Review',
-        checklist: demandPackage.checklist || {
-          incidentReport: true,
-          liabilityEvidence: true,
-          witnessStatements: true,
-          medicalRecords: true,
-          medicalBills: true,
-          lostWageDocuments: true,
-          insuranceInformation: true,
-          medicalChronology: true,
-          supportingPhotographs: true,
-          otherSupportingEvidence: false,
-        },
+        checklist: readChecklist(demandPackage.checklist),
         narrative: demandPackage.narrative || '',
       });
     } else {
@@ -70,18 +66,7 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
         carrierRecipient: '',
         packageStatus: 'Drafting Package',
         attorneyReviewStatus: 'Draft',
-        checklist: {
-          incidentReport: false,
-          liabilityEvidence: false,
-          witnessStatements: false,
-          medicalRecords: false,
-          medicalBills: false,
-          lostWageDocuments: false,
-          insuranceInformation: false,
-          medicalChronology: false,
-          supportingPhotographs: false,
-          otherSupportingEvidence: false,
-        },
+        checklist: readChecklist(),
         narrative: '',
       });
     }
@@ -97,24 +82,12 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
     }));
   };
 
-  const checklistItems = [
-    { key: 'incidentReport', label: '1. Incident / Police Crash Report & Citations' },
-    { key: 'liabilityEvidence', label: '2. Liability Evidence (Scene Photos, Traffic Cam Video)' },
-    { key: 'witnessStatements', label: '3. Signed Witness Statements & Transcribed Interviews' },
-    { key: 'medicalRecords', label: '4. Complete Certified Medical Records (ER, Surgery, PT)' },
-    { key: 'medicalBills', label: '5. Itemized Medical Bills Ledger & Statutory Lien Notices' },
-    { key: 'lostWageDocuments', label: '6. Verified Lost Wage Documentation (HR Letter & W-2s)' },
-    { key: 'insuranceInformation', label: '7. Certified Dec Sheets & Policy Limits Confirmations' },
-    { key: 'medicalChronology', label: '8. Professional Forensic Medical Chronology' },
-    { key: 'supportingPhotographs', label: '9. Property Damage & Injury / Scarring Photographs' },
-    { key: 'otherSupportingEvidence', label: '10. Expert Biomechanical / Reconstruction Reports' },
-  ];
-
   const completedCount = Object.values(formData.checklist).filter(Boolean).length;
-  const completionPercentage = Math.round((completedCount / checklistItems.length) * 100);
+  const completionPercentage = Math.round((completedCount / DEMAND_CHECKLIST.length) * 100);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
 
     const selectedMatter = cases.find(c => c.id === formData.matterId);
 
@@ -145,17 +118,18 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
       attorneyReviewStatus: formData.attorneyReviewStatus || 'Under Partner Review',
       checklist: formData.checklist,
       narrative: formData.narrative,
-      exhibits: demandPackage?.exhibits || [
-        { id: 'Ex-A', title: 'Exhibit A: Official Police Crash Report', pages: 6 },
-        { id: 'Ex-B', title: 'Exhibit B: Scene & Property Damage Photographs', pages: 12 },
-        { id: 'Ex-C', title: 'Exhibit C: Emergency Trauma Medical Packet', pages: 48 },
-        { id: 'Ex-D', title: 'Exhibit D: Itemized Medical Expense Ledger', pages: 15 },
-        { id: 'Ex-E', title: 'Exhibit E: Employer Wage Loss Verification', pages: 4 },
-      ],
+      // The names the server stores these two under.
+      checklistState: formData.checklist,
+      notes: formData.narrative,
     };
 
-    onSave(savedRecord);
-    onClose();
+    // A demand that could not be saved stays open, so nothing typed is lost.
+    setSaving(true);
+    try {
+      if (await onSave(savedRecord)) onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -263,7 +237,7 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
                 <div>
                   <h4 className="text-xs font-serif font-bold text-[#06244B] uppercase tracking-wider flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4 text-[#A4432B]" />
-                    Demand Readiness Checklist ({completedCount} / {checklistItems.length} Verified)
+                    Demand Readiness Checklist ({completedCount} / {DEMAND_CHECKLIST.length} Verified)
                   </h4>
                   <p className="text-[11px] text-[#667085]">
                     Verify all required evidentiary exhibits prior to releasing demand to liability carrier.
@@ -283,7 +257,7 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-[#D9D6CF]">
-                {checklistItems.map((item) => {
+                {DEMAND_CHECKLIST.map((item) => {
                   const isChecked = formData.checklist[item.key];
                   return (
                     <button
@@ -326,8 +300,8 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary">
-                Save Demand Package
+              <Button type="submit" variant="primary" disabled={saving}>
+                {saving ? 'Saving...' : 'Save Demand Package'}
               </Button>
             </div>
           </form>

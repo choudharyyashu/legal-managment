@@ -12,7 +12,7 @@ import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { MatterService } from '../matters/matter.service.js';
-import { bool, date, DEFAULTED, FieldSpecs, longText, money, readFields, REQUIRED, text } from '../practice-areas/practice-records.js';
+import { bool, checks, date, DEFAULTED, FieldSpecs, longText, money, readFields, REQUIRED, text } from '../practice-areas/practice-records.js';
 
 const TREATMENT_STATUSES = ['ACTIVE', 'CONCLUDED', 'DISCHARGED', 'RELEASED'];
 const PAYMENT_SOURCES = ['PIP', 'MEDPAY', 'HEALTH_INSURANCE', 'CLIENT', 'OTHER'];
@@ -41,6 +41,11 @@ const POLICY_FIELDS: FieldSpecs = {
   policyLimits: text(100),
   status: text(30, DEFAULTED),
 };
+/** The ten points of the demand readiness checklist, as the screen names them. */
+const DEMAND_CHECKLIST = [
+  'incidentReport', 'liabilityEvidence', 'witnessStatements', 'medicalRecords', 'medicalBills',
+  'lostWageDocuments', 'insuranceInformation', 'medicalChronology', 'supportingPhotographs', 'otherSupportingEvidence',
+];
 const DEMAND_FIELDS: FieldSpecs = {
   demandTitle: text(255, REQUIRED),
   recipientCarrier: text(200, REQUIRED),
@@ -53,6 +58,7 @@ const DEMAND_FIELDS: FieldSpecs = {
   deadlineDate: date(REQUIRED),
   responseReceivedDate: date(),
   counterOfferAmount: money(),
+  checklistState: checks(DEMAND_CHECKLIST),
   notes: longText(),
 };
 const DAMAGE_FIELDS: FieldSpecs = {
@@ -142,14 +148,19 @@ export class PITreatmentService {
     const existing = await table.findFirst({ where: { id, matterId: matter.id } });
     if (!existing) throw AppError.notFound(label, `${resource}_NOT_FOUND`);
     const values = readFields(fields, body, false);
+    // The link to the demand's own draft is kept in the same column as the ticks.
+    if (values.checklistState) values.checklistState = { ...existing.checklistState, ...values.checklistState };
     check?.({ ...existing, ...values });
 
     const saved = await table.update({ where: { id: existing.id }, data: values });
-    // Drafts not yet sent were printed from the old values.
-    const { count: staleDrafts } = await prisma.documentDraft.updateMany({
-      where: { matterId: matter.id, status: { in: ['Draft', 'Under Review'] } },
-      data: { isStale: true },
-    });
+    // Drafts not yet sent were printed from the old values. No letter prints the checklist, so ticks alone leave them be.
+    const onlyTicks = values.checklistState && Object.keys(values).every((key) => key === 'checklistState' || this.same(existing[key], values[key]));
+    const { count: staleDrafts } = onlyTicks
+      ? { count: 0 }
+      : await prisma.documentDraft.updateMany({
+          where: { matterId: matter.id, status: { in: ['Draft', 'Under Review'] } },
+          data: { isStale: true },
+        });
     await this.audit(`${resource}_UPDATED`, resource, saved.id, user, {
       matterId: matter.id,
       before: Object.fromEntries(Object.keys(values).map((key) => [key, existing[key]])),
@@ -157,6 +168,13 @@ export class PITreatmentService {
       staleDrafts,
     });
     return saved;
+  }
+
+  /** Whether a stored value (a date, a decimal) equals the one sent. */
+  private static same(stored: any, sent: any): boolean {
+    if (stored === null || sent === null) return stored === sent;
+    if (sent instanceof Date) return new Date(stored).getTime() === sent.getTime();
+    return typeof sent === 'number' ? Number(stored) === sent : stored === sent;
   }
 
   // ---- Treatment billing register ----

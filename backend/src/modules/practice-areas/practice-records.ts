@@ -17,7 +17,7 @@ import { databaseUpdateRequired } from '../../utils/late-columns.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 
 export interface FieldSpec {
-  kind: 'text' | 'date' | 'money' | 'percent' | 'int' | 'bool';
+  kind: 'text' | 'date' | 'money' | 'percent' | 'int' | 'bool' | 'checks';
   /** Longest text, or the amount from which the column is too small. */
   max?: number;
   /** Must be given when the record is created and cannot be cleared later. */
@@ -25,6 +25,8 @@ export interface FieldSpec {
   /** The column has a neutral default (such as "Pending") and cannot be empty: a blank leaves it alone. */
   hasDefault?: boolean;
   oneOf?: string[];
+  /** The points of a checklist. Any other key sent with them is not stored. */
+  points?: string[];
 }
 export type FieldSpecs = Record<string, FieldSpec>;
 
@@ -36,6 +38,7 @@ export const money = (o: FieldOptions & { max?: number } = {}): FieldSpec => ({ 
 export const percent = (o: FieldOptions = {}): FieldSpec => ({ kind: 'percent', ...o });
 export const int = (o: FieldOptions = {}): FieldSpec => ({ kind: 'int', ...o });
 export const bool = (o: FieldOptions = {}): FieldSpec => ({ kind: 'bool', ...o });
+export const checks = (points: string[]): FieldSpec => ({ kind: 'checks', points, hasDefault: true });
 
 export const REQUIRED = { required: true };
 export const DEFAULTED = { hasDefault: true };
@@ -69,6 +72,13 @@ function readValue(spec: FieldSpec, raw: unknown): { value?: any; problem?: stri
       if (raw === true || raw === 'true') return { value: true };
       if (raw === false || raw === 'false') return { value: false };
       return { problem: 'must be true or false' };
+    case 'checks': {
+      const ticks = Object.entries(raw as object).filter(([key]) => spec.points?.includes(key));
+      if (typeof raw !== 'object' || Array.isArray(raw) || !ticks.length || ticks.some(([, tick]) => typeof tick !== 'boolean')) {
+        return { problem: 'must mark each point true or false' };
+      }
+      return { value: Object.fromEntries(ticks) };
+    }
     default: {
       const value = typeof raw === 'number' || typeof raw === 'string' ? Number(raw) : NaN;
       if (!Number.isFinite(value)) return { problem: 'must be a number' };

@@ -14,7 +14,7 @@ import {
   Send
 } from 'lucide-react';
 import { PINavigationHeader } from '../components/PINavigationHeader';
-import { DemandPackageModal } from '../components/DemandPackageModal';
+import { DemandPackageModal, DEMAND_CHECKLIST, readChecklist } from '../components/DemandPackageModal';
 import { Button } from '../../../components/ui/Button';
 import { DataTable } from '../../../components/ui/DataTable';
 import { StatusBadge } from '../../../components/shared/StatusBadge';
@@ -82,8 +82,21 @@ export function DemandPackages() {
     }
   };
 
-  const filteredDemands = demandPackages.filter((d) => {
-    if (!d) return false;
+  // The server sends the matter as an id, the deadline as a timestamp, and the checklist and narrative under the
+  // names they are stored by. The list and the edit form need the matter's title, a plain date and their own names.
+  const demandRows = React.useMemo(
+    () =>
+      demandPackages.filter(Boolean).map((d) => ({
+        ...d,
+        matterTitle: d.matterTitle || (matters || []).find((m) => m.id === d.matterId)?.title || '',
+        responseDeadline: d.responseDeadline || String(d.deadlineDate || '').slice(0, 10),
+        checklist: readChecklist(d.checklistState),
+        narrative: d.notes || '',
+      })),
+    [demandPackages, matters]
+  );
+
+  const filteredDemands = demandRows.filter((d) => {
     const q = searchQuery.toLowerCase();
     const matchesSearch =
       searchQuery === '' ||
@@ -94,29 +107,30 @@ export function DemandPackages() {
     return matchesSearch && matchesCase;
   });
 
+  /** Returns whether the demand was saved. */
   const handleSaveDemand = async (savedRecord) => {
     if (selectedDemand?.id) {
       const targetMatterId = savedRecord.matterId || selectedDemand.matterId || activeCaseId;
       try {
+        // Only what the form shows. The claim number, policy limit, sent date and status are not on it, and sending
+        // them empty would erase them. The title names the carrier, so it changes only with the carrier.
+        const sameCarrier = savedRecord.recipientCarrier === selectedDemand.recipientCarrier;
         const res = await piService.updateDemand(targetMatterId, selectedDemand.id, {
-          demandTitle: savedRecord.demandTitle || 'Settlement Demand Letter',
-          recipientCarrier: savedRecord.recipientCarrier || savedRecord.carrierRecipient,
-          claimNumber: savedRecord.claimNumber || null,
-          demandedAmount: Number(savedRecord.demandedAmount || savedRecord.demandAmount),
-          policyLimitAmount: savedRecord.policyLimitAmount ? Number(savedRecord.policyLimitAmount) : null,
-          isPolicyLimitDemand: Boolean(savedRecord.isPolicyLimitDemand ?? savedRecord.policyLimitsDemand),
-          status: savedRecord.status || savedRecord.packageStatus || undefined,
-          sentDate: savedRecord.sentDate || null,
-          deadlineDate: savedRecord.deadlineDate || savedRecord.responseDeadline,
-          notes: savedRecord.narrative || null,
+          demandTitle: sameCarrier ? undefined : savedRecord.demandTitle,
+          recipientCarrier: savedRecord.recipientCarrier,
+          demandedAmount: savedRecord.demandedAmount,
+          deadlineDate: savedRecord.deadlineDate,
+          checklistState: savedRecord.checklistState,
+          notes: savedRecord.notes || null,
         });
         const updated = { ...selectedDemand, ...savedRecord, ...res };
         setDemandPackages((prev) => prev.map((d) => (d.id === selectedDemand.id ? updated : d)));
-        addToast('Demand package updated (pending drafts marked out of date).', 'success');
+        addToast('Demand package updated. Pending drafts are marked out of date if its details changed.', 'success');
       } catch (err) {
         addToast(err?.message || 'Failed to update demand package.', 'error');
+        return false;
       }
-      return;
+      return true;
     }
     try {
       let created = null;
@@ -144,8 +158,10 @@ export function DemandPackages() {
           })
           .catch(() => {});
       }
+      return true;
     } catch (err) {
       addToast(err?.message || 'Failed to save demand package.', 'error');
+      return false;
     }
   };
 
@@ -192,7 +208,7 @@ export function DemandPackages() {
       label: 'Readiness Checklist (10 Items)',
       render: (_, d) => {
         const completed = Object.values(d?.checklist || {}).filter(Boolean).length;
-        const pct = Math.round((completed / 10) * 100);
+        const pct = Math.round((completed / DEMAND_CHECKLIST.length) * 100);
         return (
           <div className="w-40 space-y-1">
             <div className="flex justify-between text-[11px] font-semibold text-slate-700">
