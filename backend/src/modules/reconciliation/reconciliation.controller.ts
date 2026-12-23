@@ -136,5 +136,35 @@ export class ReconciliationController {
       next(err);
     }
   }
+
+  static async importBankStatement(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await ReconciliationService.importBankStatement(req.body, {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.status(201).json({
+        success: true,
+        message: `Imported ${result.totalRows} rows (${result.matchedCount} matched, ${result.duplicateCount} duplicates skipped).`,
+        data: result,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getStatementImports(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const imports = await ReconciliationService.getStatementImports(req.query as any);
+      res.status(200).json({
+        success: true,
+        data: imports,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
 }
 

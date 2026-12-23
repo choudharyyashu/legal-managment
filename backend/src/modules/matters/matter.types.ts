@@ -1,4 +1,4 @@
-export type MatterBillingType = 'Hourly' | 'Flat Fee' | 'Contingency';
+export type MatterBillingType = 'Hourly' | 'Flat Fee' | 'Contingency' | 'No Charge' | 'Pro Bono';
 export type MatterStatus = 'Active' | 'In Discovery' | 'Trial Prep' | 'On Hold' | 'Concluded';
 
 export interface MatterStaffResponse {

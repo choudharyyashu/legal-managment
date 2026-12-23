@@ -7,7 +7,7 @@ import { Router } from 'express';
 import { LitigationController } from './litigation.controller.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { guardMatterParam } from '../../middleware/matterAccess.js';
-import { hearings, discovery, litigationHolds, pleadings, proofMatrix, serviceParties, trialNotebook } from './litigation.service.js';
+import { hearings, discovery, judgments, litigationHolds, pleadings, proofMatrix, serviceParties, trialNotebook } from './litigation.service.js';
 import { BatesService } from './bates.service.js';
 import { handle, mountEntryRoutes, mountRecordRoutes } from '../practice-areas/practice-records.js';
 
@@ -47,6 +47,7 @@ mountEntryRoutes(litigationRouter, 'trial-notebook', trialNotebook);
 mountRecordRoutes(litigationRouter, 'proof-matrix', proofMatrix);
 mountRecordRoutes(litigationRouter, 'holds', litigationHolds);
 mountRecordRoutes(litigationRouter, 'service-parties', serviceParties);
+mountRecordRoutes(litigationRouter, 'judgments', judgments);
 
 // Bates numbers of the matter's documents
 litigationRouter.get('/matter/:matterId/bates', requirePermission('matters:view'), handle((req) =>

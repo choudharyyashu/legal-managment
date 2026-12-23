@@ -77,6 +77,7 @@ model User {
 
   trustRequestsMade        TrustDisbursementRequest[]        @relation("TrustRequester")
   trustRequestsDecided     TrustDisbursementRequest[]        @relation("TrustDecider")
+  bankStatementImports     BankStatementImport[]             @relation("BankStatementUploader")
 
   @@map("users")
 }
@@ -611,39 +612,53 @@ model PaymentRecord {
 // -----------------------------------------------------------------------------
 
 model TrustSubLedger {
-  id            String   @id @default(uuid()) @db.VarChar(36)
-  ledgerCode    String   @unique @map("ledger_code") @db.VarChar(50)
-  clientId      String   @map("client_id") @db.VarChar(36)
-  matterId      String   @unique @map("matter_id") @db.VarChar(36)
-  balance       Decimal  @default(0.00) @db.Decimal(12, 2)
-  lastAuditDate DateTime @map("last_audit_date") @db.Date
-  createdAt     DateTime @default(now()) @map("created_at") @db.DateTime(3)
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  id                 String   @id @default(uuid()) @db.VarChar(36)
+  ledgerCode         String   @unique @map("ledger_code") @db.VarChar(50)
+  clientId           String   @map("client_id") @db.VarChar(36)
+  matterId           String   @unique @map("matter_id") @db.VarChar(36)
+  trustBankAccountId String?  @map("trust_bank_account_id") @db.VarChar(36)
+  balance            Decimal  @default(0.00) @db.Decimal(12, 2)
+  pendingBalance     Decimal  @default(0.00) @map("pending_balance") @db.Decimal(12, 2)
+  availableBalance   Decimal  @default(0.00) @map("available_balance") @db.Decimal(12, 2)
+  lastAuditDate      DateTime @map("last_audit_date") @db.Date
+  createdAt          DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.DateTime(3)
 
   client               Client                  @relation(fields: [clientId], references: [id], onDelete: Restrict)
   matter               Matter                  @relation(fields: [matterId], references: [id], onDelete: Restrict)
+  trustBankAccount     TrustBankAccount?       @relation(fields: [trustBankAccountId], references: [id], onDelete: SetNull)
   transactions         TrustTransaction[]
   settlementExecutions PISettlementExecution[]
 
+  @@index([trustBankAccountId], name: "idx_trust_subledger_bank_account")
   @@map("trust_sub_ledgers")
 }
 
 model TrustTransaction {
-  id                 String   @id @default(uuid()) @db.VarChar(36)
-  trustSubLedgerId   String   @map("trust_sub_ledger_id") @db.VarChar(36)
-  transactionType    String   @map("transaction_type") @db.VarChar(50)
-  amount             Decimal  @db.Decimal(12, 2)
-  runningBalance     Decimal  @map("running_balance") @db.Decimal(12, 2)
-  sourceReference    String   @map("source_reference") @db.VarChar(100)
-  authorizedByUserId String   @map("authorized_by_user_id") @db.VarChar(36)
-  purpose            String   @db.Text
-  createdAt          DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  id                 String    @id @default(uuid()) @db.VarChar(36)
+  trustSubLedgerId   String    @map("trust_sub_ledger_id") @db.VarChar(36)
+  trustBankAccountId String?   @map("trust_bank_account_id") @db.VarChar(36)
+  transactionType    String    @map("transaction_type") @db.VarChar(50)
+  amount             Decimal   @db.Decimal(12, 2)
+  runningBalance     Decimal   @map("running_balance") @db.Decimal(12, 2)
+  clearanceStatus    String    @default("CLEARED") @map("clearance_status") @db.VarChar(20)
+  availableAt        DateTime? @map("available_at") @db.DateTime(3)
+  clearedAt          DateTime? @map("cleared_at") @db.DateTime(3)
+  returnedAt         DateTime? @map("returned_at") @db.DateTime(3)
+  returnReason       String?   @map("return_reason") @db.VarChar(255)
+  sourceReference    String    @map("source_reference") @db.VarChar(100)
+  authorizedByUserId String    @map("authorized_by_user_id") @db.VarChar(36)
+  purpose            String    @db.Text
+  createdAt          DateTime  @default(now()) @map("created_at") @db.DateTime(3)
 
   trustSubLedger          TrustSubLedger             @relation(fields: [trustSubLedgerId], references: [id], onDelete: Restrict)
+  trustBankAccount        TrustBankAccount?          @relation(fields: [trustBankAccountId], references: [id], onDelete: SetNull)
   authorizedByUser        User                       @relation(fields: [authorizedByUserId], references: [id], onDelete: Restrict)
   settlementExecutionLine PISettlementExecutionLine?
 
   @@unique([id, trustSubLedgerId], name: "uq_tx_subledger")
+  @@index([clearanceStatus], name: "idx_trust_tx_clearance_status")
+  @@index([trustBankAccountId], name: "idx_trust_tx_bank_account")
   @@map("trust_transactions")
 }
 
@@ -1447,6 +1462,7 @@ model LitigationCase {
   proofElements     LitigationProofElement[]
   holds             LitigationHold[]
   serviceParties    LitigationServiceParty[]
+  judgments         LitigationJudgment[]
 
   @@map("litigation_cases")
 }
@@ -1661,17 +1677,26 @@ model USCISReceiptRecord {
 }
 
 model ImmigrationParty {
-  id                String          @id @default(uuid()) @db.VarChar(36)
-  immigrationCaseId String          @map("immigration_case_id") @db.VarChar(36)
-  name              String          @db.VarChar(200)
-  relationshipRole  String          @map("relationship_role") @db.VarChar(100) // Petitioner, Principal Beneficiary, Derivative Beneficiary, Joint Sponsor
-  citizenship       String?         @db.VarChar(100)
-  phone             String?         @db.VarChar(50)
-  email             String?         @db.VarChar(150)
-  address           String?         @db.VarChar(255)
-  isSigner          Boolean         @default(false) @map("is_signer")
-  createdAt         DateTime        @default(now()) @map("created_at") @db.DateTime(3)
-  updatedAt         DateTime        @updatedAt @map("updated_at") @db.DateTime(3)
+  id                   String          @id @default(uuid()) @db.VarChar(36)
+  immigrationCaseId    String          @map("immigration_case_id") @db.VarChar(36)
+  name                 String          @db.VarChar(200)
+  relationshipRole     String          @map("relationship_role") @db.VarChar(100) // Petitioner, Principal Beneficiary, Derivative Beneficiary, Joint Sponsor
+  citizenship          String?         @db.VarChar(100)
+  countryOfBirth       String?         @map("country_of_birth") @db.VarChar(100)
+  nationality          String?         @db.VarChar(100)
+  passportNumberLast4  String?         @map("passport_number_last4") @db.VarChar(10)
+  visaCategory         String?         @map("visa_category") @db.VarChar(100)
+  i94Number            String?         @map("i94_number") @db.VarChar(50)
+  entryDate            DateTime?       @map("entry_date") @db.Date
+  statusExpirationDate DateTime?       @map("status_expiration_date") @db.Date
+  uscisReceiptNumber   String?         @map("uscis_receipt_number") @db.VarChar(50)
+  priorityDate         DateTime?       @map("priority_date") @db.Date
+  phone                String?         @db.VarChar(50)
+  email                String?         @db.VarChar(150)
+  address              String?         @db.VarChar(255)
+  isSigner             Boolean         @default(false) @map("is_signer")
+  createdAt            DateTime        @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt            DateTime        @updatedAt @map("updated_at") @db.DateTime(3)
 
   immigrationCase   ImmigrationCase @relation(fields: [immigrationCaseId], references: [id], onDelete: Cascade)
 
@@ -1756,8 +1781,12 @@ model FamilyLawCase {
   separationDate      DateTime?        @map("separation_date") @db.Date
   hasMinorChildren    Boolean          @default(false) @map("has_minor_children")
   custodyArrangement  String?          @map("custody_arrangement") @db.VarChar(150)
-  monthlyChildSupport Decimal?         @default(0.00) @map("monthly_child_support") @db.Decimal(10, 2)
-  monthlyAlimony      Decimal?         @default(0.00) @map("monthly_alimony") @db.Decimal(10, 2)
+  monthlyChildSupport          Decimal?         @default(0.00) @map("monthly_child_support") @db.Decimal(10, 2)
+  monthlyAlimony               Decimal?         @default(0.00) @map("monthly_alimony") @db.Decimal(10, 2)
+  petitionerGrossMonthlyIncome Decimal?         @map("petitioner_gross_monthly_income") @db.Decimal(12, 2)
+  petitionerNetMonthlyIncome   Decimal?         @map("petitioner_net_monthly_income") @db.Decimal(12, 2)
+  respondentGrossMonthlyIncome Decimal?         @map("respondent_gross_monthly_income") @db.Decimal(12, 2)
+  respondentNetMonthlyIncome   Decimal?         @map("respondent_net_monthly_income") @db.Decimal(12, 2)
   status              String           @default("Filing Pending") @db.VarChar(50)
   mediationDate       DateTime?        @map("mediation_date") @db.DateTime(3)
   notes               String?          @db.Text
@@ -1815,7 +1844,8 @@ model CriminalCase {
   matter                 Matter           @relation(fields: [matterId], references: [id], onDelete: Cascade)
   charges                CriminalCharge[]
 
-  pleaOffers CriminalPleaOffer[]
+  pleaOffers             CriminalPleaOffer[]
+  discoveryItems         CriminalDiscoveryItem[]
 
   @@map("criminal_cases")
 }
@@ -2263,4 +2293,108 @@ model PortalCredential {
   client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
   @@map("portal_credentials")
+}
+
+/// Supports multiple firm IOLTA / Trust bank accounts while maintaining sub-ledger integrity.
+model TrustBankAccount {
+  id                 String   @id @default(uuid()) @db.VarChar(36)
+  accountName        String   @map("account_name") @db.VarChar(150)
+  bankName           String   @map("bank_name") @db.VarChar(150)
+  accountNumberLast4 String   @map("account_number_last4") @db.VarChar(10)
+  routingLast4       String?  @map("routing_last4") @db.VarChar(10)
+  glAccountNumber    Int      @default(1020) @map("gl_account_number")
+  isPrimary          Boolean  @default(false) @map("is_primary")
+  isActive           Boolean  @default(true) @map("is_active")
+  notes              String?  @db.Text
+  createdAt          DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  subLedgers           TrustSubLedger[]
+  transactions         TrustTransaction[]
+  bankStatementImports BankStatementImport[]
+
+  @@map("trust_bank_accounts")
+}
+
+/// CSV / bank-feed statement imports with SHA-256 line deduplication for Trust & Operating reconciliation.
+model BankStatementImport {
+  id                  String   @id @default(uuid()) @db.VarChar(36)
+  accountScope        String   @map("account_scope") @db.VarChar(20) // TRUST | OPERATING
+  trustBankAccountId  String?  @map("trust_bank_account_id") @db.VarChar(36)
+  reconciliationMonth String   @map("reconciliation_month") @db.VarChar(7)
+  fileName            String   @map("file_name") @db.VarChar(255)
+  uploadedByUserId    String   @map("uploaded_by_user_id") @db.VarChar(36)
+  totalRows           Int      @default(0) @map("total_rows")
+  matchedCount        Int      @default(0) @map("matched_count")
+  unmatchedCount      Int      @default(0) @map("unmatched_count")
+  duplicateCount      Int      @default(0) @map("duplicate_count")
+  createdAt           DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  trustBankAccount TrustBankAccount?   @relation(fields: [trustBankAccountId], references: [id], onDelete: SetNull)
+  uploadedByUser   User                @relation("BankStatementUploader", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+  lines            BankStatementLine[]
+
+  @@index([accountScope, reconciliationMonth], name: "idx_bank_import_scope_month")
+  @@map("bank_statement_imports")
+}
+
+model BankStatementLine {
+  id              String   @id @default(uuid()) @db.VarChar(36)
+  importId        String   @map("import_id") @db.VarChar(36)
+  transactionDate DateTime @map("transaction_date") @db.Date
+  description     String   @db.Text
+  referenceNumber String?  @map("reference_number") @db.VarChar(100)
+  amount          Decimal  @db.Decimal(12, 2)
+  lineType        String   @map("line_type") @db.VarChar(20) // CREDIT | DEBIT
+  rowHash         String   @unique @map("row_hash") @db.VarChar(64)
+  matchStatus     String   @default("UNMATCHED") @map("match_status") @db.VarChar(20) // MATCHED | UNMATCHED | DUPLICATE
+  matchedSourceId String?  @map("matched_source_id") @db.VarChar(60)
+  createdAt       DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  statementImport BankStatementImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@index([importId], name: "idx_bank_line_import")
+  @@map("bank_statement_lines")
+}
+
+/// Criminal Defense Rule 16 discovery & prosecution/defense disclosure tracking.
+model CriminalDiscoveryItem {
+  id             String    @id @default(uuid()) @db.VarChar(36)
+  criminalCaseId String    @map("criminal_case_id") @db.VarChar(36)
+  itemTitle      String    @map("item_title") @db.VarChar(255)
+  category       String    @db.VarChar(100) // Police Report, Body Cam, Lab Report, Witness List, Brady/Giglio, Alibi Notice, Other
+  batesRange     String?   @map("bates_range") @db.VarChar(100)
+  disclosedBy    String    @db.VarChar(50) // Prosecution | Defense
+  disclosureDate DateTime? @map("disclosure_date") @db.Date
+  status         String    @default("Received") @db.VarChar(50) // Requested, Received, Produced, Reviewed, Disputed
+  notes          String?   @db.Text
+  createdAt      DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  criminalCase CriminalCase @relation(fields: [criminalCaseId], references: [id], onDelete: Cascade)
+
+  @@index([criminalCaseId], name: "idx_criminal_discovery_case")
+  @@map("criminal_discovery_items")
+}
+
+/// Civil / Commercial Litigation post-trial judgments and enforcement records.
+model LitigationJudgment {
+  id                   String    @id @default(uuid()) @db.VarChar(36)
+  litigationCaseId     String    @map("litigation_case_id") @db.VarChar(36)
+  judgmentTitle        String    @map("judgment_title") @db.VarChar(255)
+  judgmentType         String    @db.VarChar(100) // Jury Verdict, Bench Judgment, Summary Judgment, Default Judgment, Stipulated Judgment
+  prevailingParty      String    @map("prevailing_party") @db.VarChar(200)
+  judgmentAmount       Decimal   @default(0.00) @map("judgment_amount") @db.Decimal(14, 2)
+  judgmentDate         DateTime  @map("judgment_date") @db.Date
+  interestRate         Decimal?  @map("interest_rate") @db.Decimal(5, 2)
+  abstractRecordedDate DateTime? @map("abstract_recorded_date") @db.Date
+  enforcementStatus    String    @default("Entered") @map("enforcement_status") @db.VarChar(50) // Entered, Abstract Recorded, Writ Issued, Garnishment Active, Satisfied, Appealed
+  notes                String?   @db.Text
+  createdAt            DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  litigationCase LitigationCase @relation(fields: [litigationCaseId], references: [id], onDelete: Cascade)
+
+  @@index([litigationCaseId], name: "idx_litigation_judgment_case")
+  @@map("litigation_judgments")
 }

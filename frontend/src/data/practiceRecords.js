@@ -214,3 +214,39 @@ export const WRITTEN_DISCOVERY = {
   ],
   columns: [{ name: 'title' }, { name: 'category' }, { name: 'propoundingParty' }, { name: 'respondingParty' }, { name: 'servedDate' }, { name: 'dueDate' }, { name: 'notes' }, { name: 'status' }],
 };
+
+export const CRIMINAL_DISCOVERY_ITEMS = {
+  title: 'Utah Rule 16 Discovery & Disclosure Log',
+  description: 'Bodycam footage, police reports, lab analyses, witness lists, and Brady/Giglio disclosures tracked by Bates range.',
+  addLabel: 'Add Disclosure Item',
+  emptyText: 'No Rule 16 discovery items have been logged for this case.',
+  fields: [
+    { name: 'itemTitle', label: 'Discovery Item / Exhibit', required: true, wide: true },
+    { name: 'category', label: 'Category', type: 'select', required: true, default: 'Police Report', options: ['Police Report', 'Body Cam', 'Lab Report', 'Witness List', 'Brady/Giglio', 'Alibi Notice', 'Other'] },
+    { name: 'disclosedBy', label: 'Disclosed By', type: 'select', required: true, default: 'Prosecution', options: ['Prosecution', 'Defense'] },
+    { name: 'batesRange', label: 'Bates Range', placeholder: 'e.g. STATE-0001–0045' },
+    { name: 'disclosureDate', label: 'Disclosure Date', type: 'date' },
+    { name: 'status', label: 'Status', type: 'select', required: true, default: 'Received', options: ['Requested', 'Received', 'Produced', 'Reviewed', 'Disputed'] },
+    notes,
+  ],
+  columns: ['itemTitle', 'category', 'disclosedBy', 'batesRange', 'disclosureDate', 'status'].map((name) => ({ name })),
+};
+
+export const LITIGATION_JUDGMENTS = {
+  title: 'Judgments After Trial & Enforcement',
+  description: 'Entered judgments, post-judgment statutory interest rates, abstract filings, and writ/garnishment enforcement status.',
+  addLabel: 'Add Judgment Record',
+  emptyText: 'No post-trial judgments have been entered for this matter.',
+  fields: [
+    { name: 'judgmentTitle', label: 'Judgment Title / Caption', required: true, wide: true },
+    { name: 'judgmentType', label: 'Judgment Type', type: 'select', required: true, default: 'Jury Verdict', options: ['Jury Verdict', 'Bench Judgment', 'Summary Judgment', 'Default Judgment', 'Stipulated Judgment'] },
+    { name: 'prevailingParty', label: 'Prevailing Party', required: true },
+    { name: 'judgmentAmount', label: 'Principal Judgment Amount', type: 'money', required: true },
+    { name: 'judgmentDate', label: 'Date Entered', type: 'date', required: true },
+    { name: 'interestRate', label: 'Post-Judgment Interest (%)', type: 'number', min: 0, max: 100, step: '0.01' },
+    { name: 'abstractRecordedDate', label: 'Abstract Recorded Date', type: 'date' },
+    { name: 'enforcementStatus', label: 'Enforcement Status', type: 'select', required: true, default: 'Entered', options: ['Entered', 'Abstract Recorded', 'Writ Issued', 'Garnishment Active', 'Satisfied', 'Appealed'] },
+    notes,
+  ],
+  columns: ['judgmentTitle', 'judgmentType', 'prevailingParty', 'judgmentAmount', 'judgmentDate', 'enforcementStatus'].map((name) => ({ name })),
+};

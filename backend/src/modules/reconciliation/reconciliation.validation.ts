@@ -52,6 +52,20 @@ export const finalizeOperatingSchema = z.object({
   certificationNotes: z.string().max(1000).optional(),
 });
 
+export const importBankStatementSchema = z.object({
+  accountScope: z.enum(['TRUST', 'OPERATING']),
+  reconciliationMonth: z.string().regex(/^\d{4}-\d{2}$/, 'reconciliationMonth must be YYYY-MM format'),
+  fileName: z.string().trim().min(1).max(255),
+  csvText: z.string().trim().min(5, 'CSV statement content is required').max(2_000_000),
+  trustBankAccountId: z.string().uuid().optional().nullable(),
+});
+
+export const statementImportsQuerySchema = z.object({
+  accountScope: z.enum(['TRUST', 'OPERATING']).optional(),
+  reconciliationMonth: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+});
+
+export type ImportBankStatementInput = z.infer<typeof importBankStatementSchema>;
 export type OperatingReconciliationQuery = z.infer<typeof operatingReconciliationQuerySchema>;
 export type SaveOperatingDraftInput = z.infer<typeof saveOperatingDraftSchema>;
 export type FinalizeOperatingInput = z.infer<typeof finalizeOperatingSchema>;

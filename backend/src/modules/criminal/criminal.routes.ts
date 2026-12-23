@@ -7,7 +7,7 @@ import { Router } from 'express';
 import { CriminalController } from './criminal.controller.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { guardMatterParam } from '../../middleware/matterAccess.js';
-import { charges, pleaOffers } from './criminal.service.js';
+import { charges, discoveryItems, pleaOffers } from './criminal.service.js';
 import { mountEntryRoutes, mountRecordRoutes } from '../practice-areas/practice-records.js';
 
 export const criminalRouter = Router();
@@ -26,3 +26,4 @@ criminalRouter.post('/matter/:matterId/charges', requirePermission('matters:edit
 mountEntryRoutes(criminalRouter, 'charges', charges);
 
 mountRecordRoutes(criminalRouter, 'plea-offers', pleaOffers);
+mountRecordRoutes(criminalRouter, 'rule16-disclosures', discoveryItems);

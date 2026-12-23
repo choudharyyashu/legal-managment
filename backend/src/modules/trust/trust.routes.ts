@@ -8,14 +8,17 @@ import { requireAuth, requireRole, requirePermission, requireAnyPermission, bloc
 import { validateRequest } from '../../middleware/validate.js';
 import {
   approveTrustRequestSchema,
+  createTrustBankAccountSchema,
   createTrustDepositSchema,
   createTrustDisbursementSchema,
   createTrustRequestSchema,
   createTrustTransferSchema,
   rejectTrustRequestSchema,
+  returnTrustTransactionSchema,
   trustApprovalPolicySchema,
   reverseTrustTransactionSchema,
   trustLedgerQuerySchema,
+  updateTrustBankAccountSchema,
 } from './trust.validation.js';
 
 export const trustRouter = Router();
@@ -103,6 +106,39 @@ trustRouter.post(
   requirePermission('payments:record'),
   validateRequest({ body: reverseTrustTransactionSchema }),
   TrustController.reverseTransaction
+);
+
+trustRouter.post(
+  '/transactions/:id/clear',
+  requirePermission('payments:record'),
+  TrustController.clearPendingDeposit
+);
+
+trustRouter.post(
+  '/transactions/:id/return',
+  requirePermission('payments:record'),
+  validateRequest({ body: returnTrustTransactionSchema }),
+  TrustController.markDepositReturned
+);
+
+trustRouter.get(
+  '/bank-accounts',
+  requirePermission('trust:view'),
+  handle(200, () => TrustService.listBankAccounts())
+);
+
+trustRouter.post(
+  '/bank-accounts',
+  requireAnyPermission(['payments:record', 'invoices:manage']),
+  validateRequest({ body: createTrustBankAccountSchema }),
+  handle(201, (req) => TrustService.createBankAccount(req.body, req.user!))
+);
+
+trustRouter.patch(
+  '/bank-accounts/:id',
+  requireAnyPermission(['payments:record', 'invoices:manage']),
+  validateRequest({ body: updateTrustBankAccountSchema }),
+  handle(200, (req) => TrustService.updateBankAccount(req.params.id, req.body, req.user!))
 );
 
 trustRouter.get(

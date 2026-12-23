@@ -26,7 +26,7 @@ export const criminalCases = new CaseStore({
     trialDate: date(),
     notes: longText(),
   },
-  include: { charges: { orderBy: { countNumber: 'asc' } } },
+  include: { charges: { orderBy: { countNumber: 'asc' } }, discoveryItems: { orderBy: { disclosureDate: 'desc' } } },
   auditDetails: (c) => ({ status: c.status }),
 });
 
@@ -81,6 +81,25 @@ export const pleaOffers = new EntryStore(criminalCases, {
     }
   },
   auditDetails: (o) => ({ offerDate: o.offerDate, status: o.status, clientDecision: o.clientDecision }),
+});
+
+/** Rule 16 discovery & prosecution/defense disclosure tracking. */
+export const discoveryItems = new EntryStore(criminalCases, {
+  model: 'criminalDiscoveryItem',
+  resource: 'CRIMINAL_DISCOVERY_ITEM',
+  label: 'Rule 16 disclosure item',
+  parentKey: 'criminalCaseId',
+  fields: {
+    itemTitle: text(255, REQUIRED),
+    category: text(100, REQUIRED),
+    batesRange: text(100),
+    disclosedBy: text(50, { required: true, oneOf: ['Prosecution', 'Defense'] }),
+    disclosureDate: date(),
+    status: text(50, { hasDefault: true, oneOf: ['Requested', 'Received', 'Produced', 'Reviewed', 'Disputed'] }),
+    notes: longText(),
+  },
+  orderBy: { createdAt: 'desc' },
+  auditDetails: (d) => ({ itemTitle: d.itemTitle, disclosedBy: d.disclosedBy, status: d.status }),
 });
 
 export class CriminalService {

@@ -51,5 +51,15 @@ export const reconciliationService = {
     const res = await apiClient.get('/reconciliation/operating/history');
     return Array.isArray(res?.data) ? res.data : [];
   },
+
+  async importBankStatement(data) {
+    const res = await apiClient.post('/reconciliation/import-statement', data);
+    return res?.data;
+  },
+
+  async getStatementImports(params = {}) {
+    const res = await apiClient.get('/reconciliation/imports', params);
+    return Array.isArray(res?.data) ? res.data : [];
+  },
 };
 

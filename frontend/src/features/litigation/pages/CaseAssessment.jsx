@@ -17,7 +17,7 @@ import { useMatters } from '../../../context/MatterContext';
 import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
 import { RecordPanel } from '../../../components/shared/RecordPanel';
-import { LITIGATION_HOLDS, PROOF_MATRIX } from '../../../data/practiceRecords';
+import { LITIGATION_HOLDS, LITIGATION_JUDGMENTS, PROOF_MATRIX } from '../../../data/practiceRecords';
 
 export function CaseAssessment() {
   const { matters } = useMatters();
@@ -77,6 +77,8 @@ export function CaseAssessment() {
       <RecordPanel path={currentCase.id ? `/litigation/matter/${currentCase.id}/proof-matrix` : null} {...PROOF_MATRIX} />
 
       <RecordPanel path={currentCase.id ? `/litigation/matter/${currentCase.id}/holds` : null} {...LITIGATION_HOLDS} />
+
+      <RecordPanel path={currentCase.id ? `/litigation/matter/${currentCase.id}/judgments` : null} {...LITIGATION_JUDGMENTS} />
 
       {/* Prefiling Checklist Card */}
       <div className="p-5 bg-slate-50 border border-[#D9D6CF] rounded-xl space-y-3">

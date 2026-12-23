@@ -762,6 +762,10 @@ export class MatterService {
         resolvedContingency = effectiveContingency;
         resolvedHourlyRate = null;
         resolvedFlatFeeAmount = null;
+      } else if (input.billingType === 'No Charge' || input.billingType === 'Pro Bono') {
+        resolvedHourlyRate = null;
+        resolvedFlatFeeAmount = null;
+        resolvedContingency = null;
       }
     }
 

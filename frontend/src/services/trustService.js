@@ -77,4 +77,29 @@ export const trustService = {
     const res = await apiClient.get('/trust/transactions', params);
     return res?.data || { transactions: [], pagination: {} };
   },
+
+  async clearPendingDeposit(transactionId) {
+    const res = await apiClient.post(`/trust/transactions/${transactionId}/clear`, {});
+    return res?.data;
+  },
+
+  async markDepositReturned(transactionId, reason) {
+    const res = await apiClient.post(`/trust/transactions/${transactionId}/return`, { reason });
+    return res?.data;
+  },
+
+  async listBankAccounts() {
+    const res = await apiClient.get('/trust/bank-accounts');
+    return Array.isArray(res?.data) ? res.data : [];
+  },
+
+  async createBankAccount(data) {
+    const res = await apiClient.post('/trust/bank-accounts', data);
+    return res?.data;
+  },
+
+  async updateBankAccount(id, data) {
+    const res = await apiClient.patch(`/trust/bank-accounts/${id}`, data);
+    return res?.data;
+  },
 };

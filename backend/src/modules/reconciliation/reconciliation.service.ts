@@ -1,9 +1,11 @@
+import crypto from 'crypto';
 import { prisma } from '../../config/database.js';
 import { Prisma } from '@prisma/client';
 import { AppError } from '../../errors/AppError.js';
 import { TRUST_JOURNAL_SOURCE, trustTransactionSign } from '../trust/trust.service.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import {
+  ImportBankStatementInput,
   SubmitReconciliationInput,
   LiveReconciliationQuery,
   OperatingReconciliationQuery,
@@ -760,6 +762,274 @@ export class ReconciliationService {
         certifiedAt: r.certifiedAt ? r.certifiedAt.toISOString() : r.createdAt.toISOString(),
         status: (r.status === 'Certified' ? 'FINALIZED' : 'DRAFT') as 'FINALIZED' | 'DRAFT',
       };
+    });
+  }
+
+  // =========================================================================
+  // BANK STATEMENT CSV IMPORT, DUPLICATE PREVENTION & AUTO-MATCH ENGINE
+  // =========================================================================
+
+  private static parseCsvLine(line: string): string[] {
+    const out: string[] = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === ',' && !inQuotes) {
+        out.push(cur.trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    out.push(cur.trim());
+    return out;
+  }
+
+  private static parseAmount(raw: string | undefined): number {
+    if (!raw) return 0;
+    const cleaned = raw.replace(/[$,\s]/g, '').replace(/^\((.*)\)$/, '-$1');
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? Number(n.toFixed(2)) : 0;
+  }
+
+  static async importBankStatement(
+    input: ImportBankStatementInput,
+    context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
+  ) {
+    const rawLines = input.csvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (rawLines.length < 2) {
+      throw AppError.badRequest('CSV statement must contain a header row and at least one transaction row.', 'EMPTY_STATEMENT_CSV');
+    }
+
+    const headers = this.parseCsvLine(rawLines[0]).map((h) => h.toLowerCase());
+    const idxDate = headers.findIndex((h) => /date|posted/.test(h));
+    const idxDesc = headers.findIndex((h) => /desc|memo|payee|detail|narrative/.test(h));
+    const idxRef = headers.findIndex((h) => /ref|check|trace|id/.test(h));
+    const idxAmt = headers.findIndex((h) => /^amount$|amt|net/.test(h));
+    const idxCredit = headers.findIndex((h) => /credit|deposit/.test(h));
+    const idxDebit = headers.findIndex((h) => /debit|withdraw|payment/.test(h));
+
+    if (idxDate < 0 || (idxAmt < 0 && idxCredit < 0 && idxDebit < 0)) {
+      throw AppError.badRequest(
+        'CSV header must include a Date column and either Amount or Credit/Debit columns.',
+        'INVALID_STATEMENT_CSV_HEADERS'
+      );
+    }
+
+    type ParsedRow = {
+      transactionDate: Date;
+      isoDate: string;
+      description: string;
+      referenceNumber: string | null;
+      amount: number;
+      lineType: 'CREDIT' | 'DEBIT';
+      rowHash: string;
+    };
+
+    const parsedRows: ParsedRow[] = [];
+    for (let r = 1; r < rawLines.length; r++) {
+      const cols = this.parseCsvLine(rawLines[r]);
+      const rawDate = cols[idxDate];
+      if (!rawDate) continue;
+      const parsedDate = new Date(rawDate);
+      if (Number.isNaN(parsedDate.getTime())) continue;
+
+      let signedAmt = 0;
+      if (idxAmt >= 0) {
+        signedAmt = this.parseAmount(cols[idxAmt]);
+      } else {
+        const creditAmt = idxCredit >= 0 ? Math.abs(this.parseAmount(cols[idxCredit])) : 0;
+        const debitAmt = idxDebit >= 0 ? Math.abs(this.parseAmount(cols[idxDebit])) : 0;
+        signedAmt = creditAmt > 0 ? creditAmt : -debitAmt;
+      }
+      if (Math.abs(signedAmt) < 0.01) continue;
+
+      const lineType: 'CREDIT' | 'DEBIT' = signedAmt >= 0 ? 'CREDIT' : 'DEBIT';
+      const amount = Number(Math.abs(signedAmt).toFixed(2));
+      const isoDate = parsedDate.toISOString().split('T')[0];
+      const description = (idxDesc >= 0 ? cols[idxDesc] : '') || 'Bank statement entry';
+      const referenceNumber = idxRef >= 0 && cols[idxRef] ? cols[idxRef].slice(0, 100) : null;
+
+      const hashPayload = [
+        input.accountScope,
+        input.trustBankAccountId || 'DEFAULT',
+        isoDate,
+        lineType,
+        amount.toFixed(2),
+        description.toLowerCase(),
+        (referenceNumber || '').toLowerCase(),
+      ].join('|');
+      const rowHash = crypto.createHash('sha256').update(hashPayload).digest('hex');
+
+      parsedRows.push({ transactionDate: new Date(isoDate), isoDate, description, referenceNumber, amount, lineType, rowHash });
+    }
+
+    if (parsedRows.length === 0) {
+      throw AppError.badRequest('No valid financial transaction rows could be parsed from this CSV.', 'NO_STATEMENT_ROWS');
+    }
+
+    const lineModel = (prisma as any).bankStatementLine;
+    const importModel = (prisma as any).bankStatementImport;
+
+    // Duplicate detection against previously imported statement lines
+    const hashes = parsedRows.map((p) => p.rowHash);
+    const existingLines: Array<{ rowHash: string }> = await lineModel.findMany({
+      where: { rowHash: { in: hashes } },
+      select: { rowHash: true },
+    });
+    const existingHashSet = new Set(existingLines.map((e) => e.rowHash));
+
+    // Fetch candidate ledger items for auto-matching
+    let candidates: Array<{ id: string; amount: number; isCredit: boolean; date: string; ref: string }> = [];
+    if (input.accountScope === 'TRUST') {
+      const [year, month] = input.reconciliationMonth.split('-').map(Number);
+      const cutoff = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
+      const txs = await prisma.trustTransaction.findMany({
+        where: {
+          createdAt: { lte: cutoff },
+          ...(input.trustBankAccountId ? ({ trustBankAccountId: input.trustBankAccountId } as any) : {}),
+        },
+        select: { id: true, transactionType: true, amount: true, createdAt: true, sourceReference: true },
+      });
+      candidates = txs.map((t) => ({
+        id: t.id,
+        amount: Number(t.amount),
+        isCredit: trustTransactionSign(t.transactionType) === 1,
+        date: t.createdAt.toISOString().split('T')[0],
+        ref: (t.sourceReference || '').toLowerCase(),
+      }));
+    } else {
+      const status = await this.getOperatingReconciliationStatus({
+        reconciliationPeriod: input.reconciliationMonth,
+        bookAdjustments: 0,
+      });
+      candidates = status.items.map((item) => ({
+        id: item.id,
+        amount: Number(item.amount),
+        isCredit: item.type === 'Credit',
+        date: item.date,
+        ref: (item.description || '').toLowerCase(),
+      }));
+    }
+
+    const usedCandidateIds = new Set<string>();
+    const evaluatedLines: Array<ParsedRow & { matchStatus: 'MATCHED' | 'UNMATCHED' | 'DUPLICATE'; matchedSourceId: string | null }> = [];
+    let matchedCount = 0;
+    let unmatchedCount = 0;
+    let duplicateCount = 0;
+
+    for (const row of parsedRows) {
+      if (existingHashSet.has(row.rowHash) || evaluatedLines.some((x) => x.rowHash === row.rowHash)) {
+        duplicateCount++;
+        evaluatedLines.push({ ...row, matchStatus: 'DUPLICATE', matchedSourceId: null });
+        continue;
+      }
+
+      const wantCredit = row.lineType === 'CREDIT';
+      // Prefer exact amount + reference or nearby date match (+/- 7 days)
+      const rowTime = new Date(row.isoDate).getTime();
+      const match = candidates.find((c) => {
+        if (usedCandidateIds.has(c.id)) return false;
+        if (c.isCredit !== wantCredit) return false;
+        if (Math.abs(c.amount - row.amount) >= 0.01) return false;
+        if (row.referenceNumber && c.ref.includes(row.referenceNumber.toLowerCase())) return true;
+        const diffDays = Math.abs(new Date(c.date).getTime() - rowTime) / (1000 * 60 * 60 * 24);
+        return diffDays <= 7;
+      });
+
+      if (match) {
+        usedCandidateIds.add(match.id);
+        matchedCount++;
+        evaluatedLines.push({ ...row, matchStatus: 'MATCHED', matchedSourceId: match.id });
+      } else {
+        unmatchedCount++;
+        evaluatedLines.push({ ...row, matchStatus: 'UNMATCHED', matchedSourceId: null });
+      }
+    }
+
+    const createdImport = await importModel.create({
+      data: {
+        accountScope: input.accountScope,
+        ...(input.trustBankAccountId ? { trustBankAccountId: input.trustBankAccountId } : {}),
+        reconciliationMonth: input.reconciliationMonth,
+        fileName: input.fileName,
+        uploadedByUserId: context.userId,
+        totalRows: evaluatedLines.length,
+        matchedCount,
+        unmatchedCount,
+        duplicateCount,
+        lines: {
+          create: evaluatedLines
+            .filter((l) => l.matchStatus !== 'DUPLICATE')
+            .map((l) => ({
+              transactionDate: l.transactionDate,
+              description: l.description,
+              referenceNumber: l.referenceNumber,
+              amount: l.amount,
+              lineType: l.lineType,
+              rowHash: l.rowHash,
+              matchStatus: l.matchStatus,
+              matchedSourceId: l.matchedSourceId,
+            })),
+        },
+      },
+      include: { lines: { orderBy: { transactionDate: 'asc' } } },
+    });
+
+    await createAuditLog({
+      userId: context.userId,
+      userRole: context.userRole,
+      action: 'BANK_STATEMENT_IMPORTED',
+      resourceType: 'RECONCILIATION',
+      resourceId: createdImport.id,
+      details: {
+        accountScope: input.accountScope,
+        reconciliationMonth: input.reconciliationMonth,
+        fileName: input.fileName,
+        totalRows: evaluatedLines.length,
+        matchedCount,
+        unmatchedCount,
+        duplicateCount,
+      },
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent,
+    });
+
+    return {
+      importId: createdImport.id,
+      accountScope: input.accountScope,
+      reconciliationMonth: input.reconciliationMonth,
+      fileName: input.fileName,
+      totalRows: evaluatedLines.length,
+      matchedCount,
+      unmatchedCount,
+      duplicateCount,
+      matchedItemIds: Array.from(usedCandidateIds),
+      lines: evaluatedLines,
+    };
+  }
+
+  static async getStatementImports(query: { accountScope?: string; reconciliationMonth?: string }) {
+    const importModel = (prisma as any).bankStatementImport;
+    const where: any = {};
+    if (query.accountScope) where.accountScope = query.accountScope;
+    if (query.reconciliationMonth) where.reconciliationMonth = query.reconciliationMonth;
+    return importModel.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+      include: {
+        uploadedByUser: { select: { id: true, name: true } },
+        trustBankAccount: { select: { id: true, accountName: true } },
+      },
     });
   }
 }
