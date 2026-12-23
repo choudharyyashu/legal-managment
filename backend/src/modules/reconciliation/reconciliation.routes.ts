@@ -10,6 +10,8 @@ import {
   operatingReconciliationQuerySchema,
   saveOperatingDraftSchema,
   finalizeOperatingSchema,
+  importBankStatementSchema,
+  statementImportsQuerySchema,
 } from './reconciliation.validation.js';
 
 export const reconciliationRouter = Router();
@@ -84,6 +86,24 @@ reconciliationRouter.get(
   '/operating/history',
   requireAnyPermission(['billing:view', 'reports:financial_view', 'trust:view']),
   ReconciliationController.getOperatingHistory
+);
+
+// =========================================================================
+// BANK STATEMENT CSV IMPORT & DUPLICATE DETECTION
+// =========================================================================
+
+reconciliationRouter.post(
+  '/import-statement',
+  requireAnyPermission(['payments:record', 'invoices:manage']),
+  validateRequest({ body: importBankStatementSchema }),
+  ReconciliationController.importBankStatement
+);
+
+reconciliationRouter.get(
+  '/imports',
+  requireAnyPermission(['trust:view', 'billing:view', 'reports:financial_view']),
+  validateRequest({ query: statementImportsQuerySchema }),
+  ReconciliationController.getStatementImports
 );
 
 

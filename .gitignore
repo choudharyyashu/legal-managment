@@ -19,6 +19,7 @@ backend/storage/integrations_config.json
 backend/storage/*.enc.json
 backend/storage/portal_credentials.json
 backend/storage/oauth_tokens.json
+backend/storage/drafts/
 storage/integrations_config.json
 *.enc.json
 

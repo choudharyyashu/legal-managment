@@ -1,9 +1,15 @@
 export interface TrustTransactionResponse {
   id: string;
   trustSubLedgerId: string;
+  trustBankAccountId?: string | null;
   transactionType: string;
   amount: number;
   runningBalance: number;
+  clearanceStatus?: string;
+  availableAt?: string | null;
+  clearedAt?: string | null;
+  returnedAt?: string | null;
+  returnReason?: string | null;
   sourceReference: string;
   authorizedByUserId: string;
   authorizedByName?: string | null;
@@ -23,7 +29,11 @@ export interface TrustSubLedgerResponse {
   matterId: string;
   matterNumber?: string | null;
   matterTitle?: string | null;
+  trustBankAccountId?: string | null;
+  trustBankAccountName?: string | null;
   balance: number;
+  pendingBalance: number;
+  availableBalance: number;
   lastAuditDate: string;
   createdAt: string;
   updatedAt: string;
@@ -35,6 +45,7 @@ export interface TrustLedgerListQuery {
   limit?: number;
   clientId?: string;
   matterId?: string;
+  trustBankAccountId?: string;
 }
 
 export interface TrustTransactionListQuery {
@@ -45,6 +56,7 @@ export interface TrustTransactionListQuery {
   startDate?: string;
   endDate?: string;
   trustSubLedgerId?: string;
+  trustBankAccountId?: string;
   matterId?: string;
   clientId?: string;
 }

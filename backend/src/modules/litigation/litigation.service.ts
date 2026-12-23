@@ -5,7 +5,7 @@
 
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { DocumentEventBus } from '../documents/events/event-bus.js';
-import { bool, CaseStore, date, DEFAULTED, EntryStore, int, invalidField, longText, REQUIRED, text } from '../practice-areas/practice-records.js';
+import { bool, CaseStore, date, DEFAULTED, EntryStore, int, invalidField, longText, money, REQUIRED, text } from '../practice-areas/practice-records.js';
 
 export const litigationCases = new CaseStore({
   model: 'litigationCase',
@@ -28,6 +28,7 @@ export const litigationCases = new CaseStore({
     discoveryRequests: { orderBy: { dueDate: 'asc' } },
     pleadings: { orderBy: { createdAt: 'desc' } },
     trialNotebooks: { orderBy: { orderIndex: 'asc' } },
+    judgments: { orderBy: { judgmentDate: 'desc' } },
   },
   auditDetails: (c) => ({ stage: c.litigationStage }),
 });
@@ -180,6 +181,32 @@ export const serviceParties = new EntryStore(litigationCases, {
     }
   },
   auditDetails: (p) => ({ partyName: p.partyName, status: p.status }),
+});
+
+/** Post-trial judgments, interest, and enforcement tracking. */
+export const judgments = new EntryStore(litigationCases, {
+  model: 'litigationJudgment',
+  resource: 'LITIGATION_JUDGMENT',
+  label: 'Judgment',
+  parentKey: 'litigationCaseId',
+  fields: {
+    judgmentTitle: text(255, REQUIRED),
+    judgmentType: text(100, REQUIRED),
+    prevailingParty: text(200, REQUIRED),
+    judgmentAmount: money({ max: 1e11 }),
+    judgmentDate: date(REQUIRED),
+    interestRate: money({ max: 100 }),
+    abstractRecordedDate: date(),
+    enforcementStatus: text(50, { hasDefault: true, oneOf: ['Entered', 'Abstract Recorded', 'Writ Issued', 'Garnishment Active', 'Satisfied', 'Appealed'] }),
+    notes: longText(),
+  },
+  orderBy: { judgmentDate: 'desc' },
+  check: (j) => {
+    if (j.judgmentDate && j.abstractRecordedDate && j.abstractRecordedDate < j.judgmentDate) {
+      throw invalidField('abstractRecordedDate', 'cannot be before the judgment date');
+    }
+  },
+  auditDetails: (j) => ({ judgmentTitle: j.judgmentTitle, judgmentAmount: j.judgmentAmount, enforcementStatus: j.enforcementStatus }),
 });
 
 export class LitigationService {

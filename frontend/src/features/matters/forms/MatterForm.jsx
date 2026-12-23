@@ -382,6 +382,8 @@ export function MatterForm({ initialData = null, defaultClientId = null, initial
               { value: 'Hourly', label: 'Hourly Rate Billing' },
               { value: 'Flat Fee', label: 'Flat-Fee Arrangement' },
               { value: 'Contingency', label: 'Contingency Fee Representation' },
+              { value: 'No Charge', label: 'No Charge / Courtesy Representation' },
+              { value: 'Pro Bono', label: 'Pro Bono Representation' },
             ]}
           />
         </div>
@@ -406,7 +408,7 @@ export function MatterForm({ initialData = null, defaultClientId = null, initial
               onChange={(e) => setFormData({ ...formData, flatFeeAmount: e.target.value })}
             />
           </div>
-        ) : (
+        ) : formData.billingType === 'Contingency' ? (
           <div>
             <Input
               label="Contingency Fee Rate (%)"
@@ -419,6 +421,10 @@ export function MatterForm({ initialData = null, defaultClientId = null, initial
               onChange={(e) => setFormData({ ...formData, contingencyPercentage: e.target.value })}
               helperText="Standard contingency fee under Utah RPC 1.5(c)"
             />
+          </div>
+        ) : (
+          <div className="flex items-center px-3 py-2 rounded border border-[#D9D6CF] bg-[#F5F0E5]/50 text-[11px] text-[#06244B]">
+            <strong>{formData.billingType}:</strong>&nbsp;No client fee billed ($0.00 rate); time entries may still be logged for tracking.
           </div>
         )}
 

@@ -95,5 +95,37 @@ export class TrustController {
       next(err);
     }
   }
+
+  static async clearPendingDeposit(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await TrustService.clearPendingDeposit(req.params.id, req.user!, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.status(200).json({
+        success: true,
+        message: 'Pending trust deposit marked cleared and available.',
+        data: result,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async markDepositReturned(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await TrustService.markDepositReturned(req.params.id, req.body, req.user!, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.status(201).json({
+        success: true,
+        message: 'Trust deposit marked returned / NSF and reversed in GL.',
+        data: result,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
 }
 

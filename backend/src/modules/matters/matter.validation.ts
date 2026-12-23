@@ -9,7 +9,7 @@ export const MATTER_STATUSES = [
   'Concluded',
 ] as const;
 
-export const BILLING_TYPES = ['Hourly', 'Flat Fee', 'Contingency'] as const;
+export const BILLING_TYPES = ['Hourly', 'Flat Fee', 'Contingency', 'No Charge', 'Pro Bono'] as const;
 
 export const createMatterSchema = z.object({
   title: z.string().trim().min(2, 'Matter title / caption is required').max(255),

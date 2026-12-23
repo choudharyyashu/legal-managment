@@ -15,7 +15,7 @@ import { useMatters } from '../../../../context/MatterContext';
 import { useCaseChoice } from '../../../../hooks/useCaseChoice';
 import { specialtyService } from '../../../../services/specialtyService';
 import { RecordPanel } from '../../../../components/shared/RecordPanel';
-import { PLEA_OFFERS } from '../../../../data/practiceRecords';
+import { CRIMINAL_DISCOVERY_ITEMS, PLEA_OFFERS } from '../../../../data/practiceRecords';
 
 export function CriminalWorkspace() {
   const navigate = useNavigate();
@@ -448,67 +448,19 @@ export function CriminalWorkspace() {
       {/* Tab 2: Discovery */}
       {activeTab === 'discovery' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-bold text-[#06244B]">Utah Rule 16 Mandatory Criminal Discovery Log</h2>
-              <p className="text-xs text-[#667085]">Tracking Axon bodycam videos, police narratives, crime lab tests, and Brady exculpatory material.</p>
-            </div>
+          <RecordPanel
+            path={`/criminal/matter/${activeCase.id}/rule16-disclosures`}
+            {...CRIMINAL_DISCOVERY_ITEMS}
+            describe={(row) => `${row.itemTitle} (${row.disclosedBy})`}
+          />
+          <div className="flex justify-end">
             <button
               onClick={() => navigate(`/matters/${activeCase.id}`)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] transition-colors shrink-0"
             >
               <Download className="w-4 h-4 text-[#A4432B]" />
-              Draft Motion in Matter
+              Open Matter Vault
             </button>
-          </div>
-
-          <div className="bg-white border border-[#E4E7EC] rounded-xl overflow-hidden shadow-sm overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-xs text-[#344054]">
-              <thead className="bg-[#F8F9FC] text-[#475467] font-semibold border-b border-[#EAECF0] uppercase text-[10px] tracking-wider">
-                <tr>
-                  <th className="py-3 px-4">Evidence Item</th>
-                  <th className="py-3 px-4">Evidence Category</th>
-                  <th className="py-3 px-4">Production Date</th>
-                  <th className="py-3 px-4">Chain of Custody / Status</th>
-                  <th className="py-3 px-4 text-right">Defense Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F2F4F7]">
-                {activeCase.rule16Discovery.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-8 text-center text-[#98A2B3]">
-                      No Rule 16 discovery items logged yet. Manage exhibits and productions in Matter Documents.
-                    </td>
-                  </tr>
-                ) : (
-                  activeCase.rule16Discovery.map((item, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50">
-                      <td className="py-3.5 px-4 font-bold text-[#101828] flex items-center gap-2">
-                        {String(item.type || '').includes('Video') ? <Video className="w-4 h-4 text-[#A4432B]" /> : <FileText className="w-4 h-4 text-blue-600" />}
-                        <span>{item.item}</span>
-                      </td>
-                      <td className="py-3.5 px-4 font-mono text-[11px] text-[#475467]">{item.type}</td>
-                      <td className="py-3.5 px-4 font-mono text-[11px] text-[#667085]">{item.dateReceived}</td>
-                      <td className="py-3.5 px-4">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                          String(item.status || '').includes('Received') ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
-                        }`}>
-                          {item.status}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <button
-                          onClick={() => navigate(`/matters/${activeCase.id}`)}
-                          className="text-[11px] text-[#06244B] hover:text-[#A4432B] font-semibold underline cursor-pointer"
-                        >
-                          Open Matter Vault
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
           </div>
         </div>
       )}

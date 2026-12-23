@@ -4,10 +4,13 @@ import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import {
+  CreateTrustBankAccountInput,
   CreateTrustDepositInput,
   CreateTrustDisbursementInput,
   CreateTrustTransferInput,
+  ReturnTrustTransactionInput,
   ReverseTrustTransactionInput,
+  UpdateTrustBankAccountInput,
 } from './trust.validation.js';
 import { TrustApprovalPolicy } from './trust-approval-policy.js';
 import {
@@ -85,6 +88,15 @@ export class TrustService {
   }
 
   private static formatResponse(ledger: any): TrustSubLedgerResponse {
+    const totalBalance = Number(ledger.balance || 0);
+    const pendingBalance = Number(ledger.pendingBalance || 0);
+    const availableBalance =
+      ledger.availableBalance !== undefined &&
+      ledger.availableBalance !== null &&
+      !(Number(ledger.availableBalance) === 0 && totalBalance > 0 && pendingBalance === 0)
+        ? Number(ledger.availableBalance)
+        : Number((totalBalance - pendingBalance).toFixed(2));
+
     return {
       id: ledger.id,
       ledgerCode: ledger.ledgerCode,
@@ -94,7 +106,11 @@ export class TrustService {
       matterId: ledger.matterId,
       matterNumber: ledger.matter?.matterNumber || null,
       matterTitle: ledger.matter?.title || null,
-      balance: Number(ledger.balance),
+      trustBankAccountId: ledger.trustBankAccountId || null,
+      trustBankAccountName: ledger.trustBankAccount?.accountName || null,
+      balance: totalBalance,
+      pendingBalance,
+      availableBalance,
       lastAuditDate: ledger.lastAuditDate.toISOString().split('T')[0],
       createdAt: ledger.createdAt.toISOString(),
       updatedAt: ledger.updatedAt.toISOString(),
@@ -102,9 +118,15 @@ export class TrustService {
         ? ledger.transactions.map((t: any) => ({
             id: t.id,
             trustSubLedgerId: t.trustSubLedgerId,
+            trustBankAccountId: t.trustBankAccountId || null,
             transactionType: t.transactionType,
             amount: Number(t.amount),
             runningBalance: Number(t.runningBalance),
+            clearanceStatus: t.clearanceStatus || 'CLEARED',
+            availableAt: t.availableAt ? new Date(t.availableAt).toISOString() : null,
+            clearedAt: t.clearedAt ? new Date(t.clearedAt).toISOString() : null,
+            returnedAt: t.returnedAt ? new Date(t.returnedAt).toISOString() : null,
+            returnReason: t.returnReason || null,
             sourceReference: t.sourceReference,
             authorizedByUserId: t.authorizedByUserId,
             authorizedByName: t.authorizedByUser?.name || null,
@@ -115,21 +137,41 @@ export class TrustService {
     };
   }
 
-  static async getOrCreateSubLedger(matterId: string, client: any = prisma): Promise<any> {
+  static async getOrCreateSubLedger(
+    matterId: string,
+    client: any = prisma,
+    trustBankAccountId?: string | null
+  ): Promise<any> {
     const matter = await client.matter.findUnique({ where: { id: matterId }, include: { client: true } });
     if (!matter) throw AppError.notFound('Referenced matter not found.', 'MATTER_NOT_FOUND');
 
     let subLedger = await client.trustSubLedger.findUnique({ where: { matterId } });
     if (!subLedger) {
       const ledgerCode = await this.generateLedgerCode(client);
+      let resolvedBankId = trustBankAccountId || null;
+      if (!resolvedBankId && (client as any).trustBankAccount?.findFirst) {
+        const primary = await (client as any).trustBankAccount.findFirst({
+          where: { isActive: true, isPrimary: true },
+          select: { id: true },
+        });
+        resolvedBankId = primary?.id || null;
+      }
       subLedger = await client.trustSubLedger.create({
         data: {
           ledgerCode,
           clientId: matter.clientId,
           matterId,
           balance: 0.0,
+          pendingBalance: 0.0,
+          availableBalance: 0.0,
+          ...(resolvedBankId ? { trustBankAccountId: resolvedBankId } : {}),
           lastAuditDate: new Date(),
         },
+      });
+    } else if (trustBankAccountId && !subLedger.trustBankAccountId && (client as any).trustSubLedger?.update) {
+      subLedger = await client.trustSubLedger.update({
+        where: { id: subLedger.id },
+        data: { trustBankAccountId },
       });
     }
     return subLedger;
@@ -150,6 +192,7 @@ export class TrustService {
     const where: any = {};
     if (query.clientId) where.clientId = query.clientId;
     if (query.matterId) where.matterId = query.matterId;
+    if (query.trustBankAccountId) where.trustBankAccountId = query.trustBankAccountId;
 
     const [total, records] = await Promise.all([
       prisma.trustSubLedger.count({ where }),
@@ -170,7 +213,8 @@ export class TrustService {
               staffAssignments: { select: { userId: true } },
             },
           },
-        },
+          trustBankAccount: { select: { id: true, accountName: true } },
+        } as any,
       }),
     ]);
 
@@ -246,14 +290,19 @@ export class TrustService {
       throw AppError.badRequest('Deposit amount must be a positive number.', 'INVALID_DEPOSIT_AMOUNT');
     }
 
-    const subLedgerRecord = await this.getOrCreateSubLedger(input.matterId, tx);
+    const subLedgerRecord = await this.getOrCreateSubLedger(input.matterId, tx, input.trustBankAccountId);
 
     // Exclusive row lock on client trust sub-ledger to prevent race conditions
-    const lockedRows = await tx.$queryRaw<{ id: string; balance: any }[]>`
+    const lockedRows = await tx.$queryRaw<{ id: string; balance: any; pending_balance?: any }[]>`
       SELECT id, balance FROM trust_sub_ledgers WHERE id = ${subLedgerRecord.id} FOR UPDATE
     `;
     const currentBalance = new Prisma.Decimal(lockedRows[0]?.balance ?? subLedgerRecord.balance);
+    const currentPending = new Prisma.Decimal(lockedRows[0]?.pending_balance ?? subLedgerRecord.pendingBalance ?? 0);
     const calculatedBalance = currentBalance.plus(depositAmount);
+    const clearanceStatus = input.clearanceStatus === 'PENDING' ? 'PENDING' : 'CLEARED';
+    const nextPending = clearanceStatus === 'PENDING' ? currentPending.plus(depositAmount) : currentPending;
+    const nextAvailable = calculatedBalance.minus(nextPending);
+    const resolvedBankAccountId = input.trustBankAccountId || subLedgerRecord.trustBankAccountId || null;
 
     if (options.checkDuplicate) {
       await this.assertNotDuplicate(
@@ -267,13 +316,17 @@ export class TrustService {
     const txRecord = await tx.trustTransaction.create({
       data: {
         trustSubLedgerId: subLedgerRecord.id,
+        ...(resolvedBankAccountId ? { trustBankAccountId: resolvedBankAccountId } : {}),
         transactionType: 'Deposit',
         amount: depositAmount.toNumber(),
         runningBalance: calculatedBalance.toNumber(),
+        clearanceStatus,
+        ...(clearanceStatus === 'CLEARED' ? { clearedAt: new Date() } : {}),
+        ...(input.availableAt ? { availableAt: new Date(input.availableAt) } : {}),
         sourceReference: input.sourceReference,
         authorizedByUserId: context.userId,
         purpose: input.purpose,
-      },
+      } as any,
       include: {
         authorizedByUser: { select: { id: true, name: true } },
       },
@@ -283,8 +336,10 @@ export class TrustService {
       where: { id: subLedgerRecord.id },
       data: {
         balance: calculatedBalance.toNumber(),
+        pendingBalance: nextPending.toNumber(),
+        availableBalance: nextAvailable.toNumber(),
         lastAuditDate: new Date(),
-      },
+      } as any,
       include: {
         client: { select: { id: true, clientNumber: true, name: true } },
         matter: { select: { id: true, matterNumber: true, title: true } },
@@ -340,13 +395,16 @@ export class TrustService {
       throw AppError.badRequest('Disbursement amount must be a positive number.', 'INVALID_DISBURSEMENT_AMOUNT');
     }
 
-    const subLedgerRecord = await this.getOrCreateSubLedger(input.matterId, tx);
+    const subLedgerRecord = await this.getOrCreateSubLedger(input.matterId, tx, input.trustBankAccountId);
 
     // Exclusive row-level lock on client trust subledger to prevent concurrent overdrafts
-    const lockedRows = await tx.$queryRaw<{ id: string; balance: any }[]>`
+    const lockedRows = await tx.$queryRaw<{ id: string; balance: any; pending_balance?: any }[]>`
       SELECT id, balance FROM trust_sub_ledgers WHERE id = ${subLedgerRecord.id} FOR UPDATE
     `;
     const currentBalance = new Prisma.Decimal(lockedRows[0]?.balance ?? subLedgerRecord.balance);
+    const currentPending = new Prisma.Decimal(lockedRows[0]?.pending_balance ?? subLedgerRecord.pendingBalance ?? 0);
+    const availableFunds = currentBalance.minus(currentPending);
+    const resolvedBankAccountId = input.trustBankAccountId || subLedgerRecord.trustBankAccountId || null;
 
     if (options.checkDuplicate) {
       await this.assertNotDuplicate(
@@ -357,26 +415,36 @@ export class TrustService {
       );
     }
 
-    // Utah RPC 1.15 Strict Negative Balance Guard (Evaluated under exclusive row lock)
+    // Utah RPC 1.15 Strict Negative Balance & Collected Funds Guard (Evaluated under exclusive row lock)
     if (currentBalance.lessThan(disburseAmount)) {
       throw AppError.badRequest(
         `Insufficient trust funds: Ledger balance is $${currentBalance.toFixed(2)}, cannot disburse $${disburseAmount.toFixed(2)}. Utah RPC 1.15 strictly prohibits negative client trust balances.`,
         'INSUFFICIENT_TRUST_FUNDS'
       );
     }
+    if (availableFunds.lessThan(disburseAmount)) {
+      throw AppError.badRequest(
+        `Insufficient collected trust funds: Ledger holds $${currentBalance.toFixed(2)} total ($${currentPending.toFixed(2)} pending clearance, $${availableFunds.toFixed(2)} available). Cannot disburse uncollected funds of $${disburseAmount.toFixed(2)}.`,
+        'INSUFFICIENT_CLEARED_TRUST_FUNDS'
+      );
+    }
 
     const calculatedBalance = currentBalance.minus(disburseAmount);
+    const nextAvailable = calculatedBalance.minus(currentPending);
 
     const txRecord = await tx.trustTransaction.create({
       data: {
         trustSubLedgerId: subLedgerRecord.id,
+        ...(resolvedBankAccountId ? { trustBankAccountId: resolvedBankAccountId } : {}),
         transactionType: 'Disbursement',
         amount: disburseAmount.toNumber(),
         runningBalance: calculatedBalance.toNumber(),
+        clearanceStatus: 'CLEARED',
+        clearedAt: new Date(),
         sourceReference: input.sourceReference,
         authorizedByUserId: context.userId,
         purpose: input.purpose,
-      },
+      } as any,
       include: {
         authorizedByUser: { select: { id: true, name: true } },
       },
@@ -386,8 +454,9 @@ export class TrustService {
       where: { id: subLedgerRecord.id },
       data: {
         balance: calculatedBalance.toNumber(),
+        availableBalance: nextAvailable.toNumber(),
         lastAuditDate: new Date(),
-      },
+      } as any,
       include: {
         client: { select: { id: true, clientNumber: true, name: true } },
         matter: { select: { id: true, matterNumber: true, title: true } },
@@ -501,9 +570,11 @@ export class TrustService {
     const formattedTx: TrustTransactionResponse = {
       id: transaction.id,
       trustSubLedgerId: transaction.trustSubLedgerId,
+      trustBankAccountId: (transaction as any).trustBankAccountId || null,
       transactionType: transaction.transactionType,
       amount: Number(transaction.amount),
       runningBalance: Number(transaction.runningBalance),
+      clearanceStatus: (transaction as any).clearanceStatus || 'CLEARED',
       sourceReference: transaction.sourceReference,
       authorizedByUserId: transaction.authorizedByUserId,
       authorizedByName: transaction.authorizedByUser?.name || null,
@@ -606,9 +677,11 @@ export class TrustService {
     const formattedTx: TrustTransactionResponse = {
       id: transaction.id,
       trustSubLedgerId: transaction.trustSubLedgerId,
+      trustBankAccountId: (transaction as any).trustBankAccountId || null,
       transactionType: transaction.transactionType,
       amount: Number(transaction.amount),
       runningBalance: Number(transaction.runningBalance),
+      clearanceStatus: (transaction as any).clearanceStatus || 'CLEARED',
       sourceReference: transaction.sourceReference,
       authorizedByUserId: transaction.authorizedByUserId,
       authorizedByName: transaction.authorizedByUser?.name || null,
@@ -648,36 +721,55 @@ export class TrustService {
     }
 
     // Both rows are locked in one fixed order, so two opposite transfers cannot block each other for good.
-    const locked = await tx.$queryRaw<{ id: string; balance: any }[]>`
+    const locked = await tx.$queryRaw<{ id: string; balance: any; pending_balance?: any }[]>`
       SELECT id, balance FROM trust_sub_ledgers WHERE id IN (${from.id}, ${to.id}) ORDER BY id FOR UPDATE
     `;
     const balanceOf = (id: string) => new Prisma.Decimal(locked.find((r) => r.id === id)!.balance);
+    const pendingOf = (ledger: any) =>
+      new Prisma.Decimal(locked.find((r) => r.id === ledger.id)?.pending_balance ?? ledger.pendingBalance ?? 0);
     if (!input.confirmDuplicate) {
       await this.assertNotDuplicate(from.id, 'Transfer Out', { amount: amount.toNumber(), sourceReference: input.sourceReference }, tx);
     }
-    if (balanceOf(from.id).lessThan(amount)) {
+    const fromBalance = balanceOf(from.id);
+    const fromPending = pendingOf(from);
+    const fromAvailable = fromBalance.minus(fromPending);
+    if (fromBalance.lessThan(amount)) {
       throw AppError.badRequest(
-        `Insufficient trust funds: the matter holds $${balanceOf(from.id).toFixed(2)}, so $${amount.toFixed(2)} cannot be transferred.`,
+        `Insufficient trust funds: the matter holds $${fromBalance.toFixed(2)}, so $${amount.toFixed(2)} cannot be transferred.`,
         'INSUFFICIENT_TRUST_FUNDS'
+      );
+    }
+    if (fromAvailable.lessThan(amount)) {
+      throw AppError.badRequest(
+        `Insufficient collected trust funds: $${fromPending.toFixed(2)} is pending bank clearance ($${fromAvailable.toFixed(2)} available).`,
+        'INSUFFICIENT_CLEARED_TRUST_FUNDS'
       );
     }
 
     const post = async (ledger: any, transactionType: string, balance: Prisma.Decimal) => {
+      const ledgerPending = pendingOf(ledger);
       const transaction = await tx.trustTransaction.create({
         data: {
           trustSubLedgerId: ledger.id,
+          ...(ledger.trustBankAccountId ? { trustBankAccountId: ledger.trustBankAccountId } : {}),
           transactionType,
           amount,
           runningBalance: balance,
+          clearanceStatus: 'CLEARED',
+          clearedAt: new Date(),
           sourceReference: input.sourceReference,
           authorizedByUserId: context.userId,
           purpose: input.purpose,
-        },
+        } as any,
         include: { authorizedByUser: { select: { id: true, name: true } } },
       });
       const updated = await tx.trustSubLedger.update({
         where: { id: ledger.id },
-        data: { balance, lastAuditDate: new Date() },
+        data: {
+          balance,
+          availableBalance: balance.minus(ledgerPending),
+          lastAuditDate: new Date(),
+        } as any,
         include: {
           client: { select: { id: true, clientNumber: true, name: true } },
           matter: { select: { id: true, matterNumber: true, title: true } },
@@ -882,9 +974,11 @@ export class TrustService {
       transaction: {
         id: txRecord.id,
         trustSubLedgerId: txRecord.trustSubLedgerId,
+        trustBankAccountId: (txRecord as any).trustBankAccountId || null,
         transactionType: txRecord.transactionType,
         amount: Number(txRecord.amount),
         runningBalance: Number(txRecord.runningBalance),
+        clearanceStatus: (txRecord as any).clearanceStatus || 'CLEARED',
         sourceReference: txRecord.sourceReference,
         authorizedByUserId: txRecord.authorizedByUserId,
         authorizedByName: txRecord.authorizedByUser?.name || null,
@@ -950,6 +1044,9 @@ export class TrustService {
     if (query?.trustSubLedgerId) {
       where.trustSubLedgerId = query.trustSubLedgerId;
     }
+    if (query?.trustBankAccountId) {
+      where.trustBankAccountId = query.trustBankAccountId;
+    }
     // Scope to one matter / client so a matter's trust history never lists other clients' transactions
     if (query?.matterId || query?.clientId) {
       where.trustSubLedger = {
@@ -1010,12 +1107,18 @@ export class TrustService {
           )
         : transactions;
 
-    const formatted = visibleTransactions.map((t) => ({
+    const formatted = visibleTransactions.map((t: any) => ({
       id: t.id,
       trustSubLedgerId: t.trustSubLedgerId,
+      trustBankAccountId: t.trustBankAccountId || null,
       transactionType: t.transactionType,
       amount: Number(t.amount),
       runningBalance: Number(t.runningBalance),
+      clearanceStatus: t.clearanceStatus || 'CLEARED',
+      availableAt: t.availableAt ? new Date(t.availableAt).toISOString() : null,
+      clearedAt: t.clearedAt ? new Date(t.clearedAt).toISOString() : null,
+      returnedAt: t.returnedAt ? new Date(t.returnedAt).toISOString() : null,
+      returnReason: t.returnReason || null,
       sourceReference: t.sourceReference,
       authorizedByUserId: t.authorizedByUserId,
       authorizedByName: t.authorizedByUser?.name || null,
@@ -1035,6 +1138,251 @@ export class TrustService {
         totalPages: Math.ceil(total / limit) || 1,
       },
     };
+  }
+
+  /** Clears a PENDING trust deposit so its funds move from pendingBalance to availableBalance. */
+  static async clearPendingDeposit(
+    transactionId: string,
+    currentUser: AuthenticatedUser,
+    meta: { ipAddress?: string; userAgent?: string } = {}
+  ) {
+    const original: any = await prisma.trustTransaction.findUnique({
+      where: { id: transactionId },
+      include: { trustSubLedger: { select: { id: true, matterId: true, balance: true } } },
+    });
+    if (!original) throw AppError.notFound('Trust transaction not found.', 'TRUST_TRANSACTION_NOT_FOUND');
+    await MatterService.getMatterByIdOrNumber(original.trustSubLedger.matterId, currentUser);
+    if (!/^deposit$/i.test(original.transactionType)) {
+      throw AppError.badRequest('Only trust deposits can be cleared from pending funds.', 'NOT_A_DEPOSIT');
+    }
+    if ((original.clearanceStatus || 'CLEARED') !== 'PENDING') {
+      throw AppError.conflict(`Deposit is already in status '${original.clearanceStatus}'.`, 'DEPOSIT_NOT_PENDING');
+    }
+
+    const { txRecord, ledgerRecord } = await prisma.$transaction(async (tx) => {
+      const amount = new Prisma.Decimal(original.amount);
+      const locked = await tx.$queryRaw<{ id: string; balance: any }[]>`
+        SELECT id, balance FROM trust_sub_ledgers WHERE id = ${original.trustSubLedgerId} FOR UPDATE
+      `;
+      const sl: any = await tx.trustSubLedger.findUnique({ where: { id: original.trustSubLedgerId } });
+      const currentBal = new Prisma.Decimal(locked[0]?.balance ?? sl.balance);
+      const currentPending = new Prisma.Decimal(sl.pendingBalance ?? 0);
+      const nextPending = Prisma.Decimal.max(0, currentPending.minus(amount));
+      const nextAvailable = currentBal.minus(nextPending);
+
+      const updatedTx = await (tx.trustTransaction as any).update({
+        where: { id: original.id },
+        data: { clearanceStatus: 'CLEARED', clearedAt: new Date() },
+        include: { authorizedByUser: { select: { id: true, name: true } } },
+      });
+      const updatedLedger = await (tx.trustSubLedger as any).update({
+        where: { id: original.trustSubLedgerId },
+        data: { pendingBalance: nextPending.toNumber(), availableBalance: nextAvailable.toNumber(), lastAuditDate: new Date() },
+        include: {
+          client: { select: { id: true, clientNumber: true, name: true } },
+          matter: { select: { id: true, matterNumber: true, title: true } },
+          trustBankAccount: { select: { id: true, accountName: true } },
+        },
+      });
+      return { txRecord: updatedTx, ledgerRecord: updatedLedger };
+    });
+
+    await createAuditLog({
+      userId: currentUser.id,
+      userRole: currentUser.role,
+      action: 'IOLTA_DEPOSIT_CLEARED',
+      resourceType: 'TRUST_ACCOUNTING',
+      resourceId: original.id,
+      details: { amount: Number(original.amount), sourceReference: original.sourceReference },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+    });
+
+    return { transaction: txRecord, ledger: this.formatResponse(ledgerRecord) };
+  }
+
+  /** Handles a bounced / returned / NSF deposit with full sub-ledger & GL audit trail. */
+  static async markDepositReturned(
+    transactionId: string,
+    input: ReturnTrustTransactionInput,
+    currentUser: AuthenticatedUser,
+    meta: { ipAddress?: string; userAgent?: string } = {}
+  ) {
+    const original: any = await prisma.trustTransaction.findUnique({
+      where: { id: transactionId },
+      include: { trustSubLedger: { select: { id: true, matterId: true } } },
+    });
+    if (!original) throw AppError.notFound('Trust transaction not found.', 'TRUST_TRANSACTION_NOT_FOUND');
+    await MatterService.getMatterByIdOrNumber(original.trustSubLedger.matterId, currentUser);
+    if (!/^deposit$/i.test(original.transactionType)) {
+      throw AppError.badRequest('Only trust deposits can be marked returned / NSF.', 'NOT_A_DEPOSIT');
+    }
+    if (original.clearanceStatus === 'RETURNED') {
+      throw AppError.conflict('This deposit has already been marked returned / NSF.', 'ALREADY_RETURNED');
+    }
+
+    const { returnTx, ledgerRecord } = await prisma.$transaction(async (tx) => {
+      const already = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM general_ledger_journals
+        WHERE source_type = ${TRUST_REVERSAL_SOURCE} AND source_id = ${original.id} FOR UPDATE
+      `;
+      if (already.length > 0) {
+        throw AppError.conflict('This deposit has already been reversed or returned.', 'ALREADY_REVERSED');
+      }
+
+      const locked = await tx.$queryRaw<{ id: string; balance: any }[]>`
+        SELECT id, balance FROM trust_sub_ledgers WHERE id = ${original.trustSubLedgerId} FOR UPDATE
+      `;
+      const sl: any = await tx.trustSubLedger.findUnique({ where: { id: original.trustSubLedgerId } });
+      const amount = new Prisma.Decimal(original.amount);
+      const currentBal = new Prisma.Decimal(locked[0]?.balance ?? sl.balance);
+      if (currentBal.lessThan(amount)) {
+        throw AppError.badRequest(
+          `Returned deposit of $${amount.toFixed(2)} exceeds current ledger balance $${currentBal.toFixed(2)}. Record firm shortage cure first.`,
+          'INSUFFICIENT_TRUST_FUNDS'
+        );
+      }
+
+      const wasPending = original.clearanceStatus === 'PENDING';
+      const currentPending = new Prisma.Decimal(sl.pendingBalance ?? 0);
+      const nextBal = currentBal.minus(amount);
+      const nextPending = wasPending ? Prisma.Decimal.max(0, currentPending.minus(amount)) : currentPending;
+      const nextAvailable = nextBal.minus(nextPending);
+
+      await (tx.trustTransaction as any).update({
+        where: { id: original.id },
+        data: { clearanceStatus: 'RETURNED', returnedAt: new Date(), returnReason: input.reason },
+      });
+
+      const createdReturn = await (tx.trustTransaction as any).create({
+        data: {
+          trustSubLedgerId: original.trustSubLedgerId,
+          ...(original.trustBankAccountId ? { trustBankAccountId: original.trustBankAccountId } : {}),
+          transactionType: 'Returned Deposit (NSF)',
+          amount: amount.toNumber(),
+          runningBalance: nextBal.toNumber(),
+          clearanceStatus: 'RETURNED',
+          returnedAt: new Date(),
+          returnReason: input.reason,
+          sourceReference: `NSF-${original.sourceReference}`.slice(0, 100),
+          authorizedByUserId: currentUser.id,
+          purpose: `Returned / NSF Check: ${input.reason}`,
+        },
+        include: { authorizedByUser: { select: { id: true, name: true } } },
+      });
+
+      const updatedLedger = await (tx.trustSubLedger as any).update({
+        where: { id: original.trustSubLedgerId },
+        data: {
+          balance: nextBal.toNumber(),
+          pendingBalance: nextPending.toNumber(),
+          availableBalance: nextAvailable.toNumber(),
+          lastAuditDate: new Date(),
+        },
+        include: {
+          client: { select: { id: true, clientNumber: true, name: true } },
+          matter: { select: { id: true, matterNumber: true, title: true } },
+          trustBankAccount: { select: { id: true, accountName: true } },
+        },
+      });
+
+      await LedgerService.executePostJournal(
+        {
+          transactionDate: new Date().toISOString().split('T')[0],
+          memo: `NSF / Returned Trust Deposit (${original.sourceReference}) - ${input.reason}`,
+          entries: [
+            { accountNumber: 2100, debit: amount.toNumber(), credit: 0, matterId: original.trustSubLedger.matterId },
+            { accountNumber: 1020, debit: 0, credit: amount.toNumber(), matterId: original.trustSubLedger.matterId },
+          ],
+        },
+        { userId: currentUser.id },
+        tx,
+        { sourceType: TRUST_REVERSAL_SOURCE, sourceId: original.id }
+      );
+
+      return { returnTx: createdReturn, ledgerRecord: updatedLedger };
+    });
+
+    await createAuditLog({
+      userId: currentUser.id,
+      userRole: currentUser.role,
+      action: 'IOLTA_DEPOSIT_RETURNED_NSF',
+      resourceType: 'TRUST_ACCOUNTING',
+      resourceId: original.id,
+      details: { returnTransactionId: returnTx.id, amount: Number(original.amount), reason: input.reason },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+    });
+
+    return { returnedTransactionId: original.id, transaction: returnTx, ledger: this.formatResponse(ledgerRecord) };
+  }
+
+  /** Lists all configured firm Trust / IOLTA bank accounts with aggregated ledger totals. */
+  static async listBankAccounts() {
+    const model = (prisma as any).trustBankAccount;
+    const accounts = await model.findMany({
+      orderBy: [{ isPrimary: 'desc' }, { accountName: 'asc' }],
+      include: {
+        subLedgers: { select: { id: true, balance: true, pendingBalance: true, availableBalance: true } },
+      },
+    });
+    return accounts.map((a: any) => ({
+      id: a.id,
+      accountName: a.accountName,
+      bankName: a.bankName,
+      accountNumberLast4: a.accountNumberLast4,
+      routingLast4: a.routingLast4 || null,
+      glAccountNumber: a.glAccountNumber,
+      isPrimary: a.isPrimary,
+      isActive: a.isActive,
+      notes: a.notes || null,
+      ledgerCount: a.subLedgers?.length || 0,
+      totalBalance: Number((a.subLedgers || []).reduce((s: number, l: any) => s + Number(l.balance || 0), 0).toFixed(2)),
+      pendingBalance: Number((a.subLedgers || []).reduce((s: number, l: any) => s + Number(l.pendingBalance || 0), 0).toFixed(2)),
+      availableBalance: Number((a.subLedgers || []).reduce((s: number, l: any) => s + Number(l.availableBalance || 0), 0).toFixed(2)),
+      createdAt: a.createdAt.toISOString(),
+    }));
+  }
+
+  static async createBankAccount(input: CreateTrustBankAccountInput, currentUser: AuthenticatedUser) {
+    const model = (prisma as any).trustBankAccount;
+    const created = await prisma.$transaction(async (tx) => {
+      if (input.isPrimary) {
+        await (tx as any).trustBankAccount.updateMany({ where: { isPrimary: true }, data: { isPrimary: false } });
+      }
+      return (tx as any).trustBankAccount.create({ data: input });
+    });
+    await createAuditLog({
+      userId: currentUser.id,
+      userRole: currentUser.role,
+      action: 'TRUST_BANK_ACCOUNT_CREATED',
+      resourceType: 'TRUST_ACCOUNTING',
+      resourceId: created.id,
+      details: { accountName: created.accountName, bankName: created.bankName, last4: created.accountNumberLast4 },
+    });
+    return created;
+  }
+
+  static async updateBankAccount(id: string, input: UpdateTrustBankAccountInput, currentUser: AuthenticatedUser) {
+    const model = (prisma as any).trustBankAccount;
+    const existing = await model.findUnique({ where: { id } });
+    if (!existing) throw AppError.notFound('Trust bank account not found.', 'TRUST_BANK_ACCOUNT_NOT_FOUND');
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (input.isPrimary) {
+        await (tx as any).trustBankAccount.updateMany({ where: { isPrimary: true, NOT: { id } }, data: { isPrimary: false } });
+      }
+      return (tx as any).trustBankAccount.update({ where: { id }, data: input });
+    });
+    await createAuditLog({
+      userId: currentUser.id,
+      userRole: currentUser.role,
+      action: 'TRUST_BANK_ACCOUNT_UPDATED',
+      resourceType: 'TRUST_ACCOUNTING',
+      resourceId: updated.id,
+      details: input,
+    });
+    return updated;
   }
 }
 
