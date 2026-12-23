@@ -298,7 +298,7 @@ export function BillingOverview() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div
           onClick={() => navigate('/billing/expenses')}
-          className="p-4 bg-white rounded border border-[#D9D6CF] hover:border-[#A4432B] transition-colors cursor-pointer flex items-center justify-between"
+          className="p-4 bg-white rounded border border-[#D9D6CF] hover:border-[#A4432B] transition-colors cursor-pointer flex flex-wrap items-center justify-between gap-2"
         >
           <div className="flex items-center gap-3">
             <Receipt className="w-5 h-5 text-[#A4432B]" />
@@ -312,7 +312,7 @@ export function BillingOverview() {
 
         <div
           onClick={() => navigate('/billing/payments')}
-          className="p-4 bg-white rounded border border-[#D9D6CF] hover:border-[#A4432B] transition-colors cursor-pointer flex items-center justify-between"
+          className="p-4 bg-white rounded border border-[#D9D6CF] hover:border-[#A4432B] transition-colors cursor-pointer flex flex-wrap items-center justify-between gap-2"
         >
           <div className="flex items-center gap-3">
             <Building className="w-5 h-5 text-[#06244B]" />
@@ -327,7 +327,7 @@ export function BillingOverview() {
         {canViewCosmoLex && (
           <div
             onClick={() => navigate('/billing/cosmolex')}
-            className="p-4 bg-white rounded border border-[#D9D6CF] hover:border-[#A4432B] transition-colors cursor-pointer flex items-center justify-between"
+            className="p-4 bg-white rounded border border-[#D9D6CF] hover:border-[#A4432B] transition-colors cursor-pointer flex flex-wrap items-center justify-between gap-2"
           >
             <div className="flex items-center gap-3">
               <Database className="w-5 h-5 text-[#A4432B]" />

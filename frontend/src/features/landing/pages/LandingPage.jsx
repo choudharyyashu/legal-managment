@@ -177,8 +177,8 @@ export function LandingPage() {
             )}
           </div>
 
-          {/* Mobile Menu Hamburger Toggle */}
-          <div className="flex sm:hidden">
+          {/* Mobile & Tablet Menu Hamburger Toggle */}
+          <div className="flex lg:hidden">
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               className="p-2 rounded text-[#B8C0C4] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
@@ -220,7 +220,18 @@ export function LandingPage() {
             >
               Compliance &amp; CosmoLex
             </a>
-            <div className="pt-2 border-t border-[#0B356D]">
+            <div className="pt-2 border-t border-[#0B356D] flex flex-col sm:hidden gap-2">
+              <Button
+                variant="outline"
+                size="md"
+                className="w-full justify-center border-white/25 text-white hover:bg-white/10"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  navigate('/portal/login');
+                }}
+              >
+                Client Portal
+              </Button>
               <Button
                 variant="primary"
                 size="md"

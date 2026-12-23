@@ -694,7 +694,7 @@ export function MedicalTreatment() {
               Record Bill Payment / Adjustment — {paymentModalBill.provider?.providerName || 'Provider'}
             </h3>
             <form onSubmit={handleAddBillPayment} className="space-y-3">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
                   <label className="font-semibold block mb-1">Type</label>
                   <select

@@ -243,7 +243,7 @@ export function ClientDamages() {
 
       {/* Summary KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-[#EAECF0] shadow-sm flex items-center justify-between">
+        <div className="bg-white p-4 rounded-xl border border-[#EAECF0] shadow-sm flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="text-[11px] font-semibold text-[#667085] uppercase tracking-wider block">
               Total Verified Wage Loss
@@ -260,7 +260,7 @@ export function ClientDamages() {
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-[#EAECF0] shadow-sm flex items-center justify-between">
+        <div className="bg-white p-4 rounded-xl border border-[#EAECF0] shadow-sm flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="text-[11px] font-semibold text-[#667085] uppercase tracking-wider block">
               Documented Work Days Lost
@@ -277,7 +277,7 @@ export function ClientDamages() {
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-[#EAECF0] shadow-sm flex items-center justify-between">
+        <div className="bg-white p-4 rounded-xl border border-[#EAECF0] shadow-sm flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="text-[11px] font-semibold text-[#667085] uppercase tracking-wider block">
               Diagnosed Bodily Injuries

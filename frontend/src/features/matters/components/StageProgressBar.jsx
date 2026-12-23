@@ -225,7 +225,7 @@ export function StageProgressBar({ matter, onStageAdvance }) {
     <div className="bg-white p-4 rounded border border-[#D9D6CF] shadow-xs space-y-3">
       {/* Header Info */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#F5F0E5]">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="text-[10px] uppercase font-bold tracking-wider text-[#A4432B]">
             Matter Workflow Phase:
           </span>

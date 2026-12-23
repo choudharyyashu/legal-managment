@@ -531,7 +531,7 @@ export function CommunicationsList() {
         maxWidth="max-w-xl"
       >
         <form onSubmit={handleCompose} className="space-y-4">
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <Select
                 label="Communication Channel"
@@ -566,7 +566,7 @@ export function CommunicationsList() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <Select
                 label="Client"

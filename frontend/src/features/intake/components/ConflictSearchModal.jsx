@@ -497,7 +497,7 @@ export function ConflictSearchModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 p-3 bg-[#F5F0E5]/50 rounded border border-[#D9D6CF]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-[#F5F0E5]/50 rounded border border-[#D9D6CF]">
                 <div>
                   <span className="text-[10px] text-[#667085] uppercase block font-semibold">Subject / Queried Terms:</span>
                   <span className="text-xs font-bold text-[#06244B]">{recordedDecision.queryEntity}</span>

@@ -65,7 +65,7 @@ export function ImmigrationCaseDrawer({ isOpen, onClose, immigrationCase, onUpda
     <div className="fixed inset-0 z-50 overflow-hidden bg-black/40 flex justify-end transition-opacity">
       <div className="w-full max-w-4xl bg-white h-full shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-200">
         {/* Drawer Header */}
-        <div className="p-4 bg-[#06244B] text-white flex items-center justify-between">
+        <div className="p-4 bg-[#06244B] text-white flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
               <span className="font-mono text-xs bg-white/10 px-2 py-0.5 rounded">
@@ -223,7 +223,7 @@ export function ImmigrationCaseDrawer({ isOpen, onClose, immigrationCase, onUpda
                 </div>
 
                 {currentCase.filingPackage?.clearedByAttorney && (
-                  <div className="p-3 bg-emerald-50 border border-emerald-300 rounded text-emerald-950 flex items-center justify-between">
+                  <div className="p-3 bg-emerald-50 border border-emerald-300 rounded text-emerald-950 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <ShieldCheck className="w-5 h-5 text-emerald-600" />
                       <span>
@@ -268,7 +268,7 @@ export function ImmigrationCaseDrawer({ isOpen, onClose, immigrationCase, onUpda
               </div>
 
               {exp.rfeDueDate ? (
-                <div className="p-4 bg-red-50 border border-red-300 rounded-lg flex items-center justify-between text-xs text-red-950">
+                <div className="p-4 bg-red-50 border border-red-300 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs text-red-950">
                   <div className="flex items-center gap-2">
                     <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
                     <div>

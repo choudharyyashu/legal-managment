@@ -285,7 +285,7 @@ export function TrialNotebook() {
       {/* Tab 1: Witness Examination Order */}
       {activeTab === 'witnesses' && (
         <div className="bg-white rounded-xl border border-[#D9D6CF] shadow-sm overflow-hidden">
-          <div className="p-4 bg-[#F5F0E5] border-b border-[#D9D6CF] flex items-center justify-between">
+          <div className="p-4 bg-[#F5F0E5] border-b border-[#D9D6CF] flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-serif font-bold text-sm text-[#06244B]">
               Plaintiff's Trial Witness Roster &amp; Direct Examination Plan
             </h3>
@@ -355,7 +355,7 @@ export function TrialNotebook() {
       {/* Tab 2: Trial Exhibit Binder */}
       {activeTab === 'exhibits' && (
         <div className="bg-white rounded-xl border border-[#D9D6CF] shadow-sm overflow-hidden">
-          <div className="p-4 bg-[#F5F0E5] border-b border-[#D9D6CF] flex items-center justify-between">
+          <div className="p-4 bg-[#F5F0E5] border-b border-[#D9D6CF] flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-serif font-bold text-sm text-[#06244B]">
               Numbered Trial Exhibits Binder &amp; Evidentiary Objections
             </h3>
@@ -479,7 +479,7 @@ export function TrialNotebook() {
                 required
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
                 <label className="block text-[11px] font-semibold text-[#202A35] uppercase mb-1">
                   Call Designation
@@ -536,7 +536,7 @@ export function TrialNotebook() {
           maxWidth="max-w-md"
         >
           <form onSubmit={handleAddExhibit} className="space-y-4 text-xs">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <Input
                 label="Exhibit Number *"
                 value={exNum}

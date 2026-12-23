@@ -267,7 +267,7 @@ export function CourtScheduling() {
 
       {/* Deadlines Schedule Ledger */}
       <div className="bg-white rounded-xl border border-[#D9D6CF] shadow-sm overflow-hidden">
-        <div className="p-4 bg-[#F5F0E5] border-b border-[#D9D6CF] flex items-center justify-between">
+        <div className="p-4 bg-[#F5F0E5] border-b border-[#D9D6CF] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Calendar className="w-5 h-5 text-[#06244B]" />
             <h3 className="font-serif font-bold text-sm text-[#06244B]">
@@ -349,7 +349,7 @@ export function CourtScheduling() {
               <strong>Pre-Recalculation Impact Analysis:</strong> Modifying the primary trial date will automatically adjust 5 dependent discovery and dispositive motion milestones.
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <Input
                   label="New Target Trial Date *"
@@ -438,7 +438,7 @@ export function CourtScheduling() {
               onChange={(e) => setNewHearingDate(e.target.value)}
               required
             />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <Input
                 label="Courtroom"
                 value={newCourtroom}

@@ -598,7 +598,7 @@ export function ThreeWayReconciliation() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Pillar 1: Bank Balance */}
         <div className="bg-white p-5 rounded-lg border border-[#D9D6CF] shadow-sm relative overflow-hidden">
-          <div className="flex items-center justify-between pb-3 border-b border-[#D9D6CF]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D9D6CF]">
             <span className="text-xs font-bold uppercase tracking-wider text-[#667085] flex items-center gap-1.5">
               <Landmark className="w-4 h-4 text-[#06244B]" /> Pillar 1: Bank Statement
             </span>
@@ -656,7 +656,7 @@ export function ThreeWayReconciliation() {
 
         {/* Pillar 2: General Ledger Trust Balance */}
         <div className="bg-white p-5 rounded-lg border border-[#D9D6CF] shadow-sm relative overflow-hidden">
-          <div className="flex items-center justify-between pb-3 border-b border-[#D9D6CF]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D9D6CF]">
             <span className="text-xs font-bold uppercase tracking-wider text-[#667085] flex items-center gap-1.5">
               <FileSpreadsheet className="w-4 h-4 text-[#A4432B]" /> Pillar 2: General Ledger
             </span>
@@ -688,7 +688,7 @@ export function ThreeWayReconciliation() {
 
         {/* Pillar 3: Individual Client Ledgers Sum */}
         <div className="bg-white p-5 rounded-lg border border-[#D9D6CF] shadow-sm relative overflow-hidden">
-          <div className="flex items-center justify-between pb-3 border-b border-[#D9D6CF]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D9D6CF]">
             <span className="text-xs font-bold uppercase tracking-wider text-[#667085] flex items-center gap-1.5">
               <Scale className="w-4 h-4 text-emerald-700" /> Pillar 3: Client Ledgers
             </span>

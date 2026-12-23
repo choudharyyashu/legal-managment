@@ -69,7 +69,7 @@ export function EmergencyFilingModal({ isOpen, onClose, bankruptcyCase, onConfir
           <span className="font-bold text-[#06244B] uppercase text-[10px] block">
             Automatic Stay Activation Scope (11 U.S.C. § 362):
           </span>
-          <div className="grid grid-cols-2 gap-2 text-[11px] text-[#202A35]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-[#202A35]">
             <div className="flex items-center gap-1.5 text-emerald-800 font-medium">
               <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
               <span>Halts all active wage garnishments</span>

@@ -118,7 +118,7 @@ export function ImmigrationHistoryTimeline({ travelHistory = [], onAddTravelReco
         maxWidth="max-w-lg"
       >
         <form onSubmit={handleSaveTravel} className="space-y-4 text-xs">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <Input
                 label="Date of Entry"
@@ -139,7 +139,7 @@ export function ImmigrationHistoryTimeline({ travelHistory = [], onAddTravelReco
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-[#202A35] uppercase mb-1">
                 Class of Admission

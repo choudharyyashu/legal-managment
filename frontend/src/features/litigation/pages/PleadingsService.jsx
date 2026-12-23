@@ -297,7 +297,7 @@ export function PleadingsService() {
               placeholder="e.g. Verified Complaint"
               required
             />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <Input
                 label="Pleading Type"
                 value={newPleadingType}
@@ -309,7 +309,7 @@ export function PleadingsService() {
                 onChange={(e) => setNewFilingParty(e.target.value)}
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <Input
                 label="Filed Date"
                 type="date"
@@ -350,7 +350,7 @@ export function PleadingsService() {
                 required
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <Input
                 label="Court Venue"
                 value={servedCourt}
@@ -373,7 +373,7 @@ export function PleadingsService() {
               />
               <p className="mt-1 text-[11px] text-[#667085]">The software does not calculate this date. Leave it empty until the attorney has confirmed it.</p>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <Input
                 label="Commercial Insurer for Defense"
                 value={insurerName}

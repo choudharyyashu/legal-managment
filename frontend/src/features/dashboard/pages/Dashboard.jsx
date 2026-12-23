@@ -318,7 +318,7 @@ export function Dashboard() {
         <div className="lg:col-span-2 space-y-6">
           {/* My Tasks Card */}
           <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-[#D9D6CF] flex items-center justify-between bg-[#F5F0E5]/40">
+            <div className="p-4 sm:p-5 border-b border-[#D9D6CF] flex flex-wrap items-center justify-between gap-2 bg-[#F5F0E5]/40">
               <div className="flex items-center gap-2">
                 <CheckSquare className="w-5 h-5 text-[#A4432B]" />
                 <h2 className="font-serif text-lg font-bold text-[#06244B]">
@@ -388,7 +388,7 @@ export function Dashboard() {
           {/* Team Workload (for Supervisors & Super Admins) */}
           {permissions.canViewTeamWorkload && (
             <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle overflow-hidden">
-              <div className="p-4 sm:p-5 border-b border-[#D9D6CF] flex items-center justify-between bg-[#F5F0E5]/40">
+              <div className="p-4 sm:p-5 border-b border-[#D9D6CF] flex flex-wrap items-center justify-between gap-2 bg-[#F5F0E5]/40">
                 <div className="flex items-center gap-2">
                   <Users className="w-5 h-5 text-[#06244B]" />
                   <h2 className="font-serif text-lg font-bold text-[#06244B]">
@@ -453,7 +453,7 @@ export function Dashboard() {
           {/* Pending Time & Billing Approvals (Permission Based) */}
           {permissions.canApproveTime && (
             <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle overflow-hidden">
-              <div className="p-4 sm:p-5 border-b border-[#D9D6CF] flex items-center justify-between bg-[#F5F0E5]/40">
+              <div className="p-4 sm:p-5 border-b border-[#D9D6CF] flex flex-wrap items-center justify-between gap-2 bg-[#F5F0E5]/40">
                 <div className="flex items-center gap-2">
                   <Clock className="w-5 h-5 text-[#A4432B]" />
                   <h2 className="font-serif text-lg font-bold text-[#06244B]">
@@ -518,7 +518,7 @@ export function Dashboard() {
         <div className="space-y-6">
           {/* Upcoming Court Hearings & Deadlines */}
           <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-[#D9D6CF] flex items-center justify-between bg-[#F5F0E5]/40">
+            <div className="p-4 sm:p-5 border-b border-[#D9D6CF] flex flex-wrap items-center justify-between gap-2 bg-[#F5F0E5]/40">
               <div className="flex items-center gap-2">
                 <Calendar className="w-5 h-5 text-[#06244B]" />
                 <h2 className="font-serif text-lg font-bold text-[#06244B]">
@@ -568,7 +568,7 @@ export function Dashboard() {
 
           {/* Recent Client Messages */}
           <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle p-5">
-            <div className="flex items-center justify-between border-b border-[#D9D6CF]/60 pb-2 mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D9D6CF]/60 pb-2 mb-3">
               <div className="flex items-center gap-2">
                 <MessageSquare className="w-4 h-4 text-[#A4432B]" />
                 <h2 className="font-serif text-base font-bold text-[#06244B]">

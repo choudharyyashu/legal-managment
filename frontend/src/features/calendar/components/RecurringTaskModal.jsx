@@ -92,7 +92,7 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated, withReminde
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-semibold text-[#202A35] uppercase mb-1">
               Associated Matter
@@ -138,7 +138,7 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated, withReminde
             <span>Recurrence Frequency Pattern</span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-semibold text-[#667085] uppercase mb-1">
                 Repeats Every
@@ -177,7 +177,7 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated, withReminde
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-semibold text-[#667085] uppercase mb-1">
                 First Due Date
@@ -207,7 +207,7 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated, withReminde
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className={withReminder ? '' : 'hidden'}>
             <label className="block text-xs font-semibold text-[#202A35] uppercase mb-1">
               Reminder

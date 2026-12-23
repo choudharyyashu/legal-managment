@@ -558,7 +558,7 @@ export function PostFilingAdminTab({ currentCase, postFilingAdmin, onUpdatePostF
       >
         {selectedNotice && (
           <div className="space-y-3 text-xs text-[#202A35]">
-            <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded border border-[#D9D6CF]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 rounded border border-[#D9D6CF]">
               <div>
                 <span className="text-[10px] uppercase font-bold text-[#667085] block">Trustee Name</span>
                 <span className="font-semibold text-[#06244B]">{selectedNotice.trusteeName}</span>
@@ -683,7 +683,7 @@ export function PostFilingAdminTab({ currentCase, postFilingAdmin, onUpdatePostF
       >
         {selectedObjection && (
           <div className="space-y-3 text-xs text-[#202A35]">
-            <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded border border-[#D9D6CF]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 rounded border border-[#D9D6CF]">
               <div className="col-span-2">
                 <span className="text-[10px] uppercase font-bold text-[#667085] block">Filed By</span>
                 <span className="font-semibold text-[#06244B]">{selectedObjection.filedBy}</span>

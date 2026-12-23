@@ -370,7 +370,7 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
                 <h4 className="text-xs font-bold text-[#06244B] uppercase mb-2">
                   Index of Enclosed Supporting Exhibits
                 </h4>
-                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                   {(demandPackage?.exhibits || []).map((ex) => (
                     <div key={ex.id} className="p-1.5 rounded bg-slate-50 border border-slate-200 flex justify-between">
                       <span className="font-medium text-slate-800">{ex.title}</span>

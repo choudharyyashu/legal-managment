@@ -87,7 +87,7 @@ export function AddCreditorModal({ isOpen, onClose, onAddCreditor }) {
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <Input
               label="Account Number (Last 4 digits)"
@@ -107,7 +107,7 @@ export function AddCreditorModal({ isOpen, onClose, onAddCreditor }) {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-semibold text-[#202A35] uppercase mb-1">
               Claim Classification

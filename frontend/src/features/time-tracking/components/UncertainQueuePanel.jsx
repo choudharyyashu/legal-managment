@@ -301,7 +301,7 @@ export function UncertainQueuePanel({
       >
         {reviewItem && (
           <div className="space-y-3 text-xs text-[#202A35]">
-            <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded border border-[#D9D6CF]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 rounded border border-[#D9D6CF]">
               <div>
                 <span className="text-[10px] uppercase font-bold text-[#667085] block">Client / Matter</span>
                 <span className="font-semibold text-[#06244B]">{reviewItem.clientName}</span>

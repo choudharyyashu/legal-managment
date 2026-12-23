@@ -746,7 +746,7 @@ export function ProbateWorkspace() {
                 <label className="font-semibold text-[#344054]">Full Name *</label>
                 <input type="text" required value={newBeneficiary.name} onChange={(e) => setNewBeneficiary({ ...newBeneficiary, name: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-[#344054]">Relationship *</label>
                   <input type="text" required value={newBeneficiary.relationship} onChange={(e) => setNewBeneficiary({ ...newBeneficiary, relationship: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
@@ -806,7 +806,7 @@ export function ProbateWorkspace() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-[#344054]">Estimated Value ($) *</label>
                   <input

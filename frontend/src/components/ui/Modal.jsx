@@ -1,15 +1,25 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 
+const SIZE_CLASSES = {
+  sm: 'max-w-md',
+  md: 'max-w-lg',
+  lg: 'max-w-2xl',
+  xl: 'max-w-4xl',
+  '2xl': 'max-w-5xl',
+};
+
 export function Modal({
   isOpen,
   onClose,
   title,
   subtitle,
   children,
+  size,
   maxWidth = 'max-w-2xl',
   footer,
 }) {
+  const resolvedMaxWidth = (size && SIZE_CLASSES[size]) || maxWidth;
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && isOpen) {
@@ -37,9 +47,9 @@ export function Modal({
       />
 
       {/* Modal Dialog */}
-      <div className="flex min-h-full items-center justify-center p-2.5 sm:p-6 text-center">
+      <div className="flex min-h-full items-center justify-center p-2 sm:p-6 text-center">
         <div
-          className={`relative transform overflow-hidden rounded-lg bg-white text-left shadow-2xl transition-all w-full ${maxWidth} border border-[#D9D6CF] my-auto flex flex-col max-h-[92vh]`}
+          className={`relative transform overflow-hidden rounded-lg bg-white text-left shadow-2xl transition-all w-full ${resolvedMaxWidth} border border-[#D9D6CF] my-auto flex flex-col max-h-[92vh]`}
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}

@@ -210,7 +210,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
   ];
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-black/60 flex items-center justify-center p-4 transition-opacity">
+    <div className="fixed inset-0 z-50 overflow-hidden bg-black/60 flex items-center justify-center p-2 sm:p-4 transition-opacity">
       <div className="w-full max-w-4xl bg-white rounded-xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         {/* Modal Header */}
         <div className="p-4 bg-[#06244B] text-white flex items-center justify-between">
@@ -239,7 +239,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
         </div>
 
         {/* Wizard Step Navigation Indicator */}
-        <div className="grid grid-cols-5 border-b border-[#D9D6CF] bg-[#F5F0E5] text-xs">
+        <div className="flex overflow-x-auto sm:grid sm:grid-cols-5 border-b border-[#D9D6CF] bg-[#F5F0E5] text-xs no-scrollbar">
           {steps.map((s) => {
             const Icon = s.icon;
             const isCompleted = currentStep > s.num;
@@ -328,7 +328,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                       onChange={(e) => setMeeting341Date(e.target.value)}
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Input
                       label="SSN (Last 4 Digits)"
                       value={ssnLast4}
@@ -360,7 +360,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                       placeholder="e.g. 1420 East 3900 South"
                     />
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <Input
                       label="City"
                       value={city}
@@ -378,7 +378,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                       onChange={(e) => setZipCode(e.target.value)}
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[11px] font-semibold text-[#202A35] uppercase mb-1">
                         Utah County Venue
@@ -443,7 +443,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                           required={isJointFiling}
                         />
                       </div>
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <Input
                           label="Joint SSN (Last 4 Digits)"
                           value={jointSsnLast4}
@@ -471,7 +471,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
 
                   <div className="pt-3 border-t border-slate-200 space-y-2">
                     <h5 className="font-bold text-[11px] uppercase text-[#06244B]">Primary Debtor Employment</h5>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <Input
                         label="Employer Name"
                         value={employer}
@@ -606,7 +606,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                     <label className="block text-[11px] font-semibold text-[#202A35] uppercase mb-1">
                       Designate Target Bankruptcy Chapter
                     </label>
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       {[
                         { ch: 'Chapter 7', label: 'Chapter 7 (Liquidation)', sub: 'Fast 90-120 day debt elimination' },
                         { ch: 'Chapter 13', label: 'Chapter 13 (Wage Earner)', sub: '3-5 year cure plan for arrears' },
@@ -648,7 +648,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                   <h4 className="font-bold text-xs uppercase text-[#06244B] border-b border-[#D9D6CF] pb-1.5 flex items-center gap-1.5">
                     <Home className="w-4 h-4 text-[#A4432B]" /> Real Property (Primary Residence)
                   </h4>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Input
                       label="Fair Market Value ($)"
                       type="number"
@@ -692,7 +692,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                   <h4 className="font-bold text-xs uppercase text-[#06244B] border-b border-[#D9D6CF] pb-1.5 flex items-center gap-1.5">
                     <Car className="w-4 h-4 text-[#A4432B]" /> Vehicles &amp; Liquid Funds
                   </h4>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Input
                       label="Vehicle Fair Market Value ($)"
                       type="number"
@@ -713,7 +713,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                     value={vehicleLimit}
                     onChange={(e) => setVehicleLimit(e.target.value)}
                   />
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Input
                       label="Cash &amp; Bank Checking/Savings ($)"
                       type="number"

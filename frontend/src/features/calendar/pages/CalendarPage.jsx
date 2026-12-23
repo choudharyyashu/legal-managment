@@ -379,7 +379,8 @@ export function CalendarPage() {
 
       {/* Month View Grid */}
       {viewMode === 'month' && (
-        <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle overflow-hidden">
+        <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle overflow-x-auto">
+          <div className="min-w-[680px]">
           {/* Day Headers */}
           <div className="grid grid-cols-7 border-b border-[#D9D6CF] bg-[#FAF8F5] text-center text-xs font-bold text-[#667085] uppercase py-2">
             <div>Sun</div>
@@ -444,6 +445,7 @@ export function CalendarPage() {
               </div>
             ))}
           </div>
+          </div>
         </div>
       )}
 
@@ -454,10 +456,10 @@ export function CalendarPage() {
             <div
               key={evt.id}
               onClick={() => setSelectedEvent(evt)}
-              className="p-4 flex items-start justify-between hover:bg-gray-50 cursor-pointer"
+              className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-2 hover:bg-gray-50 cursor-pointer"
             >
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <span
                     className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${getEventBadge(
                       evt.type
@@ -468,7 +470,7 @@ export function CalendarPage() {
                   <span className="font-bold text-xs text-[#06244B]">{evt.title}</span>
                 </div>
                 <p className="text-xs text-[#667085]">{evt.matterTitle || evt.matter}</p>
-                <div className="flex items-center gap-4 text-xs text-[#667085] pt-1">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#667085] pt-1">
                   <span className="flex items-center gap-1">
                     <CalendarIcon className="w-3.5 h-3.5 text-[#A4432B]" /> {evt.date}
                   </span>
@@ -480,7 +482,7 @@ export function CalendarPage() {
                   </span>
                 </div>
               </div>
-              <Button size="xs" variant="outline">
+              <Button size="xs" variant="outline" className="self-start shrink-0">
                 View Details
               </Button>
             </div>
@@ -490,7 +492,8 @@ export function CalendarPage() {
 
       {/* Week View */}
       {viewMode === 'week' && (
-        <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle overflow-hidden">
+        <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle overflow-x-auto">
+          <div className="min-w-[680px]">
           <div className="grid grid-cols-7 border-b border-[#D9D6CF] bg-[#FAF8F5] text-center text-xs font-bold text-[#667085] uppercase py-2">
             {weekDays.map((day) => (
               <div key={day.dateStr} className="px-1">
@@ -548,13 +551,14 @@ export function CalendarPage() {
               </div>
             ))}
           </div>
+          </div>
         </div>
       )}
 
       {/* Day View */}
       {viewMode === 'day' && (
         <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle divide-y divide-[#D9D6CF]">
-          <div className="p-4 bg-[#FAF8F5] flex items-center justify-between">
+          <div className="p-4 bg-[#FAF8F5] flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="font-serif font-bold text-sm text-[#06244B]">
                 Daily Court &amp; Filing Schedule — {currentDayStr}
@@ -635,7 +639,7 @@ export function CalendarPage() {
               <p className="text-[#667085]">{selectedEvent.clientName}</p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <span className="text-[#667085] font-semibold text-[10px] block uppercase">Scheduled Time:</span>
                 <p className="font-bold text-[#A4432B] text-sm mt-0.5">
@@ -716,7 +720,7 @@ export function CalendarPage() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-[#202A35] uppercase mb-1">
                 Associated Matter
@@ -755,7 +759,7 @@ export function CalendarPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-semibold text-[#202A35] uppercase mb-1">
                 Date *
@@ -794,7 +798,7 @@ export function CalendarPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-[#202A35] uppercase mb-1">
                 Court Location / Room
@@ -821,7 +825,7 @@ export function CalendarPage() {
             </div>
           </div>
 
-          <div className="p-3 bg-[#FAF8F5] border border-[#D9D6CF] rounded flex items-center justify-between">
+          <div className="p-3 bg-[#FAF8F5] border border-[#D9D6CF] rounded flex flex-wrap items-center justify-between gap-2">
             <div className="space-y-0.5">
               <span className="font-bold text-xs text-[#06244B] block">Mandatory Court Appearance</span>
               <span className="text-[11px] text-[#667085]">Flags event as high-priority litigation milestone</span>

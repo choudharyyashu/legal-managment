@@ -148,7 +148,7 @@ export function NotificationsSettings() {
 
           <div className="space-y-3 text-xs">
             {/* Court Appearance Email Reminders */}
-            <div className="flex items-center justify-between p-3.5 rounded bg-[#F5F0E5]/60 border border-[#D9D6CF] hover:bg-[#F5F0E5]/80 transition-colors">
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded bg-[#F5F0E5]/60 border border-[#D9D6CF] hover:bg-[#F5F0E5]/80 transition-colors">
               <div className="space-y-0.5 pr-4">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-[#06244B] text-sm">Court Appearance Email Reminders</span>
@@ -172,7 +172,7 @@ export function NotificationsSettings() {
             </div>
 
             {/* Urgent Court SMS Alerts */}
-            <div className="flex items-center justify-between p-3.5 rounded bg-[#F5F0E5]/60 border border-[#D9D6CF] hover:bg-[#F5F0E5]/80 transition-colors">
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded bg-[#F5F0E5]/60 border border-[#D9D6CF] hover:bg-[#F5F0E5]/80 transition-colors">
               <div className="space-y-0.5 pr-4">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-[#06244B] text-sm">Urgent Court SMS Alerts</span>
@@ -234,7 +234,7 @@ export function NotificationsSettings() {
 
           <div className="space-y-3 text-xs">
             {/* Conflict Check Clearance Alerts */}
-            <div className="flex items-center justify-between p-3.5 rounded bg-[#F5F0E5]/60 border border-[#D9D6CF] hover:bg-[#F5F0E5]/80 transition-colors">
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded bg-[#F5F0E5]/60 border border-[#D9D6CF] hover:bg-[#F5F0E5]/80 transition-colors">
               <div className="space-y-0.5 pr-4">
                 <span className="font-bold text-[#06244B] text-sm block">Conflict Check Clearance Alerts</span>
                 <span className="text-[#667085] block">
@@ -251,7 +251,7 @@ export function NotificationsSettings() {
             </div>
 
             {/* Time Approval Queue Notifications */}
-            <div className="flex items-center justify-between p-3.5 rounded bg-[#F5F0E5]/60 border border-[#D9D6CF] hover:bg-[#F5F0E5]/80 transition-colors">
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded bg-[#F5F0E5]/60 border border-[#D9D6CF] hover:bg-[#F5F0E5]/80 transition-colors">
               <div className="space-y-0.5 pr-4">
                 <span className="font-bold text-[#06244B] text-sm block">Time Approval Queue Notifications</span>
                 <span className="text-[#667085] block">
@@ -268,7 +268,7 @@ export function NotificationsSettings() {
             </div>
 
             {/* Daily Practice Digest Email */}
-            <div className="flex items-center justify-between p-3.5 rounded bg-[#F5F0E5]/60 border border-[#D9D6CF] hover:bg-[#F5F0E5]/80 transition-colors">
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded bg-[#F5F0E5]/60 border border-[#D9D6CF] hover:bg-[#F5F0E5]/80 transition-colors">
               <div className="space-y-0.5 pr-4">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-[#06244B] text-sm">Daily Morning Practice Digest</span>
@@ -290,7 +290,7 @@ export function NotificationsSettings() {
             </div>
 
             {/* Client Message Notification */}
-            <div className="flex items-center justify-between p-3.5 rounded bg-[#F5F0E5]/60 border border-[#D9D6CF] hover:bg-[#F5F0E5]/80 transition-colors">
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded bg-[#F5F0E5]/60 border border-[#D9D6CF] hover:bg-[#F5F0E5]/80 transition-colors">
               <div className="space-y-0.5 pr-4">
                 <span className="font-bold text-[#06244B] text-sm block">Client Portal &amp; Direct Message Alerts</span>
                 <span className="text-[#667085] block">
