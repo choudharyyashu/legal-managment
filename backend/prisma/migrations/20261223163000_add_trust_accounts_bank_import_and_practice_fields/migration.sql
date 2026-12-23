@@ -19,7 +19,7 @@ CREATE TABLE `trust_bank_accounts` (
 
 -- AlterTable
 ALTER TABLE `trust_sub_ledgers`
-    ADD COLUMN `trust_bank_account_id` VARCHAR(36) NULL,
+    ADD COLUMN `trust_bank_account_id` VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
     ADD COLUMN `pending_balance` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
     ADD COLUMN `available_balance` DECIMAL(12, 2) NOT NULL DEFAULT 0.00;
 
@@ -27,7 +27,7 @@ UPDATE `trust_sub_ledgers` SET `available_balance` = `balance` WHERE `pending_ba
 
 -- AlterTable
 ALTER TABLE `trust_transactions`
-    ADD COLUMN `trust_bank_account_id` VARCHAR(36) NULL,
+    ADD COLUMN `trust_bank_account_id` VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
     ADD COLUMN `clearance_status` VARCHAR(20) NOT NULL DEFAULT 'CLEARED',
     ADD COLUMN `available_at` DATETIME(3) NULL,
     ADD COLUMN `cleared_at` DATETIME(3) NULL,
