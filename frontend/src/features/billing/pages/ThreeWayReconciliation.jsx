@@ -352,9 +352,9 @@ export function ThreeWayReconciliation() {
       `""`,
       `"=========================================================================================="`,
       `"PILLAR 3: ITEMIZATION OF INDIVIDUAL CLIENT TRUST SUB-LEDGERS"`,
-      `"Client ID","Client Entity / Full Name","Matter Docket #","Matter Caption","Last Audited","Trust Balance ($)"`,
+      `"Ledger ID","Client Entity / Full Name","Matter Docket #","Matter Caption","Last Audited","Trust Balance ($)"`,
       ...clientLedgers.map(l => 
-        `"${l.clientId}","${l.clientName.replace(/"/g, '""')}","${l.matterNumber}","${l.matterTitle.replace(/"/g, '""')}","${l.lastAuditDate || l.lastAudit || '—'}","${l.balance.toFixed(2)}"`
+        `"${l.ledgerCode || l.clientId}","${l.clientName.replace(/"/g, '""')}","${l.matterNumber}","${l.matterTitle.replace(/"/g, '""')}","${l.lastAuditDate || l.lastAudit || '—'}","${l.balance.toFixed(2)}"`
       ),
       `"TOTAL INDIVIDUAL CLIENT SUB-LEDGER BALANCES (PILLAR 3 TOTAL)","","","","","${totalClientLedgersBalance.toFixed(2)}"`,
       `""`,
@@ -890,7 +890,7 @@ export function ThreeWayReconciliation() {
                   ) : (
                     clientLedgers.map((cl) => (
                       <tr key={cl.id} className="hover:bg-slate-50">
-                        <td className="py-2.5 px-3 font-mono font-bold text-[#06244B]">{cl.id}</td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-[#06244B]">{cl.ledgerCode || cl.id}</td>
                         <td className="py-2.5 px-3 font-medium text-[#202A35]">{cl.clientName}</td>
                         <td className="py-2.5 px-3 text-[#667085]">{cl.matterNumber}</td>
                         <td className="py-2.5 px-3 text-right font-bold text-[#06244B]">
