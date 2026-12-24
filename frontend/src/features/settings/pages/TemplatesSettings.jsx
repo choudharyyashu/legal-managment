@@ -19,6 +19,7 @@ import { DataTable } from '../../../components/ui/DataTable';
 import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { templateService } from '../../../services/templateService';
 import { documentService } from '../../../services/documentService';
 
@@ -48,7 +49,7 @@ const FORMATTING_RULES = [
 
 export function TemplatesSettings() {
   const { addToast } = useToast();
-  const { matters } = useMatters();
+  const { matters, activeMatter } = useMatters();
 
   const [templates, setTemplates] = useState([]);
   // Start as loading so the first paint never claims "0 templates registered"
@@ -85,7 +86,7 @@ export function TemplatesSettings() {
 
   // Live Merge Studio Modal
   const [studioTemplate, setStudioTemplate] = useState(null);
-  const [selectedMatterId, setSelectedMatterId] = useState('');
+  const [selectedMatterId, setSelectedMatterId] = useCaseChoice(matters);
   const [validationResult, setValidationResult] = useState(null);
   const [generatingDraft, setGeneratingDraft] = useState(false);
   const [generatedDraft, setGeneratedDraft] = useState(null);
@@ -110,12 +111,6 @@ export function TemplatesSettings() {
     loadTemplates();
     templateService.getFieldDictionary().then(setFieldDictionary).catch(() => {});
   }, [loadTemplates]);
-
-  useEffect(() => {
-    if (matters.length > 0 && !selectedMatterId) {
-      setSelectedMatterId(matters[0].id);
-    }
-  }, [matters, selectedMatterId]);
 
   const handleMaterialize300 = async () => {
     setMaterializing(true);
@@ -323,7 +318,8 @@ export function TemplatesSettings() {
     setStudioTemplate(tpl);
     setGeneratedDraft(null);
     setValidationResult(null);
-    const targetMId = selectedMatterId || matters[0]?.id;
+    setSelectedMatterId(null);
+    const targetMId = activeMatter?.id;
     if (targetMId) {
       try {
         const val = await documentService.validateDraftPrerequisites({
@@ -805,6 +801,8 @@ export function TemplatesSettings() {
                   const id = e.target.value;
                   setSelectedMatterId(id);
                   setGeneratedDraft(null);
+                  setValidationResult(null);
+                  if (!id) return;
                   try {
                     const val = await documentService.validateDraftPrerequisites({
                       matterId: id,
@@ -817,6 +815,7 @@ export function TemplatesSettings() {
                 }}
                 className="w-full p-2 border border-[#D9D6CF] rounded bg-white font-semibold"
               >
+                <option value="">Choose a matter…</option>
                 {matters.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.matterNumber} — {m.title} ({m.clientName})
@@ -868,7 +867,7 @@ export function TemplatesSettings() {
 
             <div className="flex justify-end gap-2 pt-2 border-t">
               <Button size="sm" variant="outline" onClick={() => setStudioTemplate(null)}>Close</Button>
-              <Button size="sm" variant="primary" icon={Sparkles} loading={generatingDraft} onClick={handleStudioGenerate}>
+              <Button size="sm" variant="primary" icon={Sparkles} loading={generatingDraft} disabled={!selectedMatterId} onClick={handleStudioGenerate}>
                 Generate Word &amp; PDF Draft
               </Button>
             </div>

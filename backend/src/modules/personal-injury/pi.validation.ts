@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEMAND_CHECKLIST, DEMAND_REVIEW_STATUSES } from './demand-state.js';
 
 export const insurancePolicySchema = z.object({
   incidentId: z.string().uuid('Invalid incident UUID format').optional().nullable(),
@@ -87,7 +88,10 @@ export const demandPackageSchema = z.object({
   deadlineDate: z.string().min(1, 'Deadline date is required').refine((val) => !isNaN(Date.parse(val)), 'Invalid deadline date format'),
   status: z.string().max(50).optional().default('DRAFTING'),
   counterOfferAmount: z.union([z.number(), z.string()]).optional().nullable(),
-  checklistState: z.record(z.any()).optional().nullable(),
+  // Any other key, such as the link to the demand's draft, is the server's own and is dropped.
+  checklistState: z.object(Object.fromEntries(DEMAND_CHECKLIST.map((key) => [key, z.boolean().optional()]))).optional().nullable(),
+  attorneyReviewStatus: z.string().refine((val) => DEMAND_REVIEW_STATUSES.includes(val), 'Unknown attorney review status').optional().nullable(),
+  datePrepared: z.string().refine((val) => !val || !isNaN(Date.parse(val)), 'Invalid prepared date format').optional().nullable(),
   notes: z.string().optional().nullable(),
   emitDemandReady: z.boolean().optional().default(false),
 });

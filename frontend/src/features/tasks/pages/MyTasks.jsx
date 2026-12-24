@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { CheckSquare, Plus, Search, Filter, Calendar, Clock, AlertTriangle, CheckCircle, Trash2, Edit, Lock, ArrowRight, Repeat, RotateCcw } from 'lucide-react';
 import { useTasks } from '../../../context/TaskContext';
 import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { useAuth } from '../../../hooks/useAuth';
 import { usePermissions } from '../../../hooks/usePermissions';
 import { useToast } from '../../../components/ui/Toast';
@@ -36,7 +37,7 @@ export function MyTasks() {
 
   // New task form
   const [title, setTitle] = useState('');
-  const [matterId, setMatterId] = useState(matters[0]?.id || '');
+  const [matterId, setMatterId] = useCaseChoice(matters);
   const [dueDate, setDueDate] = useState(new Date().toISOString().split('T')[0]);
   const [priority, setPriority] = useState('High');
   const [description, setDescription] = useState('');
@@ -50,12 +51,6 @@ export function MyTasks() {
       refreshMatters();
     }
   }, [matters.length, refreshMatters]);
-
-  useEffect(() => {
-    if (!matterId && matters.length > 0) {
-      setMatterId(matters[0].id);
-    }
-  }, [matters, matterId]);
 
   // Helper to determine dependency status
   const getPredecessorInfo = (task) => {
@@ -307,7 +302,7 @@ export function MyTasks() {
                 variant="primary"
                 size="sm"
                 icon={Plus}
-                onClick={() => setIsAddModalOpen(true)}
+                onClick={() => { setMatterId(null); setIsAddModalOpen(true); }}
               >
                 Create Task
               </Button>

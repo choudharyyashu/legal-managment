@@ -33,7 +33,7 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
     responseDeadline: '',
     carrierRecipient: '',
     packageStatus: 'In Progress (Ready for Partner Review)',
-    attorneyReviewStatus: 'Under Partner Review',
+    attorneyReviewStatus: 'Draft',
     checklist: readChecklist(),
     narrative: '',
   });
@@ -50,7 +50,7 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
         responseDeadline: demandPackage.responseDeadline || '',
         carrierRecipient: demandPackage.carrierRecipient || demandPackage.recipientCarrier || '',
         packageStatus: demandPackage.packageStatus || 'In Progress',
-        attorneyReviewStatus: demandPackage.attorneyReviewStatus || 'Under Partner Review',
+        attorneyReviewStatus: demandPackage.attorneyReviewStatus || 'Draft',
         checklist: readChecklist(demandPackage.checklist),
         narrative: demandPackage.narrative || '',
       });
@@ -61,7 +61,8 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
         matterTitle: selectedCase?.matterTitle || '',
         demandAmount: '',
         policyLimitsDemand: false,
-        datePrepared: new Date().toISOString().split('T')[0],
+        // The office's own date: in Utah the UTC date is already tomorrow in the evening.
+        datePrepared: new Date().toLocaleDateString('en-CA'),
         responseDeadline: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
         carrierRecipient: '',
         packageStatus: 'Drafting Package',
@@ -109,13 +110,13 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
       demandAmount: amountVal,
       policyLimitsDemand: Boolean(formData.policyLimitsDemand),
       isPolicyLimitDemand: Boolean(formData.policyLimitsDemand),
-      datePrepared: formData.datePrepared || new Date().toISOString().split('T')[0],
+      datePrepared: formData.datePrepared || null,
       deadlineDate: deadlineVal,
       responseDeadline: deadlineVal,
       status: 'READY',
       emitDemandReady: true,
       packageStatus: formData.packageStatus || 'Ready for Transmission',
-      attorneyReviewStatus: formData.attorneyReviewStatus || 'Under Partner Review',
+      attorneyReviewStatus: formData.attorneyReviewStatus,
       checklist: formData.checklist,
       narrative: formData.narrative,
       // The names the server stores these two under.
@@ -324,7 +325,7 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
 
               {/* Recipient & Metadata Strip */}
               <div className="space-y-1 font-sans text-xs">
-                <p className="font-semibold text-slate-500">{formData.datePrepared || 'February 15, 2026'}</p>
+                <p className="font-semibold text-slate-500">{formData.datePrepared || 'Date not set'}</p>
                 <p className="font-bold text-[#06244B]">{formData.carrierRecipient}</p>
                 <div className="bg-slate-50 p-2.5 rounded border border-slate-200 my-2 space-y-0.5 text-[11px]">
                   <p><strong>RE:</strong> CONFIDENTIAL DEMAND FOR POLICY COMPROMISE UNDER UTAH LAW</p>

@@ -13,10 +13,10 @@ import { AuthenticatedUser } from '../../auth/auth.types.js';
 import { DraftEnclosureService } from '../drafts/draft-enclosures.service.js';
 import { DraftService } from '../drafts/draft.service.js';
 import { DraftDataResolver } from '../drafts/draft.data-resolver.js';
+import { diffDrafts } from './draft-diff.js';
 import {
   DetectChangesInput,
   DocumentDiffComparison,
-  FieldDiffItem,
   CandidateGenerationResult,
 } from './regeneration.types.js';
 
@@ -258,7 +258,7 @@ export class RegenerationService {
   }
 
   /**
-   * Compares the field data between the previous draft and the newly generated candidate version.
+   * Compares what the previous draft and the newly generated candidate version print.
    */
   static async compareVersions(
     previousDraftId: string,
@@ -269,6 +269,7 @@ export class RegenerationService {
       prisma.documentDraft.findUnique({
         where: { id: previousDraftId },
         include: {
+          templateVersion: { include: { fieldMappings: true } },
           matter: {
             include: {
               client: true,
@@ -328,52 +329,32 @@ export class RegenerationService {
 
     // Each draft is compared under its own template version and answers, with the same records generation reads.
     const matter = await DraftService.loadMatterForDraftResolution(previousDraft.matterId, currentUser);
-    const version =
-      (candidateDraft as any).templateVersion || candidateDraft.template?.versions?.[0] || previousDraft.template?.versions?.[0];
-    const mappings = version?.fieldMappings || [];
-
-    const prevOverrides: Record<string, any> = DraftService.getDraftInputs(previousDraft.missingFieldsFlags);
-    if (previousDraft.settlementVersionId) prevOverrides.settlementVersionId = previousDraft.settlementVersionId;
-    if (previousDraft.settlementVersionNumber !== null && previousDraft.settlementVersionNumber !== undefined) {
-      prevOverrides.settlementVersionNumber = previousDraft.settlementVersionNumber;
-    }
-    const candOverrides: Record<string, any> = DraftService.getDraftInputs(candidateDraft.missingFieldsFlags);
-    if (candidateDraft.settlementVersionId) candOverrides.settlementVersionId = candidateDraft.settlementVersionId;
-    if (candidateDraft.settlementVersionNumber !== null && candidateDraft.settlementVersionNumber !== undefined) {
-      candOverrides.settlementVersionNumber = candidateDraft.settlementVersionNumber;
-    }
-
-    const prevSnapshot = DraftService.getResolvedSnapshot(previousDraft.missingFieldsFlags);
-    const candSnapshot = DraftService.getResolvedSnapshot(candidateDraft.missingFieldsFlags);
-    const prevData = prevSnapshot ?? DraftDataResolver.resolve(matter, version, prevOverrides).resolvedData;
-    const candData = candSnapshot ?? DraftDataResolver.resolve(matter, version, candOverrides).resolvedData;
-
-    const diffItems: FieldDiffItem[] = [];
-
-    for (const m of mappings) {
-      const tag = m.placeholderTag.replace(/^\{\{|\}\}$/g, '');
-      const prevVal = prevData[tag] ?? null;
-      const candVal = candData[tag] ?? null;
-
-      let changeType: FieldDiffItem['changeType'] = 'UNCHANGED';
-      if (prevVal === null && candVal !== null) {
-        changeType = 'ADDED';
-      } else if (prevVal !== null && candVal === null) {
-        changeType = 'REMOVED';
-      } else if (String(prevVal) !== String(candVal)) {
-        changeType = 'MODIFIED';
+    const templateCode = previousDraft.template.templateCode;
+    const published = candidateDraft.template?.versions?.[0] || previousDraft.template?.versions?.[0];
+    const sideOf = async (draft: any) => {
+      const version = draft.templateVersion || published;
+      const answers: Record<string, any> = DraftService.getDraftInputs(draft.missingFieldsFlags);
+      if (draft.settlementVersionId) answers.settlementVersionId = draft.settlementVersionId;
+      if (draft.settlementVersionNumber !== null && draft.settlementVersionNumber !== undefined) {
+        answers.settlementVersionNumber = draft.settlementVersionNumber;
       }
+      const { resolvedData } = DraftDataResolver.resolve(matter, { ...version, templateCode }, answers, draft.createdAt);
+      const { tags, text } = await DraftService.readForComparison(draft, version, templateCode, resolvedData);
+      // The values kept with the draft come first. A draft made before a value was kept reads it from the records.
+      const kept = DraftService.getResolvedSnapshot(draft.missingFieldsFlags);
+      const value = (tag: string) => (kept && tag in kept ? kept[tag] : DraftService.printedValue(resolvedData, tag));
+      return { mappings: (version?.fieldMappings || []) as any[], tags, text, value };
+    };
+    const [previousSide, candidateSide] = await Promise.all([sideOf(previousDraft), sideOf(candidateDraft)]);
 
-      if (changeType !== 'UNCHANGED') {
-        diffItems.push({
-          field: m.placeholderTag,
-          sourceEntity: m.sourceEntity,
-          previousValue: prevVal,
-          currentValue: candVal,
-          changeType,
-        });
-      }
+    const compared = new Map<string, string>();
+    for (const side of [candidateSide, previousSide]) {
+      for (const m of side.mappings) compared.set(m.placeholderTag.replace(/^\{\{|\}\}$/g, ''), m.sourceEntity);
     }
+    for (const tag of [...previousSide.tags, ...candidateSide.tags]) {
+      if (!compared.has(tag)) compared.set(tag, tag.split('.')[0]);
+    }
+    const diffItems = diffDrafts([...compared].map(([tag, sourceEntity]) => ({ tag, sourceEntity })), previousSide, candidateSide);
 
     let recommendation: DocumentDiffComparison['recommendation'] = 'SAFE_TO_ACCEPT';
     let manualEditsWarning: string | undefined;

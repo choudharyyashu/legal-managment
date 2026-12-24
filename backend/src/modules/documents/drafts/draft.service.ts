@@ -111,7 +111,14 @@ export class DraftService {
     return entry?.data && typeof entry.data === 'object' ? entry.data : null;
   }
 
-  private static withSnapshot(flags: any[], resolvedData?: Record<string, any>): any[] {
+  /** The value a template tag prints: by its full name, otherwise inside its group, as the document engine reads it. */
+  static printedValue(data: Record<string, any>, tag: string): unknown {
+    if (data?.[tag] !== undefined) return data[tag];
+    return tag.includes('.') ? tag.split('.').reduce((at: any, part) => at?.[part], data) : undefined;
+  }
+
+  /** `printed`: the tags in the template file. Most stand inside a group (Settlement, Client), so each is kept by name. */
+  private static withSnapshot(flags: any[], resolvedData?: Record<string, any>, printed: string[] = []): any[] {
     const others = (flags || []).filter((x: any) => x?.type !== 'RESOLVED_SNAPSHOT');
     if (!resolvedData || typeof resolvedData !== 'object') return others;
     const flat: Record<string, any> = {};
@@ -119,6 +126,10 @@ export class DraftService {
       if (v === null || v === undefined || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
         flat[k] = v;
       }
+    }
+    for (const tag of printed) {
+      const value = this.printedValue(resolvedData, tag);
+      if (flat[tag] === undefined && ['string', 'number', 'boolean'].includes(typeof value)) flat[tag] = value;
     }
     return Object.keys(flat).length ? [...others, { type: 'RESOLVED_SNAPSHOT', data: flat }] : others;
   }
@@ -249,6 +260,28 @@ export class DraftService {
       `Template document binary file could not be read from storage ('${version?.docxStorageKey || 'no file'}').`,
       'TEMPLATE_FILE_NOT_FOUND'
     );
+  }
+
+  private static tagsIn(templateFile: Buffer): string[] {
+    return DraftEngine.extractPlaceholdersFromDocx(templateFile).map((tag) => tag.slice(2, -2).trim());
+  }
+
+  /** For comparing two drafts: the tags of a draft's template, and the paragraphs of its document. Writes nothing. */
+  static async readForComparison(
+    draft: any,
+    version: any,
+    templateCode: string,
+    resolvedData: Record<string, any>
+  ): Promise<{ tags: string[]; text: string[] | null }> {
+    const templateFile = await this.readTemplateFile(version, templateCode).catch(() => null);
+    let file: Buffer | null = null;
+    if (draft.docxStorageKey && StorageService.exists(draft.docxStorageKey)) {
+      file = await StorageService.readFile(draft.docxStorageKey).catch(() => null);
+    }
+    file = file ?? this.getKeptFile(draft.missingFieldsFlags);
+    // A draft from before the kept copies: made in memory from the records, as its download is.
+    if (!file && templateFile && !draft.finalDocumentId) file = DraftEngine.generateDocx(templateFile, resolvedData);
+    return { tags: templateFile ? this.tagsIn(templateFile) : [], text: file ? DraftEngine.extractTextFromDocx(file) : null };
   }
 
   private static formatDraft(draft: any): DocumentDraftResponse {
@@ -575,7 +608,8 @@ export class DraftService {
           [...(resolved.missingFields as any[]), ...(Array.isArray(input.missingFieldsFlags) ? input.missingFieldsFlags : [])],
           input.customOverrides
         ),
-        resolved.resolvedData
+        resolved.resolvedData,
+        this.tagsIn(templateBuffer)
       ),
       generatedBuffer
     );

@@ -12,6 +12,7 @@ import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { MatterService } from '../matters/matter.service.js';
+import { DEMAND_CHECKLIST, DEMAND_REVIEW_STATUSES, demandState } from './demand-state.js';
 import { bool, checks, date, DEFAULTED, FieldSpecs, longText, money, readFields, REQUIRED, text } from '../practice-areas/practice-records.js';
 
 const TREATMENT_STATUSES = ['ACTIVE', 'CONCLUDED', 'DISCHARGED', 'RELEASED'];
@@ -41,11 +42,6 @@ const POLICY_FIELDS: FieldSpecs = {
   policyLimits: text(100),
   status: text(30, DEFAULTED),
 };
-/** The ten points of the demand readiness checklist, as the screen names them. */
-const DEMAND_CHECKLIST = [
-  'incidentReport', 'liabilityEvidence', 'witnessStatements', 'medicalRecords', 'medicalBills',
-  'lostWageDocuments', 'insuranceInformation', 'medicalChronology', 'supportingPhotographs', 'otherSupportingEvidence',
-];
 const DEMAND_FIELDS: FieldSpecs = {
   demandTitle: text(255, REQUIRED),
   recipientCarrier: text(200, REQUIRED),
@@ -59,6 +55,8 @@ const DEMAND_FIELDS: FieldSpecs = {
   responseReceivedDate: date(),
   counterOfferAmount: money(),
   checklistState: checks(DEMAND_CHECKLIST),
+  attorneyReviewStatus: text(50, { hasDefault: true, oneOf: DEMAND_REVIEW_STATUSES }),
+  datePrepared: date(),
   notes: longText(),
 };
 const DAMAGE_FIELDS: FieldSpecs = {
@@ -114,7 +112,11 @@ export class PITreatmentService {
       if (Number(d.demandedAmount) <= 0) {
         throw AppError.badRequest('Demanded amount must be more than zero.', 'INVALID_DEMANDED_AMOUNT');
       }
-    });
+    }, (existing, { checklistState, attorneyReviewStatus, datePrepared, ...columns }) =>
+      checklistState || attorneyReviewStatus || datePrepared !== undefined
+        ? { ...columns, checklistState: demandState(existing.checklistState, { checklistState, attorneyReviewStatus, datePrepared }, user) }
+        : columns
+    );
   }
 
   static updateDamage(matterId: string, id: string, body: any, user: AuthenticatedUser) {
@@ -141,21 +143,22 @@ export class PITreatmentService {
 
   private static async correct(
     model: string, resource: string, label: string, fields: FieldSpecs,
-    matterIdOrNumber: string, id: string, body: any, user: AuthenticatedUser, check?: (record: any) => void
+    matterIdOrNumber: string, id: string, body: any, user: AuthenticatedUser, check?: (record: any) => void,
+    /** Turns the fields sent into columns, where the two differ. */
+    toColumns: (existing: any, sent: Record<string, any>) => Record<string, any> = (_, sent) => sent
   ) {
     const matter = await MatterService.getMatterByIdOrNumber(matterIdOrNumber, user);
     const table = (prisma as any)[model];
     const existing = await table.findFirst({ where: { id, matterId: matter.id } });
     if (!existing) throw AppError.notFound(label, `${resource}_NOT_FOUND`);
-    const values = readFields(fields, body, false);
-    // The link to the demand's own draft is kept in the same column as the ticks.
-    if (values.checklistState) values.checklistState = { ...existing.checklistState, ...values.checklistState };
+    const values = toColumns(existing, readFields(fields, body, false));
     check?.({ ...existing, ...values });
 
     const saved = await table.update({ where: { id: existing.id }, data: values });
-    // Drafts not yet sent were printed from the old values. No letter prints the checklist, so ticks alone leave them be.
-    const onlyTicks = values.checklistState && Object.keys(values).every((key) => key === 'checklistState' || this.same(existing[key], values[key]));
-    const { count: staleDrafts } = onlyTicks
+    // Drafts not yet sent were printed from the old values. No letter prints a demand's readiness, so that alone leaves
+    // them be.
+    const onlyReadiness = values.checklistState && Object.keys(values).every((key) => key === 'checklistState' || this.same(existing[key], values[key]));
+    const { count: staleDrafts } = onlyReadiness
       ? { count: 0 }
       : await prisma.documentDraft.updateMany({
           where: { matterId: matter.id, status: { in: ['Draft', 'Under Review'] } },

@@ -17,3 +17,9 @@ export function useCaseChoice(list) {
 
   return [picked ?? (list.some((m) => m.id === openId) ? openId : ''), setPicked];
 }
+
+/** The matter meant when only a client is picked: the client's one matter, or the open one if it is theirs; else none. */
+export function matterOfClient(matters, clientId, openId) {
+  const own = matters.filter((m) => m.clientId === clientId);
+  return (own.length === 1 ? own[0] : own.find((m) => m.id === openId))?.id || '';
+}

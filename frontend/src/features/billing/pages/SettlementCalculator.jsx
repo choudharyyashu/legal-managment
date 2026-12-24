@@ -20,6 +20,7 @@ import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { formatCurrency } from '../../../utils/formatCurrency';
 import { calculateSettlement, mapMatterExpensesForSettlement, mapMatterLiensForSettlement } from '../../../utils/settlementCalculations';
 import { trustService } from '../../../services/trustService';
@@ -31,13 +32,15 @@ export function SettlementCalculator() {
   const { matters } = useMatters();
   const { addToast } = useToast();
 
-  const [selectedMatterId, setSelectedMatterId] = useState(matters[0]?.id || 'MAT-1001');
-  const selectedMatter = matters.find(m => m.id === selectedMatterId) || matters[0];
+  // Expenses, liens and settlements are saved to this matter, so it is never simply the first one in the list.
+  const [selectedMatterId, setSelectedMatterId] = useCaseChoice(matters);
+  const selectedMatter = matters.find(m => m.id === selectedMatterId) || null;
 
   // Settlement Inputs
   const [grossSettlement, setGrossSettlement] = useState(0);
   const [feeSelection, setFeeSelection] = useState('33.33'); // '33.33', 'exact_one_third', '40', '25', '50'
   const [isSaving, setIsSaving] = useState(false);
+  const [isLoadingFigures, setIsLoadingFigures] = useState(false);
   const feeRateOption = feeSelection === 'exact_one_third' ? 'exact' : 'standard';
   const contingencyPct = feeSelection === 'exact_one_third' ? 33.33 : Number(feeSelection);
 
@@ -56,6 +59,11 @@ export function SettlementCalculator() {
 
   // Sync saved settlement data when matter selection changes
   useEffect(() => {
+    // One matter's figures must not stay on screen, or be saved, under another matter.
+    setGrossSettlement(0);
+    setCosts([]);
+    setLiens([]);
+    setIsLoadingFigures(Boolean(selectedMatter?.id));
     if (!selectedMatter?.id) return;
     let cancelled = false;
 
@@ -114,7 +122,10 @@ export function SettlementCalculator() {
           setFeeSelection(String(signedFee));
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsLoadingFigures(false);
+      });
     return () => { cancelled = true; };
   }, [selectedMatter?.id, selectedMatter?.contingencyPercentage]);
 
@@ -254,24 +265,26 @@ export function SettlementCalculator() {
   };
 
   const handleSaveSettlement = async () => {
-    if (isSaving) return;
+    if (isSaving || isLoadingFigures) return;
+    if (!selectedMatter?.id) {
+      addToast('Choose the matter this settlement belongs to first.', 'error');
+      return;
+    }
     setIsSaving(true);
     try {
-      if (selectedMatter?.id) {
-        // Persist settlement breakdown via authoritative PI Settlement API (without modifying trust ledger)
-        await piService.createSettlement(selectedMatter.id, {
-          settlementTitle: `Settlement Disbursement - ${selectedMatter.title || 'Personal Injury Claim'}`,
-          grossSettlementAmount: grossSettlement,
-          contingencyFeePercentage: feePercentageForStorage,
-          feeBasis,
-          calculatedAttorneyFee: attorneyFee,
-          totalLitigationCosts: totalCosts,
-          totalMedicalLiens: totalLiens,
-          otherDeductions: 0,
-          netClientRecovery: netClientPayout,
-          notes: feeRateOption === 'exact' ? 'Fee Basis: 1/3 (Exact)' : `Fee Basis: ${feeRateDisplay}`,
-        });
-      }
+      // Persist settlement breakdown via authoritative PI Settlement API (without modifying trust ledger)
+      await piService.createSettlement(selectedMatter.id, {
+        settlementTitle: `Settlement Disbursement - ${selectedMatter.title || 'Personal Injury Claim'}`,
+        grossSettlementAmount: grossSettlement,
+        contingencyFeePercentage: feePercentageForStorage,
+        feeBasis,
+        calculatedAttorneyFee: attorneyFee,
+        totalLitigationCosts: totalCosts,
+        totalMedicalLiens: totalLiens,
+        otherDeductions: 0,
+        netClientRecovery: netClientPayout,
+        notes: feeRateOption === 'exact' ? 'Fee Basis: 1/3 (Exact)' : `Fee Basis: ${feeRateDisplay}`,
+      });
 
       // Generate & auto-download Closing Statement CSV
       const timestamp = new Date().toISOString().split('T')[0];
@@ -360,7 +373,7 @@ export function SettlementCalculator() {
               size="sm"
               icon={CheckCircle2}
               onClick={handleSaveSettlement}
-              disabled={isSaving}
+              disabled={isSaving || isLoadingFigures}
             >
               {isSaving ? 'Saving...' : 'Save Closing Statement'}
             </Button>
@@ -379,6 +392,7 @@ export function SettlementCalculator() {
             onChange={(e) => setSelectedMatterId(e.target.value)}
             className="w-full text-xs font-semibold text-[#06244B] border border-[#D9D6CF] rounded p-2 bg-slate-50"
           >
+            <option value="">Choose a matter…</option>
             {matters.map(m => (
               <option key={m.id} value={m.id}>
                 {m.matterNumber} — {m.title} ({m.clientName})
@@ -390,11 +404,11 @@ export function SettlementCalculator() {
         <div className="flex flex-wrap items-center gap-6 shrink-0 text-xs text-[#667085] xl:border-l xl:border-[#EAECF0] xl:pl-6">
           <div>
             <span className="block text-[10px] uppercase font-bold text-[#667085]">Practice Group</span>
-            <span className="font-semibold text-[#06244B] whitespace-nowrap">{selectedMatter?.practiceAreaName || 'Civil Litigation'}</span>
+            <span className="font-semibold text-[#06244B] whitespace-nowrap">{selectedMatter?.practiceAreaName || '—'}</span>
           </div>
           <div>
             <span className="block text-[10px] uppercase font-bold text-[#667085]">Lead Counsel</span>
-            <span className="font-semibold text-[#06244B] whitespace-nowrap">{selectedMatter?.responsibleAttorneyName || 'Assigned Counsel'}</span>
+            <span className="font-semibold text-[#06244B] whitespace-nowrap">{selectedMatter?.responsibleAttorneyName || '—'}</span>
           </div>
         </div>
       </div>
@@ -670,7 +684,7 @@ export function SettlementCalculator() {
                 className="w-full justify-center"
                 icon={CheckCircle2}
                 onClick={handleSaveSettlement}
-                disabled={isSaving}
+                disabled={isSaving || isLoadingFigures}
               >
                 {isSaving ? 'Saving Settlement Draft...' : 'Save Settlement Draft'}
               </Button>

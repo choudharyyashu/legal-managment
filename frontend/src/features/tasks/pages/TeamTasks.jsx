@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Users, Plus, Search, Filter, CheckSquare, Calendar, UserCheck, RotateCcw } from 'lucide-react';
 import { useTasks } from '../../../context/TaskContext';
 import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { useAuth } from '../../../hooks/useAuth';
 import { usePermissions } from '../../../hooks/usePermissions';
 import { useToast } from '../../../components/ui/Toast';
@@ -36,7 +37,7 @@ export function TeamTasks() {
   // New task form state
   const [title, setTitle] = useState('');
   const [assignedToId, setAssignedToId] = useState(allUsers[0]?.id || '');
-  const [matterId, setMatterId] = useState(matters[0]?.id || '');
+  const [matterId, setMatterId] = useCaseChoice(matters);
   const [dueDate, setDueDate] = useState(new Date().toISOString().split('T')[0]);
   const [priority, setPriority] = useState('High');
   const [description, setDescription] = useState('');
@@ -50,12 +51,6 @@ export function TeamTasks() {
       refreshMatters();
     }
   }, [matters.length, refreshMatters]);
-
-  useEffect(() => {
-    if (!matterId && matters.length > 0) {
-      setMatterId(matters[0].id);
-    }
-  }, [matters, matterId]);
 
   useEffect(() => {
     if (!assignedToId && allUsers.length > 0) {
@@ -203,7 +198,7 @@ export function TeamTasks() {
               variant="primary"
               size="sm"
               icon={Plus}
-              onClick={() => setIsDelegateModalOpen(true)}
+              onClick={() => { setMatterId(null); setIsDelegateModalOpen(true); }}
             >
               Assign Team Task
             </Button>

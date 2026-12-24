@@ -20,8 +20,7 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated, withReminde
   const { addToast } = useToast();
   const { matters = [] } = useMatters();
   const [taskTitle, setTaskTitle] = useState('');
-  const [pickedMatterId, setMatterId] = useCaseChoice(matters);
-  const matterId = pickedMatterId || matters[0]?.id || '';
+  const [matterId, setMatterId] = useCaseChoice(matters);
   const [category, setCategory] = useState('Court Filing');
   const [frequency, setFrequency] = useState('Weekly');
   const [dayOfWeek, setDayOfWeek] = useState('Friday');
@@ -39,6 +38,10 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated, withReminde
     if (saving) return;
     if (!taskTitle.trim()) {
       addToast('Please provide a task or deadline description.', 'error');
+      return;
+    }
+    if (!matterId) {
+      addToast('Choose the matter this series belongs to.', 'error');
       return;
     }
     if (dates.length === 0 || dates.length > MAX_OCCURRENCES) {
@@ -102,15 +105,12 @@ export function RecurringTaskModal({ isOpen, onClose, onTaskCreated, withReminde
               onChange={(e) => setMatterId(e.target.value)}
               className="w-full text-xs p-2 rounded border border-[#D9D6CF] bg-white"
             >
-              {matters.length > 0 ? (
-                matters.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.matterNumber} - {m.title}
-                  </option>
-                ))
-              ) : (
-                <option value="">No matters available</option>
-              )}
+              <option value="">{matters.length > 0 ? 'Choose a matter…' : 'No matters available'}</option>
+              {matters.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.matterNumber} - {m.title}
+                </option>
+              ))}
             </select>
           </div>
 

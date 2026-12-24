@@ -15,6 +15,7 @@ import { Button } from '../../../components/ui/Button';
 import { documentService } from '../../../services/documentService';
 import { templateService } from '../../../services/templateService';
 import { useToast } from '../../../components/ui/Toast';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { CatalogDocumentModal } from './CatalogDocumentModal';
 import { StatusBadge } from './StatusBadge';
 import { WORDING_STATES } from '../utils/documentStatus';
@@ -28,7 +29,7 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
   // 'loading' | 'ready' | 'failed' — an empty list only means "none registered" once it is 'ready'
   const [templatesStatus, setTemplatesStatus] = useState('loading');
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
-  const [selectedMatterId, setSelectedMatterId] = useState('');
+  const [selectedMatterId, setSelectedMatterId] = useCaseChoice(matters);
   const [validating, setValidating] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [validationResult, setValidationResult] = useState(null);
@@ -45,20 +46,21 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
     return (
       (matters || []).find(
         (m) => m.id === selectedMatterId || m.matterNumber === selectedMatterId
-      ) || (matters && matters.length > 0 ? matters[0] : null)
+      ) || null
     );
   }, [matters, selectedMatterId]);
 
   const currentPracticeAreaId = currentMatter?.practiceAreaId || currentMatter?.practiceArea?.id || '';
   const currentPracticeAreaName = currentMatter?.practiceAreaName || currentMatter?.practiceArea?.name || '';
 
+  // Each time the window opens it starts on the matter open at the top.
+  useEffect(() => {
+    if (isOpen) setSelectedMatterId(null);
+  }, [isOpen, setSelectedMatterId]);
+
   useEffect(() => {
     if (!isOpen) return;
     setValidationResult(null);
-    if (matters.length > 0 && !selectedMatterId) {
-      setSelectedMatterId(matters[0].id);
-    }
-
     let isCurrent = true;
     setTemplatesStatus('loading');
     templateService
@@ -153,6 +155,7 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
   };
 
   useEffect(() => {
+    setValidationResult(null);
     if (isOpen && mode === 'templates' && selectedMatterId && selectedTemplateId) {
       runValidation();
     }
@@ -271,6 +274,7 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
               onChange={(e) => setSelectedMatterId(e.target.value)}
               className="w-full text-xs font-medium rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800"
             >
+              <option value="">Choose a matter…</option>
               {matters.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.matterNumber || m.id} — {m.title || m.matterTitle}
@@ -418,7 +422,7 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
               </Button>
               <Button
                 onClick={handleGenerate}
-                disabled={!selectedTemplateId || validating || generating}
+                disabled={!selectedMatterId || !selectedTemplateId || validating || generating}
                 loading={generating}
                 className="bg-[#06244B] hover:bg-[#0a3266] text-white"
               >

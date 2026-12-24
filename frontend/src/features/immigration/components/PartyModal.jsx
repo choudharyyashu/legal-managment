@@ -4,13 +4,14 @@ import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { useToast } from '../../../components/ui/Toast';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { immigrationService } from '../../../services/immigrationService';
 
 export function PartyModal({ isOpen, onClose, party = null, matters = [], onSaveParty }) {
   const isEditing = Boolean(party);
   const { addToast } = useToast();
 
-  const [matterId, setMatterId] = useState('');
+  const [matterId, setMatterId] = useCaseChoice(matters);
   const [saving, setSaving] = useState(false);
 
   const [name, setName] = useState('');
@@ -35,7 +36,7 @@ export function PartyModal({ isOpen, onClose, party = null, matters = [], onSave
 
   useEffect(() => {
     if (party) {
-      setMatterId(party.matterId || matters[0]?.id || '');
+      setMatterId(party.matterId || '');
       setName(party.name || '');
       setRole(party.role || party.relationshipRole || 'Beneficiary');
       setSubType(party.subType || '');
@@ -56,7 +57,7 @@ export function PartyModal({ isOpen, onClose, party = null, matters = [], onSave
       setAnnualIncome(party.annualIncome || party.currentAnnualIncome || 0);
       setNotes(party.notes || '');
     } else {
-      setMatterId(matters[0]?.id || '');
+      setMatterId(null);
       setName('');
       setRole('Beneficiary');
       setSubType('Foreign National Applicant');
@@ -85,7 +86,7 @@ export function PartyModal({ isOpen, onClose, party = null, matters = [], onSave
       addToast('Please enter party name.', 'error');
       return;
     }
-    const targetMatterId = matterId || party?.matterId || matters[0]?.id;
+    const targetMatterId = matterId || party?.matterId;
     if (!targetMatterId) {
       addToast('Create or select an Immigration matter before saving a party to the database.', 'error');
       return;
@@ -159,6 +160,7 @@ export function PartyModal({ isOpen, onClose, party = null, matters = [], onSave
               disabled={isEditing}
               className="w-full text-xs p-2.5 rounded border border-[#D9D6CF] bg-white font-medium disabled:bg-slate-100"
             >
+              <option value="">Choose a matter…</option>
               {matters.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.matterNumber} — {m.title}

@@ -66,6 +66,8 @@ export interface DemandPackageInput {
   status?: string;
   counterOfferAmount?: number | string | null;
   checklistState?: Record<string, any> | null;
+  attorneyReviewStatus?: string | null;
+  datePrepared?: string | null;
   notes?: string | null;
   emitDemandReady?: boolean;
 }

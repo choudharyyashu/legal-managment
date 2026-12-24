@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { documentService } from '../../../services/documentService';
 import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../components/ui/Toast';
 import { PageHeader } from '../../../components/shared/PageHeader';
@@ -87,7 +88,7 @@ export function DocumentsList() {
   const [automationError, setAutomationError] = useState('');
   const [openCatalogId, setOpenCatalogId] = useState(null);
   const [draftStateFilter, setDraftStateFilter] = useState('');
-  const [automationMatterId, setAutomationMatterId] = useState('');
+  const [automationMatterId, setAutomationMatterId] = useCaseChoice(matters);
   const [automationPage, setAutomationPage] = useState(1);
   const [automationPageSize, setAutomationPageSize] = useState(50);
   const [automationPagination, setAutomationPagination] = useState({
@@ -235,12 +236,6 @@ export function DocumentsList() {
       loadAutomations();
     }
   }, [viewMode, loadAutomations]);
-
-  useEffect(() => {
-    if (matters.length > 0 && !automationMatterId) {
-      setAutomationMatterId(matters[0].id);
-    }
-  }, [matters, automationMatterId]);
 
   const filteredDocs = useMemo(() => {
     return documents.filter((doc) => {
@@ -993,6 +988,7 @@ export function DocumentsList() {
                 onChange={(e) => setAutomationMatterId(e.target.value)}
                 className="px-3 py-1.5 rounded-lg border border-[#D0D5DD] bg-white text-xs font-semibold text-[#06244B]"
               >
+                <option value="">Matter: choose one…</option>
                 {matters.map((m) => (
                   <option key={m.id} value={m.id}>
                     Matter: {m.matterNumber} — {m.title}

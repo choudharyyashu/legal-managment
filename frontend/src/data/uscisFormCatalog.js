@@ -176,6 +176,5 @@ export const USCIS_STANDARD_FORMS = [
   }
 ];
 
-export const MOCK_USCIS_FORMS = USCIS_STANDARD_FORMS;
 export const getFormByCode = (code) => USCIS_STANDARD_FORMS.find(f => f.code === code);
 

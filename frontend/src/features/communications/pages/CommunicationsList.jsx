@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Mail, Phone, MessageSquare, Plus, Smartphone, Inbox } from 'lucide-react';
 import { useClients } from '../../../context/ClientContext';
 import { useMatters } from '../../../context/MatterContext';
+import { matterOfClient } from '../../../hooks/useCaseChoice';
 import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../components/ui/Toast';
 import { PageHeader } from '../../../components/shared/PageHeader';
@@ -20,7 +21,7 @@ import { integrationService } from '../../../services/integrationService';
 
 export function CommunicationsList() {
   const { clients } = useClients();
-  const { matters } = useMatters();
+  const { matters, activeMatter } = useMatters();
   const { currentUser } = useAuth();
   const { addToast } = useToast();
 
@@ -42,12 +43,23 @@ export function CommunicationsList() {
   const [callSubmitting, setCallSubmitting] = useState(false);
   const [selectedComm, setSelectedComm] = useState(null);
 
+  // A record is saved to the matter chosen here, so a client with matters must have one chosen.
+  const isMatterMissing = (clientId, matterId) => !matterId && matters.some((m) => m.clientId === clientId);
+
+  const chooseCallClient = (clientId) => {
+    setCallClientId(clientId);
+    setCallPhone(clients.find((c) => c.id === clientId)?.phone || '');
+    setCallMatterId(matterOfClient(matters, clientId, activeMatter?.id));
+  };
+
+  const chooseCallMatter = (matterId) => {
+    const matter = matters.find((m) => m.id === matterId);
+    if (matter && matter.clientId !== callClientId) chooseCallClient(matter.clientId);
+    setCallMatterId(matterId);
+  };
+
   const openCallModal = () => {
-    const c = clients[0];
-    setCallClientId(c?.id || '');
-    setCallPhone(c?.phone || '');
-    const m = matters.find((mt) => mt.clientId === c?.id) || matters[0];
-    setCallMatterId(m?.id || '');
+    chooseCallClient(activeMatter?.clientId || '');
     setCallNotes('');
     setIsCallOpen(true);
   };
@@ -56,6 +68,10 @@ export function CommunicationsList() {
     e.preventDefault();
     if (!callPhone.trim()) {
       addToast('Please enter a recipient phone number.', 'error');
+      return;
+    }
+    if (isMatterMissing(callClientId, callMatterId)) {
+      addToast('Choose which of this client’s matters the call belongs to.', 'error');
       return;
     }
     setCallSubmitting(true);
@@ -256,32 +272,22 @@ export function CommunicationsList() {
   const [newMessage, setNewMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  useEffect(() => {
-    if (!newClientId && clients.length > 0) {
-      setNewClientId(clients[0].id);
-      if (!newRecipient) {
-        setNewRecipient(clients[0].email || clients[0].name || '');
-      }
-    }
-  }, [clients, newClientId, newRecipient]);
+  const chooseNewClient = (clientId) => {
+    const client = clients.find((c) => c.id === clientId);
+    setNewClientId(clientId);
+    setNewRecipient(client?.email || client?.name || '');
+    setNewMatterId(matterOfClient(matters, clientId, activeMatter?.id));
+  };
 
-  useEffect(() => {
-    if (!newMatterId && matters.length > 0) {
-      setNewMatterId(matters[0].id);
-    }
-  }, [matters, newMatterId]);
+  const chooseNewMatter = (matterId) => {
+    const matter = matters.find((m) => m.id === matterId);
+    if (matter && matter.clientId !== newClientId) chooseNewClient(matter.clientId);
+    setNewMatterId(matterId);
+  };
 
-  const handleClientChange = (e) => {
-    const selectedId = e.target.value;
-    setNewClientId(selectedId);
-    const selectedClient = clients.find((c) => c.id === selectedId);
-    if (selectedClient) {
-      setNewRecipient(selectedClient.email || selectedClient.name || '');
-      const clientMatter = matters.find((m) => m.clientId === selectedId);
-      if (clientMatter) {
-        setNewMatterId(clientMatter.id);
-      }
-    }
+  const openComposeModal = () => {
+    chooseNewClient(activeMatter?.clientId || '');
+    setIsComposeOpen(true);
   };
 
   const handleCompose = async (e) => {
@@ -290,9 +296,13 @@ export function CommunicationsList() {
       addToast('Please provide a subject line.', 'error');
       return;
     }
+    if (!newClientId || isMatterMissing(newClientId, newMatterId)) {
+      addToast('Choose the client and matter this record belongs to.', 'error');
+      return;
+    }
 
-    const effectiveClientId = newClientId || clients[0]?.id || null;
-    const effectiveMatterId = newMatterId || matters[0]?.id || null;
+    const effectiveClientId = newClientId;
+    const effectiveMatterId = newMatterId || null;
     const client = clients.find((c) => c.id === effectiveClientId);
     const matter = matters.find((m) => m.id === effectiveMatterId);
 
@@ -451,7 +461,7 @@ export function CommunicationsList() {
               variant="primary"
               size="sm"
               icon={Plus}
-              onClick={() => setIsComposeOpen(true)}
+              onClick={openComposeModal}
             >
               Log Communication
             </Button>
@@ -571,7 +581,7 @@ export function CommunicationsList() {
               <Select
                 label="Client"
                 value={newClientId}
-                onChange={handleClientChange}
+                onChange={(e) => chooseNewClient(e.target.value)}
                 options={clients.map(c => ({ value: c.id, label: c.name }))}
               />
             </div>
@@ -579,7 +589,7 @@ export function CommunicationsList() {
               <Select
                 label="Matter"
                 value={newMatterId}
-                onChange={(e) => setNewMatterId(e.target.value)}
+                onChange={(e) => chooseNewMatter(e.target.value)}
                 options={matters.map(m => ({ value: m.id, label: `${m.matterNumber} - ${m.title}` }))}
               />
             </div>
@@ -674,7 +684,8 @@ export function CommunicationsList() {
       <TextMessageThreadModal
         isOpen={isSmsOpen}
         onClose={() => setIsSmsOpen(false)}
-        matterId={selectedComm?.matterId || newMatterId || undefined}
+        matterId={activeMatter?.id}
+        matterTitle={activeMatter?.title || 'None chosen'}
       />
 
       {/* Outbound Twilio Voice Call Modal */}
@@ -689,20 +700,13 @@ export function CommunicationsList() {
           <Select
             label="Client"
             value={callClientId}
-            onChange={(e) => {
-              const cid = e.target.value;
-              setCallClientId(cid);
-              const cl = clients.find((c) => c.id === cid);
-              if (cl?.phone) setCallPhone(cl.phone);
-              const mt = matters.find((m) => m.clientId === cid);
-              if (mt) setCallMatterId(mt.id);
-            }}
+            onChange={(e) => chooseCallClient(e.target.value)}
             options={clients.map((c) => ({ value: c.id, label: `${c.clientNumber || ''} - ${c.name}` }))}
           />
           <Select
             label="Matter Assignment"
             value={callMatterId}
-            onChange={(e) => setCallMatterId(e.target.value)}
+            onChange={(e) => chooseCallMatter(e.target.value)}
             options={matters.map((m) => ({ value: m.id, label: `${m.matterNumber || ''} - ${m.title}` }))}
           />
           <Input

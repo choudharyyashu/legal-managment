@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useTime } from '../../../context/TimeContext';
 import { useClients } from '../../../context/ClientContext';
 import { useMatters } from '../../../context/MatterContext';
+import { matterOfClient } from '../../../hooks/useCaseChoice';
 import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
@@ -12,7 +13,7 @@ import { DatePicker } from '../../../components/ui/DatePicker';
 export function TimeEntryForm({ defaultMatterId = null, onSuccess, onCancel }) {
   const { addTimeEntry } = useTime();
   const { clients, refreshClients } = useClients();
-  const { matters, refreshMatters } = useMatters();
+  const { matters, activeMatter, refreshMatters } = useMatters();
   const { currentUser } = useAuth();
   const { addToast } = useToast();
 
@@ -21,10 +22,12 @@ export function TimeEntryForm({ defaultMatterId = null, onSuccess, onCancel }) {
     if (matters.length === 0) refreshMatters();
   }, [clients.length, matters.length, refreshClients, refreshMatters]);
 
-  const selectedDefaultMatter = defaultMatterId ? matters.find(m => m.id === defaultMatterId) : matters[0];
-
-  const [clientId, setClientId] = useState(selectedDefaultMatter?.clientId || clients[0]?.id || '');
-  const [matterId, setMatterId] = useState(selectedDefaultMatter?.id || matters[0]?.id || '');
+  // Starts on the matter the form was opened from, or the one open at the top; never simply the first in the list.
+  const startMatter = matters.find(m => m.id === (defaultMatterId || activeMatter?.id));
+  const [pickedClientId, setPickedClientId] = useState(null);
+  const [pickedMatterId, setPickedMatterId] = useState(null);
+  const clientId = pickedClientId ?? startMatter?.clientId ?? '';
+  const matterId = pickedMatterId ?? startMatter?.id ?? '';
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [hours, setHours] = useState('1.5');
   const [rate, setRate] = useState(currentUser.rate || 450);
@@ -37,13 +40,14 @@ export function TimeEntryForm({ defaultMatterId = null, onSuccess, onCancel }) {
   const availableMatters = clientId ? matters.filter(m => m.clientId === clientId) : matters;
 
   const handleClientChange = (newClientId) => {
-    setClientId(newClientId);
-    const related = matters.filter(m => m.clientId === newClientId);
-    if (related.length > 0) {
-      setMatterId(related[0].id);
-    } else {
-      setMatterId('');
-    }
+    setPickedClientId(newClientId);
+    setPickedMatterId(matterOfClient(matters, newClientId, startMatter?.id));
+  };
+
+  const handleMatterChange = (newMatterId) => {
+    const matter = matters.find(m => m.id === newMatterId);
+    if (matter) setPickedClientId(matter.clientId);
+    setPickedMatterId(newMatterId);
   };
 
   const validate = () => {
@@ -115,7 +119,7 @@ export function TimeEntryForm({ defaultMatterId = null, onSuccess, onCancel }) {
             label="Related Matter"
             required
             value={matterId}
-            onChange={(e) => setMatterId(e.target.value)}
+            onChange={(e) => handleMatterChange(e.target.value)}
             options={availableMatters.map(m => ({ value: m.id, label: `${m.matterNumber} - ${m.title}` }))}
             error={errors.matterId}
           />

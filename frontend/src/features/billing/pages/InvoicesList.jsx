@@ -19,6 +19,7 @@ import {
 import { useTime } from '../../../context/TimeContext';
 import { useClients } from '../../../context/ClientContext';
 import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { useBranding } from '../../../context/BrandingContext';
 import { useToast } from '../../../components/ui/Toast';
 import { billingService } from '../../../services/billingService';
@@ -35,7 +36,7 @@ import { SettlementStatementModal } from '../components/SettlementStatementModal
 export function InvoicesList() {
   const { invoices, addInvoice, recordPayment, refreshInvoices, timeEntries = [], expenses = [] } = useTime();
   const { clients } = useClients();
-  const { matters } = useMatters();
+  const { matters, activeMatter } = useMatters();
   const { branding } = useBranding();
   const { addToast } = useToast();
 
@@ -68,6 +69,8 @@ export function InvoicesList() {
     }
   };
   const [isSettlementOpen, setIsSettlementOpen] = useState(false);
+  // The settlement sheet is for the matter open at the top, otherwise that of the invoice last viewed here.
+  const sheetMatter = activeMatter || matters.find((m) => m.id === selectedInvoice?.matterId) || null;
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('ACH / Wire');
@@ -75,7 +78,7 @@ export function InvoicesList() {
 
   // Create Invoice Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [newMatterId, setNewMatterId] = useState('');
+  const [newMatterId, setNewMatterId] = useCaseChoice(matters);
   const [newIssueDate, setNewIssueDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [newDueDate, setNewDueDate] = useState(() => new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0]);
   const [newNotes, setNewNotes] = useState('Professional legal services rendered pursuant to legal representation agreement.');
@@ -98,10 +101,8 @@ export function InvoicesList() {
   }, [expenses, newMatterId]);
 
   // Reset modal state cleanly to prevent stale data retention
-  const resetCreateModalState = (targetMatterId) => {
-    const selectedMatter = matters.find(m => m.id === targetMatterId) || matters[0];
-    const defaultMatterId = selectedMatter?.id || '';
-    setNewMatterId(defaultMatterId);
+  const resetCreateModalState = () => {
+    setNewMatterId(null);
     setNewIssueDate(new Date().toISOString().split('T')[0]);
     setNewDueDate(new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0]);
     setNewNotes('Professional legal services rendered pursuant to legal representation agreement.');
@@ -110,15 +111,14 @@ export function InvoicesList() {
 
   // Open modal with fresh state
   const handleOpenCreateInvoice = () => {
-    const initialMatterId = matters.length > 0 ? (newMatterId || matters[0].id) : '';
-    resetCreateModalState(initialMatterId);
+    resetCreateModalState();
     setIsCreateModalOpen(true);
   };
 
   // Close modal and clear state
   const handleCloseCreateModal = () => {
     setIsCreateModalOpen(false);
-    resetCreateModalState('');
+    resetCreateModalState();
   };
 
   // Add a blank manual line item
@@ -206,7 +206,7 @@ export function InvoicesList() {
   // Submit and create invoice with strict validation
   const handleCreateInvoiceSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
-    const selectedMatter = matters.find(m => m.id === newMatterId) || matters[0];
+    const selectedMatter = matters.find(m => m.id === newMatterId);
 
     if (!selectedMatter) {
       addToast('Please select an active legal matter first.', 'error');
@@ -406,7 +406,10 @@ export function InvoicesList() {
               variant="outline"
               size="sm"
               icon={Scale}
-              onClick={() => setIsSettlementOpen(true)}
+              onClick={() => {
+                if (sheetMatter) setIsSettlementOpen(true);
+                else addToast('Open a matter, or view one of its invoices, to see its settlement sheet.', 'error');
+              }}
             >
               Settlement Sheet
             </Button>
@@ -501,6 +504,7 @@ export function InvoicesList() {
                 required
                 className="w-full text-xs rounded border border-[#D9D6CF] bg-white py-2 px-3 text-[#202A35] font-semibold focus:border-[#06244B] focus:outline-none focus:ring-1 focus:ring-[#06244B]"
               >
+                <option value="">Choose a matter…</option>
                 {matters.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.matterNumber} — {m.title} (Client: {m.clientName})
@@ -867,8 +871,7 @@ export function InvoicesList() {
       <SettlementStatementModal
         isOpen={isSettlementOpen}
         onClose={() => setIsSettlementOpen(false)}
-        matterId={selectedInvoice?.matterId || matters[0]?.id}
-        matterTitle={selectedInvoice?.matterName || matters[0]?.title}
+        matter={sheetMatter}
       />
     </div>
   );

@@ -11,7 +11,7 @@ import { RelativeDeadlineCalculator } from '../components/RelativeDeadlineCalcul
 import { calendarService } from '../../../services/calendarService';
 
 export function CourtDeadlines() {
-  const { matters, activeMatter } = useMatters();
+  const { activeMatter } = useMatters();
   const { addToast } = useToast();
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
   const [deadlines, setDeadlines] = useState([]);
@@ -22,7 +22,7 @@ export function CourtDeadlines() {
       setLoading(true);
       const events = await calendarService.getEvents();
       const list = Array.isArray(events) ? events : [];
-      const currentMatter = activeMatter || matters[0] || {};
+      const currentMatter = activeMatter || {};
       const mapped = list.map((ev) => ({
         id: ev.id,
         title: ev.title,
@@ -41,19 +41,20 @@ export function CourtDeadlines() {
     } finally {
       setLoading(false);
     }
-  }, [matters, activeMatter]);
+  }, [activeMatter]);
 
   useEffect(() => {
     fetchDeadlines();
   }, [fetchDeadlines]);
 
   const handleApplyDeadlines = async (newDeadlines) => {
-    const targetMatter = activeMatter || matters[0] || {};
+    // The calculator shows this message and keeps its dates.
+    if (!activeMatter) throw new Error('Open the matter these deadlines belong to first.');
     let savedCount = 0;
     for (const d of newDeadlines) {
       try {
         await calendarService.createEvent({
-          matterId: targetMatter.id || undefined,
+          matterId: activeMatter.id,
           title: d.title,
           eventType: 'Filing Deadline',
           startTime: new Date(`${d.calculatedDate}T09:00:00`).toISOString(),
@@ -169,8 +170,8 @@ export function CourtDeadlines() {
         <RelativeDeadlineCalculator
           isOpen={isCalculatorOpen}
           onClose={() => setIsCalculatorOpen(false)}
-          matterNumber={(activeMatter || matters[0])?.matterNumber || ''}
-          matterTitle={(activeMatter || matters[0])?.title || 'Selected Legal Matter'}
+          matterNumber={activeMatter?.matterNumber || ''}
+          matterTitle={activeMatter?.title || 'No matter is open'}
           onApplyDeadlines={handleApplyDeadlines}
         />
       )}

@@ -1,5 +1,5 @@
 /**
- * The demand form's checklist and narrative are stored, and correcting a demand erases nothing the form does not show.
+ * The demand form's checklist, narrative, review status and prepared date are stored, and correcting a demand erases nothing the form does not show.
  * No database: the records are held in memory and the address leads nowhere.
  * Run: npx tsx src/tests/demand-checklist.test.ts
  */
@@ -98,7 +98,45 @@ async function main() {
     assert.deepEqual(demand.checklistState, ticks('medicalRecords'));
   });
 
-  console.log(`\n${passed} of 6 passed`);
+  const APPROVED = 'Approved & Sent to Carrier';
+  const paralegal: any = { ...user, id: 'u2', role: 'paralegal' };
+  const denied = (run: Promise<any>) => assert.rejects(run, (e: any) => e.code === 'ATTORNEY_APPROVAL_REQUIRED' || e.errorCode === 'ATTORNEY_APPROVAL_REQUIRED');
+  const create = (more: any, by = user) =>
+    PersonalInjuryService.createDemandPackage('m1', demandPackageSchema.parse({ ...form(more), demandTitle: 'TEST demand', status: 'DRAFTING' }) as any, by, {});
+
+  await test('A new demand keeps its review status and prepared date', async () => {
+    await create({ attorneyReviewStatus: 'Under Partner Review', datePrepared: '2026-12-20', checklistState: { ...ticks('medicalBills'), autoDraftId: 'forged' } });
+    assert.deepEqual(demand.checklistState, { ...ticks('medicalBills'), attorneyReviewStatus: 'Under Partner Review', datePrepared: '2026-12-20' });
+  });
+
+  await test('Both can be corrected without touching the ticks, the draft link or pending drafts', async () => {
+    demand.checklistState.autoDraftId = 'draft-1';
+    demand.demandedAmount = new Prisma.Decimal(100000);
+    staleRuns = 0;
+    await save({ attorneyReviewStatus: 'Client Approved', datePrepared: '2026-12-21' });
+    assert.deepEqual(demand.checklistState, { ...ticks('medicalBills'), attorneyReviewStatus: 'Client Approved', datePrepared: '2026-12-21', autoDraftId: 'draft-1' });
+    assert.equal(staleRuns, 0);
+    await save(form());
+    assert.equal(demand.checklistState.attorneyReviewStatus, 'Client Approved', 'a request without them leaves them');
+    await save({ datePrepared: null });
+    assert.equal(demand.checklistState.datePrepared, null, 'the date can be cleared');
+    await refused({ attorneyReviewStatus: 'Anything' });
+    await refused({ datePrepared: '2026-02-31' });
+    assert.equal(demandPackageSchema.safeParse({ ...form(), demandTitle: 'T', attorneyReviewStatus: 'Anything' }).success, false);
+  });
+
+  await test('Only an attorney can mark a demand approved', async () => {
+    const before = JSON.stringify(demand);
+    await denied(PITreatmentService.updateDemand('m1', 'd1', form({ attorneyReviewStatus: APPROVED }), paralegal));
+    await denied(create({ attorneyReviewStatus: APPROVED }, paralegal));
+    assert.equal(JSON.stringify(demand), before, 'nothing was saved');
+    await PITreatmentService.updateDemand('m1', 'd1', { attorneyReviewStatus: APPROVED }, { ...user, role: 'attorney' });
+    assert.equal(demand.checklistState.attorneyReviewStatus, APPROVED);
+    await PITreatmentService.updateDemand('m1', 'd1', form({ attorneyReviewStatus: APPROVED, checklistState: ticks('incidentReport') }), paralegal);
+    assert.equal(demand.checklistState.incidentReport, true, 'others can still save an approved demand');
+  });
+
+  console.log(`\n${passed} of 9 passed`);
 }
 
 main().then(() => process.exit(0), (e) => (console.error(e), process.exit(1)));

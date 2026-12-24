@@ -32,6 +32,7 @@ import {
 } from './pi.types.js';
 import { SignAuthorizationInput, UpdateRecordsRequestStatusInput, UpdateVendorAssignmentInput } from './pi.validation.js';
 import { PIWorkflowAutomationService } from './pi.workflow.js';
+import { demandState } from './demand-state.js';
 
 const ADDITIONAL_RECOVERY = 'PI_ADDITIONAL_RECOVERY_CONFIRMED';
 
@@ -714,7 +715,7 @@ export class PersonalInjuryService {
         isPolicyLimitDemand: Boolean(input.isPolicyLimitDemand),
         status: input.status?.trim() || 'DRAFTING',
         deadlineDate: deadlineObj,
-        checklistState: input.checklistState || null,
+        checklistState: demandState(null, input, currentUser),
         notes: input.notes?.trim() || null,
       },
     });
@@ -730,6 +731,7 @@ export class PersonalInjuryService {
         recipientCarrier: demandPackage.recipientCarrier,
         demandedAmount: demandPackage.demandedAmount.toString(),
         isPolicyLimitDemand: demandPackage.isPolicyLimitDemand,
+        attorneyReviewStatus: demandPackage.checklistState?.attorneyReviewStatus,
       },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,

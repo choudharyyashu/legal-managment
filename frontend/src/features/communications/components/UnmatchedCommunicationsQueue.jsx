@@ -16,6 +16,7 @@ import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { SearchBar } from '../../../components/shared/SearchBar';
 import { StatusBadge } from '../../../components/shared/StatusBadge';
+import { useMatters } from '../../../context/MatterContext';
 
 /**
  * C. Mobile Messaging & Communication Ingestion Gateway Status Panel.
@@ -90,6 +91,7 @@ export function UnmatchedCommunicationsQueue({
   onMatchToMatter,
   onMarkReviewed,
 }) {
+  const { activeMatter } = useMatters();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
 
@@ -131,7 +133,7 @@ export function UnmatchedCommunicationsQueue({
 
   const openClientModal = (item) => {
     setClientMatchItem(item);
-    setSelectedClientId(item.suggestedClientId || clients[0]?.id || '');
+    setSelectedClientId(item.suggestedClientId || activeMatter?.clientId || '');
     setClientError('');
   };
 
@@ -152,7 +154,7 @@ export function UnmatchedCommunicationsQueue({
 
   const openMatterModal = (item) => {
     setMatterMatchItem(item);
-    setSelectedMatterId(item.suggestedMatterId || matters[0]?.id || '');
+    setSelectedMatterId(item.suggestedMatterId || activeMatter?.id || '');
     setAlsoFileToLog(true);
     setMatterError('');
   };

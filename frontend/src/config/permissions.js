@@ -197,7 +197,7 @@ export const PERMISSION_GROUPS = [
 
       { key: PERMISSIONS.BILLING_REPORTS_VIEW, label: 'View Billing Realization Reports', action: PERMISSION_ACTIONS.VIEW },
       { key: PERMISSIONS.OPERATING_ACCOUNT_VIEW, label: 'View Operating Account Flow Ledger', action: PERMISSION_ACTIONS.VIEW },
-      { key: PERMISSIONS.TRUST_ACCOUNT_VIEW, label: 'View IOLTA Trust Account (Future Phase)', action: PERMISSION_ACTIONS.VIEW },
+      { key: PERMISSIONS.TRUST_ACCOUNT_VIEW, label: 'View IOLTA Trust Account', action: PERMISSION_ACTIONS.VIEW },
 
       { key: PERMISSIONS.COSMOLEX_VIEW, label: 'View CosmoLex Integration Bridge Settings', action: PERMISSION_ACTIONS.VIEW },
       { key: PERMISSIONS.COSMOLEX_EXPORT, label: 'Execute Batch Export of Approved Time to CosmoLex', action: PERMISSION_ACTIONS.EXPORT },

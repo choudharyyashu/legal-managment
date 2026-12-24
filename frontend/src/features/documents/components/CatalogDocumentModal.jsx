@@ -41,7 +41,7 @@ export function CatalogDocumentModal({ catalogId, matters = [], defaultMatterId 
   const [doc, setDoc] = useState(null);
   const [wording, setWording] = useState(null);
   const [error, setError] = useState('');
-  const [matterId, setMatterId] = useState(defaultMatterId || matters[0]?.id || '');
+  const [matterId, setMatterId] = useState(defaultMatterId);
   const [facts, setFacts] = useState({});
   const [draftText, setDraftText] = useState({});
   const [check, setCheck] = useState(null);
@@ -194,7 +194,7 @@ export function CatalogDocumentModal({ catalogId, matters = [], defaultMatterId 
                   }}
                   className="w-full text-xs px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
                 >
-                  {matters.length === 0 && <option value="">No matters available</option>}
+                  <option value="">{matters.length === 0 ? 'No matters available' : 'Choose a matter…'}</option>
                   {matters.map((m) => <option key={m.id} value={m.id}>{m.matterNumber} — {m.title}</option>)}
                 </select>
               </div>

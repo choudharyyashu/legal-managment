@@ -3,7 +3,30 @@ import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
+import { execFileSync } from 'child_process';
 import { config } from './config/env.js';
+
+let cachedLibreOfficeInfo: { available: boolean; version: string | null } | null = null;
+function getLibreOfficeInfo() {
+  if (cachedLibreOfficeInfo) return cachedLibreOfficeInfo;
+  for (const bin of ['soffice', 'libreoffice']) {
+    try {
+      const out = execFileSync(bin, ['--version'], {
+        encoding: 'utf-8',
+        timeout: 3000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+      if (out) {
+        cachedLibreOfficeInfo = { available: true, version: out.split(/\r?\n/)[0] };
+        return cachedLibreOfficeInfo;
+      }
+    } catch {
+      // Try next binary name
+    }
+  }
+  cachedLibreOfficeInfo = { available: false, version: null };
+  return cachedLibreOfficeInfo;
+}
 import { testDirectMySqlConnection, testPrismaConnection } from './config/database.js';
 import { logger } from './utils/logger.js';
 import { authRouter } from './modules/auth/auth.routes.js';
@@ -178,12 +201,16 @@ app.get('/api/v1/health', async (req: Request, res: Response) => {
     server: {
       nodeEnv: config.nodeEnv,
       port: config.port,
+      commitSha: process.env.RAILWAY_GIT_COMMIT_SHA || process.env.GIT_COMMIT_SHA || null,
       uptimeSeconds: Math.floor(process.uptime()),
       memoryMb: {
         rss: Math.round((memoryUsage.rss / 1024 / 1024) * 100) / 100,
         heapUsed: Math.round((memoryUsage.heapUsed / 1024 / 1024) * 100) / 100,
         heapTotal: Math.round((memoryUsage.heapTotal / 1024 / 1024) * 100) / 100,
       },
+    },
+    capabilities: {
+      libreOffice: getLibreOfficeInfo(),
     },
   });
 });

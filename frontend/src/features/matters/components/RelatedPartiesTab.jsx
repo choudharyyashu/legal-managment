@@ -16,7 +16,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { useToast } from '../../../components/ui/Toast';
-import { RELATED_PARTY_ROLES } from '../../../data/mockRelatedParties';
+import { RELATED_PARTY_ROLES } from '../../../config/relatedPartyRoles';
 import { relatedPartyService } from '../../../services/relatedPartyService';
 import { formatDate } from '../../../utils/formatDate';
 

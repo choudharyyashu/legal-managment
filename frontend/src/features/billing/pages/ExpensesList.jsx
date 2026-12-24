@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Receipt, Plus, Edit2, Trash2 } from 'lucide-react';
 import { useTime } from '../../../context/TimeContext';
 import { useMatters } from '../../../context/MatterContext';
+import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { useToast } from '../../../components/ui/Toast';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { DataTable } from '../../../components/ui/DataTable';
@@ -27,22 +28,16 @@ export function ExpensesList() {
 
   // Add / Edit expense form
   const [category, setCategory] = useState('Court Filing Fees');
-  const [matterId, setMatterId] = useState('');
+  const [matterId, setMatterId] = useCaseChoice(matters);
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [vendorName, setVendorName] = useState('');
   const [description, setDescription] = useState('');
 
-  React.useEffect(() => {
-    if (matters.length > 0 && !matterId) {
-      setMatterId(matters[0].id);
-    }
-  }, [matters, matterId]);
-
   const openAddModal = () => {
     setEditingExpense(null);
     setCategory('Court Filing Fees');
-    setMatterId(matters[0]?.id || '');
+    setMatterId(null);
     setAmount('');
     setDate(new Date().toISOString().split('T')[0]);
     setVendorName('');
@@ -53,7 +48,7 @@ export function ExpensesList() {
   const openEditModal = (exp) => {
     setEditingExpense(exp);
     setCategory(exp.category || 'Court Filing Fees');
-    setMatterId(exp.matterId || matters[0]?.id || '');
+    setMatterId(exp.matterId || '');
     setAmount(String(exp.amount ?? ''));
     setDate(exp.date || new Date().toISOString().split('T')[0]);
     setVendorName(exp.vendorName || '');
@@ -75,7 +70,7 @@ export function ExpensesList() {
 
   const handleSaveExpense = async (e) => {
     e.preventDefault();
-    if (!amount || parseFloat(amount) <= 0 || !matterId) {
+    if (!amount || parseFloat(amount) <= 0 || (!editingExpense && !matterId)) {
       addToast('Please provide a positive amount and select a matter.', 'error');
       return;
     }

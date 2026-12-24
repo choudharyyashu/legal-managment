@@ -82,8 +82,8 @@ export function DemandPackages() {
     }
   };
 
-  // The server sends the matter as an id, the deadline as a timestamp, and the checklist and narrative under the
-  // names they are stored by. The list and the edit form need the matter's title, a plain date and their own names.
+  // The server sends the matter as an id, the deadline as a timestamp, the narrative as notes, and the checklist,
+  // review status and prepared date together. The list and the edit form need each under its own name.
   const demandRows = React.useMemo(
     () =>
       demandPackages.filter(Boolean).map((d) => ({
@@ -91,6 +91,8 @@ export function DemandPackages() {
         matterTitle: d.matterTitle || (matters || []).find((m) => m.id === d.matterId)?.title || '',
         responseDeadline: d.responseDeadline || String(d.deadlineDate || '').slice(0, 10),
         checklist: readChecklist(d.checklistState),
+        attorneyReviewStatus: d.checklistState?.attorneyReviewStatus || '',
+        datePrepared: d.checklistState?.datePrepared || '',
         narrative: d.notes || '',
       })),
     [demandPackages, matters]
@@ -121,6 +123,8 @@ export function DemandPackages() {
           demandedAmount: savedRecord.demandedAmount,
           deadlineDate: savedRecord.deadlineDate,
           checklistState: savedRecord.checklistState,
+          attorneyReviewStatus: savedRecord.attorneyReviewStatus,
+          datePrepared: savedRecord.datePrepared,
           notes: savedRecord.notes || null,
         });
         const updated = { ...selectedDemand, ...savedRecord, ...res };
