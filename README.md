@@ -12,10 +12,12 @@ legal-pro/
 ├── backend/                    # Node.js 20+ / TypeScript / Express / Prisma ORM / MySQL API (Port 5000 dev)
 ├── docs/
 │   ├── architecture/           # Database schema reference & Phase 3 architecture specs
-│   ├── audits/                 # Baseline, gap audits, and handover reports
+│   ├── audits/                 # Baseline, gap audits, template/auto-draft audits & handover reports
+│   ├── client-demo-pack-2026-12-24/ # Fresh 16 priority DOCX/PDFs, PI statements, recon sample & handover pack
+│   ├── document-templates/     # 300-document inventory workbook & attorney review package
 │   ├── historical/             # Earlier integration & verification reports
 │   └── requirements/           # Compliance matrix
-├── backend-docs/               # Document template filtering & auto-draft trigger audits
+├── scripts/                    # Restic backup & scheduling scripts (PowerShell, Bash, systemd)
 ├── audit-report-2026-12-22/    # Independent verification report (Dec 22, 2026)
 ├── DEPLOYMENT.md               # Netlify, Railway, MySQL, storage & environment setup guide
 └── README.md                   # This overview
