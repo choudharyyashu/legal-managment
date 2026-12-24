@@ -1,0 +1,17 @@
+Catalog ID,Document,Sample matter reference,Word file,PDF file,Wording status
+CAT-001,"Consultation confirmation",SAMPLE-PI-01,CAT-001_SAMPLE-PI-01.docx,CAT-001_SAMPLE-PI-01.pdf,No attorney wording needed
+CAT-002,"Prospective client questionnaire",SAMPLE-PI-01,CAT-002_SAMPLE-PI-01.docx,CAT-002_SAMPLE-PI-01.pdf,No attorney wording needed
+CAT-003,"Conflict search report",SAMPLE-PI-01,CAT-003_SAMPLE-PI-01.docx,CAT-003_SAMPLE-PI-01.pdf,No attorney wording needed
+CAT-010,"Welcome letter and next steps",SAMPLE-PI-01,CAT-010_SAMPLE-PI-01.docx,CAT-010_SAMPLE-PI-01.pdf,No attorney wording needed
+CAT-096,"Liability insurer letter of representation",SAMPLE-PI-01,CAT-096_SAMPLE-PI-01.docx,CAT-096_SAMPLE-PI-01.pdf,Attorney wording needed
+CAT-112,"Medical authorization packet",SAMPLE-PI-01,CAT-112_SAMPLE-PI-01.docx,CAT-112_SAMPLE-PI-01.pdf,Attorney wording needed
+CAT-113,"Medical records request",SAMPLE-PI-01,CAT-113_SAMPLE-PI-01.docx,CAT-113_SAMPLE-PI-01.pdf,No attorney wording needed
+CAT-116,"Incomplete medical records follow-up",SAMPLE-PI-01,CAT-116_SAMPLE-PI-01.docx,CAT-116_SAMPLE-PI-01.pdf,No attorney wording needed
+CAT-130,"Settlement demand cover letter",SAMPLE-PI-01,CAT-130_SAMPLE-PI-01.docx,CAT-130_SAMPLE-PI-01.pdf,Attorney wording needed
+CAT-140,"Lien payoff confirmation request",SAMPLE-PI-01,CAT-140_SAMPLE-PI-01.docx,CAT-140_SAMPLE-PI-01.pdf,No attorney wording needed
+CAT-145,"Client settlement approval and payment authorization",SAMPLE-PI-01,CAT-145_SAMPLE-PI-01.docx,CAT-145_SAMPLE-PI-01.pdf,Attorney wording needed
+CAT-146,"Lien payment cover letter and receipt request",SAMPLE-PI-01,CAT-146_SAMPLE-PI-01.docx,CAT-146_SAMPLE-PI-01.pdf,No attorney wording needed
+CAT-180,"Trustee document production cover letter",SAMPLE-BK-01,CAT-180_SAMPLE-BK-01.docx,CAT-180_SAMPLE-BK-01.pdf,No attorney wording needed
+CAT-220,"Immigration outcome and next steps letter",SAMPLE-IMM-01,CAT-220_SAMPLE-IMM-01.docx,CAT-220_SAMPLE-IMM-01.pdf,No attorney wording needed
+CAT-250,"Financial declaration draft",SAMPLE-FAM-01,CAT-250_SAMPLE-FAM-01.docx,CAT-250_SAMPLE-FAM-01.pdf,Attorney wording needed
+CAT-300,"Eviction judgment payment and closure letter",SAMPLE-EVICT-01,CAT-300_SAMPLE-EVICT-01.docx,CAT-300_SAMPLE-EVICT-01.pdf,No attorney wording needed
