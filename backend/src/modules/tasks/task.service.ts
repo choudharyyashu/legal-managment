@@ -3,6 +3,7 @@ import { screenedMatterConditions } from '../../middleware/matterAccess.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { RecordTriggers } from '../documents/events/catalog-record-triggers.js';
 import { CreateTaskInput, UpdateTaskInput, UpdateTaskStatusInput } from './task.validation.js';
 import { TaskResponse, TaskListQuery } from './task.types.js';
 
@@ -251,6 +252,7 @@ export class TaskService {
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
     });
+    RecordTriggers.taskAdded(created, { id: context.userId, role: context.userRole });
 
     return this.formatResponse(created);
   }

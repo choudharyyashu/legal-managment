@@ -14,6 +14,7 @@
     "prisma:seed": "prisma db seed",
     "db:test": "tsx src/test-db.ts",
     "db:backup": "tsx src/scripts/backup-db.ts",
+    "db:restore": "tsx src/scripts/restore-backup.ts",
     "db:seed:stages": "tsx src/scripts/seed-workflow-stages.ts",
     "user:create-admin": "tsx src/scripts/create-admin.ts",
     "test": "tsx src/tests/foundation-db-test-suite.ts && tsx src/tests/auth-rbac-test-suite.ts && tsx src/tests/client-api-test-suite.ts && tsx src/tests/matter-api-test-suite.ts && tsx src/tests/business-modules-test-suite.ts",

@@ -7,6 +7,7 @@ import { AppError } from '../../errors/AppError.js';
 import { TokenService } from '../auth/token.service.js';
 import { StorageService } from '../documents/storage/storage.service.js';
 import { OcrService } from '../documents/ocr/ocr.service.js';
+import { OcrQueue } from '../documents/ocr/ocr-queue.service.js';
 import { PortalCredentialService } from './portal-credential.service.js';
 import { MailerService } from '../../utils/mailer.js';
 import { hiddenFromClient } from '../../utils/late-columns.js';
@@ -639,10 +640,14 @@ export class ClientPortalService {
         hasBinaryFile = true;
 
         let ocrSummaryNote = '';
+        let hasUnreadPages = false;
         try {
-          const ocrResult = await OcrService.extract(payload.file.buffer, safeName, payload.file.mimetype);
+          // The client does not wait for scanned pages. They are read after the upload.
+          const ocrResult = await OcrService.extract(payload.file.buffer, safeName, payload.file.mimetype, { ocrTimeLimitMs: 0 });
+          hasUnreadPages = Boolean(ocrResult?.pagesNotRead);
           if (ocrResult?.wordCount > 0) {
             ocrSummaryNote = ` [OCR: ${ocrResult.wordCount} words via ${ocrResult.method}]`;
+            await prisma.document.update({ where: { id: doc.id }, data: { ocrContent: ocrResult.text } });
           }
         } catch {
           // Optional OCR extraction must never block valid client document upload
@@ -661,6 +666,15 @@ export class ClientPortalService {
             revisionNotes: `Uploaded via Independent Client Portal by Client ${clientId}${ocrSummaryNote}`,
           },
         });
+        if (hasUnreadPages) {
+          OcrQueue.add({
+            documentId: doc.id,
+            versionLabel: 'v1.0',
+            storageKey: meta.storageKey,
+            fileName: safeName,
+            fileType: payload.file.mimetype || 'application/pdf',
+          });
+        }
       } catch (uploadErr) {
         if (writtenKey) {
           await fs.unlink(StorageService.resolvePath(writtenKey)).catch(() => {});

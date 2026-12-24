@@ -20,8 +20,22 @@ import { useTasks } from '../../context/TaskContext';
 import { useTime } from '../../context/TimeContext';
 import { useNotificationPreferences } from '../../context/NotificationContext';
 import { notificationService } from '../../services/notificationService';
+import { timeService } from '../../services/timeService';
 import { researchService } from '../../services/researchService';
 import { Button } from '../ui/Button';
+
+// Hour in Mountain Time at which each daily time review is due
+const TIME_REVIEW_HOURS = { 'slot-noon': 12, 'slot-4pm': 16, 'slot-6pm': 18, 'slot-9pm': 21 };
+const TIME_REVIEW_CHECK_MS = 5 * 60 * 1000;
+
+function mountainNow() {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
+    }).formatToParts(new Date()).map((p) => [p.type, p.value])
+  );
+  return { day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
+}
 
 export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNewMatter }) {
   const navigate = useNavigate();
@@ -76,16 +90,57 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
     };
   }, [currentUser?.id]);
 
+  const canApproveTime = ['super_admin', 'supervisor', 'billing'].includes(currentUser?.role);
+  const wantsTimeReviews = Boolean(preferences?.timeApprovalAlerts && canApproveTime);
+  const [dueReview, setDueReview] = useState(null);
+
+  // The latest daily time review that is due and not marked as done
+  useEffect(() => {
+    if (!wantsTimeReviews) {
+      setDueReview(null);
+      return undefined;
+    }
+    let mounted = true;
+    const check = async () => {
+      const { day, hour } = mountainNow();
+      if (hour < TIME_REVIEW_HOURS['slot-noon']) {
+        setDueReview(null);
+        return;
+      }
+      try {
+        const slots = await timeService.getReviewSlots({ date: day });
+        const latest = slots.filter((s) => TIME_REVIEW_HOURS[s.id] <= hour).pop();
+        if (mounted) setDueReview(latest && latest.reviewStatus !== 'Completed' ? { ...latest, day } : null);
+      } catch {
+        // The next check tries again
+      }
+    };
+    check();
+    const timer = setInterval(check, TIME_REVIEW_CHECK_MS);
+    return () => {
+      mounted = false;
+      clearInterval(timer);
+    };
+  }, [wantsTimeReviews, currentUser?.id]);
+
   // Dynamically derive firm notifications respecting user notification preferences
   const notifications = React.useMemo(() => {
     const list = [];
 
-    // 1. Time Approval Queue Notifications (controlled by preferences.timeApprovalAlerts)
-    const canApproveTime =
-      currentUser?.role === 'super_admin' ||
-      currentUser?.role === 'supervisor' ||
-      currentUser?.role === 'billing';
+    if (dueReview) {
+      const notifId = `notif-time-review-${dueReview.day}-${dueReview.id}`;
+      list.push({
+        id: notifId,
+        title: 'Time review due',
+        description: `The ${dueReview.scheduledTime} review has not been marked as done`,
+        time: dueReview.scheduledTime,
+        read: readNotifIds.has(notifId),
+        type: 'warning',
+        link: '/time/review',
+      });
+    }
 
+    // 1. Time Approval Queue Notifications (controlled by preferences.timeApprovalAlerts)
     if (preferences?.timeApprovalAlerts && canApproveTime && Array.isArray(timeEntries)) {
       const pendingApprovals = timeEntries.filter((e) => e.status === 'Submitted');
       if (pendingApprovals.length > 0) {
@@ -143,7 +198,7 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
     }
 
     return list;
-  }, [tasks, timeEntries, preferences, currentUser, readNotifIds]);
+  }, [tasks, timeEntries, preferences, canApproveTime, dueReview, readNotifIds]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 

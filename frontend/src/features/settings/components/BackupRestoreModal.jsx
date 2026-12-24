@@ -79,7 +79,7 @@ export function BackupRestoreModal({ isOpen, onClose }) {
       const res = await backupService.runTestRestore(selectedSnapshot || undefined);
       setDrillResult(res);
       await loadBackupData();
-      addToast(`Recovery verification passed for ${res?.snapshotId}: ${res?.recordsVerified} live records verified.`, 'success');
+      addToast(`${res?.snapshotId}: ${res?.auditStatus}`, res?.success ? 'success' : 'error');
     } catch (err) {
       addToast(err?.response?.data?.error?.message || err?.message || 'Restore verification failed.', 'error');
     } finally {
@@ -227,7 +227,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now legal-pro-restic.tim
                 <span className="font-bold text-sm">Live Integrity &amp; Recovery Verification Drill</span>
               </div>
               <p className="text-[11px] text-amber-800 mt-1">
-                Re-verifies snapshot manifest SHA-256 checksum on disk and cross-checks live MySQL core table counts without mutating production data.
+                Reads the whole backup back and checks every record count and file. If a separate test database is set up on the server, the database is also rebuilt there. Live data is not changed.
               </p>
             </div>
 

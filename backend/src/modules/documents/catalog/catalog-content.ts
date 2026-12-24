@@ -768,6 +768,16 @@ const STAFF_WRITTEN: Record<string, Record<string, string>> = {
 export const staffWrittenInput = (templateCode: string | null | undefined, entity: string, field: string): string | null =>
   STAFF_WRITTEN[templateCode || '']?.[`${entity}.${field}`.toLowerCase()] || null;
 
+/** Lines this document needs from staff that nobody has typed. An older draft can still show the firm's task list there. */
+export function staffLinesNotWritten(
+  templateCode: string | null | undefined,
+  fieldMappings: Array<{ sourceEntity: string; sourceField: string }> | null | undefined,
+  inputs: Record<string, any>
+): string[] {
+  const keys = (fieldMappings || []).map((x) => staffWrittenInput(templateCode, x.sourceEntity, x.sourceField));
+  return [...new Set(keys)].filter((key): key is string => Boolean(key) && !String(inputs[key as string] ?? '').trim());
+}
+
 export function catalogFieldMappings(item: CatalogItemSpec, firmText: FirmText = {}): FieldMappingSpec[] {
   const rows = new Map<string, FieldMappingSpec>();
   const add = (bind: Binding, required: boolean) => {

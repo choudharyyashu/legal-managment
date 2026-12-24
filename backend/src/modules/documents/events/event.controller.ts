@@ -9,8 +9,29 @@ import { AutoDraftService } from './auto-draft.service.js';
 import { AutomationCatalogService } from '../catalog/automation-catalog.service.js';
 import { CatalogEventRegistry } from './catalog-event-registry.js';
 import { AppError } from '../../../errors/AppError.js';
+import { MatterStepsService } from './matter-steps.service.js';
 
 export class DocumentEventController {
+  static async listSteps(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      res.json({ success: true, data: await MatterStepsService.list(req.params.matterId, (req as any).user) });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async recordStep(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await MatterStepsService.record({ ...req.body, matterId: req.params.matterId }, (req as any).user, {
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   /**
    * Returns supported domain events and their automatic document generation triggers
    * (specialized domain events + all 300 catalog automation event mappings).

@@ -148,6 +148,16 @@ On January 15, 2026, Dr. Vance concluded that the patient reached Maximum Medica
     assert.strictEqual(hallucinationCheck.status, 'UNSUPPORTED_CITATION', 'Must return UNSUPPORTED_CITATION status');
     assert(hallucinationCheck.warning?.includes('could not be confirmed'), 'Must provide actionable warning');
 
+    // Part of a citation, another number, or a real number under an invented name is not the listed authority.
+    for (const wrong of ['Utah', '75', 'Utah Code', 'State v.', 'P.2d', '75-1-201', '775 P.2d 388', 'Rimmasch', 'Utah Code Ann. § 75-1-2011', 'Utah Code Ann. § 75-1-201.5', 'Utah R. Prof. Cond. 1.1', 'Utah R. App. P. 40', 'Fake v. Invented, 775 P.2d 388 (Utah 1989)', 'State v. Rimmasch, 775 P.2d 388 (Utah 1999)', 'Budge v. Post, 643 P.2d 417 (Utah 1982)']) {
+      assert.strictEqual(LegalResearchService.verifyCitation(wrong).isVerified, false, `${wrong} must not match`);
+    }
+    // The usual spellings of a listed citation still match.
+    for (const right of ['utah code ann. § 75-1-201', 'Utah Code § 75-1-201', 'Utah Code Annotated 75-1-201', 'U.C.A. § 75-1-201', 'Utah R. Prof. Cond. 1.15', 'Utah RPC 1.15', 'Utah Rule of Professional Conduct 1.15', 'Utah R. App. P. 4', 'State v. Rimmasch, 775 P.2d 388 (Utah 1989)']) {
+      assert.strictEqual(LegalResearchService.verifyCitation(right).isVerified, true, `${right} must match`);
+    }
+    assert.strictEqual(LegalResearchService.verifyCitation('775 P.2d 388').recommendedAuthority, 'State v. Rimmasch, 775 P.2d 388 (Utah 1989)');
+
     console.log(`   ✓ Detected unsupported citation: "${fakeCitation}"`);
     console.log(`   ✓ System Flag: ${hallucinationCheck.status}`);
     console.log(`   ✓ Actionable Safeguard Warning: "${hallucinationCheck.warning?.substring(0, 75)}..."`);

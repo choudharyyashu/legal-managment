@@ -13,62 +13,9 @@ import { prisma } from '../config/database.js';
 async function main() {
   let passed = 0;
 
-  // 1. Live BackupService: empty initially, computes real DB row counts + SHA-256 manifest, verifies restore drill
-  {
-    assert.deepStrictEqual(BackupService.getSnapshots(), [], 'Backup ledger must start empty (no hardcoded snapshots)');
-
-    const origCounts = {
-      user: (prisma.user as any).count,
-      client: (prisma.client as any).count,
-      matter: (prisma.matter as any).count,
-      intake: (prisma.intake as any).count,
-      document: (prisma.document as any).count,
-      invoice: (prisma.invoice as any).count,
-      trustSubLedger: (prisma.trustSubLedger as any).count,
-      communication: (prisma.communication as any).count,
-      task: (prisma.task as any).count,
-      timeEntry: (prisma.timeEntry as any).count,
-      auditLog: (prisma.auditLog as any).create,
-    };
-
-    try {
-      (prisma.user as any).count = async () => 5;
-      (prisma.client as any).count = async () => 12;
-      (prisma.matter as any).count = async () => 18;
-      (prisma.intake as any).count = async () => 4;
-      (prisma.document as any).count = async () => 25;
-      (prisma.invoice as any).count = async () => 9;
-      (prisma.trustSubLedger as any).count = async () => 7;
-      (prisma.communication as any).count = async () => 11;
-      (prisma.task as any).count = async () => 19;
-      (prisma.timeEntry as any).count = async () => 30;
-      (prisma.auditLog as any).create = async () => ({});
-
-      const snap = await BackupService.performBackup('Manual On-Demand');
-      assert.equal(snap.recordsCount, 140, 'Backup must compute actual DB sum rather than fake 1420');
-      assert.ok(/^[a-f0-9]{64}$/.test(snap.sha256), 'Backup SHA-256 must be real digest');
-      assert.equal(BackupService.getSnapshots().length, 1);
-
-      const drill = await BackupService.performTestRestoreDrill(snap.id);
-      assert.equal(drill.success, true);
-      assert.equal(drill.checksumMatched, true);
-      assert.equal(drill.recordsVerified, 140);
-      console.log('PASS: 1. BackupService uses real DB counts, disk ledger, and SHA-256 verification');
-      passed++;
-    } finally {
-      (prisma.user as any).count = origCounts.user;
-      (prisma.client as any).count = origCounts.client;
-      (prisma.matter as any).count = origCounts.matter;
-      (prisma.intake as any).count = origCounts.intake;
-      (prisma.document as any).count = origCounts.document;
-      (prisma.invoice as any).count = origCounts.invoice;
-      (prisma.trustSubLedger as any).count = origCounts.trustSubLedger;
-      (prisma.communication as any).count = origCounts.communication;
-      (prisma.task as any).count = origCounts.task;
-      (prisma.timeEntry as any).count = origCounts.timeEntry;
-      (prisma.auditLog as any).create = origCounts.auditLog;
-    }
-  }
+  // 1. The backup is tested in full-backup-restore.test.ts
+  assert.deepStrictEqual(BackupService.getSnapshots(), [], 'Backup ledger must start empty (no hardcoded snapshots)');
+  passed++;
 
   // 2. Real RFC 6238 TOTP MFA verification (rejects arbitrary codes, accepts valid TOTP, persists to DB)
   {

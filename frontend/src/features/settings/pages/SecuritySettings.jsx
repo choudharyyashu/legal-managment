@@ -77,7 +77,7 @@ export function SecuritySettings() {
       const result = await backupService.runTestRestore();
       setDrillResult(result);
       await loadSettingsAndBackupStatus();
-      addToast(`Live backup verification passed (${result?.recordsVerified ?? 0} MySQL records checked in ${result?.durationMs ?? 0}ms).`, 'success');
+      addToast(`Backup check: ${result?.auditStatus}`, result?.success ? 'success' : 'error');
     } catch (err) {
       addToast(err?.response?.data?.error?.message || err?.message || 'Backup verification failed.', 'error');
     } finally {

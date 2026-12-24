@@ -304,7 +304,9 @@ export function DocumentsList() {
       const uploaded = await documentService.uploadNewDocument(formData);
       const ocrWords = uploaded?.ocrExtraction?.wordCount || 0;
       addToast(
-        `Document "${uploadTitle}" (${uploaded?.document?.documentCode || 'v1.0'}) uploaded. OCR indexed ${ocrWords} words.`,
+        `Document "${uploadTitle}" (${uploaded?.document?.documentCode || 'v1.0'}) uploaded. OCR indexed ${ocrWords} words.${
+          uploaded?.ocrExtraction?.pagesNotRead ? ' The remaining scanned pages are being read in the background.' : ''
+        }`,
         'success'
       );
       setIsUploadModalOpen(false);
@@ -390,7 +392,13 @@ export function DocumentsList() {
         confidence: res.extraction?.confidence,
         warnings: res.extraction?.warnings,
       });
-      addToast(`OCR extraction complete (${res.extraction?.method}, ${res.extraction?.wordCount || 0} words).`, 'success');
+      const pagesLeft = res.extraction?.pagesNotRead || 0;
+      addToast(
+        pagesLeft > 0
+          ? `${pagesLeft} scanned pages are still being read. Open the document again in a few minutes.`
+          : `OCR extraction complete (${res.extraction?.method}, ${res.extraction?.wordCount || 0} words).`,
+        pagesLeft > 0 ? 'info' : 'success'
+      );
       await loadDocuments();
     } catch (err) {
       addToast(err?.message || 'OCR extraction failed.', 'error');

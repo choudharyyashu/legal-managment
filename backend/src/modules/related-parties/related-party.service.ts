@@ -2,6 +2,7 @@ import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { logger } from '../../utils/logger.js';
+import { RecordTriggers } from '../documents/events/catalog-record-triggers.js';
 import { getScreenedMatterIds } from '../../middleware/matterAccess.js';
 import { MatterService } from '../matters/matter.service.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
@@ -1026,6 +1027,7 @@ export class RelatedPartyService {
         userAgent: context.userAgent,
       });
 
+      RecordTriggers.saved('relatedParty', { matterId: created.matterId, before: null, after: created }, { id: context.userId, role: context.userRole });
       return {
         ...created,
         matterTitle: created.matter?.title || null,
@@ -1116,6 +1118,7 @@ export class RelatedPartyService {
         userAgent: context.userAgent,
       });
 
+      RecordTriggers.saved('relatedParty', { matterId: updated.matterId, before: existing, after: updated }, { id: context.userId, role: context.userRole });
       return {
         ...updated,
         matterTitle: updated.matter?.title || null,

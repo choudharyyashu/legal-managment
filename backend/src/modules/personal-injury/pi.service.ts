@@ -22,6 +22,7 @@ import {
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { AutoDraftService } from '../documents/events/auto-draft.service.js';
 import { DocumentEventBus } from '../documents/events/event-bus.js';
+import { RecordTriggers } from '../documents/events/catalog-record-triggers.js';
 import { DOCUMENT_EVENT } from '../documents/events/event.types.js';
 import {
   IncidentInput,
@@ -191,6 +192,10 @@ export class PersonalInjuryService {
     currentUser: AuthenticatedUser,
     context: { ipAddress?: string; userAgent?: string }
   ) {
+    // The earlier values are not known here. These documents start once per matter, so saving again adds nothing.
+    RecordTriggers.saved('incident', { matterId, before: null, after: input }, currentUser);
+    const newPolicy = policy && new Date(policy.updatedAt).getTime() - new Date(policy.createdAt).getTime() < 1000;
+    if (newPolicy) RecordTriggers.saved('insurancePolicy', { matterId, before: null, after: policy }, currentUser);
 
     // Trigger Document 096 Auto-Draft synchronously (single trigger avoids async/sync race)
     return AutoDraftService.handleAccidentSaved(
@@ -269,6 +274,8 @@ export class PersonalInjuryService {
         notes: input.notes || null,
       },
     });
+
+    RecordTriggers.saved('medicalProvider', { matterId: matter.id, before: null, after: provider }, currentUser);
 
     // Create medical record request record
     const requestCode = await this.generateRequestCode();
@@ -528,6 +535,8 @@ export class PersonalInjuryService {
       userAgent: context.userAgent,
     });
 
+    RecordTriggers.saved('insurancePolicy', { matterId: matter.id, before: null, after: policy }, currentUser);
+
     // Trigger Document 096 Auto-Draft (Representation Letter for this Insurer)
     let autoDraftResult = null;
     try {
@@ -736,6 +745,8 @@ export class PersonalInjuryService {
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
     });
+
+    RecordTriggers.saved('demandPackage', { matterId: matter.id, before: null, after: demandPackage }, currentUser);
 
     // -------------------------------------------------------------------------
     // Demand Ready Event Integration:
@@ -1069,6 +1080,7 @@ export class PersonalInjuryService {
       userAgent: context.userAgent,
     });
 
+    RecordTriggers.saved('medicalRecordRequest', { matterId: updated.matterId, before: recordRequest, after: updated }, currentUser);
     return {
       recordRequest: updated,
       followUpTask,
@@ -1123,6 +1135,7 @@ export class PersonalInjuryService {
       resourceId: lien.id,
       details: { matterId: matter.id, lienholder: lien.lienholderName, amount: lien.assertedAmount },
     });
+    RecordTriggers.saved('lien', { matterId: matter.id, before: null, after: lien }, currentUser);
 
     return lien;
   }
@@ -1258,6 +1271,8 @@ export class PersonalInjuryService {
       // Non-blocking in isolated mocks where settlement/draft tables are unstubbed
     }
 
+    RecordTriggers.saved('lien', { matterId: matter.id, before: existingLien, after: updated }, currentUser);
+
     // Trigger Genuine CAT-140 Auto-Draft when payoff agreement is recorded
     const agreedPayoff = Number(updated.finalPayoffAmount ?? updated.negotiatedAmount ?? 0);
     if (agreedPayoff > 0 && (updated.status === 'AGREED' || updated.status === 'RESOLVED' || input.finalPayoffAmount || input.negotiatedAmount)) {
@@ -1319,6 +1334,7 @@ export class PersonalInjuryService {
       resourceId: record.id,
       details: { matterId: matter.id, location: record.anatomicalLocation },
     });
+    RecordTriggers.saved('damages', { matterId: matter.id, before: null, after: record }, currentUser);
 
     return record;
   }
@@ -1652,6 +1668,7 @@ export class PersonalInjuryService {
       details: { matterId: matter.id, gross: figures.gross.toFixed(2), net: figures.net.toFixed(2) },
     });
 
+    RecordTriggers.saved('settlement', { matterId: matter.id, before: null, after: targetSettlement }, currentUser);
     // CAT-143: the disbursement statement for this version.
     DocumentEventBus.emitAsync(
       'catalog.settlement_model_ready_for_review',
@@ -2276,6 +2293,7 @@ export class PersonalInjuryService {
       resourceId: updated.id,
       details: { matterId: matter.id, changed: Object.keys(input), statusBefore: before.status, statusAfter: updated.status },
     });
+    RecordTriggers.saved('vendorAssignment', { matterId: matter.id, before: { ...before, vendor: updated.vendor }, after: updated }, currentUser);
     return updated;
   }
 
@@ -2307,6 +2325,7 @@ export class PersonalInjuryService {
       resourceId: assignment.id,
       details: { matterId: matter.id, vendorId: assignment.vendorId },
     });
+    RecordTriggers.saved('vendorAssignment', { matterId: matter.id, before: null, after: assignment }, currentUser);
 
     return assignment;
   }

@@ -3,6 +3,7 @@ import { screenedMatterConditions } from '../../middleware/matterAccess.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { RecordTriggers } from '../documents/events/catalog-record-triggers.js';
 import { CreateCalendarEventInput, UpdateCalendarEventInput } from './calendar.validation.js';
 import { CalendarEventResponse, CalendarEventListQuery } from './calendar.types.js';
 
@@ -112,6 +113,7 @@ export class CalendarService {
       userAgent: context.userAgent,
     });
 
+    RecordTriggers.saved('calendarEvent', { matterId: created.matterId, before: null, after: created }, { id: context.userId, role: context.userRole });
     return this.formatResponse(created);
   }
 
@@ -158,6 +160,11 @@ export class CalendarService {
       userAgent: context.userAgent,
     });
 
+    RecordTriggers.saved(
+      'calendarEvent',
+      { matterId: updated.matterId, before: updated.matterId === existing.matterId ? existing : null, after: updated },
+      { id: context.userId, role: context.userRole }
+    );
     return this.formatResponse(updated);
   }
 

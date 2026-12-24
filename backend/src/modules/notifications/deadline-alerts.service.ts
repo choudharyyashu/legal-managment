@@ -10,6 +10,7 @@ import { createAuditLog } from '../../utils/auditLogger.js';
 import { MailerService } from '../../utils/mailer.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
 import { TokenService } from '../auth/token.service.js';
+import { TimeService } from '../time/time.service.js';
 import { DEFAULT_NOTIFICATION_PREFERENCES, NotificationService } from './notification.service.js';
 
 type Channel = 'email' | 'sms';
@@ -31,6 +32,10 @@ const HOUR = 60 * 60 * 1000;
 const LONGEST_LEAD_HOURS = 168;
 const COURT_EVENT_TYPES = ['Hearing', 'Trial', 'Deposition', 'Filing Deadline'];
 const FIRM_TIME_ZONE = 'America/Denver';
+/** The daily time reviews the firm set: hour at the firm for each review slot of TimeService. */
+const TIME_REVIEW_HOURS: Record<string, number> = { 'slot-noon': 12, 'slot-4pm': 16, 'slot-6pm': 18, 'slot-9pm': 21 };
+/** People who approve time */
+const TIME_REVIEWER_ROLES = ['super_admin', 'supervisor', 'billing'];
 
 const matterPeople = {
   select: {
@@ -196,6 +201,73 @@ export class DeadlineAlertService {
     return result;
   }
 
+  /**
+   * Reminds the people who approve time at noon, 4, 6 and 9 PM Mountain Time.
+   * A review already marked as done is not announced, and an hour after its time a missed reminder is dropped.
+   */
+  static async sendTimeReviewReminders(now: Date = new Date()): Promise<{ sent: number; failed: number }> {
+    const gateway = NotificationService.getGatewayStatus();
+    const result = { sent: 0, failed: 0 };
+    if (!gateway.deadlineEmails || !gateway.emailConfigured) return result;
+
+    const hour = Number(
+      new Intl.DateTimeFormat('en-US', { timeZone: FIRM_TIME_ZONE, hour: 'numeric', hourCycle: 'h23' }).format(now)
+    );
+    const slotId = Object.keys(TIME_REVIEW_HOURS).find((id) => TIME_REVIEW_HOURS[id] === hour);
+    if (!slotId) return result;
+
+    const day = TimeService.getMountainTimeDate(now);
+    const slot = (await TimeService.getReviewSlots({ date: day })).find((s) => s.id === slotId);
+    if (!slot || slot.reviewStatus === 'Completed') return result;
+
+    const [reviewers, submitted, suggestions] = await Promise.all([
+      prisma.user.findMany({
+        where: { status: 'Active', role: { in: TIME_REVIEWER_ROLES } },
+        select: { id: true, name: true, role: true, email: true, notificationPreference: true },
+      }),
+      prisma.timeEntry.count({ where: { status: 'Submitted' } }),
+      prisma.suggestedBillingCapture.count({ where: { isConverted: false, isDismissed: false } }),
+    ]);
+
+    for (const user of reviewers) {
+      if (!(user.notificationPreference ?? DEFAULT_NOTIFICATION_PREFERENCES).timeApprovalAlerts) continue;
+      const key = `time-review:${day}:${slotId}:${user.id}`;
+      if (!(await TokenService.consumeOnce(key, user.id, 10 * 60 * 1000, 'alert'))) continue;
+
+      const mail = await MailerService.sendEmail({
+        to: user.email,
+        subject: `Time review: ${slot.scheduledTime}`,
+        text: [
+          `Hello ${user.name},`,
+          '',
+          `It is time for the ${slot.scheduledTime} time review.`,
+          `Time entries waiting for approval: ${submitted}`,
+          `Suggested billing items not yet handled: ${suggestions}`,
+          '',
+          'Open LegalPro > Daily Time Review, and mark the review as done when you have finished.',
+          'You can switch these reminders off in Settings > Notifications (time approval alerts).',
+        ].join('\n'),
+      });
+      if (!mail.sent) {
+        logger.warn('Time review reminder was not sent', { slotId, userId: user.id, error: mail.error });
+        result.failed += 1;
+        continue;
+      }
+      await TokenService.revoke(key, 24 * HOUR, { tokenType: 'alert', userId: user.id });
+      await createAuditLog({
+        userId: user.id,
+        userName: user.name,
+        userRole: user.role,
+        action: 'TIME_REVIEW_REMINDER_SENT',
+        resourceType: 'NOTIFICATION',
+        resourceId: slotId,
+        details: { day, submitted, suggestions },
+      });
+      result.sent += 1;
+    }
+    return result;
+  }
+
   private static async upcoming(now: Date): Promise<Alert[]> {
     const today = firmDay(now);
     const until = (from: Date) => new Date(from.getTime() + LONGEST_LEAD_HOURS * HOUR);
@@ -342,6 +414,8 @@ export class DeadlineAlertScheduler {
     try {
       const result = await DeadlineAlertService.run();
       if (result.sent || result.failed) logger.info('Deadline reminders', result);
+      const reviews = await DeadlineAlertService.sendTimeReviewReminders();
+      if (reviews.sent || reviews.failed) logger.info('Time review reminders', reviews);
     } catch (err) {
       logger.error('Deadline reminder check failed', { error: String(err) });
     } finally {

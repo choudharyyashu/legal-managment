@@ -32,6 +32,11 @@ export class CredentialVaultService {
     return crypto.createHash('sha256').update(seed, 'utf8').digest();
   }
 
+  /** The key of the backup files. They cannot be read without INTEGRATIONS_ENCRYPTION_KEY of the server that made them. */
+  static backupKey(): Buffer {
+    return this.deriveKey();
+  }
+
   static encryptJson<T>(data: T): EncryptedEnvelope {
     const key = this.deriveKey();
     const iv = crypto.randomBytes(12);

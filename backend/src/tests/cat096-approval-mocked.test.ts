@@ -48,7 +48,7 @@ let storageWrites: string[] = [];
 let matterRecord: any;
 let templateRecord: any;
 
-const DOCX_BYTES = Buffer.from('PK-synthetic-docx-initial');
+const DOCX_BYTES = DraftEngine.buildDocxFromText('TEST letter', 'Every line is filled in.');
 const PDF_BYTES = Buffer.from('%PDF-1.4 synthetic');
 
 const results: Array<{ name: string; ok: boolean; err?: string }> = [];
@@ -393,6 +393,26 @@ async function main() {
     assert.equal(nextErr, null);
     assert.equal(resObj.statusCode, 200);
     assert.deepEqual(resObj.body, PDF_BYTES);
+  });
+
+  await t('15. A file that still shows [MISSING] is not approved, although no flag says so', async () => {
+    reset();
+    files.set('drafts/m-pi/DFT-T-096.docx', DraftEngine.buildDocxFromText('TEST letter', 'First tasks: [MISSING: first tasks]'));
+    await rejects(DraftService.approveDraft('d-096', {} as any, att), 'MISSING_REQUIRED_LEGAL_DATA');
+    assert.equal(db.docs.length + db.versions.length + db.audits.length, 0);
+  });
+
+  await t('16. An older welcome letter is approved only after staff write its tasks line', async () => {
+    const letter = (inputs?: any) => ({
+      template: { id: 't-010', templateCode: 'CAT-010', templateName: 'Welcome letter', category: 'Intake' },
+      templateVersion: { id: 'v-010', versionNumber: 'v2.1', changeSummary: '', fieldMappings: [{ sourceEntity: 'Records', sourceField: 'openTasks' }] },
+      missingFieldsFlags: inputs ? [{ type: 'DRAFT_INPUTS', inputs }] : [],
+    });
+    reset(letter());
+    await rejects(DraftService.approveDraft('d-096', {} as any, att), 'MISSING_REQUIRED_LEGAL_DATA');
+    assert.equal(db.docs.length, 0);
+    reset(letter({ first_tasks: 'TEST: send us your insurance card' }));
+    assert.equal(((await DraftService.approveDraft('d-096', {} as any, att)) as any).draft.status, 'Approved');
   });
 
   const failed = results.filter((r) => !r.ok);

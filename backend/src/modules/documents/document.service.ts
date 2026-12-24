@@ -8,6 +8,7 @@ import { CreateDocumentInput, UpdateDocumentInput, UploadVersionInput } from './
 import { DocumentResponse, DocumentListQuery, DocumentVersionResponse } from './document.types.js';
 import { StorageService } from './storage/storage.service.js';
 import { OcrService, OcrExtractionResult } from './ocr/ocr.service.js';
+import { OcrQueue } from './ocr/ocr-queue.service.js';
 import { MatterService } from '../matters/matter.service.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 
@@ -370,6 +371,15 @@ export class DocumentService {
         ...(ocrExtraction.text ? { ocrContent: ocrExtraction.text } : {}),
       },
     });
+    if (ocrExtraction.pagesNotRead) {
+      OcrQueue.add({
+        documentId: doc.id,
+        versionLabel,
+        storageKey: stored.storageKey,
+        fileName: safeFileName,
+        fileType: input.fileType,
+      });
+    }
 
     await createAuditLog({
       userId: context.userId,
@@ -518,10 +528,24 @@ export class DocumentService {
     const { version, content } = await this.downloadDocument(doc.id, versionIdOrLabel, actor);
     const extraction = await OcrService.extract(content, version.fileName, version.fileType);
 
-    await prisma.document.update({
-      where: { id: doc.id },
-      data: { ocrContent: extraction.text || doc.ocrContent || '' },
-    });
+    // An unfinished reading must not replace a longer one. The rest is read in the background.
+    const savedText = doc.ocrContent || '';
+    const ocrContent = extraction.pagesNotRead && savedText.length > extraction.text.length
+      ? savedText
+      : extraction.text || savedText;
+    await prisma.document.update({ where: { id: doc.id }, data: { ocrContent } });
+    if (extraction.pagesNotRead) {
+      const file = await prisma.documentVersion.findUnique({ where: { id: version.id }, select: { s3StorageKey: true } });
+      if (file) {
+        OcrQueue.add({
+          documentId: doc.id,
+          versionLabel: version.versionLabel,
+          storageKey: file.s3StorageKey,
+          fileName: version.fileName,
+          fileType: version.fileType,
+        });
+      }
+    }
 
     await createAuditLog({
       userId: context.userId,
@@ -543,7 +567,7 @@ export class DocumentService {
       documentId: doc.id,
       documentCode: doc.documentCode,
       versionLabel: version.versionLabel,
-      ocrContent: extraction.text,
+      ocrContent,
       extraction,
     };
   }

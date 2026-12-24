@@ -63,6 +63,7 @@ import { StageProgressBar } from '../components/StageProgressBar';
 import { RelatedPartiesTab } from '../components/RelatedPartiesTab';
 import { RelativeDeadlineCalculator } from '../../calendar/components/RelativeDeadlineCalculator';
 import { DocumentRequestModal } from '../components/DocumentRequestModal';
+import { MatterDocumentSteps } from '../components/MatterDocumentSteps';
 import { ClosingStatementModal } from '../../personal-injury/components/ClosingStatementModal';
 import { DraftReviewModal } from '../../documents/components/DraftReviewModal';
 
@@ -1685,6 +1686,8 @@ export function MatterDetails() {
               )}
             </div>
           </div>
+
+          <MatterDocumentSteps key={matter.id} matterId={matter.id} onDrafted={reloadMatterDrafts} />
 
           <div className="flex items-center justify-between">
             <h3 className="font-serif text-lg font-bold text-[#06244B]">

@@ -16,6 +16,7 @@ import { normalizePracticeAreaId } from '../../utils/practiceAreaCanonical.js';
 import { logger } from '../../utils/logger.js';
 import { isMissingTableError } from '../related-parties/related-party.service.js';
 import { DocumentEventBus, buildDomainEventContext } from '../documents/events/event-bus.js';
+import { RecordTriggers } from '../documents/events/catalog-record-triggers.js';
 import { invalidateScreenedMatterCache } from '../../utils/screenedMatterCache.js';
 
 export class MatterService {
@@ -642,6 +643,11 @@ export class MatterService {
     const emitOpened = () => {
     // Emit universal catalog matter-opened event (triggers CAT-010 + practice-specific opened docs)
     DocumentEventBus.emitAsync('catalog.matter_opened', { matterId: newMatter.id }, eventContext);
+    RecordTriggers.saved(
+      'matter',
+      { matterId: newMatter.id, before: null, after: newMatter },
+      { id: creatorContext.userId, role: creatorContext.userRole }
+    );
 
     const practiceOpenedEvents: Record<string, string> = {
       'pa-civ': 'catalog.litigation_matter_opened',
@@ -850,6 +856,7 @@ export class MatterService {
       );
     }
 
+    RecordTriggers.saved('matter', { matterId: updated.id, before: existing, after: updated }, updaterUser);
     return this.formatMatter(updated);
   }
 
@@ -938,6 +945,7 @@ export class MatterService {
       );
     }
 
+    RecordTriggers.saved('matter', { matterId: updated.id, before: existing, after: updated }, updaterUser);
     return { ...this.formatMatter(updated), ...(stageTasks ? { stageTasks } : {}) };
   }
 

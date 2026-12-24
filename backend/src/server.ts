@@ -14,6 +14,8 @@ import { IntegrationsService } from './modules/integrations/integrations.service
 import { IntegrationSchedulerService } from './modules/integrations/integration-sync.service.js';
 import { DeadlineAlertScheduler } from './modules/notifications/deadline-alerts.service.js';
 import { PIWorkflowAutomationService } from './modules/personal-injury/pi.workflow.js';
+import { CatalogDateTriggers } from './modules/documents/events/catalog-date-triggers.js';
+import { TextAttachments } from './modules/communications/text-attachments.service.js';
 import { EscalationScheduler } from './modules/workflows/workflow-rules.service.js';
 
 async function bootstrap() {
@@ -75,6 +77,12 @@ async function bootstrap() {
 
   // Court deadline reminders by e-mail and SMS, only when DEADLINE_ALERTS is set
   DeadlineAlertScheduler.start();
+
+  // Documents that wait for a date, only those listed in DOCUMENT_DATE_TRIGGERS
+  CatalogDateTriggers.start();
+
+  // Attachments of text messages that could not be fetched the first time
+  TextAttachments.start();
 
   // Hourly task reminder & overdue escalation sweep (PIWorkflowAutomationService)
   const runWorkflowAutomationSweep = async () => {

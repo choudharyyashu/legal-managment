@@ -6,6 +6,7 @@
 import { AppError } from '../../errors/AppError.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { DocumentEventBus } from '../documents/events/event-bus.js';
+import { RecordTriggers } from '../documents/events/catalog-record-triggers.js';
 import { bool, CaseStore, date, DEFAULTED, EntryStore, FieldSpecs, int, invalidField, longText, money, percent, readFields, REQUIRED, tableOf, text } from '../practice-areas/practice-records.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 
@@ -219,6 +220,7 @@ export class BankruptcyService {
       resourceId: saved.id,
       details: JSON.parse(JSON.stringify({ matterId: parent.matterId, before: existing, after: saved })),
     });
+    RecordTriggers.saved('bankruptcyChapter13Plan', { matterId: parent.matterId, before: existing, after: saved }, currentUser);
     return this.getChapter13Plan(matterId);
   }
 

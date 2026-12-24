@@ -44,7 +44,7 @@ export class BackupController {
       res.status(201).json({
         success: true,
         data: snapshot,
-        message: 'Encrypted snapshot created and verified in Restic repository.',
+        message: 'Encrypted snapshot created and read back.',
       });
     } catch (err: any) {
       res.status(500).json({
@@ -61,7 +61,7 @@ export class BackupController {
       res.json({
         success: true,
         data: result,
-        message: 'Point-in-time disaster recovery restore drill verified against live database and snapshot checksum.',
+        message: result.auditStatus,
       });
     } catch (err: any) {
       res.status(500).json({

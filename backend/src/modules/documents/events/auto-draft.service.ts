@@ -31,6 +31,8 @@ import {
   LienPaidPayload,
 } from './event.types.js';
 import { DocumentEventBus, DomainEventContext } from './event-bus.js';
+import { DOCUMENTS_START, DocumentsStartPayload, TASK_ADDED } from './catalog-record-triggers.js';
+import { documentsNamedByTask } from './catalog-start-rules.js';
 
 export class AutoDraftService {
   /**
@@ -44,6 +46,17 @@ export class AutoDraftService {
    * Initialize event subscribers on application start.
    */
   static initSubscriptions(): void {
+    DocumentEventBus.subscribe<DocumentsStartPayload>(DOCUMENTS_START, (payload, context) =>
+      AutoDraftService.startDocuments(payload, context.user)
+    );
+    DocumentEventBus.subscribe<{ matterId: string; title: string }>(TASK_ADDED, (payload, context) => {
+      const named = documentsNamedByTask(payload.title, AutomationCatalogService.loadCatalog().items);
+      return AutoDraftService.startDocuments(
+        { matterId: payload.matterId, starts: named.map((i) => ({ catalogId: i.catalogId, repeat: true })) },
+        context.user
+      );
+    });
+
     DocumentEventBus.subscribe<AccidentSavedPayload>(
       DOCUMENT_EVENT.PI_ACCIDENT_SAVED,
       async (payload, context) => {
@@ -242,6 +255,29 @@ export class AutoDraftService {
         }
       );
     }
+  }
+
+  /** Starts documents one after the other, so one save does not make many files at the same moment. */
+  static async startDocuments(payload: DocumentsStartPayload, user: AuthenticatedUser): Promise<void> {
+    for (const { catalogId, repeat } of payload.starts) {
+      const result = await this.handleCatalogEvent(catalogId, { matterId: payload.matterId, automatic: { repeat } }, user);
+      if (result.errors.length) console.error(`[AutoDraftService] ${catalogId} was not drafted:`, result.errors);
+    }
+  }
+
+  /**
+   * The draft that makes an automatic start needless. An open one always does, also when its data is out of date: staff
+   * refresh it. A finished or rejected one does too, unless the fact can happen again on a matter.
+   */
+  private static earlierDraft(matterId: string, templateCode: string, repeat: boolean) {
+    return prisma.documentDraft.findFirst({
+      where: {
+        matterId,
+        template: { templateCode },
+        ...(repeat ? { status: { in: ['Draft', 'Under Review'] } } : {}),
+      },
+      select: { draftCode: true },
+    });
   }
 
   /**
@@ -2228,7 +2264,13 @@ export class AutoDraftService {
    */
   static async handleCatalogEvent(
     eventOrTrigger: string,
-    payload: { matterId: string; customOverrides?: Record<string, any>; [key: string]: any },
+    payload: {
+      matterId: string;
+      customOverrides?: Record<string, any>;
+      /** Started by a saved record or a date, not by a person asking for this document. */
+      automatic?: { repeat: boolean };
+      [key: string]: any;
+    },
     user: AuthenticatedUser,
     context: { ipAddress?: string; userAgent?: string } = {}
   ): Promise<AutoDraftTriggerResult> {
@@ -2243,10 +2285,17 @@ export class AutoDraftService {
 
     try {
       const matter = await MatterService.getMatterByIdOrNumber(payload.matterId, user);
+      // Saving case details sends the "matter opened" event each time. The matter is opened once.
+      const automatic = payload.automatic || (/^catalog\.([a-z]+_)?matter_opened$/.test(eventOrTrigger) ? { repeat: false } : undefined);
       const matchingItems = CatalogEventRegistry.findMatchingCatalogItems(
         eventOrTrigger,
         matter.practiceAreaId
-      );
+      ).filter((i) => !automatic || i.isGlobal || i.practiceAreaId === matter.practiceAreaId);
+
+      if (automatic && matchingItems.length === 0) {
+        result.skipped.push({ reason: `Nothing for this practice area in '${eventOrTrigger}'.` });
+        return result;
+      }
 
       if (matchingItems.length === 0) {
         result.success = false;
@@ -2277,6 +2326,14 @@ export class AutoDraftService {
           };
 
           try {
+            const earlier = automatic && (await this.earlierDraft(matter.id, item.templateCode, automatic.repeat));
+            if (earlier) {
+              itemResult.skipped.push({
+                templateCode: item.templateCode,
+                reason: `Draft '${earlier.draftCode}' already exists for ${item.catalogId}.`,
+              });
+              return itemResult;
+            }
             const triggered = await AutomationCatalogService.triggerAutomation(
               item.catalogId,
               matter.id,

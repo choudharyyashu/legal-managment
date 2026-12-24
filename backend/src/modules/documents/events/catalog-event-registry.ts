@@ -129,7 +129,7 @@ export class CatalogEventRegistry {
       return matched;
     }
 
-    const paMatches = matched.filter((i) => i.isGlobal || i.practiceAreaId === practiceAreaId);
-    return paMatches.length > 0 ? paMatches : matched;
+    // A document of another practice area never stands in for one the matter's own area does not have.
+    return matched.filter((i) => i.isGlobal || i.practiceAreaId === practiceAreaId);
   }
 }

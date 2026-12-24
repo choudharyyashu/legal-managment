@@ -53,6 +53,19 @@ export interface LegalChronologyEntry {
   entityInvolved?: string;
 }
 
+/** One spelling for the usual ways to write a citation, so that only the same citation compares as equal. */
+const canonical = (citation: string): string =>
+  citation
+    .toLowerCase()
+    .replace(/\bu\.\s*c\.\s*a\.?|\buca\b|\butah code( ann(otated|\.)?)?/g, 'utah code ')
+    .replace(/\b(rules? of professional conduct|rules? of prof(\.|essional)? conduct|r\.\s*prof\.\s*cond\.|rpc)/g, 'rpc ')
+    .replace(/\b(rules? of appellate procedure|r\.\s*app\.\s*p\.)/g, 'rap ')
+    .replace(/§|\brule\b|\bsection\b/g, ' ')
+    .replace(/[^a-z0-9.()-]+/g, ' ')
+    .replace(/\.(?!\d)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 export class LegalResearchService {
   /**
    * Authoritative Corpus of Lawful Utah Statutes, Rules, and Precedent
@@ -141,18 +154,6 @@ export class LegalResearchService {
       summaryOfLaw: 'Utah standard governing the admissibility of scientific expert testimony and requirement of inherent scientific reliability.',
       isVerifiedAuthority: true,
     },
-    {
-      citation: 'Budge v. Post, 643 P.2d 417 (Utah 1982)',
-      normalizedCitation: '643 P.2d 417',
-      jurisdiction: 'UTAH_STATE',
-      authorityType: 'JUDICIAL_OPINION',
-      title: 'Budge v. Post',
-      court: 'Utah Supreme Court',
-      year: 1982,
-      officialSource: 'Pacific Reporter',
-      summaryOfLaw: 'Utah Supreme Court precedent establishing guidelines for personal injury non-economic general damages calculation and jury instructions.',
-      isVerifiedAuthority: true,
-    },
   ];
 
   /**
@@ -169,15 +170,8 @@ export class LegalResearchService {
       };
     }
 
-    const matched = this.VERIFIED_UTAH_CORPUS.find((auth) => {
-      const authCitationLower = auth.citation.toLowerCase();
-      const cleanLower = clean.toLowerCase();
-      return (
-        authCitationLower === cleanLower ||
-        cleanLower.includes(auth.normalizedCitation.toLowerCase()) ||
-        authCitationLower.includes(cleanLower)
-      );
-    });
+    const wanted = canonical(clean);
+    const matched = this.VERIFIED_UTAH_CORPUS.find((auth) => canonical(auth.citation) === wanted);
 
     if (matched) {
       return {
@@ -185,6 +179,23 @@ export class LegalResearchService {
         isVerified: true,
         status: 'VERIFIED_AUTHORITY',
         authorityRecord: matched,
+        warning: 'This matches the short list built into the software. Read the current text at the official source before relying on it.',
+      };
+    }
+
+    // Part of a listed citation, or a listed number under another name, is not that citation.
+    const near = this.VERIFIED_UTAH_CORPUS.find((auth) => {
+      const number = canonical(auth.normalizedCitation.replace(/^(RPC|RAP)-/, ''));
+      const isCaseOrStatute = auth.authorityType === 'JUDICIAL_OPINION' || auth.authorityType === 'STATUTE';
+      return (wanted.length > 3 && ` ${canonical(auth.citation)} `.includes(` ${wanted} `)) || (isCaseOrStatute && ` ${wanted} `.includes(` ${number} `));
+    });
+    if (near) {
+      return {
+        rawCitation: clean,
+        isVerified: false,
+        status: 'FORMAT_MISMATCH',
+        recommendedAuthority: near.citation,
+        warning: `"${clean}" is not a full match. The closest entry in the built-in list is ${near.citation}. Check the citation at the official source.`,
       };
     }
 

@@ -11,6 +11,7 @@ import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
+import { RecordTriggers } from '../documents/events/catalog-record-triggers.js';
 import { MatterService } from '../matters/matter.service.js';
 import { DEMAND_CHECKLIST, DEMAND_REVIEW_STATUSES, demandState } from './demand-state.js';
 import { bool, checks, date, DEFAULTED, FieldSpecs, longText, money, readFields, REQUIRED, text } from '../practice-areas/practice-records.js';
@@ -88,6 +89,8 @@ const BILL_INCLUDE = {
   provider: { select: { id: true, providerName: true, providerType: true } },
   payments: { orderBy: [{ paymentDate: 'asc' as const }, { createdAt: 'asc' as const }] },
 };
+/** Names of these tables in the rules that start documents. */
+const RULE_NAMES: Record<string, string> = { pIDemandPackage: 'demandPackage', pIDamagesRecord: 'damages' };
 const cents = (value: unknown) => Math.round(Number(value || 0) * 100);
 
 export class PITreatmentService {
@@ -170,6 +173,7 @@ export class PITreatmentService {
       after: values,
       staleDrafts,
     });
+    RecordTriggers.saved(RULE_NAMES[model] || model, { matterId: matter.id, before: existing, after: saved }, user);
     return saved;
   }
 
@@ -212,6 +216,7 @@ export class PITreatmentService {
         include: BILL_INCLUDE,
       });
       await this.audit('PI_TREATMENT_BILL_CREATED', 'PI_TREATMENT_BILL', bill.id, user, { matterId: matter.id, totalBilled: values.totalBilled });
+      RecordTriggers.saved('medicalBill', { matterId: matter.id, before: null, after: bill }, user);
       return this.present(bill);
     } catch (err: any) {
       if (err?.code !== 'P2002') throw err;
@@ -266,10 +271,12 @@ export class PITreatmentService {
     apply: (tx: Prisma.TransactionClient, bill: any) => Promise<void>
   ) {
     const matter = await MatterService.getMatterByIdOrNumber(matterIdOrNumber, user);
+    let before: any = null;
     const saved = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM pi_medical_billing_summaries WHERE id = ${billId} FOR UPDATE`;
       const bill = await tx.medicalBillingSummary.findFirst({ where: { id: billId, matterId: matter.id }, include: BILL_INCLUDE });
       if (!bill) throw AppError.notFound('Treatment bill', 'PI_TREATMENT_BILL_NOT_FOUND');
+      before = bill;
       await apply(tx, bill);
       const after = await tx.medicalBillingSummary.findUniqueOrThrow({ where: { id: billId }, include: BILL_INCLUDE });
       const { balance } = this.sums(after);
@@ -279,6 +286,7 @@ export class PITreatmentService {
       return tx.medicalBillingSummary.update({ where: { id: billId }, data: { cachedBalanceOwed: balance / 100 }, include: BILL_INCLUDE });
     });
     await this.audit(action, 'PI_TREATMENT_BILL', billId, user, { matterId: matter.id, ...details });
+    RecordTriggers.saved('medicalBill', { matterId: matter.id, before, after: saved }, user);
     return this.present(saved);
   }
 

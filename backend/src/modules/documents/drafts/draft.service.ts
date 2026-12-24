@@ -17,7 +17,7 @@ import { DocumentService } from '../document.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { OcrService } from '../ocr/ocr.service.js';
 import { AutomationCatalogService } from '../catalog/automation-catalog.service.js';
-import { CATALOG_CONTENT_VERSION, LEFT_OUT_HELP, specOf, wordingLeftOut } from '../catalog/catalog-content.js';
+import { CATALOG_CONTENT_VERSION, LEFT_OUT_HELP, specOf, staffLinesNotWritten, wordingLeftOut } from '../catalog/catalog-content.js';
 import { TemplateWordingService, assertNoTags } from '../catalog/wording.service.js';
 import { isGlobalTemplate as isGlobalTemplateRecord } from '../../templates/template-scope.js';
 import {
@@ -1279,7 +1279,7 @@ export class DraftService {
         client: { select: { id: true, clientNumber: true, name: true } },
         template: { select: { id: true, templateCode: true, templateName: true, category: true } },
         templateVersion: {
-          select: { id: true, versionNumber: true, changeSummary: true, fieldMappings: { select: { sourceEntity: true } } },
+          select: { id: true, versionNumber: true, changeSummary: true, fieldMappings: { select: { sourceEntity: true, sourceField: true } } },
         },
         generatedByUser: { select: { id: true, name: true } },
         reviewedByUser: { select: { id: true, name: true } },
@@ -1329,6 +1329,16 @@ export class DraftService {
       );
     }
 
+    // A draft made before staff wrote these lines has no flag for them either.
+    const unwritten = staffLinesNotWritten(draft.template?.templateCode, draft.templateVersion?.fieldMappings, this.getDraftInputs(draft.missingFieldsFlags));
+    if (unwritten.length > 0) {
+      throw AppError.unprocessable(
+        `Cannot approve draft '${draft.draftCode}': staff must write ${unwritten.map((x) => `"${x.replace(/_/g, ' ')}"`).join(', ')}. Fill it in under Fill In & Correct, then make a new version.`,
+        undefined,
+        'MISSING_REQUIRED_LEGAL_DATA'
+      );
+    }
+
     // 4. PREPARATION (outside any database transaction): file read, checksum and OCR.
     //    Slow file I/O / OCR must never run while an interactive DB transaction is open.
     const isPdf = Boolean(
@@ -1353,6 +1363,14 @@ export class DraftService {
       throw AppError.notFound(
         `Draft '${draft.draftCode}' file could not be read, so nothing was approved. The file was`,
         'DRAFT_FILE_UNAVAILABLE'
+      );
+    }
+    // The file itself is what the attorney approves. One made again after its file was lost can have new gaps.
+    if (!isPdf && DraftEngine.extractTextFromDocx(fileBuffer).some((line) => line.includes('[MISSING:'))) {
+      throw AppError.unprocessable(
+        `Cannot approve draft '${draft.draftCode}': its file still has a line marked [MISSING]. Complete the missing data and make a new version.`,
+        undefined,
+        'MISSING_REQUIRED_LEGAL_DATA'
       );
     }
     const resolvedStorageKey = isPdf

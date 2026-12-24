@@ -223,7 +223,8 @@ The application runs without these. `backend/.env.example` lists the variables f
 | Service | Variables | Notes |
 |---|---|---|
 | Email | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Needed for password resets and invitations, unless Microsoft 365 is connected |
-| Court deadline reminders | `DEADLINE_ALERTS` | `email`, `sms` or `email,sms`. Empty sends nothing. Set it on one server only. |
+| Court deadline and time review reminders | `DEADLINE_ALERTS` | `email`, `sms` or `email,sms`. Empty sends nothing. The time review reminders (noon, 4, 6 and 9 PM Mountain Time) go by e-mail only. Set it on one server only. |
+| Documents drafted by a date | `DOCUMENT_DATE_TRIGGERS` | Lists the documents and the firm's own numbers, for example `CAT-012,CAT-117,CAT-219:90`. Empty drafts none. Set it on one server only. The full list is in `.env.example`. |
 | Text messages | `TWILIO_*` | Twilio charges for each message |
 | Microsoft 365, SharePoint | `AZURE_*`, `M365_WEBHOOK_SECRET`, `SHAREPOINT_*` | Email, calendar and files |
 | Dropbox, Timing | `DROPBOX_*`, `TIMING_*` | |
@@ -266,9 +267,9 @@ mysql --host=HOST --port=PORT --user=USER --password NEW_DATABASE --execute="sou
 
 Then put the storage folder back, start a separate API server with the same keys, and repeat section 9. Practise this before the site holds real client data.
 
-Two other backup tools exist, but neither is enough to recover the site:
+Two other backup tools exist:
 
-- **The daily backup inside the application** (02:00 UTC) covers only some of the tables, leaves out staff passwords, and is saved on the same volume as the files. Its restore test checks the archive but does not rebuild the database.
+- **The daily backup inside the application** (02:00 UTC) holds every table, the triggers and the storage folder in one encrypted file, `STORAGE_ROOT/backups/SNAP-….backup.enc`. It is saved on the same volume as the files, so copy it to another place as well: if the volume is lost, this backup is lost with it. It can only be opened with the `INTEGRATIONS_ENCRYPTION_KEY` of the server that made it. To restore it into a new, empty database and folder, set `RESTORE_DATABASE_URL` and `RESTORE_STORAGE_DIR` and run `npm run db:restore -- <file>` in `backend/`. With `RESTORE_TEST_DATABASE_URL` set to a separate empty database, the restore test in Settings also rebuilds the database there; without it, the test only reads the file back.
 - **`npm run db:backup`** leaves out the database triggers listed in section 9.
 
 ## 13. Run it on your own computer

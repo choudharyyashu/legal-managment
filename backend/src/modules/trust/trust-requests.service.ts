@@ -11,6 +11,7 @@ import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { getScreenedMatterIds } from '../../middleware/matterAccess.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { RecordTriggers } from '../documents/events/catalog-record-triggers.js';
 import { databaseUpdateRequired } from '../../utils/late-columns.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { BillingService } from '../billing/billing.service.js';
@@ -220,6 +221,7 @@ export class TrustRequestsService {
       note: note || null,
     });
     await report();
+    RecordTriggers.saved('trustRequest', { matterId: row.matterId, before: request, after: row }, user);
     return this.format(row);
   }
 

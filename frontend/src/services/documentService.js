@@ -148,6 +148,17 @@ export const documentService = {
     return res?.data;
   },
 
+  // What starts each document of one matter, and recording a step
+  async getMatterSteps(matterId) {
+    const res = await apiClient.get(`/documents/events/steps/${matterId}`);
+    return res?.data || [];
+  },
+
+  async recordMatterStep(matterId, catalogId, note) {
+    const res = await apiClient.post(`/documents/events/steps/${matterId}`, { catalogId, note });
+    return res?.data;
+  },
+
   // 300-Document Automation Catalog endpoints
   async getAutomationSummary() {
     const res = await apiClient.get('/documents/automations/summary');

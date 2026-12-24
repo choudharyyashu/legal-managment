@@ -9,6 +9,7 @@ import { screenedMatterConditions } from '../../middleware/matterAccess.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
+import { TextAttachments } from './text-attachments.service.js';
 import {
   CommunicationIngestionEngine,
   IngestCommunicationPayload,
@@ -114,6 +115,13 @@ export class CommunicationService {
     }
 
     return record;
+  }
+
+  /** The message number in the notes finds duplicates and attachments, so new notes must not remove it. */
+  private static keepMessageId(before: string | null, notes?: string): string | null {
+    if (notes === undefined) return before;
+    const tag = /\[EXT_MSG_ID:[^\]]+\]/.exec(before || '')?.[0];
+    return tag && !notes.includes(tag) ? `${notes} ${tag}`.trim() : notes;
   }
 
   static async getUnmatchedQueue(currentUser: AuthenticatedUser) {
@@ -225,9 +233,10 @@ export class CommunicationService {
         matchingStatus: nextMatchingStatus,
         suggestedClientId: effectiveClientId,
         suggestedMatterId: effectiveMatterId,
-        reviewNotes: target.reviewNotes !== undefined ? target.reviewNotes : item.reviewNotes,
+        reviewNotes: this.keepMessageId(item.reviewNotes, target.reviewNotes),
       },
     });
+    if (comm) void TextAttachments.save(comm.id);
 
     await createAuditLog({
       userId: currentUser.id,
@@ -492,7 +501,7 @@ export class CommunicationService {
     const validDurationSec =
       Number.isFinite(parsedDurationSec) && parsedDurationSec > 0 ? parsedDurationSec : undefined;
 
-    return this.ingestCommunication(
+    const result = await this.ingestCommunication(
       {
         channel: eventType === 'VOICE' ? 'PHONE_CALL' : 'SMS',
         providerMessageId: externalId,
@@ -506,7 +515,7 @@ export class CommunicationService {
         content:
           eventType === 'VOICE'
             ? `Twilio Call SID ${externalId || 'N/A'} Status: ${body.CallStatus || 'completed'} (${validDurationSec || 0}s)`
-            : String(body.Body || '(Empty SMS)'),
+            : TextAttachments.withNote(String(body.Body || (Number(body.NumMedia) > 0 ? '' : '(Empty SMS)')), body),
         durationSeconds: validDurationSec,
         initialStatus,
         direction: isOutbound ? 'OUTBOUND' : 'INBOUND',
@@ -514,6 +523,9 @@ export class CommunicationService {
       },
       { id: '', userCode: 'SYSTEM', email: 'webhook@system', role: 'system', permissions: [] }
     );
+    // Twilio waits for the answer only a few seconds, so the files are fetched after it
+    if (eventType === 'SMS' && result.communication) void TextAttachments.save(result.communication.id);
+    return result;
   }
 
   /**

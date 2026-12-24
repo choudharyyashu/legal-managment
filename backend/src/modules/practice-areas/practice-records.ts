@@ -15,6 +15,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { databaseUpdateRequired } from '../../utils/late-columns.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
+import { RecordTriggers } from '../documents/events/catalog-record-triggers.js';
 
 export interface FieldSpec {
   kind: 'text' | 'date' | 'money' | 'percent' | 'int' | 'bool' | 'checks';
@@ -214,6 +215,7 @@ export class CaseStore {
       resourceId: saved.id,
       details: { matterId, ...this.config.auditDetails(saved) },
     });
+    RecordTriggers.saved(this.config.model, { matterId, before: existing, after: saved }, user);
     return saved;
   }
 
@@ -273,6 +275,7 @@ export class EntryStore {
     const parent = await this.parent.forEntry(matterId);
     const saved = await this.unique(() => this.table.create({ data: { [this.config.parentKey]: parent.id, ...values } }));
     await this.audit('CREATED', saved, user, { matterId: parent.matterId, ...this.config.auditDetails(saved) });
+    RecordTriggers.saved(this.config.model, { matterId: parent.matterId, before: null, after: saved, parent }, user);
     this.config.afterSave?.(saved, parent, user);
     return saved;
   }
@@ -284,6 +287,7 @@ export class EntryStore {
     const saved = await this.unique(() => this.table.update({ where: { id: entry.id }, data: values }));
     const before = Object.fromEntries(Object.keys(values).map((key) => [key, entry[key]]));
     await this.audit('UPDATED', saved, user, { matterId: parent.matterId, before, after: values });
+    RecordTriggers.saved(this.config.model, { matterId: parent.matterId, before: entry, after: saved, parent }, user);
     this.config.afterSave?.(saved, parent, user);
     return saved;
   }

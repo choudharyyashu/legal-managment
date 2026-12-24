@@ -1,3 +1,4 @@
+import os from 'os';
 import path from 'path';
 import PizZip from 'pizzip';
 
@@ -20,7 +21,23 @@ export interface OcrExtractionResult {
   confidence: number | null;
   extractedFields: ExtractedLegalEntities;
   warnings: string[];
+  /** Scanned pages of a PDF that were left unread because the time or page limit was reached. */
+  pagesNotRead?: number;
 }
+
+export interface OcrExtractOptions {
+  /** How long scanned PDF pages may be read. 0 reads only the text the PDF already holds. */
+  ocrTimeLimitMs?: number;
+  maxOcrPages?: number;
+}
+
+/** An upload waits for the reading, so it must not take minutes. Callers that run in the background allow more. */
+const DEFAULT_OCR_TIME_LIMIT_MS = 30_000;
+const DEFAULT_MAX_OCR_PAGES = 500;
+/** A scanned page often carries a stamp or page number as real text. Fewer letters than this is not the page's content. */
+const MIN_PAGE_TEXT_CHARACTERS = 40;
+/** US Letter at about 200 dots per inch */
+const OCR_PAGE_WIDTH_PX = 1700;
 
 /**
  * OCR & Document Text Extraction Service
@@ -93,10 +110,85 @@ export class OcrService {
     return paragraphs.join('\n');
   }
 
+  /** One reader for a whole file. The language file is kept in the temporary folder, not in the project. */
+  private static async createOcrWorker(): Promise<any> {
+    const tesseract: any = await import('tesseract.js');
+    const createWorker = tesseract.createWorker || tesseract.default?.createWorker;
+    return createWorker('eng', undefined, { cachePath: os.tmpdir() });
+  }
+
+  /** Reads a PDF page by page: the text it holds, and by OCR the pages that are only a picture. */
+  private static async extractPdf(
+    parser: any,
+    warnings: string[],
+    options: OcrExtractOptions
+  ): Promise<{ text: string; pageCount: number; confidence: number; usedOcr: boolean; pagesNotRead: number }> {
+    const parsed = await parser.getText();
+    const pages: Array<{ num: number; text: string }> = (parsed?.pages || []).map((p: any) => ({
+      num: p.num,
+      text: String(p.text || '').trim(),
+    }));
+    const pageCount = typeof parsed?.total === 'number' ? parsed.total : pages.length;
+    const scanned = pages.filter((p) => p.text.replace(/\s/g, '').length < MIN_PAGE_TEXT_CHARACTERS);
+    const timeLimit = options.ocrTimeLimitMs ?? DEFAULT_OCR_TIME_LIMIT_MS;
+    const toRead = timeLimit > 0 ? scanned.slice(0, options.maxOcrPages ?? DEFAULT_MAX_OCR_PAGES) : [];
+    const confidences: number[] = [];
+    let attempted = 0;
+
+    if (toRead.length > 0) {
+      const deadline = Date.now() + timeLimit;
+      let worker: any = null;
+      try {
+        worker = await this.createOcrWorker();
+        for (const page of toRead) {
+          // At least one page is always read
+          if (attempted > 0 && Date.now() >= deadline) break;
+          attempted++;
+          try {
+            const shot = await parser.getScreenshot({
+              partial: [page.num],
+              desiredWidth: OCR_PAGE_WIDTH_PX,
+              imageDataUrl: false,
+              imageBuffer: true,
+            });
+            const { data } = await worker.recognize(Buffer.from(shot.pages[0].data));
+            const read = String(data?.text || '').trim();
+            if (read) {
+              page.text = page.text && !read.includes(page.text) ? `${page.text}\n${read}` : read;
+              if (typeof data?.confidence === 'number') confidences.push(data.confidence);
+            }
+          } catch (err: any) {
+            warnings.push(`Scanned page ${page.num} could not be read: ${err?.message || err}`);
+          }
+        }
+      } catch (err: any) {
+        warnings.push(`Scanned pages could not be read: ${err?.message || err}`);
+      } finally {
+        await worker?.terminate().catch(() => {});
+      }
+    }
+
+    const pagesNotRead = scanned.length - attempted;
+    if (pagesNotRead > 0) warnings.push(`${pagesNotRead} of ${pageCount} pages are scanned pictures that have not been read yet.`);
+    const text = pages.map((p) => p.text).filter(Boolean).join('\n\n');
+    if (!text && pagesNotRead === 0) warnings.push('No readable text was found in this PDF.');
+
+    return {
+      text,
+      pageCount,
+      usedOcr: confidences.length > 0,
+      pagesNotRead,
+      confidence: confidences.length > 0
+        ? Math.round(confidences.reduce((sum, c) => sum + c, 0) / confidences.length)
+        : text ? 95 : 0,
+    };
+  }
+
   static async extract(
     buffer: Buffer,
     fileName: string,
-    mimeType?: string
+    mimeType?: string,
+    options: OcrExtractOptions = {}
   ): Promise<OcrExtractionResult> {
     const ext = path.extname(fileName || '').toLowerCase();
     const mime = (mimeType || '').toLowerCase();
@@ -106,6 +198,7 @@ export class OcrService {
     let method: OcrExtractionResult['method'] = 'FALLBACK';
     let pageCount: number | null = null;
     let confidence: number | null = null;
+    let pagesNotRead = 0;
 
     try {
       if (['.txt', '.md', '.csv', '.json', '.xml', '.html', '.htm', '.log'].includes(ext) || mime.startsWith('text/')) {
@@ -122,12 +215,14 @@ export class OcrService {
       } else if (ext === '.pdf' || mime === 'application/pdf') {
         const pdfParseMod: any = await import('pdf-parse');
         const PDFParseClass = pdfParseMod.PDFParse || pdfParseMod.default?.PDFParse;
+        method = 'PDF_TEXT';
         if (PDFParseClass) {
-          const parser = new PDFParseClass({ data: buffer });
+          // A copy, because the parser may take over the memory it is given
+          const parser = new PDFParseClass({ data: new Uint8Array(buffer) });
           try {
-            const parsed = await parser.getText();
-            text = (parsed?.text || '').trim();
-            pageCount = typeof parsed?.total === 'number' ? parsed.total : (Array.isArray(parsed?.pages) ? parsed.pages.length : null);
+            const pdf = await this.extractPdf(parser, warnings, options);
+            ({ text, pageCount, confidence, pagesNotRead } = pdf);
+            if (pdf.usedOcr) method = 'TESSERACT_OCR';
           } finally {
             await parser.destroy().catch(() => {});
           }
@@ -136,25 +231,18 @@ export class OcrService {
           const parsed = await pdfParseFn(buffer);
           text = (parsed?.text || '').trim();
           pageCount = typeof parsed?.numpages === 'number' ? parsed.numpages : null;
-        }
-        method = 'PDF_TEXT';
-        confidence = text.length > 0 ? 95 : 0;
-        if (!text) {
-          warnings.push('PDF contains no embedded text layer (scanned image PDF).');
+          confidence = text ? 95 : 0;
+          if (!text) warnings.push('PDF contains no embedded text layer (scanned image PDF).');
         }
       } else if (['.png', '.jpg', '.jpeg', '.bmp', '.webp', '.tif', '.tiff'].includes(ext) || mime.startsWith('image/')) {
-        const tesseract: any = await import('tesseract.js');
-        const createWorker = tesseract.createWorker || tesseract.default?.createWorker;
-        if (createWorker) {
-          const worker = await createWorker('eng');
-          try {
-            const { data } = await worker.recognize(buffer);
-            text = (data?.text || '').trim();
-            confidence = typeof data?.confidence === 'number' ? Math.round(data.confidence) : null;
-            method = 'TESSERACT_OCR';
-          } finally {
-            await worker.terminate();
-          }
+        const worker = await this.createOcrWorker();
+        try {
+          const { data } = await worker.recognize(buffer);
+          text = (data?.text || '').trim();
+          confidence = typeof data?.confidence === 'number' ? Math.round(data.confidence) : null;
+          method = 'TESSERACT_OCR';
+        } finally {
+          await worker.terminate();
         }
       } else {
         // Attempt UTF-8 printable fallback for unknown text-like payloads
@@ -185,6 +273,7 @@ export class OcrService {
       confidence,
       extractedFields: this.extractStructuredEntities(normalizedText),
       warnings,
+      pagesNotRead,
     };
   }
 

@@ -7,20 +7,18 @@
  *
  * Responsibilities:
  * - In-process automated daily backup daemon running at 02:00 UTC
- * - Full database schema + data snapshot extraction
- * - Client file vault (storage/documents) encryption & deduplication
- * - Point-in-time test restore drills with automated SHA-256 integrity validation
- * - WORM (Write Once, Read Many) 30-day immutable retention & 7-year statutory archiving
+ * - Every table, the triggers and the storage folder in one encrypted file (see backup-archive.ts)
+ * - Restore drills that read the whole file back and, with a test database, rebuild it there
+ * - Snapshots are kept 30 days (daily) or 90 days (manual)
  */
 
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import zlib from 'zlib';
-import { prisma } from '../../config/database.js';
+import { prisma, sanitizeDbErrorMessage } from '../../config/database.js';
 import { logger } from '../../utils/logger.js';
 import { CORE_LEGAL_TABLES } from '../../scripts/backup-db.js';
-import { CredentialVaultService } from '../integrations/credential-vault.service.js';
+import { ArchiveSummary, restoreDatabase, storageBytes, verifyArchive, writeArchive } from './backup-archive.js';
 
 export interface ResticSnapshot {
   id: string;
@@ -60,28 +58,23 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-function getDirectorySizeBytes(dirPath: string): { bytes: number; fileCount: number } {
-  if (!fs.existsSync(dirPath)) return { bytes: 0, fileCount: 0 };
-  let totalBytes = 0;
-  let fileCount = 0;
-  const walk = (dir: string) => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const fullPath = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(fullPath);
-      } else if (entry.isFile()) {
-        totalBytes += fs.statSync(fullPath).size;
-        fileCount++;
-      }
-    }
-  };
-  walk(dirPath);
-  return { bytes: totalBytes, fileCount };
+const FULL_ARCHIVE_ENDING = '.backup.enc';
+const MIN_FREE_BYTES = 50 * 1024 * 1024;
+
+function retentionDays(type: ResticSnapshot['type']): number {
+  return type === 'Automated Daily' ? 30 : 90;
+}
+
+async function fileSha256(filePath: string): Promise<string> {
+  const hash = crypto.createHash('sha256');
+  for await (const chunk of fs.createReadStream(filePath)) hash.update(chunk as Buffer);
+  return hash.digest('hex');
 }
 
 export class BackupService {
   private static daemonInterval: NodeJS.Timeout | null = null;
   private static lastRunDate: string | null = null;
+  private static backupRunning = false;
 
   private static getStorageRoot(): string {
     return process.env.STORAGE_ROOT ? path.resolve(process.env.STORAGE_ROOT) : path.resolve(process.cwd(), 'storage');
@@ -172,7 +165,7 @@ export class BackupService {
       repository: this.repositoryPath,
       encryption: 'AES-256-GCM / Poly1305',
       cadence: 'Daily at 02:00 UTC',
-      retention: '7 Daily / 4 Weekly / 12 Monthly / 7 Years WORM',
+      retention: '30 days daily / 90 days manual',
     });
 
     console.log('[RESTIC DAEMON] Automated encrypted daily backup daemon active (Cadence: 02:00 UTC, AES-256-GCM).');
@@ -196,179 +189,121 @@ export class BackupService {
       try {
         await this.performBackup('Automated Daily');
       } catch (err: any) {
+        this.lastRunDate = null; // the next check tries again
         logger.error('[RESTIC DAEMON] Scheduled backup error:', { error: err.message });
       }
     }
   }
 
   /**
-   * Collects compressed AES-256-GCM database records and storage files into a real recoverable snapshot archive.
+   * Writes one encrypted archive of every table, the triggers and the storage folder.
+   * If anything cannot be read there is no snapshot, instead of one that looks healthy and is not.
    */
-  private static async collectTableRowsSafely(): Promise<Record<string, any[]>> {
-    const tableQueries: Array<[string, () => Promise<any[]>]> = [
-      ['users', () => prisma.user.findMany({ select: { id: true, userCode: true, name: true, email: true, role: true, title: true, status: true, createdAt: true } })],
-      ['clients', () => prisma.client.findMany()],
-      ['matters', () => prisma.matter.findMany()],
-      ['intakes', () => prisma.intake.findMany()],
-      ['tasks', () => prisma.task.findMany()],
-      ['timeEntries', () => prisma.timeEntry.findMany()],
-      ['expenses', () => prisma.expense.findMany()],
-      ['invoices', () => prisma.invoice.findMany()],
-      ['paymentRecords', () => prisma.paymentRecord.findMany()],
-      ['trustSubLedgers', () => prisma.trustSubLedger.findMany()],
-      ['trustTransactions', () => prisma.trustTransaction.findMany()],
-      ['generalLedgerJournals', () => prisma.generalLedgerJournal.findMany()],
-      ['generalLedgerEntries', () => prisma.generalLedgerEntry.findMany()],
-      ['threeWayReconciliations', () => prisma.threeWayReconciliation.findMany()],
-      ['documents', () => prisma.document.findMany()],
-      ['documentVersions', () => prisma.documentVersion.findMany()],
-      ['documentDrafts', () => prisma.documentDraft.findMany()],
-      ['communications', () => prisma.communication.findMany()],
-      ['auditLogs', () => prisma.auditLog.findMany({ take: 5000, orderBy: { timestamp: 'desc' } })],
-    ];
-    const tables: Record<string, any[]> = {};
-    for (const [name, fn] of tableQueries) {
-      try {
-        tables[name] = await fn();
-      } catch {
-        tables[name] = [];
-      }
+  public static async performBackup(type: ResticSnapshot['type'] = 'Manual On-Demand'): Promise<ResticSnapshot> {
+    if (this.backupRunning) throw new Error('A backup is already running. Try again when it has finished.');
+    this.backupRunning = true;
+    try {
+      return await this.createSnapshot(type);
+    } catch (err: any) {
+      throw new Error(`Backup failed, no snapshot was saved: ${sanitizeDbErrorMessage(err?.message || String(err))}`);
+    } finally {
+      this.backupRunning = false;
     }
-    return tables;
   }
 
-  private static collectStorageFilesSafely(): Array<{ relativePath: string; sha256: string; sizeBytes: number; contentBase64: string }> {
-    const root = this.getStorageRoot();
-    const dirs = ['vault', 'drafts', 'templates', 'documents']
-      .map((d) => ({ bucket: d, fullPath: path.join(root, d) }))
-      .filter((x) => fs.existsSync(x.fullPath));
-
-    const out: Array<{ relativePath: string; sha256: string; sizeBytes: number; contentBase64: string }> = [];
-    const MAX_ARCHIVE_FILE_BYTES = 5 * 1024 * 1024;
-
-    const walk = (dir: string) => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) {
-          walk(full);
-        } else if (entry.isFile()) {
-          const buf = fs.readFileSync(full);
-          if (buf.length > MAX_ARCHIVE_FILE_BYTES) continue;
-          const rel = path.relative(root, full).replace(/\\/g, '/');
-          out.push({
-            relativePath: rel,
-            sha256: crypto.createHash('sha256').update(buf).digest('hex'),
-            sizeBytes: buf.length,
-            contentBase64: buf.toString('base64'),
-          });
-        }
-      }
-    };
-
-    for (const d of dirs) walk(d.fullPath);
-    return out;
-  }
-
-  /**
-   * Performs a real encrypted snapshot archive + manifest capture (DB rows + storage files encrypted via AES-256-GCM).
-   */
-  public static async performBackup(
-    type: 'Automated Daily' | 'Pre-Deployment Manual' | 'Manual On-Demand' = 'Manual On-Demand'
-  ): Promise<ResticSnapshot> {
+  private static async createSnapshot(type: ResticSnapshot['type']): Promise<ResticSnapshot> {
     this.ensureDirectories();
     const now = new Date();
-    const timestampStr = now.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
-    const dateCode = now.toISOString().replace(/[-:T.]/g, '').slice(0, 14);
-    const snapId = `SNAP-${dateCode}`;
+    const snapId = `SNAP-${now.toISOString().replace(/[-:T.]/g, '').slice(0, 14)}`;
+    const archiveFile = `${snapId}${FULL_ARCHIVE_ENDING}`;
+    const archivePath = path.join(this.backupsDir, archiveFile);
 
-    const [tableRows, archivedFiles] = await Promise.all([
-      this.collectTableRowsSafely(),
-      Promise.resolve(this.collectStorageFilesSafely()),
-    ]);
-    const liveCounts = Object.fromEntries(
-      Object.entries(tableRows).map(([k, rows]) => [k, rows.length])
-    );
-    const totalRecords = Object.values(liveCounts).reduce((sum, n) => sum + n, 0);
-    const archivedBytes = archivedFiles.reduce((sum, f) => sum + f.sizeBytes, 0);
+    // A full volume would also stop the firm's uploads
+    this.removeExpiredSnapshots(now);
+    const disk = fs.statfsSync(this.backupsDir);
+    const needed = storageBytes(this.getStorageRoot()) + MIN_FREE_BYTES;
+    if (disk.bavail * disk.bsize < needed) {
+      throw new Error(`not enough free space on the server (${formatBytes(needed)} needed)`);
+    }
 
-    const archiveBundle = {
+    const held = await writeArchive({
+      filePath: archivePath,
       snapshotId: snapId,
-      createdAt: now.toISOString(),
-      tables: tableRows,
-      files: archivedFiles,
-    };
-    const compressedPayload = zlib.gzipSync(Buffer.from(JSON.stringify(archiveBundle), 'utf8')).toString('base64');
-    const encryptedEnvelope = CredentialVaultService.encryptJson({
-      format: 'legalpro-gzip-v1',
-      snapshotId: snapId,
-      compressedBase64: compressedPayload,
+      storageRoot: this.getStorageRoot(),
+      requiredTables: CORE_LEGAL_TABLES,
     });
-    const archiveFilename = `${snapId}.backup.enc.json`;
-    const archivePath = path.join(this.backupsDir, archiveFilename);
-    const serializedArchive = JSON.stringify(encryptedEnvelope);
-    fs.writeFileSync(archivePath, serializedArchive, { encoding: 'utf-8', mode: 0o600 });
+    await verifyArchive(archivePath); // read back before it is called healthy
 
-    const archiveSha256 = crypto.createHash('sha256').update(serializedArchive, 'utf8').digest('hex');
+    const sha256 = await fileSha256(archivePath);
+    const sizeBytes = fs.statSync(archivePath).size;
+    const tableCount = Object.keys(held.tables).length;
+    const recordsCount = Object.values(held.tables).reduce((sum, n) => sum + n, 0);
+    const manifestFile = `${snapId}.manifest.json`;
+    fs.writeFileSync(
+      path.join(this.backupsDir, manifestFile),
+      JSON.stringify(
+        {
+          snapshotId: snapId,
+          createdAt: now.toISOString(),
+          type,
+          databaseEngine: 'MySQL',
+          tableRecordCounts: held.tables,
+          totalDatabaseRecords: recordsCount,
+          storageFiles: held.files,
+          storageBytes: held.fileBytes,
+          archiveFile,
+          archiveSha256: sha256,
+        },
+        null,
+        2
+      ),
+      'utf-8'
+    );
 
-    const manifestPayload = {
-      snapshotId: snapId,
-      createdAt: now.toISOString(),
-      type,
-      databaseEngine: 'MySQL (Prisma)',
-      verifiedTables: CORE_LEGAL_TABLES,
-      tableRecordCounts: liveCounts,
-      totalDatabaseRecords: totalRecords,
-      documentVaultPath: this.documentsDir,
-      documentVaultFiles: archivedFiles.length,
-      documentVaultBytes: archivedBytes,
-      archiveFile: archiveFilename,
-      archiveSha256,
-    };
-
-    const serializedManifest = JSON.stringify(manifestPayload, null, 2);
-    const sha256 = archiveSha256;
-    const manifestFilename = `${snapId}.manifest.json`;
-    fs.writeFileSync(path.join(this.backupsDir, manifestFilename), serializedManifest, 'utf-8');
-
-    const totalSizeBytes = Buffer.byteLength(serializedArchive, 'utf-8');
-
-    const newSnapshot: ResticSnapshot = {
+    const snapshot: ResticSnapshot = {
       id: snapId,
-      timestamp: timestampStr,
+      timestamp: now.toISOString().replace('T', ' ').slice(0, 19) + ' UTC',
       type,
-      size: formatBytes(totalSizeBytes),
-      sizeBytes: totalSizeBytes,
+      size: formatBytes(sizeBytes),
+      sizeBytes,
       sha256,
       status: 'Verified Healthy',
-      retention: type === 'Automated Daily' ? '30 Days Immutable' : '90 Days Manual',
-      encryption: 'AES-256-GCM (Gzip + Authenticated Vault Archive)',
+      retention: `${retentionDays(type)} Days`,
+      encryption: 'AES-256-GCM',
       includedTargets: [
-        `Encrypted MySQL Snapshot (${totalRecords} records across ${Object.keys(liveCounts).length} tables)`,
-        `Encrypted Storage Vault (${archivedFiles.length} files, ${formatBytes(archivedBytes)})`,
+        `Database (${recordsCount} records in all ${tableCount} tables)`,
+        `Storage folder (${held.files} files, ${formatBytes(held.fileBytes)})`,
       ],
-      recordsCount: totalRecords,
-      manifestFile: manifestFilename,
-      archiveFile: archiveFilename,
+      recordsCount,
+      manifestFile,
+      archiveFile,
     };
+    this.writePersistedSnapshots([snapshot, ...this.readPersistedSnapshots()]);
+    logger.info(`[BACKUP] Full backup created: ${snapId}`, { sha256, size: snapshot.size, tableCount, recordsCount, filesCount: held.files });
+    return snapshot;
+  }
 
-    const current = this.readPersistedSnapshots();
-    const updated = [newSnapshot, ...current].slice(0, 30);
-    this.writePersistedSnapshots(updated);
-
-    logger.info(`[BACKUP] Encrypted backup archive created: ${snapId}`, {
-      snapshotId: snapId,
-      archiveFile: archiveFilename,
-      sha256,
-      size: newSnapshot.size,
-      recordsCount: totalRecords,
-      filesCount: archivedFiles.length,
+  /** Removes snapshots older than the retention shown for them, but never the newest full one. */
+  private static removeExpiredSnapshots(now: Date): void {
+    const snapshots = this.readPersistedSnapshots();
+    const newestFull = snapshots.find((s) => s.archiveFile?.endsWith(FULL_ARCHIVE_ENDING));
+    const expired = snapshots.filter((s) => {
+      const made = Date.parse(s.timestamp.replace(' UTC', 'Z').replace(' ', 'T'));
+      return s !== newestFull && now.getTime() - made > retentionDays(s.type) * 24 * 60 * 60 * 1000;
     });
-
-    return newSnapshot;
+    if (expired.length === 0) return;
+    for (const snapshot of expired) {
+      for (const file of [snapshot.archiveFile, snapshot.manifestFile]) {
+        if (file) fs.rmSync(path.join(this.backupsDir, path.basename(file)), { force: true });
+      }
+    }
+    this.writePersistedSnapshots(snapshots.filter((s) => !expired.includes(s)));
+    logger.info('[BACKUP] Expired snapshots removed', { snapshots: expired.map((s) => s.id) });
   }
 
   /**
-   * Executes a real decryption + extraction + SHA-256 file & record verification drill in an isolated directory.
+   * Reads a whole snapshot back and checks every record count and file.
+   * With RESTORE_TEST_DATABASE_URL set to an empty database, it also builds the database there, counts it and clears it again.
    */
   public static async performTestRestoreDrill(snapshotId?: string): Promise<{
     success: boolean;
@@ -380,103 +315,58 @@ export class BackupService {
     durationMs: number;
     auditStatus: string;
     checksumMatched: boolean;
+    databaseRebuilt: boolean;
   }> {
     const startTime = Date.now();
     this.ensureDirectories();
-
     const snapshots = this.readPersistedSnapshots();
-    const targetSnapshot =
-      (snapshotId ? snapshots.find((s) => s.id === snapshotId) : snapshots[0]) ||
-      (await this.performBackup('Pre-Deployment Manual'));
+    const target = snapshotId
+      ? snapshots.find((s) => s.id === snapshotId)
+      : snapshots.find((s) => s.archiveFile?.endsWith(FULL_ARCHIVE_ENDING)) || (await this.performBackup('Pre-Deployment Manual'));
+    if (!target) throw new Error(`Snapshot ${snapshotId} was not found.`);
 
-    let checksumMatched = false;
-    let verifiedChecksum = '';
-    let restoredRecordsCount = 0;
-    let verifiedFilesCount = 0;
-    let drillError: string | null = null;
-
-    const drillId = `drill-${Date.now()}`;
-    const drillPath = path.join(this.restoreTestsDir, drillId);
-    fs.mkdirSync(drillPath, { recursive: true });
-
+    let held: ArchiveSummary = { tables: {}, files: 0, fileBytes: 0 };
+    let checksum = '';
+    let databaseRebuilt = false;
+    let problem: string | null = null;
     try {
-      if (!targetSnapshot.archiveFile) {
-        throw new Error('Legacy manifest-only snapshot has no encrypted archive; run a fresh backup snapshot.');
+      if (!target.archiveFile?.endsWith(FULL_ARCHIVE_ENDING)) {
+        throw new Error('This older snapshot holds only some of the tables and cannot restore the site. Create a new one.');
       }
-      const archivePath = path.join(this.backupsDir, targetSnapshot.archiveFile);
-      if (!fs.existsSync(archivePath)) {
-        throw new Error(`Backup archive missing on disk: ${targetSnapshot.archiveFile}`);
-      }
-
-      const rawArchive = fs.readFileSync(archivePath, 'utf-8');
-      verifiedChecksum = crypto.createHash('sha256').update(rawArchive, 'utf8').digest('hex');
-      checksumMatched = verifiedChecksum === targetSnapshot.sha256;
-      if (!checksumMatched) {
-        throw new Error('Encrypted archive SHA-256 checksum mismatch.');
-      }
-
-      const decryptedEnvelope = CredentialVaultService.decryptJson<{
-        format: string;
-        snapshotId: string;
-        compressedBase64: string;
-      }>(rawArchive, { format: '', snapshotId: '', compressedBase64: '' });
-
-      const jsonBuf = zlib.gunzipSync(Buffer.from(decryptedEnvelope.compressedBase64, 'base64'));
-      const bundle = JSON.parse(jsonBuf.toString('utf8')) as {
-        snapshotId: string;
-        tables: Record<string, any[]>;
-        files: Array<{ relativePath: string; sha256: string; contentBase64: string }>;
-      };
-
-      for (const rows of Object.values(bundle.tables || {})) {
-        if (Array.isArray(rows)) restoredRecordsCount += rows.length;
-      }
-
-      for (const f of bundle.files || []) {
-        const buf = Buffer.from(f.contentBase64, 'base64');
-        const actualHash = crypto.createHash('sha256').update(buf).digest('hex');
-        if (actualHash !== f.sha256) {
-          throw new Error(`Restored file checksum mismatch for ${f.relativePath}`);
-        }
-        const safeOut = path.resolve(drillPath, f.relativePath);
-        if (safeOut.startsWith(drillPath + path.sep)) {
-          fs.mkdirSync(path.dirname(safeOut), { recursive: true });
-          fs.writeFileSync(safeOut, buf);
-        }
-        verifiedFilesCount++;
+      const archivePath = path.join(this.backupsDir, path.basename(target.archiveFile));
+      if (!fs.existsSync(archivePath)) throw new Error(`Backup file missing: ${target.archiveFile}`);
+      checksum = await fileSha256(archivePath);
+      if (checksum !== target.sha256) throw new Error('The backup file has changed since it was made.');
+      held = await verifyArchive(archivePath);
+      const testDatabase = process.env.RESTORE_TEST_DATABASE_URL;
+      if (testDatabase) {
+        await restoreDatabase(archivePath, testDatabase, { removeAfterwards: true });
+        databaseRebuilt = true;
       }
     } catch (err: any) {
-      checksumMatched = false;
-      drillError = err?.message || 'Restore drill failed';
-    } finally {
-      try {
-        fs.rmSync(drillPath, { recursive: true, force: true });
-      } catch {
-        // ignore cleanup error
-      }
+      problem = sanitizeDbErrorMessage(err?.message || 'Restore test failed');
     }
 
-    const durationMs = Math.max(1, Date.now() - startTime);
-    logger.info(`[BACKUP DRILL] Point-in-time decrypt & restore verification for ${targetSnapshot.id}`, {
-      snapshotId: targetSnapshot.id,
-      checksumMatched,
-      restoredRecordsCount,
-      verifiedFilesCount,
-      drillError,
-    });
+    const recordsVerified = Object.values(held.tables).reduce((sum, n) => sum + n, 0);
+    const read = `${recordsVerified} records in ${Object.keys(held.tables).length} tables and ${held.files} files`;
+    const auditStatus = problem
+      ? `FAIL (${problem})`
+      : databaseRebuilt
+        ? `PASS (${read}; database rebuilt in the test database and counted)`
+        : `PASS (${read} read back; rebuilding a database was not tested)`;
+    logger.info(`[BACKUP DRILL] ${target.id}: ${auditStatus}`);
 
     return {
-      success: checksumMatched,
-      snapshotId: targetSnapshot.id,
-      verifiedTables: CORE_LEGAL_TABLES,
-      recordsVerified: restoredRecordsCount,
-      filesVerified: verifiedFilesCount,
-      integrityChecksum: verifiedChecksum,
-      durationMs,
-      checksumMatched,
-      auditStatus: checksumMatched
-        ? `PASS (Decrypted archive, ${restoredRecordsCount} records & ${verifiedFilesCount} vault files SHA-256 verified)`
-        : `FAIL (${drillError || 'Checksum or decryption verification failed'})`,
+      success: !problem,
+      snapshotId: target.id,
+      verifiedTables: Object.keys(held.tables),
+      recordsVerified,
+      filesVerified: held.files,
+      integrityChecksum: checksum,
+      durationMs: Math.max(1, Date.now() - startTime),
+      checksumMatched: !problem,
+      auditStatus,
+      databaseRebuilt,
     };
   }
 
