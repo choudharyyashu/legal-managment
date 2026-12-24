@@ -15,6 +15,7 @@ import { Link } from 'react-router-dom';
 import { useClients } from '../../../context/ClientContext';
 import { useMatters } from '../../../context/MatterContext';
 import { useToast } from '../../../components/ui/Toast';
+import { usePermissions } from '../../../hooks/usePermissions';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Tabs } from '../../../components/ui/Tabs';
 import { Button } from '../../../components/ui/Button';
@@ -30,6 +31,7 @@ export function ClientPortalPreview() {
   const { clients } = useClients();
   const { matters } = useMatters();
   const { addToast } = useToast();
+  const { hasPermission } = usePermissions();
   const fileInputRef = useRef(null);
 
   const [selectedClientId, setSelectedClientId] = useState(clients[0]?.id || '');
@@ -53,14 +55,16 @@ export function ClientPortalPreview() {
   const [replyText, setReplyText] = useState('');
   const [sendingMsg, setSendingMsg] = useState(false);
 
-  const [invoices, setInvoices] = useState([]);
+  const canViewInvoices = hasPermission('invoices:view');
+  // null until the invoices are read: a list that could not be read is not a $0.00 balance.
+  const [invoices, setInvoices] = useState(null);
   const [events, setEvents] = useState([]);
 
   const loadClientPortalData = useCallback(async () => {
     if (!selectedClient?.id) {
       setDocuments([]);
       setMessages([]);
-      setInvoices([]);
+      setInvoices(null);
       setEvents([]);
       return;
     }
@@ -70,7 +74,7 @@ export function ClientPortalPreview() {
       const [docsRes, commsRes, invRes, evRes] = await Promise.allSettled([
         documentService.getDocuments({ clientId: selectedClient.id }),
         communicationService.getCommunications({ clientId: selectedClient.id }),
-        billingService.getInvoices({ clientId: selectedClient.id }),
+        canViewInvoices ? billingService.getInvoices({ clientId: selectedClient.id }) : Promise.reject(new Error('No access')),
         calendarService.getEvents(),
       ]);
 
@@ -104,7 +108,7 @@ export function ClientPortalPreview() {
           : [];
         setInvoices(invList.filter((inv) => !['Draft', 'Void', 'Cancelled'].includes(inv.status)));
       } else {
-        setInvoices([]);
+        setInvoices(null);
       }
 
       if (evRes.status === 'fulfilled' && Array.isArray(evRes.value)) {
@@ -115,19 +119,19 @@ export function ClientPortalPreview() {
     } finally {
       setLoadingPortal(false);
     }
-  }, [selectedClient?.id, selectedClient?.name, matters]);
+  }, [selectedClient?.id, selectedClient?.name, matters, canViewInvoices]);
 
   useEffect(() => {
     loadClientPortalData();
   }, [loadClientPortalData]);
 
-  const outstandingTotal = invoices.reduce((sum, inv) => sum + (Number(inv.balanceDue) || 0), 0);
+  const outstandingTotal = (invoices || []).reduce((sum, inv) => sum + (Number(inv.balanceDue) || 0), 0);
 
   const tabs = [
     { id: 'matters', label: 'My Matters', count: clientMatters.length, icon: Briefcase },
     { id: 'documents', label: 'Documents & Vault', count: documents.length, icon: FileText },
     { id: 'messages', label: 'Counsel Messages', count: messages.length, icon: MessageSquare },
-    { id: 'billing', label: 'Invoices & Balances', count: invoices.length, icon: CreditCard },
+    { id: 'billing', label: 'Invoices & Balances', count: invoices?.length, icon: CreditCard },
     { id: 'appointments', label: 'Hearings & Calendar', count: events.length, icon: Calendar },
   ];
 
@@ -406,8 +410,8 @@ export function ClientPortalPreview() {
                 <div className="p-4 bg-slate-50 border border-[#D9D6CF] rounded-lg flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <span className="text-[10px] text-[#667085] uppercase font-bold block">Total Open Balance</span>
-                    <span className={`text-2xl font-bold font-serif mt-1 block ${outstandingTotal > 0 ? 'text-red-700' : 'text-emerald-700'}`}>
-                      {formatCurrency(outstandingTotal)}
+                    <span className={`text-2xl font-bold font-serif mt-1 block ${!invoices ? 'text-[#667085]' : outstandingTotal > 0 ? 'text-red-700' : 'text-emerald-700'}`}>
+                      {invoices ? formatCurrency(outstandingTotal) : 'Not available'}
                     </span>
                   </div>
                   <span className="text-[11px] text-[#667085]">
@@ -416,8 +420,16 @@ export function ClientPortalPreview() {
                 </div>
 
                 <div className="divide-y divide-[#D9D6CF] border border-[#D9D6CF] rounded bg-white">
-                  {invoices.length === 0 ? (
-                    <div className="p-4 text-center text-[#667085]">No invoices found for this client (or billing read permission not assigned).</div>
+                  {!invoices?.length ? (
+                    <div className="p-4 text-center text-[#667085]">
+                      {invoices
+                        ? 'No invoices found for this client.'
+                        : !canViewInvoices
+                        ? 'Your role does not have access to invoices. The client still sees their own.'
+                        : loadingPortal
+                        ? 'Loading invoices…'
+                        : 'The invoices could not be loaded.'}
+                    </div>
                   ) : (
                     invoices.map((inv) => (
                       <div key={inv.id} className="p-3 flex items-center justify-between">

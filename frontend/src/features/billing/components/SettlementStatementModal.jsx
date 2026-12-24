@@ -5,8 +5,7 @@ import { Button } from '../../../components/ui/Button';
 import { formatCurrency } from '../../../utils/formatCurrency';
 import { useToast } from '../../../components/ui/Toast';
 import { calculateSettlement, formatFeeRateDisplay, mapMatterExpensesForSettlement, mapMatterLiensForSettlement } from '../../../utils/settlementCalculations';
-import { piService } from '../../../services/piService';
-import { expenseService } from '../../../services/expenseService';
+import { loadSettlementFigures } from '../../../services/settlementFigures';
 
 export function SettlementStatementModal({
   isOpen,
@@ -26,9 +25,13 @@ export function SettlementStatementModal({
   const [costs, setCosts] = useState([]);
   const [liens, setLiens] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [figuresError, setFiguresError] = useState('');
+  const figuresReady = !loading && !figuresError;
 
   useEffect(() => {
     if (!isOpen) return;
+    setFiguresError('');
+    setLoading(false);
 
     if (settlementData) {
       setGrossSettlement(Number(settlementData.grossSettlement ?? settlementData.grossRecovery ?? 0));
@@ -57,11 +60,7 @@ export function SettlementStatementModal({
     if (effectiveMatterId) {
       setLoading(true);
       let cancelled = false;
-      Promise.all([
-        piService.getSettlements(effectiveMatterId).catch(() => []),
-        piService.getLiens(effectiveMatterId).catch(() => []),
-        expenseService.getExpenses({ matterId: effectiveMatterId }).catch(() => ({ expenses: [] })),
-      ])
+      loadSettlementFigures(effectiveMatterId)
         .then(([res, dbLiens, expRes]) => {
           if (cancelled) return;
           const latest = Array.isArray(res) ? res[0]?.versions?.[0] : null;
@@ -109,7 +108,8 @@ export function SettlementStatementModal({
           }
         })
         .catch((err) => {
-          console.warn('Could not load matter settlement from API:', err?.message);
+          if (cancelled) return;
+          setFiguresError(err.message);
           setGrossSettlement(0);
           setCosts([]);
           setLiens([]);
@@ -384,6 +384,12 @@ export function SettlementStatementModal({
           </div>
         )}
 
+        {figuresError && (
+          <div role="alert" className="p-3 rounded border border-red-300 bg-red-50 text-xs text-[#B42318]">
+            {figuresError} The statement cannot be printed or downloaded.
+          </div>
+        )}
+
         {/* Settlement Breakdown Table */}
         <div className="border border-[#D9D6CF] rounded-lg overflow-hidden">
           <div className="bg-[#F5F0E5] p-3 border-b border-[#D9D6CF] flex justify-between items-center">
@@ -486,7 +492,7 @@ export function SettlementStatementModal({
                 <span className="text-[10px] text-[#667085]">Check / Wire transfer to client escrow</span>
               </div>
               <span className="font-bold text-lg text-emerald-800 font-mono">
-                {formatCurrency(netClientPayout)}
+                {figuresReady ? formatCurrency(netClientPayout) : '—'}
               </span>
             </div>
           </div>
@@ -504,10 +510,10 @@ export function SettlementStatementModal({
             Close
           </Button>
           <div className="flex gap-2">
-            <Button size="sm" variant="outline" icon={Download} onClick={handleDownloadStatement}>
+            <Button size="sm" variant="outline" icon={Download} onClick={handleDownloadStatement} disabled={!figuresReady}>
               Download Statement (.CSV)
             </Button>
-            <Button size="sm" variant="primary" icon={Printer} onClick={handlePrint}>
+            <Button size="sm" variant="primary" icon={Printer} onClick={handlePrint} disabled={!figuresReady}>
               Print Settlement Sheet
             </Button>
           </div>

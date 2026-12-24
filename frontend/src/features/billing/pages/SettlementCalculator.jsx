@@ -13,6 +13,7 @@ import {
   Building,
   User,
   ArrowRight,
+  AlertCircle,
   Receipt
 } from 'lucide-react';
 import { PageHeader } from '../../../components/shared/PageHeader';
@@ -26,6 +27,7 @@ import { calculateSettlement, mapMatterExpensesForSettlement, mapMatterLiensForS
 import { trustService } from '../../../services/trustService';
 import { piService } from '../../../services/piService';
 import { expenseService } from '../../../services/expenseService';
+import { loadSettlementFigures } from '../../../services/settlementFigures';
 import { SettlementStatementModal } from '../components/SettlementStatementModal';
 
 export function SettlementCalculator() {
@@ -41,6 +43,8 @@ export function SettlementCalculator() {
   const [feeSelection, setFeeSelection] = useState('33.33'); // '33.33', 'exact_one_third', '40', '25', '50'
   const [isSaving, setIsSaving] = useState(false);
   const [isLoadingFigures, setIsLoadingFigures] = useState(false);
+  const [figuresError, setFiguresError] = useState('');
+  const figuresReady = !isLoadingFigures && !figuresError;
   const feeRateOption = feeSelection === 'exact_one_third' ? 'exact' : 'standard';
   const contingencyPct = feeSelection === 'exact_one_third' ? 33.33 : Number(feeSelection);
 
@@ -63,6 +67,7 @@ export function SettlementCalculator() {
     setGrossSettlement(0);
     setCosts([]);
     setLiens([]);
+    setFiguresError('');
     setIsLoadingFigures(Boolean(selectedMatter?.id));
     if (!selectedMatter?.id) return;
     let cancelled = false;
@@ -74,11 +79,7 @@ export function SettlementCalculator() {
     setFeeSelection(String(signedFee));
 
     // Parallel fetch: latest saved settlement draft + real posted liens + real posted expenses
-    Promise.all([
-      piService.getSettlements(selectedMatter.id).catch(() => []),
-      piService.getLiens(selectedMatter.id).catch(() => []),
-      expenseService.getExpenses({ matterId: selectedMatter.id }).catch(() => ({ expenses: [] })),
-    ])
+    loadSettlementFigures(selectedMatter.id)
       .then(([res, dbLiens, expRes]) => {
         if (cancelled) return;
         const latest = Array.isArray(res) ? res[0]?.versions?.[0] : null;
@@ -122,7 +123,9 @@ export function SettlementCalculator() {
           setFeeSelection(String(signedFee));
         }
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (!cancelled) setFiguresError(err.message);
+      })
       .finally(() => {
         if (!cancelled) setIsLoadingFigures(false);
       });
@@ -265,7 +268,7 @@ export function SettlementCalculator() {
   };
 
   const handleSaveSettlement = async () => {
-    if (isSaving || isLoadingFigures) return;
+    if (isSaving || !figuresReady) return;
     if (!selectedMatter?.id) {
       addToast('Choose the matter this settlement belongs to first.', 'error');
       return;
@@ -365,6 +368,7 @@ export function SettlementCalculator() {
               size="sm"
               icon={Printer}
               onClick={() => setIsStatementModalOpen(true)}
+              disabled={!figuresReady}
             >
               Print Closing Statement
             </Button>
@@ -373,13 +377,20 @@ export function SettlementCalculator() {
               size="sm"
               icon={CheckCircle2}
               onClick={handleSaveSettlement}
-              disabled={isSaving || isLoadingFigures}
+              disabled={isSaving || !figuresReady}
             >
               {isSaving ? 'Saving...' : 'Save Closing Statement'}
             </Button>
           </div>
         }
       />
+
+      {figuresError && (
+        <div role="alert" className="flex items-start gap-2 p-3 rounded border border-red-300 bg-red-50 text-xs text-[#B42318]">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{figuresError} Saving and the closing statement are turned off.</span>
+        </div>
+      )}
 
       {/* Target Matter Selection */}
       <div className="bg-white p-4 rounded-lg border border-[#D9D6CF] shadow-sm flex flex-col xl:flex-row xl:items-center justify-between gap-4">
@@ -434,17 +445,17 @@ export function SettlementCalculator() {
         <div className="bg-white p-4 rounded-lg border border-[#D9D6CF] shadow-sm">
           <span className="text-xs text-[#667085] uppercase font-bold block">3. Costs &amp; Liens Withheld</span>
           <span className="text-2xl font-bold font-serif text-rose-700 mt-1 block">
-            {formatCurrency(totalCosts + totalLiens)}
+            {figuresReady ? formatCurrency(totalCosts + totalLiens) : isLoadingFigures ? 'Loading…' : 'Not available'}
           </span>
-          <span className="text-[11px] text-[#667085]">Costs: {formatCurrency(totalCosts)} • Liens: {formatCurrency(totalLiens)}</span>
+          <span className="text-[11px] text-[#667085]">{figuresReady ? `Costs: ${formatCurrency(totalCosts)} • Liens: ${formatCurrency(totalLiens)}` : 'Saved costs and liens'}</span>
         </div>
 
         <div className="bg-emerald-50 p-4 rounded-lg border border-emerald-300 shadow-sm">
           <span className="text-xs text-emerald-900 uppercase font-bold block">4. Net Client Proceeds</span>
           <span className="text-2xl font-bold font-serif text-emerald-800 mt-1 block">
-            {formatCurrency(netClientPayout)}
+            {figuresReady ? formatCurrency(netClientPayout) : isLoadingFigures ? 'Loading…' : 'Not available'}
           </span>
-          <span className="text-[11px] text-emerald-700 font-semibold">Ready for Client Disbursement Check</span>
+          {figuresReady && <span className="text-[11px] text-emerald-700 font-semibold">Ready for Client Disbursement Check</span>}
         </div>
       </div>
 
@@ -654,18 +665,18 @@ export function SettlementCalculator() {
                 </div>
                 <div className="flex justify-between">
                   <span>(-) Itemized Case Costs:</span>
-                  <span className="font-mono text-rose-700">-{formatCurrency(totalCosts)}</span>
+                  <span className="font-mono text-rose-700">{figuresReady ? `-${formatCurrency(totalCosts)}` : '—'}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>(-) Negotiated Medical Liens:</span>
-                  <span className="font-mono text-rose-700">-{formatCurrency(totalLiens)}</span>
+                  <span className="font-mono text-rose-700">{figuresReady ? `-${formatCurrency(totalLiens)}` : '—'}</span>
                 </div>
               </div>
 
               <div className="pt-3 border-t-2 border-[#D9D6CF] flex justify-between items-center text-emerald-900 font-bold">
                 <span className="uppercase tracking-wider text-[11px]">Net Client Payout:</span>
                 <span className="font-mono text-lg text-emerald-800">
-                  {formatCurrency(netClientPayout)}
+                  {figuresReady ? formatCurrency(netClientPayout) : '—'}
                 </span>
               </div>
             </div>
@@ -676,6 +687,7 @@ export function SettlementCalculator() {
                 className="w-full justify-center"
                 icon={Printer}
                 onClick={() => setIsStatementModalOpen(true)}
+                disabled={!figuresReady}
               >
                 View Printable Statement
               </Button>
@@ -684,7 +696,7 @@ export function SettlementCalculator() {
                 className="w-full justify-center"
                 icon={CheckCircle2}
                 onClick={handleSaveSettlement}
-                disabled={isSaving || isLoadingFigures}
+                disabled={isSaving || !figuresReady}
               >
                 {isSaving ? 'Saving Settlement Draft...' : 'Save Settlement Draft'}
               </Button>

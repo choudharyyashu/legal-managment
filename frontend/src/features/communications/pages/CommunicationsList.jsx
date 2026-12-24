@@ -4,6 +4,7 @@ import { useClients } from '../../../context/ClientContext';
 import { useMatters } from '../../../context/MatterContext';
 import { matterOfClient } from '../../../hooks/useCaseChoice';
 import { useAuth } from '../../../hooks/useAuth';
+import { usePermissions } from '../../../hooks/usePermissions';
 import { useToast } from '../../../components/ui/Toast';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { DataTable } from '../../../components/ui/DataTable';
@@ -23,10 +24,13 @@ export function CommunicationsList() {
   const { clients } = useClients();
   const { matters, activeMatter } = useMatters();
   const { currentUser } = useAuth();
+  const { hasAnyPermission } = usePermissions();
+  const canViewIntegrations = hasAnyPermission(['integrations:view', 'settings:view']);
   const { addToast } = useToast();
 
   const [communications, setCommunications] = useState([]);
-  const [providerStatuses, setProviderStatuses] = useState([]);
+  // null until read: an unknown status must not be shown as missing credentials.
+  const [providerStatuses, setProviderStatuses] = useState(null);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('filed');
   const [unmatchedEmails, setUnmatchedEmails] = useState([]);
@@ -128,14 +132,16 @@ export function CommunicationsList() {
         console.warn('Could not fetch unmatched queue:', err?.message);
       });
 
-    integrationService.getStatuses()
-      .then((list) => {
-        if (isMounted && Array.isArray(list)) setProviderStatuses(list);
-      })
-      .catch(() => {});
+    if (canViewIntegrations) {
+      integrationService.getStatuses()
+        .then((list) => {
+          if (isMounted && Array.isArray(list)) setProviderStatuses(list);
+        })
+        .catch(() => {});
+    }
 
     return () => { isMounted = false; };
-  }, []);
+  }, [canViewIntegrations]);
 
   const refreshAllCommunications = () => {
     communicationService.getCommunications().then((res) => {

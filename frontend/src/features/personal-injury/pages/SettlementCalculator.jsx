@@ -26,6 +26,7 @@ import { useMatters } from '../../../context/MatterContext';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
 import { piService } from '../../../services/piService';
 import { expenseService } from '../../../services/expenseService';
+import { loadSettlementFigures } from '../../../services/settlementFigures';
 
 export function SettlementCalculator() {
   const { addToast } = useToast();
@@ -74,6 +75,7 @@ export function SettlementCalculator() {
   const [executedRecord, setExecutedRecord] = useState(null);
   const [savedSignature, setSavedSignature] = useState('');
   const [loadedCaseId, setLoadedCaseId] = useState(null);
+  const [figuresError, setFiguresError] = useState('');
 
   // Sync activeCaseId when global activeMatter changes
   useEffect(() => {
@@ -117,6 +119,7 @@ export function SettlementCalculator() {
   useEffect(() => {
     let cancelled = false;
     setLoadedCaseId(null);
+    setFiguresError('');
     const selected = cases.find(c => c.id === activeCaseId);
     const signedFee = selected?.contingencyPercentage !== null && selected?.contingencyPercentage !== undefined
       ? Number(selected.contingencyPercentage)
@@ -132,11 +135,7 @@ export function SettlementCalculator() {
       return () => { cancelled = true; };
     }
 
-    Promise.all([
-      piService.getSettlements(activeCaseId).catch(() => []),
-      piService.getLiens(activeCaseId).catch(() => []),
-      expenseService.getExpenses({ matterId: activeCaseId }).catch(() => ({ expenses: [] })),
-    ])
+    loadSettlementFigures(activeCaseId)
       .then(([settlements, dbLiens, expRes]) => {
         if (cancelled) return;
         const latestVersion = Array.isArray(settlements) ? settlements[0]?.versions?.[0] : null;
@@ -217,8 +216,17 @@ export function SettlementCalculator() {
           setSavedSignature('');
         }
       })
-      .catch(() => {
-        // Keep matter defaults if settlements could not be fetched
+      .catch((err) => {
+        if (cancelled) return;
+        // Another matter's costs, liens and saved version must not stay under this one.
+        setCaseExpenses([]);
+        setMedicalLiens([]);
+        setOtherDeductions([]);
+        setActiveSettlementVersionNumber(null);
+        setActiveSettlementVersionId(null);
+        setExecutedRecord(null);
+        setSavedSignature('');
+        setFiguresError(err.message);
       })
       .finally(() => {
         if (!cancelled) setLoadedCaseId(activeCaseId);
@@ -394,6 +402,7 @@ export function SettlementCalculator() {
   const activeCase = cases.find(c => c.id === activeCaseId) || null;
   // Until the saved costs and liens arrive, the net figure would be too high.
   const isLoadingFigures = activeCaseId !== 'ALL' && loadedCaseId !== activeCaseId;
+  const figuresReady = !isLoadingFigures && !figuresError;
 
   const fullSettlementObject = {
     matterTitle: activeCase?.matterTitle || activeCase?.title || 'Personal Injury Settlement',
@@ -416,7 +425,7 @@ export function SettlementCalculator() {
 
   // recoverySource: names another payer after the first recovery was paid out.
   const handleSaveSettlement = async (recoverySource = '') => {
-    if (isSaving) return;
+    if (isSaving || !figuresReady) return;
     setIsSaving(true);
     try {
       if (activeCaseId && activeCaseId !== 'ALL') {
@@ -515,7 +524,7 @@ export function SettlementCalculator() {
               variant="outline"
               icon={Save}
               onClick={() => handleSaveSettlement()}
-              disabled={isSaving || isLoadingFigures}
+              disabled={isSaving || !figuresReady}
             >
               {isSaving ? 'Saving...' : 'Save to Database'}
             </Button>
@@ -525,7 +534,7 @@ export function SettlementCalculator() {
                 variant="outline"
                 icon={ShieldCheck}
                 onClick={() => setIsExecuteModalOpen(true)}
-                disabled={isExecuting || isLoadingFigures || Boolean(executedRecord)}
+                disabled={isExecuting || !figuresReady || Boolean(executedRecord)}
                 className={executedRecord ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : ''}
               >
                 {executedRecord ? 'Executed to Trust' : (isExecuting ? 'Executing...' : 'Execute to Trust')}
@@ -536,13 +545,20 @@ export function SettlementCalculator() {
               variant="primary"
               icon={Printer}
               onClick={() => setIsClosingModalOpen(true)}
-              disabled={isLoadingFigures}
+              disabled={!figuresReady}
             >
               Generate Closing Statement
             </Button>
           </div>
         }
       />
+
+      {figuresError && (
+        <div role="alert" className="flex items-start gap-2 p-3 rounded border border-red-300 bg-red-50 text-xs text-[#B42318]">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{figuresError} Saving and the closing statement are turned off.</span>
+        </div>
+      )}
 
       {/* Top Level Dynamic Result Banner */}
       <div className="bg-[#06244B] text-white p-6 rounded-lg border border-[#0B356D] shadow-elevated">
@@ -552,11 +568,13 @@ export function SettlementCalculator() {
               <Scale className="w-4 h-4" /> Final Calculated Net Recovery
             </span>
             <div className="text-3xl sm:text-4xl font-serif font-bold text-white tracking-tight">
-              {isLoadingFigures ? 'Loading…' : formatCurrency(netClientProceeds)}
+              {figuresReady ? formatCurrency(netClientProceeds) : isLoadingFigures ? 'Loading…' : 'Not available'}
             </div>
             <p className="text-xs text-slate-300">
               {isLoadingFigures ? (
                 'Reading the saved costs and liens.'
+              ) : figuresError ? (
+                'Not every figure of this matter could be read.'
               ) : activeCase ? (
                 <>Net proceeds payable directly to client <strong className="text-white">{activeCase.clientName}</strong> ({clientSharePercentage.toFixed(1)}% of total gross recovery).</>
               ) : (
@@ -743,7 +761,7 @@ export function SettlementCalculator() {
               </div>
               <div className="pt-2 border-t border-[#D9D6CF] flex justify-between font-bold text-sm text-[#06244B]">
                 <span>Net to Client:</span>
-                <span className="text-emerald-700">{formatCurrency(netClientProceeds)}</span>
+                <span className="text-emerald-700">{figuresReady ? formatCurrency(netClientProceeds) : '—'}</span>
               </div>
             </div>
           </div>

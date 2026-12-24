@@ -150,10 +150,11 @@ export function MyTasks() {
 
   const columns = [
     {
-      key: 'status',
+      key: 'done',
       label: 'Done',
       align: 'center',
-      render: (val, row) => {
+      render: (_val, row) => {
+        const val = row.status;
         const predInfo = getPredecessorInfo(row);
         const isBlocked = predInfo && !predInfo.isCompleted;
 

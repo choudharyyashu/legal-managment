@@ -21,9 +21,9 @@ import { useMatters } from '../../../context/MatterContext';
 /**
  * C. Mobile Messaging & Communication Ingestion Gateway Status Panel.
  */
-export function AppleSyncLimitationsPanel({ providerStatuses = [] }) {
-  const twilioStatus = providerStatuses.find((p) => p.id === 'twilio');
-  const m365Status = providerStatuses.find((p) => p.id === 'm365');
+export function AppleSyncLimitationsPanel({ providerStatuses = null }) {
+  const twilioStatus = providerStatuses?.find((p) => p.id === 'twilio');
+  const m365Status = providerStatuses?.find((p) => p.id === 'm365');
 
   return (
     <div className="p-4 bg-amber-50 border border-amber-300 rounded-lg text-xs text-amber-950 space-y-2">
@@ -45,7 +45,7 @@ export function AppleSyncLimitationsPanel({ providerStatuses = [] }) {
                 : 'bg-amber-100 text-amber-900 border-amber-300'
             }`}
           >
-            Twilio SMS/Voice: {twilioStatus?.hasCredentials ? 'Configured' : 'Credentials Required'}
+            Twilio SMS/Voice: {!providerStatuses ? 'Status not available' : twilioStatus?.hasCredentials ? 'Configured' : 'Credentials Required'}
           </span>
           <span
             className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
@@ -55,7 +55,9 @@ export function AppleSyncLimitationsPanel({ providerStatuses = [] }) {
             }`}
           >
             Outlook Graph:{' '}
-            {m365Status?.oauthConnected
+            {!providerStatuses
+              ? 'Status not available'
+              : m365Status?.oauthConnected
               ? 'OAuth Connected'
               : m365Status?.hasCredentials
               ? 'OAuth Pending'

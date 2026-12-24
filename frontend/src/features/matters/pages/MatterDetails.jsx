@@ -56,8 +56,7 @@ import { calendarService } from '../../../services/calendarService';
 import { communicationService } from '../../../services/communicationService';
 import { trustService } from '../../../services/trustService';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
-import { piService } from '../../../services/piService';
-import { expenseService } from '../../../services/expenseService';
+import { loadSettlementFigures } from '../../../services/settlementFigures';
 import { calculateSettlement, mapMatterExpensesForSettlement, mapMatterLiensForSettlement } from '../../../utils/settlementCalculations';
 import { StageProgressBar } from '../components/StageProgressBar';
 import { RelatedPartiesTab } from '../components/RelatedPartiesTab';
@@ -163,6 +162,9 @@ export function MatterDetails() {
   const [matterComms, setMatterComms] = useState([]);
   const [matterTrustLedger, setMatterTrustLedger] = useState(null);
   const [matterTrustTransactions, setMatterTrustTransactions] = useState([]);
+  const canViewTrust = permissions.hasPermission('trust:view');
+  // 'loading', 'ready' or 'failed': only 'ready' may show a balance, a missing one is not $0.00.
+  const [matterTrustState, setMatterTrustState] = useState('loading');
   const [isMatterClosingOpen, setIsMatterClosingOpen] = useState(false);
   const [matterClosingModel, setMatterClosingModel] = useState(null);
   const [matterSettlementVersion, setMatterSettlementVersion] = useState(null);
@@ -208,16 +210,26 @@ export function MatterDetails() {
           if (isMounted) setMatterComms([]);
         });
 
-      Promise.all([
-        trustService.getLedgers({ matterId: matter.id }).catch(() => ({ ledgers: [] })),
-        trustService.getTransactions({ matterId: matter.id }).catch(() => ({ transactions: [] })),
-      ]).then(([ledgerRes, txRes]) => {
-        if (!isMounted) return;
-        const ledgers = ledgerRes?.ledgers || [];
-        setMatterTrustLedger(ledgers[0] || null);
-        const txs = Array.isArray(txRes) ? txRes : (txRes?.transactions || []);
-        setMatterTrustTransactions(txs);
-      });
+      setMatterTrustLedger(null);
+      setMatterTrustTransactions([]);
+      setMatterTrustState('loading');
+      if (canViewTrust) {
+        Promise.all([
+          trustService.getLedgers({ matterId: matter.id }),
+          trustService.getTransactions({ matterId: matter.id }),
+        ])
+          .then(([ledgerRes, txRes]) => {
+            if (!isMounted) return;
+            const ledgers = ledgerRes?.ledgers || [];
+            setMatterTrustLedger(ledgers[0] || null);
+            const txs = Array.isArray(txRes) ? txRes : (txRes?.transactions || []);
+            setMatterTrustTransactions(txs);
+            setMatterTrustState('ready');
+          })
+          .catch(() => {
+            if (isMounted) setMatterTrustState('failed');
+          });
+      }
     } else {
       setMatterDocuments([]);
       setMatterDrafts([]);
@@ -226,7 +238,7 @@ export function MatterDetails() {
       setMatterTrustTransactions([]);
     }
     return () => { isMounted = false; };
-  }, [matter?.id]);
+  }, [matter?.id, canViewTrust]);
 
   useEffect(() => {
     let isMounted = true;
@@ -262,13 +274,16 @@ export function MatterDetails() {
       setRequestFilter('All');
       setReviewingApproval(null);
       setActiveTab('overview');
-
-      // Sync as active persistent context when viewing matter details
-      if (activeMatter?.id !== matter.id) {
-        setActiveMatter(matter);
-      }
     }
     return () => { isMounted = false; };
+  }, [matter?.id]);
+
+  // Sync as active persistent context when viewing matter details. Kept apart from the reset above, which
+  // would otherwise run again when the active matter arrives and close the tab the user had opened.
+  useEffect(() => {
+    if (matter?.id && activeMatter?.id !== matter.id) {
+      setActiveMatter(matter);
+    }
   }, [matter?.id, activeMatter?.id, setActiveMatter]);
 
   // Litigation by practice area or stage; the switch marks any other matter as contested.
@@ -330,11 +345,7 @@ export function MatterDetails() {
   const handleOpenClosingFromMatter = async () => {
     if (!matter?.id) return;
     try {
-      const [settlements, dbLiens, expRes] = await Promise.all([
-        piService.getSettlements(matter.id).catch(() => []),
-        piService.getLiens(matter.id).catch(() => []),
-        expenseService.getExpenses({ matterId: matter.id }).catch(() => ({ expenses: [] })),
-      ]);
+      const [settlements, dbLiens, expRes] = await loadSettlementFigures(matter.id);
       const latestVer = Array.isArray(settlements) ? settlements[0]?.versions?.[0] : null;
       const rawExpenses = expRes?.expenses || expRes?.data || (Array.isArray(expRes) ? expRes : []);
       const caseExpenses = mapMatterExpensesForSettlement(rawExpenses);
@@ -381,7 +392,7 @@ export function MatterDetails() {
     { id: 'tasks', label: 'Tasks & Deadlines', count: matterTasks.length, icon: CheckSquare },
     { id: 'documents', label: 'Pleadings & Documents', count: matterDocuments.length + matterDrafts.length, icon: FileText },
     { id: 'time', label: 'Time & Expenses', count: matterTimeEntries.length, icon: Clock },
-    { id: 'trust', label: 'IOLTA Trust Ledger', count: matterTrustTransactions.length, icon: Landmark },
+    { id: 'trust', label: 'IOLTA Trust Ledger', count: matterTrustState === 'ready' ? matterTrustTransactions.length : undefined, icon: Landmark },
     { id: 'comms', label: 'Communications', icon: MessageSquare },
     { id: 'research', label: 'Research & Chronology', icon: Gavel },
     { id: 'notes', label: 'Work Product & Notes', icon: Scale },
@@ -1838,7 +1849,14 @@ export function MatterDetails() {
                 Matter IOLTA Trust Sub-Ledger
               </h3>
               <p className="text-xs text-[#667085]">
-                Segregated client trust balance: <strong>{formatCurrency(matterTrustLedger?.balance ?? 0)}</strong>
+                Segregated client trust balance:{' '}
+                <strong>
+                  {matterTrustState === 'ready'
+                    ? formatCurrency(matterTrustLedger?.balance ?? 0)
+                    : canViewTrust && matterTrustState === 'loading'
+                    ? 'Loading…'
+                    : 'Not available'}
+                </strong>
                 {matterTrustLedger?.ledgerCode ? ` • Ledger ${matterTrustLedger.ledgerCode}` : ''} • CosmoLex Disconnected (External System of Record)
               </p>
             </div>
@@ -1848,16 +1866,24 @@ export function MatterDetails() {
                   Closing Statement
                 </Button>
               )}
-              <Button size="sm" variant="primary" onClick={() => navigate('/billing/trust')}>
-                Open Trust &amp; Recon
-              </Button>
+              {canViewTrust && (
+                <Button size="sm" variant="primary" onClick={() => navigate('/billing/trust')}>
+                  Open Trust &amp; Recon
+                </Button>
+              )}
             </div>
           </div>
 
           <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle overflow-x-auto">
             {matterTrustTransactions.length === 0 ? (
               <div className="p-8 text-center text-xs text-[#667085]">
-                No trust ledger transactions recorded for this matter yet.
+                {!canViewTrust
+                  ? 'Your role does not have access to trust records. Ask a firm administrator for this matter’s balance.'
+                  : matterTrustState === 'loading'
+                  ? 'Loading trust records…'
+                  : matterTrustState === 'failed'
+                  ? 'The trust records could not be loaded. Reload the page to try again.'
+                  : 'No trust ledger transactions recorded for this matter yet.'}
               </div>
             ) : (
               <table className="w-full min-w-[620px] text-left text-xs">
