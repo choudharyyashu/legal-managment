@@ -575,7 +575,7 @@ export function ClientDamages() {
         onSave={handleSaveDamage}
         damagesRecord={selectedDamage}
         cases={cases}
-        defaultCaseId={activeMatter?.id || activeCaseId}
+        defaultCaseId={activeCaseId === 'ALL' ? '' : activeCaseId}
       />
     </div>
   );

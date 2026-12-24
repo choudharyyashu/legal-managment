@@ -350,7 +350,7 @@ export function LienRegister() {
         onSave={handleSaveLien}
         lien={selectedLien}
         cases={cases}
-        defaultCaseId={activeMatter?.id || activeCaseId}
+        defaultCaseId={activeCaseId === 'ALL' ? '' : activeCaseId}
       />
     </div>
   );

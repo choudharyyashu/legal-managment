@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../components/ui/Toast';
+import { OpenMatterNotice } from '../../../../components/shared/OpenMatterNotice';
+import { useCaseChoice } from '../../../../hooks/useCaseChoice';
 import { useMatters } from '../../../../context/MatterContext';
 import { specialtyService } from '../../../../services/specialtyService';
 
@@ -59,15 +61,9 @@ export function EvictionsWorkspace() {
     () => (matters || []).filter((m) => m.practiceAreaName?.toLowerCase().includes('eviction') || m.practiceAreaName?.toLowerCase().includes('detainer')),
     [matters]
   );
-  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const [selectedCaseId, setSelectedCaseId] = useCaseChoice(evictionMatters);
   const [activeTab, setActiveTab] = useState('notices');
   const [balanceInput, setBalanceInput] = useState('');
-
-  useEffect(() => {
-    if (!selectedCaseId && evictionMatters.length > 0) {
-      setSelectedCaseId(evictionMatters[0].id);
-    }
-  }, [evictionMatters, selectedCaseId]);
 
   const effectiveMatterId = selectedCaseId || evictionMatters[0]?.id || '';
 
@@ -246,6 +242,7 @@ export function EvictionsWorkspace() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
+      <OpenMatterNotice cases={cases} shownId={activeCase.id} area="a landlord-tenant" />
       <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div className="flex items-start gap-3 min-w-0 flex-1">

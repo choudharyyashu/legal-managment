@@ -768,7 +768,7 @@ export function MedicalTreatment() {
         onSave={handleSaveProvider}
         provider={selectedProvider}
         cases={cases}
-        defaultCaseId={activeMatter?.id || activeCaseId}
+        defaultCaseId={activeCaseId === 'ALL' ? '' : activeCaseId}
       />
 
       {/* Document 112: Record Signature Evidence Modal */}

@@ -16,6 +16,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { useMatters } from '../../../context/MatterContext';
+import { OpenMatterNotice } from '../../../components/shared/OpenMatterNotice';
 import { piService } from '../../../services/piService';
 
 export const PI_NAV_ITEMS = [
@@ -51,7 +52,13 @@ export function PINavigationHeader({
     }
   }, [activeMatter, cases, onCaseChange, activeCaseId]);
 
-  const effectiveCaseId = activeCaseId || (activeMatter ? cases.find(c => c.id === activeMatter.id || c.matterNumber === activeMatter.matterNumber)?.id : 'ALL');
+  // The open matter can belong to another practice area. Its records must not appear, or be saved, on a PI page.
+  const isOtherArea = Boolean(activeCaseId) && activeCaseId !== 'ALL' && cases.length > 0 && !cases.some((c) => c.id === activeCaseId);
+  useEffect(() => {
+    if (isOtherArea) onCaseChange?.('ALL');
+  }, [isOtherArea, onCaseChange]);
+
+  const effectiveCaseId = isOtherArea ? 'ALL' : activeCaseId || (activeMatter ? cases.find(c => c.id === activeMatter.id || c.matterNumber === activeMatter.matterNumber)?.id : 'ALL');
   const selectedCase = cases.find(c => c.id === effectiveCaseId) || cases[0];
 
   // The matters list has no accident date, so it is read from the matter's incident record.
@@ -93,6 +100,7 @@ export function PINavigationHeader({
 
   return (
     <div className="mb-6 space-y-4">
+      <OpenMatterNotice cases={cases} shownId={effectiveCaseId} area="a personal injury" />
       {/* Top Banner & Context Bar */}
       <div className="bg-[#06244B] text-white rounded-xl p-5 shadow-sm border border-[#0B356D]">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">

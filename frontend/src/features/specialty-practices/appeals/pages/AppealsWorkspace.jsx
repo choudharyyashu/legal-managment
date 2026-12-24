@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../components/ui/Toast';
+import { OpenMatterNotice } from '../../../../components/shared/OpenMatterNotice';
+import { useCaseChoice } from '../../../../hooks/useCaseChoice';
 import { useMatters } from '../../../../context/MatterContext';
 import { specialtyService } from '../../../../services/specialtyService';
 
@@ -35,7 +37,7 @@ export function AppealsWorkspace() {
     () => (matters || []).filter((m) => m.practiceAreaName?.toLowerCase().includes('appeal')),
     [matters]
   );
-  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const [selectedCaseId, setSelectedCaseId] = useCaseChoice(appealsMatters);
   const [activeTab, setActiveTab] = useState('briefing');
   const [caseForm, setCaseForm] = useState({
     appellateCourt: '',
@@ -51,12 +53,6 @@ export function AppealsWorkspace() {
     appellantRole: '',
     notes: '',
   });
-
-  useEffect(() => {
-    if (!selectedCaseId && appealsMatters.length > 0) {
-      setSelectedCaseId(appealsMatters[0].id);
-    }
-  }, [appealsMatters, selectedCaseId]);
 
   const effectiveMatterId = selectedCaseId || appealsMatters[0]?.id || '';
 
@@ -194,6 +190,7 @@ export function AppealsWorkspace() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
+      <OpenMatterNotice cases={cases} shownId={activeCase.id} area="an appeals" />
       {/* Header */}
       <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">

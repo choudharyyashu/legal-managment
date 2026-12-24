@@ -14,6 +14,7 @@ import { useToast } from '../../../../components/ui/Toast';
 import { useMatters } from '../../../../context/MatterContext';
 import { useCaseChoice } from '../../../../hooks/useCaseChoice';
 import { specialtyService } from '../../../../services/specialtyService';
+import { OpenMatterNotice } from '../../../../components/shared/OpenMatterNotice';
 import { RecordPanel } from '../../../../components/shared/RecordPanel';
 import { CRIMINAL_DISCOVERY_ITEMS, PLEA_OFFERS } from '../../../../data/practiceRecords';
 
@@ -227,6 +228,7 @@ export function CriminalWorkspace() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
+      <OpenMatterNotice cases={cases} shownId={activeCase.id} area="a criminal defense" />
       {/* Header */}
       <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">

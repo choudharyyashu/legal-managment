@@ -328,7 +328,7 @@ export function VendorAssignments() {
         assignment={selectedAssignment}
         vendors={vendors}
         cases={cases}
-        defaultCaseId={activeMatter?.id || activeCaseId}
+        defaultCaseId={activeCaseId === 'ALL' ? '' : activeCaseId}
       />
     </div>
   );

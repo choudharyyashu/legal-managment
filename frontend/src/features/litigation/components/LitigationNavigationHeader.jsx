@@ -10,6 +10,7 @@ import {
   BookOpen,
   Briefcase
 } from 'lucide-react';
+import { OpenMatterNotice } from '../../../components/shared/OpenMatterNotice';
 
 export function LitigationNavigationHeader({ activeCase, cases = [], onSelectCase }) {
   const navTabs = [
@@ -22,6 +23,8 @@ export function LitigationNavigationHeader({ activeCase, cases = [], onSelectCas
   ];
 
   return (
+    <>
+    <OpenMatterNotice cases={cases} shownId={activeCase?.id} area="a litigation" />
     <div className="bg-white rounded-xl border border-[#D9D6CF] shadow-sm mb-6 overflow-hidden">
       {/* Top Banner with Active Case Selector */}
       <div className="p-4 bg-[#06244B] text-white flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -89,6 +92,7 @@ export function LitigationNavigationHeader({ activeCase, cases = [], onSelectCas
         })}
       </div>
     </div>
+    </>
   );
 }
 

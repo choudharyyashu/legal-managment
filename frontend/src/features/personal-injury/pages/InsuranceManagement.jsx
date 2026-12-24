@@ -293,7 +293,7 @@ export function InsuranceManagement() {
         onSave={handleSavePolicy}
         policy={selectedPolicy}
         cases={cases}
-        defaultCaseId={activeMatter?.id || activeCaseId}
+        defaultCaseId={activeCaseId === 'ALL' ? '' : activeCaseId}
       />
     </div>
   );

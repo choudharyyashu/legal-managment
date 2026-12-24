@@ -6,6 +6,7 @@ import { Input } from '../../../components/ui/Input';
 import { evaluateMeansTest } from '../../../data/utahMeansTestHelper';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
+import { OpenMatterNotice } from '../../../components/shared/OpenMatterNotice';
 import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { bankruptcyService } from '../../../services/bankruptcyService';
 
@@ -91,6 +92,7 @@ export function MeansTestCalculator() {
 
   return (
     <div className="space-y-6">
+      <OpenMatterNotice cases={bankruptcyMatters} shownId={activeMatterId} area="a bankruptcy" />
       <div className="bg-slate-50 border border-slate-200 p-3 rounded-lg flex items-center justify-between text-xs text-slate-700">
         <div className="flex items-center gap-2">
           <Calculator className="w-4 h-4 text-slate-600 shrink-0" />

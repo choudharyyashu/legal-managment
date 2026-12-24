@@ -5,6 +5,7 @@ import { formatMoney } from '../../../components/shared/RecordPanel';
 import { printList } from '../../../utils/printList';
 import { Button } from '../../../components/ui/Button';
 import { useMatters } from '../../../context/MatterContext';
+import { OpenMatterNotice } from '../../../components/shared/OpenMatterNotice';
 import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { useToast } from '../../../components/ui/Toast';
 import { AddCreditorModal } from '../components/AddCreditorModal';
@@ -275,6 +276,7 @@ export function BankruptcySchedulesLedger() {
 
   return (
     <div className="space-y-6">
+      <OpenMatterNotice cases={bankruptcyMatters} shownId={activeMatterId} area="a bankruptcy" />
       <div className="bg-slate-50 border border-slate-200 p-3 rounded-lg flex items-center justify-between text-xs text-slate-800">
         <div className="flex items-center gap-2">
           <FileSpreadsheet className="w-4 h-4 text-slate-700 shrink-0" />

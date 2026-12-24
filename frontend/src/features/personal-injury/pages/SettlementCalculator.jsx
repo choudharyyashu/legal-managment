@@ -73,6 +73,7 @@ export function SettlementCalculator() {
   const [activeSettlementVersionId, setActiveSettlementVersionId] = useState(null);
   const [executedRecord, setExecutedRecord] = useState(null);
   const [savedSignature, setSavedSignature] = useState('');
+  const [loadedCaseId, setLoadedCaseId] = useState(null);
 
   // Sync activeCaseId when global activeMatter changes
   useEffect(() => {
@@ -100,12 +101,22 @@ export function SettlementCalculator() {
     setActiveCaseId(newCaseId);
     if (newCaseId && newCaseId !== 'ALL') {
       setActiveMatter(newCaseId);
+    } else {
+      // No matter is chosen, so no matter's figures stay on the screen.
+      setGrossRecovery(0);
+      setCaseExpenses([]);
+      setMedicalLiens([]);
+      setOtherDeductions([]);
+      setActiveSettlementVersionNumber(null);
+      setActiveSettlementVersionId(null);
+      setExecutedRecord(null);
     }
   };
 
   // Sync when case changes & reload latest saved settlement calculation or matter liens
   useEffect(() => {
     let cancelled = false;
+    setLoadedCaseId(null);
     const selected = cases.find(c => c.id === activeCaseId);
     const signedFee = selected?.contingencyPercentage !== null && selected?.contingencyPercentage !== undefined
       ? Number(selected.contingencyPercentage)
@@ -208,6 +219,9 @@ export function SettlementCalculator() {
       })
       .catch(() => {
         // Keep matter defaults if settlements could not be fetched
+      })
+      .finally(() => {
+        if (!cancelled) setLoadedCaseId(activeCaseId);
       });
 
     return () => { cancelled = true; };
@@ -377,7 +391,9 @@ export function SettlementCalculator() {
   });
   const hasUnsavedChanges = Boolean(activeCaseId && activeCaseId !== 'ALL' && savedSignature !== currentSignature);
 
-  const activeCase = cases.find(c => c.id === activeCaseId) || cases[0];
+  const activeCase = cases.find(c => c.id === activeCaseId) || null;
+  // Until the saved costs and liens arrive, the net figure would be too high.
+  const isLoadingFigures = activeCaseId !== 'ALL' && loadedCaseId !== activeCaseId;
 
   const fullSettlementObject = {
     matterTitle: activeCase?.matterTitle || activeCase?.title || 'Personal Injury Settlement',
@@ -499,7 +515,7 @@ export function SettlementCalculator() {
               variant="outline"
               icon={Save}
               onClick={() => handleSaveSettlement()}
-              disabled={isSaving}
+              disabled={isSaving || isLoadingFigures}
             >
               {isSaving ? 'Saving...' : 'Save to Database'}
             </Button>
@@ -509,7 +525,7 @@ export function SettlementCalculator() {
                 variant="outline"
                 icon={ShieldCheck}
                 onClick={() => setIsExecuteModalOpen(true)}
-                disabled={isExecuting || Boolean(executedRecord)}
+                disabled={isExecuting || isLoadingFigures || Boolean(executedRecord)}
                 className={executedRecord ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : ''}
               >
                 {executedRecord ? 'Executed to Trust' : (isExecuting ? 'Executing...' : 'Execute to Trust')}
@@ -520,6 +536,7 @@ export function SettlementCalculator() {
               variant="primary"
               icon={Printer}
               onClick={() => setIsClosingModalOpen(true)}
+              disabled={isLoadingFigures}
             >
               Generate Closing Statement
             </Button>
@@ -535,10 +552,16 @@ export function SettlementCalculator() {
               <Scale className="w-4 h-4" /> Final Calculated Net Recovery
             </span>
             <div className="text-3xl sm:text-4xl font-serif font-bold text-white tracking-tight">
-              {formatCurrency(netClientProceeds)}
+              {isLoadingFigures ? 'Loading…' : formatCurrency(netClientProceeds)}
             </div>
             <p className="text-xs text-slate-300">
-              Net proceeds payable directly to client <strong className="text-white">{activeCase?.clientName}</strong> ({clientSharePercentage.toFixed(1)}% of total gross recovery).
+              {isLoadingFigures ? (
+                'Reading the saved costs and liens.'
+              ) : activeCase ? (
+                <>Net proceeds payable directly to client <strong className="text-white">{activeCase.clientName}</strong> ({clientSharePercentage.toFixed(1)}% of total gross recovery).</>
+              ) : (
+                'Choose a matter to see its figures.'
+              )}
             </p>
           </div>
 

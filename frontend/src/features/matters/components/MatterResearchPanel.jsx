@@ -120,14 +120,14 @@ export function MatterResearchPanel({ matter }) {
         <div className="bg-white p-5 rounded border border-[#D9D6CF] shadow-subtle space-y-3 text-xs">
           <h4 className="font-serif text-sm font-bold text-[#06244B] flex items-center gap-2">
             <BookOpen className="w-4 h-4 text-[#06244B]" />
-            Utah Legal Authority &amp; Citation Verifier
+            Citation Check Against the Built-in List
           </h4>
           <form onSubmit={handleVerifyCitation} className="flex gap-2">
             <input
               type="text"
               value={citationInput}
               onChange={(e) => setCitationInput(e.target.value)}
-              placeholder="e.g. Utah Code Ann. § 78B-6-802 or Budge v. Post"
+              placeholder="e.g. Utah Code Ann. § 78B-6-802"
               className="flex-1 p-2 border border-[#D9D6CF] rounded text-xs"
             />
             <Button size="sm" variant="primary" type="submit">
@@ -136,14 +136,14 @@ export function MatterResearchPanel({ matter }) {
           </form>
 
           {citationResult && (
-            <div className={`p-3 rounded border ${citationResult.isVerified ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+            <div className={`p-3 rounded border ${citationResult.isVerified ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
               <div className="font-bold flex items-center gap-1.5">
                 {citationResult.isVerified ? <ShieldCheck className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
-                <span>{citationResult.status}</span>
+                <span>{citationResult.isVerified ? 'In the built-in list' : citationResult.recommendedAuthority ? 'Not a full match' : 'Not in the built-in list'}</span>
               </div>
               <p className="mt-1 text-[11px]">
                 {citationResult.isVerified
-                  ? `${citationResult.authorityRecord?.title}: ${citationResult.authorityRecord?.summaryOfLaw}`
+                  ? `${citationResult.authorityRecord?.title}. ${citationResult.warning || ''}`
                   : citationResult.warning}
               </p>
             </div>
@@ -156,7 +156,7 @@ export function MatterResearchPanel({ matter }) {
                 type="text"
                 value={corpusQuery}
                 onChange={(e) => handleSearchCorpus(e.target.value)}
-                placeholder="Filter verified Utah statutes & rules..."
+                placeholder="Filter the built-in list (confirm each entry at its source)..."
                 className="w-full pl-8 pr-3 py-1.5 border border-[#D9D6CF] rounded text-xs"
               />
             </div>

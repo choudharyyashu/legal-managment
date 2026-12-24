@@ -17,6 +17,7 @@ import { useMatters } from '../../../../context/MatterContext';
 import { useCaseChoice } from '../../../../hooks/useCaseChoice';
 import { specialtyService } from '../../../../services/specialtyService';
 import { RecordPanel, formatMoney } from '../../../../components/shared/RecordPanel';
+import { OpenMatterNotice } from '../../../../components/shared/OpenMatterNotice';
 import { TotalTiles } from '../../../../components/shared/TotalTiles';
 import { MARITAL_PROPERTY } from '../../../../data/practiceRecords';
 
@@ -268,6 +269,7 @@ export function FamilyLawWorkspace() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
+      <OpenMatterNotice cases={cases} shownId={activeCase.id} area="a family law" />
       {/* Header */}
       <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">

@@ -240,6 +240,8 @@ export function ThreeWayReconciliation() {
     ? Math.abs(glTrustBalance - totalClientLedgersBalance)
     : null;
   const totalVariance = (variance1 !== null && variance2 !== null) ? variance1 + variance2 : null;
+  // The ledger can be complete while nobody has entered the bank statement balance yet.
+  const needsBankBalance = glDataAvailable && adjustedBankBalance === null;
   const isReconciled = totalVariance === 0 && variance1 !== null && variance2 !== null;
 
   const handleRunReconcile = async () => {
@@ -361,9 +363,9 @@ export function ThreeWayReconciliation() {
       `"Pillar 1: Adjusted Bank Balance","${adjustedBankBalance !== null ? adjustedBankBalance.toFixed(2) : 'N/A'}"`,
       `"Pillar 2: General Ledger Account #2100 Balance","${glDataAvailable && glTrustBalance !== null ? glTrustBalance.toFixed(2) : 'N/A'}"`,
       `"Pillar 3: Sum of Individual Client Sub-Ledgers","${totalClientLedgersBalance.toFixed(2)}"`,
-      `"THREE-WAY RECONCILIATION DISCREPANCY","${totalVariance !== null ? totalVariance.toFixed(2) : 'N/A'}","${isReconciled ? '0.00 (FULLY BALANCED & RECONCILED - ZERO VARIANCE)' : (glDataAvailable ? 'ATTENTION: VARIANCE DETECTED' : 'INCOMPLETE: GL DATA UNAVAILABLE')}"`,
+      `"THREE-WAY RECONCILIATION DISCREPANCY","${totalVariance !== null ? totalVariance.toFixed(2) : 'N/A'}","${isReconciled ? '0.00 (FULLY BALANCED & RECONCILED - ZERO VARIANCE)' : (needsBankBalance ? 'INCOMPLETE: BANK STATEMENT BALANCE NOT ENTERED' : glDataAvailable ? 'ATTENTION: VARIANCE DETECTED' : 'INCOMPLETE: GL DATA UNAVAILABLE')}"`,
       `""`,
-      `"RECONCILIATION WORKSHEET NOTE (UTAH RPC 1.15 REFERENCE):","${glDataAvailable ? (isReconciled ? 'Computed trust figures show $0.00 variance in current system worksheet; subject to supervising attorney and bank statement verification.' : 'Reconciliation worksheet shows a computed variance of $' + (totalVariance !== null ? totalVariance.toFixed(2) : 'N/A') + '; review required.') : 'General Ledger data is unavailable; three-way reconciliation worksheet is incomplete.'}"`,
+      `"RECONCILIATION WORKSHEET NOTE (UTAH RPC 1.15 REFERENCE):","${needsBankBalance ? 'The bank statement balance has not been entered; three-way reconciliation worksheet is incomplete.' : glDataAvailable ? (isReconciled ? 'Computed trust figures show $0.00 variance in current system worksheet; subject to supervising attorney and bank statement verification.' : 'Reconciliation worksheet shows a computed variance of $' + (totalVariance !== null ? totalVariance.toFixed(2) : 'N/A') + '; review required.') : 'General Ledger data is unavailable; three-way reconciliation worksheet is incomplete.'}"`,
       `"Reviewed By (Supervising Attorney / CPA): Pending Sign-off"`
     ];
 
@@ -440,14 +442,14 @@ export function ThreeWayReconciliation() {
           </div>
 
           <div class="box-summary">
-            <h3>${!glDataAvailable ? 'RECONCILIATION WORKSHEET: GL DATA UNAVAILABLE' : isReconciled ? 'THREE-WAY RECONCILIATION WORKSHEET (0 VARIANCE IN FIGURES)' : 'THREE-WAY RECONCILIATION WORKSHEET (VARIANCE DETECTED)'}</h3>
+            <h3>${!glDataAvailable ? 'RECONCILIATION WORKSHEET: GL DATA UNAVAILABLE' : needsBankBalance ? 'RECONCILIATION WORKSHEET: BANK BALANCE NOT ENTERED' : isReconciled ? 'THREE-WAY RECONCILIATION WORKSHEET (0 VARIANCE IN FIGURES)' : 'THREE-WAY RECONCILIATION WORKSHEET (VARIANCE DETECTED)'}</h3>
             <div class="pillars-summary">
               <div>Pillar 1 (Adjusted Bank): ${adjustedBankBalance !== null ? '$' + adjustedBankBalance.toLocaleString('en-US', { minimumFractionDigits: 2 }) : 'N/A'}</div>
               <div>= Pillar 2 (General Ledger #2100): ${glDataAvailable && glTrustBalance !== null ? '$' + glTrustBalance.toLocaleString('en-US', { minimumFractionDigits: 2 }) : 'N/A'}</div>
               <div>= Pillar 3 (Client Ledgers Total): $${totalClientLedgersBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
             </div>
             <div style="margin-top: 5px; font-size: 9pt;" class="zero-diff">
-              Calculated Variance: ${totalVariance !== null ? '$' + totalVariance.toLocaleString('en-US', { minimumFractionDigits: 2 }) : 'N/A'} — ${isReconciled ? 'Subject to manual bank statement and partner sign-off.' : (glDataAvailable ? 'Review variance before sign-off.' : 'General Ledger entries missing; worksheet is incomplete.')}
+              Calculated Variance: ${totalVariance !== null ? '$' + totalVariance.toLocaleString('en-US', { minimumFractionDigits: 2 }) : 'N/A'} — ${isReconciled ? 'Subject to manual bank statement and partner sign-off.' : (needsBankBalance ? 'Bank statement balance not entered; worksheet is incomplete.' : glDataAvailable ? 'Review variance before sign-off.' : 'General Ledger entries missing; worksheet is incomplete.')}
             </div>
           </div>
 
@@ -754,7 +756,9 @@ export function ThreeWayReconciliation() {
             <div className="flex items-center gap-2">
               <h4 className="font-bold text-sm text-[#06244B]">
                 {totalVariance === null
-                  ? 'Reconciliation Incomplete — General Ledger Data Unavailable'
+                  ? needsBankBalance
+                    ? 'Reconciliation Incomplete — Enter the Bank Statement Balance'
+                    : 'Reconciliation Incomplete — General Ledger Data Unavailable'
                   : isReconciled
                     ? 'Three-Way Reconciliation: Zero Discrepancy'
                     : 'Reconciliation Discrepancy Detected'}
@@ -769,7 +773,9 @@ export function ThreeWayReconciliation() {
             </div>
             <p className="text-xs text-[#667085] mt-0.5">
               {totalVariance === null
-                ? 'GL entries for account #2100 are missing. A three-way reconciliation cannot be certified without independent GL data. Post journal entries to account #2100 to complete this reconciliation.'
+                ? needsBankBalance
+                  ? `Enter the bank statement ending balance above. The general ledger (${formatCurrency(glTrustBalance ?? 0)}) and client ledgers (${formatCurrency(totalClientLedgersBalance)}) are loaded.`
+                  : 'GL entries for account #2100 are missing. A three-way reconciliation cannot be certified without independent GL data. Post journal entries to account #2100 to complete this reconciliation.'
                 : `Pillar 1 (Bank: ${formatCurrency(adjustedBankBalance)}) | Pillar 2 (GL: ${formatCurrency(glTrustBalance ?? 0)}) | Pillar 3 (Client Sub-Ledgers: ${formatCurrency(totalClientLedgersBalance)}). ${isReconciled ? 'All balances verified.' : 'Review variance before certifying.'}`}
             </p>
           </div>
@@ -782,7 +788,7 @@ export function ThreeWayReconciliation() {
             </span>
           ) : totalVariance === null ? (
             <span className="text-xs font-semibold text-amber-800 bg-amber-100 px-3 py-1.5 rounded border border-amber-300">
-              Incomplete — GL Required
+              {needsBankBalance ? 'Incomplete — Bank Balance Required' : 'Incomplete — GL Required'}
             </span>
           ) : (
             <span className="text-xs font-semibold text-rose-800 bg-rose-100 px-3 py-1.5 rounded border border-rose-300">
@@ -1097,7 +1103,7 @@ export function ThreeWayReconciliation() {
               <span>DISCREPANCY / VARIANCE:</span>
               <span>
                 {!glDataAvailable || totalVariance === null
-                  ? 'N/A (INCOMPLETE GL DATA)'
+                  ? needsBankBalance ? 'N/A (BANK BALANCE NOT ENTERED)' : 'N/A (INCOMPLETE GL DATA)'
                   : isReconciled
                   ? `$${Number(totalVariance).toFixed(2)} (RECONCILED - ZERO VARIANCE)`
                   : `$${Number(totalVariance).toFixed(2)} (VARIANCE DETECTED)`}
