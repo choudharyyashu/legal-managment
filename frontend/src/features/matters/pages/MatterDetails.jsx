@@ -64,6 +64,7 @@ import { RelatedPartiesTab } from '../components/RelatedPartiesTab';
 import { RelativeDeadlineCalculator } from '../../calendar/components/RelativeDeadlineCalculator';
 import { DocumentRequestModal } from '../components/DocumentRequestModal';
 import { MatterDocumentSteps } from '../components/MatterDocumentSteps';
+import { OfficialForms } from '../components/OfficialForms';
 import { ClosingStatementModal } from '../../personal-injury/components/ClosingStatementModal';
 import { DraftReviewModal } from '../../documents/components/DraftReviewModal';
 
@@ -1688,6 +1689,19 @@ export function MatterDetails() {
           </div>
 
           <MatterDocumentSteps key={matter.id} matterId={matter.id} onDrafted={reloadMatterDrafts} />
+
+          {['pa-bk', 'pa-imm'].some((area) => matchesPracticeArea(matter.practiceAreaId, area)) && (
+            <OfficialForms
+              key={`forms-${matter.id}`}
+              matterId={matter.id}
+              onSaved={() =>
+                documentService
+                  .getDocuments({ matterId: matter.id })
+                  .then(setMatterDocuments)
+                  .catch(() => {})
+              }
+            />
+          )}
 
           <div className="flex items-center justify-between">
             <h3 className="font-serif text-lg font-bold text-[#06244B]">

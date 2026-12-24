@@ -130,7 +130,7 @@ export const OFFICIAL_FORMS: OfficialForm[] = [
     edition: '09/18/26', page: 'https://www.uscis.gov/i-485',
     sha256: '796eefb646ae1be6a6bd4c3eb52d0798fb06a209a7ee5317b14cdfcaf10dce18',
     fields: {
-      'beneficiary.alienNumber': 'form1[0].#subform[0].Pt1Line4_AlienNumber[0]',
+      'beneficiary.alienNumber': ['form1[0].#subform[0].Pt1Line4_AlienNumber[0]', 'form1[0].#subform[1].Pt1Line4_AlienNumber[1]', 'form1[0].#subform[1].Pt1Line4_AlienNumber[2]', 'form1[0].#subform[2].Pt1Line4_AlienNumber[3]', 'form1[0].#subform[3].Pt1Line4_AlienNumber[4]', 'form1[0].#subform[4].Pt1Line4_AlienNumber[5]', 'form1[0].#subform[5].Pt1Line4_AlienNumber[6]', 'form1[0].#subform[6].Pt1Line4_AlienNumber[7]', 'form1[0].#subform[7].Pt1Line4_AlienNumber[8]', 'form1[0].#subform[8].Pt1Line4_AlienNumber[9]', 'form1[0].#subform[9].Pt1Line4_AlienNumber[10]', 'form1[0].#subform[10].Pt1Line4_AlienNumber[11]', 'form1[0].#subform[11].Pt1Line4_AlienNumber[12]', 'form1[0].#subform[12].Pt1Line4_AlienNumber[13]', 'form1[0].#subform[13].Pt1Line4_AlienNumber[14]', 'form1[0].#subform[14].Pt1Line4_AlienNumber[15]', 'form1[0].#subform[15].Pt1Line4_AlienNumber[16]', 'form1[0].#subform[16].Pt1Line4_AlienNumber[17]', 'form1[0].#subform[17].Pt1Line4_AlienNumber[18]', 'form1[0].#subform[18].Pt1Line4_AlienNumber[19]', 'form1[0].#subform[20].Pt1Line4_AlienNumber[20]', 'form1[0].#subform[21].Pt1Line4_AlienNumber[21]', 'form1[0].#subform[22].Pt1Line4_AlienNumber[22]', 'form1[0].#subform[23].Pt1Line4_AlienNumber[23]', 'form1[0].#subform[24].Pt1Line4_AlienNumber[24]'],
       'beneficiary.family': 'form1[0].#subform[0].Pt1Line1_FamilyName[0]',
       'beneficiary.given': 'form1[0].#subform[0].Pt1Line1_GivenName[0]',
       'beneficiary.middle': 'form1[0].#subform[0].Pt1Line1_MiddleName[0]',
@@ -197,6 +197,11 @@ export const OFFICIAL_FORMS: OfficialForm[] = [
       'beneficiary.i94': 'form1[0].P6[0].Part2_Line13_I94RecordNo[0]',
       'beneficiary.phone': 'form1[0].P6[0].P2_Line21_DaytimeTelephoneNumber[0]',
       'beneficiary.email': 'form1[0].P6[0].P2_Line22_Email[0]',
+      'beneficiary.alienNumber': 'form1[0].P6[0].#area[1].Part2_Line5_AlienNumber[0]',
+      'beneficiary.birthCountry': 'form1[0].P6[0].Part2_Line6_CountryOfBirth[0]',
+      'beneficiary.citizenship': 'form1[0].P6[0].Part2_Line7_CountryOfCitizenshiporNationality[0]',
+      'beneficiary.birthDate': 'form1[0].P6[0].Part2_Line9_DateOfBirth[0]',
+      'beneficiary.uscisAccount': 'form1[0].P6[0].Part2_Line11_USCISOnlineAcctNumber[0]',
     },
   },
   {
@@ -377,7 +382,7 @@ export const OFFICIAL_FORMS: OfficialForm[] = [
     note: 'USCIS accepts only the 01/30/26 edition from January 19, 2027.',
     sha256: '83a57768d55a1a4372577e73c6a84e7c320ec138b0870f864f191ab7c8a4faf4',
     fields: {
-      'beneficiary.alienNumber': 'form1[0].#subform[0].#area[0].Line1_AlienNumber[0]',
+      'beneficiary.alienNumber': ['form1[0].#subform[0].#area[0].Line1_AlienNumber[0]', 'form1[0].#subform[1].#area[1].Line1_AlienNumber[1]', 'form1[0].#subform[2].#area[2].Line1_AlienNumber[2]', 'form1[0].#subform[6].#area[3].Line1_AlienNumber[3]', 'form1[0].#subform[19].#area[4].Line1_AlienNumber[4]', 'form1[0].#subform[20].#area[5].Line1_AlienNumber[5]', 'form1[0].#subform[22].#area[6].Line1_AlienNumber[6]', 'form1[0].#subform[25].#area[7].Line1_AlienNumber[7]', 'form1[0].#subform[32].#area[8].Line1_AlienNumber[8]', 'form1[0].#subform[40].#area[9].Line1_AlienNumber[9]', 'form1[0].#subform[48].#area[10].Line1_AlienNumber[10]', 'form1[0].#subform[56].#area[11].Line1_AlienNumber[11]', 'form1[0].#subform[64].#area[12].Line1_AlienNumber[12]', 'form1[0].#subform[72].#area[13].Line1_AlienNumber[13]', 'form1[0].#subform[74].#area[14].Line1_AlienNumber[14]', 'form1[0].#subform[75].#area[15].Line1_AlienNumber[15]', 'form1[0].#subform[76].#area[16].Line1_AlienNumber[16]', 'form1[0].#subform[77].#area[17].Line1_AlienNumber[17]', 'form1[0].#subform[78].#area[18].Line1_AlienNumber[18]', 'form1[0].#subform[79].#area[19].Line1_AlienNumber[19]', 'form1[0].#subform[80].#area[20].Line1_AlienNumber[20]', 'form1[0].#subform[81].#area[21].Line1_AlienNumber[21]', 'form1[0].#subform[83].#area[22].Line1_AlienNumber[22]', 'form1[0].#subform[84].#area[23].Line1_AlienNumber[23]', 'form1[0].#subform[85].#area[24].Line1_AlienNumber[24]', 'form1[0].#subform[86].#area[25].Line1_AlienNumber[25]'],
       'beneficiary.family': 'form1[0].#subform[0].P2_Line1_FamilyName[0]',
       'beneficiary.given': 'form1[0].#subform[0].P2_Line1_GivenName[0]',
       'beneficiary.middle': 'form1[0].#subform[0].P2_Line1_MiddleName[0]',

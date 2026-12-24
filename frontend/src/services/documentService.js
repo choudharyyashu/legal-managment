@@ -234,6 +234,21 @@ export const documentService = {
     return res?.data;
   },
 
+  async getOfficialForms(matterId) {
+    const res = await apiClient.get(`/documents/official-forms/${matterId}`);
+    return res?.data;
+  },
+
+  async getOfficialForm(matterId, key) {
+    const res = await apiClient.get(`/documents/official-forms/${matterId}/${key}`);
+    return res?.data;
+  },
+
+  async fillOfficialForm(matterId, key, answers) {
+    const res = await apiClient.post(`/documents/official-forms/${matterId}/${key}`, { answers });
+    return res?.data;
+  },
+
   async getDrafts(params = {}) {
     const res = await apiClient.get('/documents/drafts', params);
     if (Array.isArray(res?.data)) return res.data;

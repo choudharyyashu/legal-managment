@@ -4,6 +4,7 @@ import { DocumentController } from './document.controller.js';
 import { draftRouter } from './drafts/draft.routes.js';
 import { documentEventRouter } from './events/event.routes.js';
 import { automationRouter } from './catalog/automation.routes.js';
+import { officialFormsRouter } from './official-forms/official-forms.routes.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { guardMatterReference } from '../../middleware/matterAccess.js';
 import { validateRequest } from '../../middleware/validate.js';
@@ -55,6 +56,9 @@ documentRouter.use('/events', documentEventRouter);
 
 // Sub-router for the 300-Document Automation Catalog
 documentRouter.use('/automations', automationRouter);
+
+// Official USCIS and bankruptcy court forms, filled in from the matter
+documentRouter.use('/official-forms', officialFormsRouter);
 
 // Storage health & vault statistics
 documentRouter.get(

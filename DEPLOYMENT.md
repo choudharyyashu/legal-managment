@@ -225,6 +225,7 @@ The application runs without these. `backend/.env.example` lists the variables f
 | Email | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Needed for password resets and invitations, unless Microsoft 365 is connected |
 | Court deadline and time review reminders | `DEADLINE_ALERTS` | `email`, `sms` or `email,sms`. Empty sends nothing. The time review reminders (noon, 4, 6 and 9 PM Mountain Time) go by e-mail only. Set it on one server only. |
 | Documents drafted by a date | `DOCUMENT_DATE_TRIGGERS` | Lists the documents and the firm's own numbers, for example `CAT-012,CAT-117,CAT-219:90`. Empty drafts none. Set it on one server only. The full list is in `.env.example`. |
+| Official USCIS and bankruptcy forms | none | The blank PDFs are in `backend/assets/official-forms` and must be deployed with the server. When an agency publishes a new edition, replace the file and follow the note at the top of `form-library.ts`. |
 | Text messages | `TWILIO_*` | Twilio charges for each message |
 | Microsoft 365, SharePoint | `AZURE_*`, `M365_WEBHOOK_SECRET`, `SHAREPOINT_*` | Email, calendar and files |
 | Dropbox, Timing | `DROPBOX_*`, `TIMING_*` | |
