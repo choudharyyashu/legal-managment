@@ -1,0 +1,8 @@
+Date,Description,Reference,Amount,Balance
+2026-12-01,Opening Trust Balance (IOLTA),OPEN-2026-12,0.00,0.00
+2026-12-10,Retainer Deposit - DEMO Client (26-PI-0101 / TRU-26-0001),DEP-TRU-0001,5000.00,5000.00
+2026-12-23,Settlement Gross Deposit (26-PI-0102 / TRU-26-0002),STL-V2-GROSS,100000.00,105000.00
+2026-12-23,Earned Attorney Fee Transfer 30% (26-PI-0102),STL-V2-FEE,-30000.00,75000.00
+2026-12-23,Case Expense Reimbursement (26-PI-0102),STL-V2-COSTS,-3000.00,72000.00
+2026-12-23,Approved Medical Lien Payoff (26-PI-0102),STL-V2-LIEN,-6500.00,65500.00
+2026-12-23,Net Client Settlement Distribution (26-PI-0102),STL-V2-NET,-60500.00,5000.00

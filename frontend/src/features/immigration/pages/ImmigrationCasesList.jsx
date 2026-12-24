@@ -49,12 +49,6 @@ export function ImmigrationCasesList() {
   const [newCategory, setNewCategory] = useState('Family-Based Adjustment of Status');
   const [newReceiptNumber, setNewReceiptNumber] = useState('');
 
-  useEffect(() => {
-    if (clients.length > 0 && !newClientId) {
-      setNewClientId(clients[0].id);
-    }
-  }, [clients, newClientId]);
-
   const loadImmigrationCases = useCallback(async () => {
     setLoading(true);
     try {
@@ -192,10 +186,10 @@ export function ImmigrationCasesList() {
       return;
     }
 
-    const clientId = newClientId || clients[0]?.id;
+    const clientId = newClientId;
     const attorneyId = currentUser?.id;
     if (!clientId || !attorneyId) {
-      addToast('An active client record and signed-in counsel are required to create a matter.', 'error');
+      addToast(clientId ? 'Signed-in counsel is required to create a matter.' : 'Please select a Client record.', 'error');
       return;
     }
 
@@ -237,6 +231,7 @@ export function ImmigrationCasesList() {
 
       addToast(`Immigration matter ${createdMatter.matterNumber} created and persisted.`, 'success');
       setIsAddCaseOpen(false);
+      setNewClientId('');
       setNewTitle('');
       setNewBeneficiary('');
       setNewPetitioner('');

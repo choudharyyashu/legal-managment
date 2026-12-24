@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   X,
   ChevronRight,
@@ -53,12 +53,6 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
   const [employer, setEmployer] = useState('');
   const [yearsEmployed, setYearsEmployed] = useState(0);
   const [meeting341Date, setMeeting341Date] = useState('');
-
-  useEffect(() => {
-    if (clients.length > 0 && !clientId) {
-      setClientId(clients[0].id);
-    }
-  }, [clients, clientId]);
 
   // Step 2: Income, Census & Means-Test
   const [householdSize, setHouseholdSize] = useState(1);

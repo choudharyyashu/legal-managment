@@ -40,6 +40,7 @@ export function BankruptcyCasesList() {
   const [chapterFilter, setChapterFilter] = useState('');
   const [selectedCase, setSelectedCase] = useState(null);
   const [isWizardOpen, setIsWizardOpen] = useState(false);
+  const [wizardRun, setWizardRun] = useState(0); // a new number gives the next debtor an empty form
   const [isEcfModalOpen, setIsEcfModalOpen] = useState(false);
   const [ecfTargetCase, setEcfTargetCase] = useState(null);
   const { addToast } = useToast();
@@ -155,6 +156,7 @@ export function BankruptcyCasesList() {
 
   const handleCreateCaseFromWizard = async () => {
     await loadBankruptcyCases();
+    setWizardRun((run) => run + 1);
   };
 
   const handleUpdateCase = (updated) => {
@@ -563,6 +565,7 @@ export function BankruptcyCasesList() {
 
       {/* Structured Debtor Intake & Means-Test 5-Step Wizard */}
       <DebtorIntakeWizardModal
+        key={wizardRun}
         isOpen={isWizardOpen}
         onClose={() => setIsWizardOpen(false)}
         onComplete={handleCreateCaseFromWizard}
