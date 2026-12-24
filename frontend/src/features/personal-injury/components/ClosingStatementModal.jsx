@@ -25,6 +25,7 @@ export function ClosingStatementModal({
   const [draftsByCode, setDraftsByCode] = useState({ 'CAT-143': null, 'CAT-150': null });
   const [busyAction, setBusyAction] = useState(null);
   const [modalError, setModalError] = useState('');
+  const [openTasks, setOpenTasks] = useState('');
   const [remainingObligations, setRemainingObligations] = useState(
     'None — all known case liens, litigation costs, and client net proceeds are accounted for upon disbursement.'
   );
@@ -65,6 +66,9 @@ export function ClosingStatementModal({
     }
   }, [isOpen, matterId, resolvedSelectedVersion]);
 
+  // What was typed for one client must not reach the next client's letter.
+  useEffect(() => setOpenTasks(''), [matterId]);
+
   useEffect(() => {
     loadClosingDrafts();
   }, [loadClosingDrafts]);
@@ -83,6 +87,12 @@ export function ClosingStatementModal({
       addToast(msg, 'warning');
       return;
     }
+    if (templateCode === 'CAT-150' && !openTasks.trim()) {
+      const msg = 'Enter the open tasks to show the client in CAT-150, or "None".';
+      setModalError(msg);
+      addToast(msg, 'warning');
+      return;
+    }
     setBusyAction(`gen-${templateCode}`);
     setModalError('');
     try {
@@ -94,6 +104,7 @@ export function ClosingStatementModal({
           : {}),
         ...(templateCode === 'CAT-150'
           ? {
+              open_tasks: openTasks.trim(),
               remaining_obligations: remainingObligations.trim() || 'None remaining.',
               records_instructions: recordsInstructions.trim() || 'File retained per firm retention policy.',
             }
@@ -346,6 +357,19 @@ export function ClosingStatementModal({
               </div>
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 bg-white border border-slate-200 rounded p-2.5">
+              <div className="md:col-span-2">
+                <label htmlFor="cat150-open-tasks" className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                  CAT-150 Open Tasks *
+                </label>
+                <input
+                  id="cat150-open-tasks"
+                  type="text"
+                  value={openTasks}
+                  onChange={(e) => setOpenTasks(e.target.value)}
+                  placeholder="Printed in the client's letter. Write None if nothing is open."
+                  className="w-full text-xs px-2 py-1.5 border border-slate-300 rounded"
+                />
+              </div>
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
                   CAT-150 Remaining Obligations

@@ -1,5 +1,5 @@
 import { MissingFieldFlag } from './draft.types.js';
-import { LEFT_OUT_HELP, wordingLeftOut } from '../catalog/catalog-content.js';
+import { LEFT_OUT_HELP, staffWrittenInput, wordingLeftOut } from '../catalog/catalog-content.js';
 import {
   buildPiIntake,
   buildRecords,
@@ -1118,7 +1118,10 @@ export class DraftDataResolver {
     // Process Configured Field Mappings for this Template Version
     const mappings = templateVersion.fieldMappings || [];
 
-    for (const mapping of mappings) {
+    for (const configured of mappings) {
+      // Read from what staff typed, so the record behind it is never printed. The template keeps its own tag.
+      const written = staffWrittenInput(templateVersion.templateCode, configured.sourceEntity || '', configured.sourceField || '');
+      const mapping = written ? { ...configured, sourceEntity: 'CustomField', sourceField: written, defaultValue: null } : configured;
       const cleanTag = mapping.placeholderTag.replace(/^\{\{|\}\}$/g, '').trim();
       const sEntity = (mapping.sourceEntity || '').toLowerCase();
       let entity = rawEntityLookup[mapping.sourceEntity];

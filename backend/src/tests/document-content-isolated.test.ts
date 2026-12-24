@@ -155,7 +155,7 @@ async function main() {
     const letter = await waitFor('CAT-146 file', () => textOf(letters.find((l) => l.title.includes('Valley'))!.id).catch(() => null));
     assert.match(letter, /Amount: \$3,000\.00/);
     assert.match(letter, /Claim or account: ACC-3000/);
-    const close = await trigger('CAT-150', m.id, { remaining_obligations: 'None', records_instructions: 'Keep this letter.' });
+    const close = await trigger('CAT-150', m.id, { open_tasks: 'None', remaining_obligations: 'None', records_instructions: 'Keep this letter.' });
     assert.equal(close.status, 201, close.message);
     const text = await textOf(close.data.draft.id);
     assert.match(text, /Lien payoff to Valley Hospital: \$3,000\.00/);

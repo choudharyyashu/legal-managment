@@ -753,6 +753,21 @@ export function catalogTemplateText(item: CatalogItemSpec, firmText: FirmText = 
   return out.join('\n');
 }
 
+/**
+ * Facts a person writes, although the template names a matter record. These letters leave the firm, and the matter's
+ * open tasks are the firm's internal work, so they are never copied into them.
+ */
+const STAFF_WRITTEN: Record<string, Record<string, string>> = {
+  'CAT-010': { 'records.opentasks': 'first_tasks' },
+  'CAT-147': { 'records.opentasks': 'outstanding_tasks' },
+  'CAT-150': { 'records.opentasksornone': 'open_tasks' },
+  'CAT-300': { 'records.opentasksornone': 'open_tasks' },
+};
+
+/** The input that replaces this record field in this document, or null when the record itself is printed. */
+export const staffWrittenInput = (templateCode: string | null | undefined, entity: string, field: string): string | null =>
+  STAFF_WRITTEN[templateCode || '']?.[`${entity}.${field}`.toLowerCase()] || null;
+
 export function catalogFieldMappings(item: CatalogItemSpec, firmText: FirmText = {}): FieldMappingSpec[] {
   const rows = new Map<string, FieldMappingSpec>();
   const add = (bind: Binding, required: boolean) => {
@@ -810,9 +825,10 @@ export function catalogRequirements(item: CatalogItemSpec): FieldRequirement[] {
   return catalogFieldMappings(item)
     .filter((x) => x.sourceEntity !== 'Content')
     .map((x): FieldRequirement => {
-      const isInput = x.sourceEntity === 'CustomField';
+      const written = staffWrittenInput(item.catalogId, x.sourceEntity, x.sourceField);
+      const isInput = Boolean(written) || x.sourceEntity === 'CustomField';
       return {
-        key: isInput ? x.sourceField : `${x.sourceEntity}.${x.sourceField}`,
+        key: written ? written : isInput ? x.sourceField : `${x.sourceEntity}.${x.sourceField}`,
         label:
           labels.get(x.placeholderTag.toLowerCase()) ||
           (/^recipient_(name|address)$/.test(x.sourceField)
