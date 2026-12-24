@@ -44,7 +44,7 @@ export class OfficialFormsService {
       checkedOn: FORMS_CHECKED_ON,
       people: this.rolesOf(form)
         .filter((role) => data.people[role])
-        .map((role) => data.people[role]),
+        .map((role) => `${factLabel(`${role}.name`).split(':')[0]}: ${data.people[role]}`),
       facts: this.factsOf(form).map((fact) => ({ fact, label: factLabel(fact), value: data.facts[fact] || '' })),
       entries: this.entriesOf(form, data),
       toPlace: this.leftOver(form, data),
@@ -152,7 +152,7 @@ export class OfficialFormsService {
       },
     });
     const form = OFFICIAL_FORMS.find((f) => f.key === key.toLowerCase() && f.practiceAreaId === matter?.practiceAreaId);
-    if (!form) throw AppError.notFound('This official form does not belong to the practice area of the matter.', 'OFFICIAL_FORM_NOT_FOUND');
+    if (!form) throw AppError.notFound('Official form for the practice area of this matter', 'OFFICIAL_FORM_NOT_FOUND');
     if (form.practiceAreaId === 'pa-bk' && !matter.bankruptcyCase) throw AppError.badRequest('Save the bankruptcy case details first.', 'CASE_DETAILS_MISSING');
     if (form.practiceAreaId === 'pa-imm' && !matter.immigrationCase) throw AppError.badRequest('Save the immigration case details first.', 'CASE_DETAILS_MISSING');
     if (/corp|company|business|entity|llc|partnership/i.test(matter.bankruptcyCase?.debtorType || '')) {
