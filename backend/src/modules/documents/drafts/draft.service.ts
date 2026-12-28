@@ -7,6 +7,7 @@ import { screenedMatterConditions } from '../../../middleware/matterAccess.js';
 import { AppError } from '../../../errors/AppError.js';
 import { actorName, createAuditLog } from '../../../utils/auditLogger.js';
 import { logger } from '../../../utils/logger.js';
+import { setClientVisible } from '../../../utils/late-columns.js';
 import { MatterService } from '../../matters/matter.service.js';
 import { AuthenticatedUser } from '../../auth/auth.types.js';
 import { DraftDataResolver } from './draft.data-resolver.js';
@@ -1999,7 +2000,7 @@ export class DraftService {
       },
       include: {
         matter: { select: { id: true, matterNumber: true, title: true, responsibleAttorneyId: true } },
-        client: { select: { id: true, clientNumber: true, name: true } },
+        client: { select: { id: true, clientNumber: true, name: true, email: true } },
         template: { select: { id: true, templateCode: true, templateName: true } },
         templateVersion: { select: { id: true, versionNumber: true } },
         generatedByUser: { select: { id: true, name: true } },
@@ -2126,6 +2127,14 @@ export class DraftService {
         reviewedByUser: { select: { id: true, name: true } },
       },
     });
+
+    // Sending it to the client through the portal is also the decision to show it there, with what goes with it.
+    const toClient = [draft.client?.email, draft.client?.name].some(
+      (own, i) => own && own.trim().toLowerCase() === (i ? input.recipient.name : input.recipient.email)?.trim().toLowerCase()
+    );
+    if (input.channel === 'PORTAL' && toClient && draft.finalDocumentId) {
+      for (const id of [draft.finalDocumentId, ...enclosures.map((e) => e.documentId)]) await setClientVisible(id, true);
+    }
 
     // 9. Audit Logging (with exact cryptographic hash and version)
     await createAuditLog({

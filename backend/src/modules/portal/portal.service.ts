@@ -10,7 +10,10 @@ import { OcrService } from '../documents/ocr/ocr.service.js';
 import { OcrQueue } from '../documents/ocr/ocr-queue.service.js';
 import { PortalCredentialService } from './portal-credential.service.js';
 import { MailerService } from '../../utils/mailer.js';
-import { hiddenFromClient } from '../../utils/late-columns.js';
+import { logger } from '../../utils/logger.js';
+import { hiddenFromClient, setClientVisible } from '../../utils/late-columns.js';
+import { withCurrentIncident } from '../../utils/incident-summary.js';
+import { MatterService } from '../matters/matter.service.js';
 import { BrandingService } from '../settings/branding.service.js';
 import {
   ClientPortalUser,
@@ -317,7 +320,7 @@ export class ClientPortalService {
       orderBy: { createdAt: 'desc' },
     });
 
-    return matters.map((m) => ({
+    return (await withCurrentIncident(matters)).map((m) => ({
       id: m.id,
       matterNumber: m.matterNumber,
       title: m.title,
@@ -337,7 +340,7 @@ export class ClientPortalService {
       judge: m.judge || null,
       caseDocketNumber: m.caseDocketNumber || null,
       nextCourtDate: m.nextCourtDate ? m.nextCourtDate.toISOString() : null,
-      description: m.description || null,
+      description: MatterService.parseEthicalWall(m.description).cleanDescription || null,
     }));
   }
 
@@ -363,7 +366,7 @@ export class ClientPortalService {
    * Get single matter detail with strict ownership verification.
    */
   static async getMatterDetail(clientId: string, matterId: string): Promise<ClientPortalMatterSummary> {
-    const matter = await this.verifyMatterOwnership(clientId, matterId);
+    const [matter] = await withCurrentIncident([await this.verifyMatterOwnership(clientId, matterId)]);
     let upcomingEvents: ClientPortalMatterSummary['upcomingEvents'] = [];
     if (typeof (prisma.calendarEvent as any)?.findMany === 'function') {
       const events = await prisma.calendarEvent
@@ -403,7 +406,7 @@ export class ClientPortalService {
       judge: matter.judge || null,
       caseDocketNumber: matter.caseDocketNumber || null,
       nextCourtDate: matter.nextCourtDate ? matter.nextCourtDate.toISOString() : null,
-      description: matter.description || null,
+      description: MatterService.parseEthicalWall(matter.description).cleanDescription || null,
       upcomingEvents,
     };
   }
@@ -612,6 +615,10 @@ export class ClientPortalService {
         isPrivileged: false,
       },
     });
+    // The client keeps seeing the files they sent in themselves.
+    await setClientVisible(doc.id, true).catch((err) =>
+      logger.warn('Client upload could not be shown in the portal', { documentId: doc.id, error: String(err) })
+    );
 
     let storedFileSize = payload.file?.size || payload.fileSizeBytes || 0;
     let storedFileName = payload.file?.originalname;

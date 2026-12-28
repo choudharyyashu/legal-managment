@@ -45,6 +45,7 @@ import {
   parsePIIntakeData,
   EMPTY_PI_DATA,
   getCleanMatterSummary,
+  getTypedMatterSummary,
 } from '../utils/piIntakeHelper';
 
 const EMPTY_FORM_STATE = {
@@ -266,7 +267,7 @@ export function IntakeList() {
       phone: intake.phone || '',
       practiceAreaId: paId,
       adverseParties: intake.adverseParties === 'None identified' ? '' : (intake.adverseParties || ''),
-      matterSummary: getCleanMatterSummary(intake.matterSummary) || '',
+      matterSummary: (isPIIntake ? getTypedMatterSummary(intake.matterSummary) : getCleanMatterSummary(intake.matterSummary)) || '',
       disputeAmount: intake.disputeAmount ? String(intake.disputeAmount) : '',
       jurisdictionVenue: intake.jurisdictionVenue || '',
     });

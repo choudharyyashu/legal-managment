@@ -4,7 +4,7 @@
 
 - **`frontend/`**: React 18 + Vite 5 + Tailwind CSS single-page application (`src/features/`, `src/services/`, `src/context/`, `src/components/`).
 - **`backend/`**: Node.js + Express + TypeScript (`src/modules/`), Prisma ORM (`prisma/schema.prisma`), MySQL 8.x/9.x database.
-- **`backend/prisma/migrations/`**: 15 ordered MySQL migrations (up to `20261223163000_add_trust_accounts_bank_import_and_practice_fields`).
+- **`backend/prisma/migrations/`**: 16 ordered MySQL migrations (up to `20261228070000_attorney_approval_and_documents_hidden_by_default`).
 - **`docs/`**: Architecture notes, database schema docs, audit reports, and 300-document attorney review workbooks (`docs/document-templates/`).
 
 ---

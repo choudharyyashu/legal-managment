@@ -39,6 +39,9 @@ export const PERMISSIONS = {
 
   DOCUMENTS_VIEW: 'documents:view',
   DOCUMENTS_UPLOAD: 'documents:upload',
+  DOCUMENTS_APPROVE: 'documents:approve',
+  DOCUMENTS_REJECT: 'documents:reject',
+  DOCUMENTS_SEND: 'documents:send',
   DOCUMENTS_DELETE: 'documents:delete',
 
   COMMUNICATIONS_VIEW: 'communications:view',
@@ -144,6 +147,8 @@ export const PERMISSION_GROUPS = [
 
       { key: PERMISSIONS.DOCUMENTS_VIEW, label: 'View Case Documents Vault', action: PERMISSION_ACTIONS.VIEW },
       { key: PERMISSIONS.DOCUMENTS_UPLOAD, label: 'Upload Documents & Exhibits', action: PERMISSION_ACTIONS.CREATE },
+      { key: PERMISSIONS.DOCUMENTS_APPROVE, label: 'Approve or Reject Drafted Documents', action: PERMISSION_ACTIONS.APPROVE },
+      { key: PERMISSIONS.DOCUMENTS_SEND, label: 'Send Approved Documents', action: PERMISSION_ACTIONS.MANAGE },
       { key: PERMISSIONS.DOCUMENTS_DELETE, label: 'Delete Case Documents', action: PERMISSION_ACTIONS.DELETE },
 
       { key: PERMISSIONS.COMMUNICATIONS_VIEW, label: 'View Attorney-Client Communications', action: PERMISSION_ACTIONS.VIEW },
@@ -263,6 +268,9 @@ export const DEFAULT_ROLE_PERMISSIONS = {
 
     PERMISSIONS.DOCUMENTS_VIEW,
     PERMISSIONS.DOCUMENTS_UPLOAD,
+    PERMISSIONS.DOCUMENTS_APPROVE,
+    PERMISSIONS.DOCUMENTS_REJECT,
+    PERMISSIONS.DOCUMENTS_SEND,
 
     PERMISSIONS.COMMUNICATIONS_VIEW,
     PERMISSIONS.COMMUNICATIONS_MANAGE,

@@ -38,12 +38,14 @@ async function main() {
     const { token } = await ClientPortalService.authenticateClient(client.email, code);
     const listed = async () => (await api('GET', `/portal/matters/${m.id}/documents`, token)).data.map((d: any) => d.id);
     const download = () => api('GET', `/portal/matters/${m.id}/documents/${doc.id}/download`, token);
-    assert.deepEqual(await listed(), [doc.id], 'shown until the firm hides it');
-    assert.equal((await download()).status, 200);
 
     const show = (visible: any, t = AT, id = doc.id) => api('PATCH', `/documents/${id}/client-visibility`, t, { visible });
     assert.equal((await show('no')).status, 422);
     assert.equal((await show(false, token)).status, 403);
+    assert.deepEqual(await listed(), [], 'hidden until the firm shows it');
+    assert.equal((await show(true)).status, 200);
+    assert.deepEqual(await listed(), [doc.id]);
+    assert.equal((await download()).status, 200);
     const off = await show(false);
     assert.equal(off.status, 200, off.message);
     assert.equal(off.data.document.clientVisible, false);
@@ -61,7 +63,7 @@ async function main() {
     await api('PATCH', `/documents/${doc.id}`, AT, { isPrivileged: true, privilegeType: 'Work Product' });
     assert.equal((await show(true)).code, 'PRIVILEGED_DOCUMENT');
     assert.deepEqual(await listed(), []);
-    assert.equal(await prisma.auditLog.count({ where: { resourceId: doc.id, action: { in: ['DOCUMENT_HIDDEN_FROM_CLIENT', 'DOCUMENT_SHOWN_TO_CLIENT'] } } }), 2);
+    assert.equal(await prisma.auditLog.count({ where: { resourceId: doc.id, action: { in: ['DOCUMENT_HIDDEN_FROM_CLIENT', 'DOCUMENT_SHOWN_TO_CLIENT'] } } }), 3);
   });
 
   await test('Portal passwords are kept in the database; five wrong tries lock the account, even at once', async () => {
