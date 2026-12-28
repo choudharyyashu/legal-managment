@@ -271,7 +271,7 @@ Then put the storage folder back, start a separate API server with the same keys
 Two other backup tools exist:
 
 - **The daily backup inside the application** (02:00 UTC) holds every table, the triggers and the storage folder in one encrypted file, `STORAGE_ROOT/backups/SNAP-….backup.enc`. It is saved on the same volume as the files, so copy it to another place as well: if the volume is lost, this backup is lost with it. It can only be opened with the `INTEGRATIONS_ENCRYPTION_KEY` of the server that made it. To restore it into a new, empty database and folder, set `RESTORE_DATABASE_URL` and `RESTORE_STORAGE_DIR` and run `npm run db:restore -- <file>` in `backend/`. With `RESTORE_TEST_DATABASE_URL` set to a separate empty database, the restore test in Settings also rebuilds the database there; without it, the test only reads the file back.
-- **`npm run db:backup`** leaves out the database triggers listed in section 9.
+- **`npm run db:backup`** (in `backend/`) writes every table, row and trigger to one plain SQL file in `backend/backups/`. For a database that is not on this computer, add `-- --confirm-cloud`. The file is not encrypted and holds client data and password hashes, so store it safely. To prove that it restores, create a new, empty database, set `RESTORE_DATABASE_URL` to it and run `npm run db:verify-dump -- <file>`: this restores the file and compares the tables, rows, triggers and foreign keys. A file that was cut off is refused.
 
 ## 13. Run it on your own computer
 

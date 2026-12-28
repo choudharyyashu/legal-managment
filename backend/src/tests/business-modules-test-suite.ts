@@ -584,6 +584,15 @@ async function runBusinessModulesTestSuite() {
         `Adjusted Bank: $${statusData.data?.adjustedBankBalance}, Subledgers: $${statusData.data?.clientSubledgersTotalBalance}`
       );
 
+      // Nothing may be certified until each transaction is confirmed on the bank statement
+      for (const item of statusData.data?.items || []) {
+        await fetch(`${baseUrl}/reconciliation/clearance`, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({ reconciliationMonth: month, transactionId: item.id, cleared: true }),
+        });
+      }
+
       // 2. Submit Monthly Audit Record
       const submitRes = await fetch(`${baseUrl}/reconciliation`, {
         method: 'POST',
