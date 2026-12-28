@@ -6,6 +6,7 @@ export class ReconciliationController {
   static async getLiveStatus(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const status = await ReconciliationService.calculateLiveStatus(req.query as any);
+      status.items = await ReconciliationService.maskScreenedItems(status.items, req.user!);
       res.status(200).json({
         success: true,
         data: status,
@@ -76,6 +77,7 @@ export class ReconciliationController {
   static async getOperatingStatus(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const status = await ReconciliationService.getOperatingReconciliationStatus(req.query as any);
+      status.items = await ReconciliationService.maskScreenedItems(status.items, req.user!);
       res.status(200).json({
         success: true,
         data: status,
@@ -95,6 +97,7 @@ export class ReconciliationController {
         userAgent: req.get('user-agent'),
       });
 
+      status.items = await ReconciliationService.maskScreenedItems(status.items, req.user!);
       res.status(200).json({
         success: true,
         message: `Draft bank reconciliation for ${req.body.reconciliationPeriod} saved successfully.`,
@@ -115,6 +118,7 @@ export class ReconciliationController {
         userAgent: req.get('user-agent'),
       });
 
+      record.items = await ReconciliationService.maskScreenedItems(record.items, req.user!);
       res.status(200).json({
         success: true,
         message: `Operating bank reconciliation for ${req.body.reconciliationPeriod} finalized and certified successfully.`,

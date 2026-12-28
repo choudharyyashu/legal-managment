@@ -16,6 +16,8 @@ export function OperatingAccount() {
   const [isReconOpen, setIsReconOpen] = useState(false);
   const [isDisbursementOpen, setIsDisbursementOpen] = useState(false);
   const [transactions, setTransactions] = useState([]);
+  const [accountBalance, setAccountBalance] = useState(0);
+  const [hasHiddenEntries, setHasHiddenEntries] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -28,7 +30,10 @@ export function OperatingAccount() {
     setLoading(true);
     setError(null);
     try {
-      // The balance is the sum of every entry on account 1010, so all pages are needed
+      const accounts = await ledgerService.getAccounts();
+      const ledgerBalance = Number(accounts.find((a) => Number(a.accountNumber) === 1010)?.balance) || 0;
+
+      // The running balance adds up every entry on account 1010, so all pages are needed
       const rawJournals = [];
       for (let page = 1, totalPages = 1; page <= totalPages; page++) {
         const res = await ledgerService.getJournals({ accountNumber: 1010, page, limit: 200 });
@@ -86,6 +91,9 @@ export function OperatingAccount() {
       // Reverse for table display (newest first)
       const tableData = [...withChronologicalBalances].reverse();
       setTransactions(tableData);
+      // Entries of matters the user is screened from are not listed, but they are part of the bank balance
+      setAccountBalance(ledgerBalance);
+      setHasHiddenEntries(Math.abs(ledgerBalance - running) >= 0.01);
       setError(null);
     } catch (err) {
       console.warn('Could not load operating ledger from API:', err?.message);
@@ -145,7 +153,7 @@ export function OperatingAccount() {
   };
 
   const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-  const currentOperatingBalance = transactions.length > 0 ? (transactions[0]?.balance ?? 0) : 0;
+  const currentOperatingBalance = accountBalance;
   const thirtyDayInflow = transactions
     .filter((t) => t.type === 'Credit' && t.date && new Date(t.date) >= thirtyDaysAgo)
     .reduce((sum, t) => sum + (t.amount || 0), 0);
@@ -185,7 +193,7 @@ export function OperatingAccount() {
       label: 'Account Balance',
       sortable: true,
       align: 'right',
-      render: (val) => <span className="text-xs font-bold text-[#06244B]">{formatCurrency(val)}</span>,
+      render: (val) => <span className="text-xs font-bold text-[#06244B]">{hasHiddenEntries ? '—' : formatCurrency(val)}</span>,
     },
   ];
 
@@ -274,6 +282,12 @@ export function OperatingAccount() {
         onClose={() => setIsReconOpen(false)}
         onReconciliationComplete={() => loadOperatingLedger()}
       />
+
+      {!loading && !error && hasHiddenEntries && (
+        <p className="text-xs text-[#667085]">
+          Some entries belong to matters you are screened from. They count in the operating balance but are not listed here or in the 30-day totals.
+        </p>
+      )}
 
       {/* Record Operating Disbursement Modal */}
       <Modal

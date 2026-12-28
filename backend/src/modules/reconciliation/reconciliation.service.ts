@@ -3,6 +3,8 @@ import PDFDocument from 'pdfkit';
 import { prisma } from '../../config/database.js';
 import { Prisma } from '@prisma/client';
 import { AppError } from '../../errors/AppError.js';
+import { AuthenticatedUser } from '../auth/auth.types.js';
+import { getScreenedMatterIds } from '../../middleware/matterAccess.js';
 import { TRUST_JOURNAL_SOURCE, TRUST_REVERSAL_SOURCE, trustTransactionSign } from '../trust/trust.service.js';
 import { actorName, createAuditLog } from '../../utils/auditLogger.js';
 import { StorageService } from '../documents/storage/storage.service.js';
@@ -202,6 +204,28 @@ export class ReconciliationService {
    * month or an earlier one. The transaction's own status is "CLEARED" from the moment it is entered, so that alone
    * is no proof; "PENDING" does keep a deposit outstanding.
    */
+  /**
+   * Hides what names a matter the user is screened from. The line and its amount stay: the bank statement cannot be
+   * reconciled with entries missing.
+   */
+  static async maskScreenedItems<T extends { id: string; description: string; journalId?: string; matterNumber?: string | null }>(
+    items: T[],
+    user: AuthenticatedUser
+  ): Promise<T[]> {
+    const screened = await getScreenedMatterIds(user);
+    if (screened.length === 0 || items.length === 0) return items;
+    const [transactions, journals] = await Promise.all([
+      prisma.trustTransaction.findMany({ where: { trustSubLedger: { matterId: { in: screened } } }, select: { id: true } }),
+      prisma.generalLedgerJournal.findMany({ where: { entries: { some: { matterId: { in: screened } } } }, select: { id: true } }),
+    ]);
+    const hidden = new Set([...transactions, ...journals].map((r) => r.id));
+    return items.map((item) =>
+      hidden.has(item.journalId ?? item.id)
+        ? { ...item, description: 'Restricted matter', ...('matterNumber' in item ? { matterNumber: null } : {}) }
+        : item
+    );
+  }
+
   static async getOutstandingItems(
     reconciliationMonth: string
   ): Promise<{ items: TrustReconciliationItem[]; depositsInTransit: number; outstandingChecks: number }> {
