@@ -60,13 +60,12 @@ export function ThreeWayReconciliation() {
 
   // Pillar 1: Bank Account Figures
   const [bankStatementBalance, setBankStatementBalance] = useState(null);
-  const [depositsInTransit, setDepositsInTransit] = useState(null);
-  const [outstandingChecks, setOutstandingChecks] = useState(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
   const [statusError, setStatusError] = useState(null);
 
   // Uncleared items for Tab 2 (loaded from real backend trust transactions)
   const [unclearedItems, setUnclearedItems] = useState([]);
+  const [itemsLoaded, setItemsLoaded] = useState(false);
   const [loadingTransactions, setLoadingTransactions] = useState(false);
   const [transactionsError, setTransactionsError] = useState(null);
 
@@ -95,8 +94,6 @@ export function ThreeWayReconciliation() {
           const match = records.find((r) => r.reconciliationMonth === selectedMonth);
           if (match) {
             setBankStatementBalance((prev) => (prev === null ? match.bankStatementBalance : prev));
-            setDepositsInTransit((prev) => (prev === null ? match.depositsInTransit : prev));
-            setOutstandingChecks((prev) => (prev === null ? match.outstandingChecks : prev));
           }
         }
       })
@@ -134,30 +131,21 @@ export function ThreeWayReconciliation() {
   const loadUnclearedTransactions = (month = selectedMonth) => {
     setLoadingTransactions(true);
     setTransactionsError(null);
-    Promise.all([
-      trustService.getTransactions({ limit: 100, month }),
-      reconciliationService.getClearance(month).catch((err) => {
-        console.warn('Could not load server-side clearance state:', err?.message);
-        return {};
-      }),
-    ])
-      .then(([res, clearance]) => {
-        const raw = Array.isArray(res) ? res : (res?.transactions || res?.data || []);
-        if (raw.length > 0) {
-          setUnclearedItems(
-            raw.map((t) => ({
-              id: t.id,
-              date: t.createdAt ? t.createdAt.split('T')[0] : '',
-              type: String(t.transactionType || '').toLowerCase() === 'deposit' ? 'Deposit in Transit' : 'Outstanding Draft',
-              description: t.purpose || t.sourceReference || 'Trust Transaction',
-              matterNumber: t.matterNumber || t.matter?.matterNumber || 'Matter Trust',
-              amount: String(t.transactionType || '').toLowerCase() === 'deposit' ? Number(t.amount) : -Number(t.amount),
-              cleared: clearance[t.id] === true,
-            }))
-          );
-        } else {
-          setUnclearedItems([]);
-        }
+    setItemsLoaded(false);
+    // The server lists every transaction the bank has not cleared yet, also those left open from earlier months.
+    reconciliationService
+      .getLiveStatus({ reconciliationMonth: month })
+      .then((data) => {
+        if (!Array.isArray(data?.items)) throw new Error('The server did not return the uncleared transactions.');
+        setUnclearedItems(
+          data.items.map((t) => ({
+            ...t,
+            type: t.amount > 0 ? 'Deposit in Transit' : 'Outstanding Draft',
+            description: t.description || 'Trust Transaction',
+            matterNumber: t.matterNumber || 'Matter Trust',
+          }))
+        );
+        setItemsLoaded(true);
       })
       .catch((err) => {
         console.warn('Could not load trust transactions:', err?.message);
@@ -178,12 +166,6 @@ export function ThreeWayReconciliation() {
         if (data) {
           if (typeof data.bankStatementBalance === 'number' && data.bankStatementBalance > 0) {
             setBankStatementBalance(data.bankStatementBalance);
-          }
-          if (typeof data.depositsInTransit === 'number' && data.depositsInTransit > 0) {
-            setDepositsInTransit(data.depositsInTransit);
-          }
-          if (typeof data.outstandingChecks === 'number' && data.outstandingChecks > 0) {
-            setOutstandingChecks(data.outstandingChecks);
           }
           if (data.glDataAvailable) {
             setGlTrustBalance(data.glTrustLiabilityBalance);
@@ -222,26 +204,29 @@ export function ThreeWayReconciliation() {
     .filter((i) => i.amount < 0 && !i.cleared)
     .reduce((sum, i) => sum + Math.abs(i.amount), 0);
 
-  const effectiveDepositsInTransit = depositsInTransit !== null ? depositsInTransit : computedUnclearedDeposits;
-  const effectiveOutstandingChecks = outstandingChecks !== null ? outstandingChecks : computedUnclearedChecks;
+  // Worked out from the transactions below, never typed: a typed 0 used to hide everything that was still pending.
+  const cents = (n) => Math.round(n * 100) / 100;
+  const depositsInTransit = itemsLoaded ? cents(computedUnclearedDeposits) : null;
+  const outstandingChecks = itemsLoaded ? cents(computedUnclearedChecks) : null;
+  const openItemCount = unclearedItems.filter((i) => !i.cleared).length;
 
   const adjustedBankBalance =
-    bankStatementBalance !== null
-      ? bankStatementBalance + (effectiveDepositsInTransit || 0) - (effectiveOutstandingChecks || 0)
+    bankStatementBalance !== null && itemsLoaded
+      ? cents(bankStatementBalance + depositsInTransit - outstandingChecks)
       : null;
 
   const totalClientLedgersBalance = clientLedgers.reduce((sum, item) => sum + item.balance, 0);
 
   // Safe variance calculations – handle missing data gracefully
   const variance1 = adjustedBankBalance !== null && glTrustBalance !== null
-    ? Math.abs(adjustedBankBalance - glTrustBalance)
+    ? cents(Math.abs(adjustedBankBalance - glTrustBalance))
     : null;
   const variance2 = glTrustBalance !== null
-    ? Math.abs(glTrustBalance - totalClientLedgersBalance)
+    ? cents(Math.abs(glTrustBalance - totalClientLedgersBalance))
     : null;
-  const totalVariance = (variance1 !== null && variance2 !== null) ? variance1 + variance2 : null;
+  const totalVariance = (variance1 !== null && variance2 !== null) ? cents(variance1 + variance2) : null;
   // The ledger can be complete while nobody has entered the bank statement balance yet.
-  const needsBankBalance = glDataAvailable && adjustedBankBalance === null;
+  const needsBankBalance = glDataAvailable && bankStatementBalance === null;
   const isReconciled = totalVariance === 0 && variance1 !== null && variance2 !== null;
 
   const handleRunReconcile = async () => {
@@ -253,13 +238,17 @@ export function ThreeWayReconciliation() {
       addToast('Enter the verified Bank Statement Ending Balance before running three-way reconciliation.', 'warning');
       return;
     }
+    if (!itemsLoaded) {
+      addToast('The uncleared transactions could not be loaded, so nothing can be certified yet. Reload them under Uncleared Items.', 'warning');
+      return;
+    }
     setIsReconciling(true);
     const submitRecon = async (extra = {}) =>
       reconciliationService.submit({
         reconciliationMonth: selectedMonth,
         bankStatementBalance: Number(bankStatementBalance),
-        depositsInTransit: effectiveDepositsInTransit ?? 0,
-        outstandingChecks: effectiveOutstandingChecks ?? 0,
+        depositsInTransit,
+        outstandingChecks,
         ...extra,
       });
 
@@ -342,8 +331,8 @@ export function ThreeWayReconciliation() {
       `"PILLAR 1: BANK STATEMENT RECONCILIATION (ADJUSTED CASH BALANCE)"`,
       `"Line Item Description","Accounting Ledger Source","Amount ($)"`,
       `"Bank Statement Ending Balance","Pooled IOLTA Bank Account (Period Ending Statement)","${bankStatementBalance !== null ? bankStatementBalance.toFixed(2) : 'N/A'}"`,
-      `"Add: Deposits in Transit (Uncleared Client Retainers)","Wire & ACH Transfers within Clearance Window","${effectiveDepositsInTransit !== null ? '+' + Number(effectiveDepositsInTransit).toFixed(2) : 'N/A'}"`,
-      `"Less: Outstanding Checks & Disbursals","Uncleared Payee Disbursal Drafts","${effectiveOutstandingChecks !== null ? '-' + Number(effectiveOutstandingChecks).toFixed(2) : 'N/A'}"`,
+      `"Add: Deposits in Transit (Uncleared Client Retainers)","Wire & ACH Transfers within Clearance Window","${depositsInTransit !== null ? '+' + Number(depositsInTransit).toFixed(2) : 'N/A'}"`,
+      `"Less: Outstanding Checks & Disbursals","Uncleared Payee Disbursal Drafts","${outstandingChecks !== null ? '-' + Number(outstandingChecks).toFixed(2) : 'N/A'}"`,
       `"ADJUSTED BANK BALANCE (PILLAR 1 TOTAL)","Net Available Liquid Fiduciary Cash","${adjustedBankBalance !== null ? adjustedBankBalance.toFixed(2) : 'N/A'}"`,
       `""`,
       `"=========================================================================================="`,
@@ -555,8 +544,6 @@ export function ThreeWayReconciliation() {
               value={selectedMonth}
               onChange={(e) => {
                 setBankStatementBalance(null);
-                setDepositsInTransit(null);
-                setOutstandingChecks(null);
                 setSelectedMonth(e.target.value);
               }}
               className="text-xs border border-[#D9D6CF] rounded p-2 bg-white text-[#06244B] font-semibold"
@@ -630,29 +617,20 @@ export function ThreeWayReconciliation() {
                 />
               </div>
               <div className="flex items-center justify-between gap-2">
-                <label htmlFor="deposits-in-transit">(+) Deposits in Transit:</label>
-                <input
-                  id="deposits-in-transit"
-                  type="number"
-                  step="0.01"
-                  value={depositsInTransit ?? ''}
-                  onChange={(e) => setDepositsInTransit(e.target.value === '' ? null : Number(e.target.value))}
-                  placeholder={String(computedUnclearedDeposits || 0)}
-                  className="w-28 px-2 py-1 text-right font-mono font-semibold text-emerald-700 border border-[#D9D6CF] rounded bg-white"
-                />
+                <span>(+) Deposits in Transit:</span>
+                <span id="deposits-in-transit" className="w-28 px-2 py-1 text-right font-mono font-semibold text-emerald-700">
+                  {depositsInTransit !== null ? formatCurrency(depositsInTransit) : 'N/A'}
+                </span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <label htmlFor="outstanding-checks">(-) Outstanding Checks:</label>
-                <input
-                  id="outstanding-checks"
-                  type="number"
-                  step="0.01"
-                  value={outstandingChecks ?? ''}
-                  onChange={(e) => setOutstandingChecks(e.target.value === '' ? null : Number(e.target.value))}
-                  placeholder={String(computedUnclearedChecks || 0)}
-                  className="w-28 px-2 py-1 text-right font-mono font-semibold text-rose-700 border border-[#D9D6CF] rounded bg-white"
-                />
+                <span>(-) Outstanding Checks:</span>
+                <span id="outstanding-checks" className="w-28 px-2 py-1 text-right font-mono font-semibold text-rose-700">
+                  {outstandingChecks !== null ? formatCurrency(outstandingChecks) : 'N/A'}
+                </span>
               </div>
+              <button type="button" onClick={() => setActiveTab('transactions')} className="text-left underline text-[#06244B]">
+                {openItemCount} transaction(s) not cleared by the bank. Mark them under Uncleared Items.
+              </button>
             </div>
           </div>
         </div>
@@ -821,7 +799,7 @@ export function ThreeWayReconciliation() {
             }`}
           >
             <Clock className="w-4 h-4" />
-            Uncleared Items &amp; Adjustments ({unclearedItems.length})
+            Uncleared Items &amp; Adjustments ({openItemCount})
           </button>
           <button
             onClick={() => setActiveTab('history')}
@@ -925,16 +903,16 @@ export function ThreeWayReconciliation() {
               accountScope="TRUST"
               reconciliationMonth={selectedMonth}
               onMatchedApplied={async (matchedIds) => {
+                let failed = 0;
                 for (const txId of matchedIds) {
-                  await reconciliationService.setClearance(selectedMonth, txId, true).catch(() => {});
+                  await reconciliationService.setClearance(selectedMonth, txId, true).catch(() => { failed += 1; });
                 }
-                setUnclearedItems((prev) =>
-                  prev.map((item) => (matchedIds.includes(item.id) ? { ...item, cleared: true } : item))
-                );
+                if (failed) addToast(`${failed} matched transaction(s) could not be marked as cleared.`, 'error');
+                loadUnclearedTransactions(selectedMonth);
               }}
             />
             <p className="text-xs text-[#667085]">
-              Verify and match in-transit deposits and outstanding checks to reconcile against the pooled IOLTA bank statement ending balance:
+              Tick a transaction only when it appears on the bank statement. Until then it counts as a deposit in transit or an outstanding check in the figures above. Items left open from earlier months stay on this list.
             </p>
             {loadingTransactions ? (
               <div className="py-8 text-center text-xs text-[#667085] bg-slate-50 border border-[#D9D6CF] rounded-lg flex items-center justify-center gap-2">
@@ -979,7 +957,7 @@ export function ThreeWayReconciliation() {
                         {item.amount > 0 ? `+${formatCurrency(item.amount)}` : formatCurrency(item.amount)}
                       </span>
                       <span className="block text-[10px] text-[#667085]">
-                        {item.cleared ? 'Cleared on Statement' : 'Pending Bank Clearance'}
+                        {item.cleared ? 'Cleared on Statement' : item.isPending ? 'Held as Pending in Trust' : 'Pending Bank Clearance'}
                       </span>
                     </div>
                   </div>

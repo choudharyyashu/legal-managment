@@ -24,6 +24,23 @@ export interface ReconciliationStatusResponse {
   reconciliationVariance: number;
   isBalanced: boolean;
   activeClientLedgersCount: number;
+  /** Transactions the bank had not cleared by the end of the month. They make up the two figures above. */
+  outstandingItemCount: number;
+  items: TrustReconciliationItem[];
+}
+
+export interface TrustReconciliationItem {
+  id: string;
+  date: string;
+  transactionType: string;
+  description: string;
+  matterNumber: string | null;
+  /** Money in is positive, money out negative. */
+  amount: number;
+  /** Confirmed on a bank statement for this month or an earlier one. */
+  cleared: boolean;
+  /** Held as pending on the client ledger; it must be cleared there first. */
+  isPending: boolean;
 }
 
 export interface ReconciliationRecordResponse {

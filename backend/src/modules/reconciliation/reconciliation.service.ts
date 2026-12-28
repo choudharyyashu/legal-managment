@@ -18,6 +18,7 @@ import {
   OperatingReconciliationStatusResponse,
   OperatingReconciliationHistoryResponse,
   OperatingReconciliationItem,
+  TrustReconciliationItem,
 } from './reconciliation.types.js';
 
 export class ReconciliationService {
@@ -123,8 +124,10 @@ export class ReconciliationService {
 
     // 3. Calculate adjusted bank balance (Pillar 1)
     const bankBalance = Number(query.bankStatementBalance || 0);
-    const inTransit = Number(query.depositsInTransit || 0);
-    const outstanding = Number(query.outstandingChecks || 0);
+    //    What the bank has not paid yet comes from the ledger, never from what was typed on the screen.
+    const pending = await this.getOutstandingItems(query.reconciliationMonth);
+    const inTransit = pending.depositsInTransit;
+    const outstanding = pending.outstandingChecks;
     const adjustedBankBalance = Number((bankBalance + inTransit - outstanding).toFixed(2));
 
     // 4. Variance: Adjusted Bank vs Client Sub-Ledgers (primary three-way check)
@@ -151,7 +154,81 @@ export class ReconciliationService {
       reconciliationVariance,
       isBalanced,
       activeClientLedgersCount: subLedgers.length,
+      outstandingItemCount: pending.items.filter((i) => !i.cleared).length,
+      items: pending.items,
     };
+  }
+
+  /**
+   * Every trust transaction up to the end of the month that the bank had not cleared before the month began, and
+   * whether it is cleared now. An item counts as cleared only when someone confirmed it on a bank statement for this
+   * month or an earlier one. The transaction's own status is "CLEARED" from the moment it is entered, so that alone
+   * is no proof; "PENDING" does keep a deposit outstanding.
+   */
+  static async getOutstandingItems(
+    reconciliationMonth: string
+  ): Promise<{ items: TrustReconciliationItem[]; depositsInTransit: number; outstandingChecks: number }> {
+    const [year, month] = reconciliationMonth.split('-').map(Number);
+    const cutoff = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
+    const [transactions, journals, confirmations] = await Promise.all([
+      prisma.trustTransaction.findMany({
+        select: {
+          id: true, transactionType: true, amount: true, createdAt: true, clearanceStatus: true, purpose: true, sourceReference: true,
+          trustSubLedger: { select: { matter: { select: { matterNumber: true } } } },
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+      prisma.generalLedgerJournal.findMany({
+        where: { sourceType: TRUST_JOURNAL_SOURCE },
+        select: { sourceId: true, transactionDate: true },
+      }),
+      prisma.auditLog.findMany({
+        where: { action: 'TRUST_RECON_ITEM_CLEARANCE', resourceType: 'TRUST_RECONCILIATION' },
+        orderBy: { timestamp: 'desc' },
+        select: { resourceId: true, details: true },
+      }),
+    ]);
+
+    // The latest decision for each transaction and month
+    const decided = new Map<string, boolean>();
+    for (const log of confirmations) {
+      if (log.resourceId && !decided.has(log.resourceId)) decided.set(log.resourceId, (log.details as any)?.cleared === true);
+    }
+    const clearedIn = new Map<string, string>(); // transaction -> first month it was confirmed in
+    for (const [key, cleared] of decided) {
+      const [inMonth, id] = [key.slice(0, 7), key.slice(8)];
+      if (cleared && (!clearedIn.has(id) || inMonth < clearedIn.get(id)!)) clearedIn.set(id, inMonth);
+    }
+
+    // The same day the client ledgers and the general ledger use for this transaction
+    const journalDate = new Map(journals.map((j) => [j.sourceId, j.transactionDate]));
+    const items: TrustReconciliationItem[] = [];
+    let inTransit = new Prisma.Decimal(0);
+    let outstanding = new Prisma.Decimal(0);
+    for (const t of transactions) {
+      const date = journalDate.get(t.id) || t.createdAt;
+      if (date > cutoff) continue;
+      const confirmed = clearedIn.get(t.id);
+      const isPending = t.clearanceStatus === 'PENDING';
+      if (confirmed && confirmed < reconciliationMonth && !isPending) continue;
+      const cleared = Boolean(confirmed && confirmed <= reconciliationMonth) && !isPending;
+      const isDeposit = trustTransactionSign(t.transactionType) === 1;
+      if (!cleared) {
+        if (isDeposit) inTransit = inTransit.plus(t.amount);
+        else outstanding = outstanding.plus(t.amount);
+      }
+      items.push({
+        id: t.id,
+        date: date.toISOString().slice(0, 10),
+        transactionType: t.transactionType,
+        description: t.purpose || t.sourceReference,
+        matterNumber: t.trustSubLedger?.matter?.matterNumber || null,
+        amount: Number(t.amount) * (isDeposit ? 1 : -1),
+        cleared,
+        isPending,
+      });
+    }
+    return { items, depositsInTransit: Number(inTransit.toFixed(2)), outstandingChecks: Number(outstanding.toFixed(2)) };
   }
 
   static async submitReconciliation(
@@ -167,9 +244,22 @@ export class ReconciliationService {
       );
     }
 
+    // A figure that differs from the ledger means the screen was out of date or the figure was typed by hand.
+    for (const [name, sent, actual] of [
+      ['Deposits in transit', input.depositsInTransit, liveStatus.depositsInTransit],
+      ['Outstanding checks', input.outstandingChecks, liveStatus.outstandingChecks],
+    ] as const) {
+      if (sent !== undefined && Math.abs(sent - actual) >= 0.01) {
+        throw AppError.badRequest(
+          `Cannot certify: ${name.toLowerCase()} was sent as $${sent.toFixed(2)}, but the transactions not yet cleared by the bank add up to $${actual.toFixed(2)}. Mark each transaction that appears on the bank statement as cleared, then run the check again.`,
+          'RECONCILIATION_OUTSTANDING_MISMATCH'
+        );
+      }
+    }
+
     if (!liveStatus.isBalanced) {
       throw AppError.badRequest(
-        `Cannot certify unbalanced three-way trust reconciliation: adjusted bank $${liveStatus.adjustedBankBalance.toFixed(2)}, client ledgers $${liveStatus.clientSubledgersTotalBalance.toFixed(2)}, ledger 2100 $${liveStatus.glTrustLiabilityBalance.toFixed(2)}, ledger 1020 $${liveStatus.glTrustBankBalance.toFixed(2)}. All four must be equal.`,
+        `Cannot certify unbalanced three-way trust reconciliation: adjusted bank $${liveStatus.adjustedBankBalance.toFixed(2)}, client ledgers $${liveStatus.clientSubledgersTotalBalance.toFixed(2)}, ledger 2100 $${liveStatus.glTrustLiabilityBalance.toFixed(2)}, ledger 1020 $${liveStatus.glTrustBankBalance.toFixed(2)}. All four must be equal. ${liveStatus.outstandingItemCount} transaction(s) are not cleared by the bank: $${liveStatus.depositsInTransit.toFixed(2)} in deposits and $${liveStatus.outstandingChecks.toFixed(2)} in payments.`,
         'RECONCILIATION_UNBALANCED'
       );
     }
@@ -229,6 +319,14 @@ export class ReconciliationService {
         reconciliationMonth: record.reconciliationMonth,
         isBalanced: record.isBalanced,
         variance: liveStatus.reconciliationVariance,
+        bankStatementBalance: liveStatus.bankStatementBalance,
+        depositsInTransit: liveStatus.depositsInTransit,
+        outstandingChecks: liveStatus.outstandingChecks,
+        clearedCount: liveStatus.items.filter((i) => i.cleared).length,
+        // What was still open when this month was certified
+        outstandingItems: liveStatus.items
+          .filter((i) => !i.cleared)
+          .map((i) => ({ id: i.id, date: i.date, matterNumber: i.matterNumber, amount: i.amount })),
         ...(input.correctionReason ? { correctionReason: input.correctionReason } : {}),
         ...(existing ? { replacedRecord: { ...this.formatRecord(existing) } } : {}),
       },
@@ -278,9 +376,15 @@ export class ReconciliationService {
     input: { reconciliationMonth: string; transactionId: string; cleared: boolean },
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<{ transactionId: string; cleared: boolean }> {
-    const tx = await prisma.trustTransaction.findUnique({ where: { id: input.transactionId }, select: { id: true } });
+    const tx = await prisma.trustTransaction.findUnique({ where: { id: input.transactionId }, select: { id: true, clearanceStatus: true } });
     if (!tx) {
       throw AppError.notFound('Trust transaction not found.', 'TRUST_TRANSACTION_NOT_FOUND');
+    }
+    if (input.cleared && tx.clearanceStatus === 'PENDING') {
+      throw AppError.conflict(
+        'This deposit is still held as pending on the client ledger. Clear it in the trust account first.',
+        'DEPOSIT_STILL_PENDING'
+      );
     }
     await createAuditLog({
       userId: context.userId,

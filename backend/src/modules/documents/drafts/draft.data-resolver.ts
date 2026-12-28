@@ -1,4 +1,5 @@
 import { MissingFieldFlag } from './draft.types.js';
+import { describeConflict, findWordingConflicts, matterFacts, typedIncidentDateConflict, typedTexts } from './wording-consistency.js';
 import { LEFT_OUT_HELP, staffWrittenInput, wordingLeftOut } from '../catalog/catalog-content.js';
 import {
   buildPiIntake,
@@ -1290,6 +1291,39 @@ export class DraftDataResolver {
         label: section.title,
         description: LEFT_OUT_HELP,
       });
+    }
+
+    // Typed text is printed as it is, so it must not contradict the record it stands next to.
+    const facts = matterFacts(matter);
+    const typedDate = typedIncidentDateConflict(customOverrides, facts);
+    if (typedDate) {
+      missingFields.push({
+        placeholderTag: '{{Incident.AccidentDate}}',
+        sourceEntity: 'Incident',
+        sourceField: 'accidentDate',
+        reason: 'SOURCE_DATA_MISMATCH',
+        isRequired: true,
+        label: 'Accident date differs from the record',
+        description: `${describeConflict(typedDate)}. Correct the incident record or the typed date.`,
+        sourceRecordType: 'Personal Injury Incident',
+        sourceRecordNavigationUrl: '/personal-injury/incident',
+        suggestedPriority: 'Critical',
+      });
+    }
+    for (const typed of typedTexts(customOverrides)) {
+      for (const conflict of findWordingConflicts(typed.text, facts)) {
+        const section = this.fieldLabel('CustomField', typed.key);
+        missingFields.push({
+          placeholderTag: `{{${typed.isWording ? 'Content' : 'CustomField'}.${typed.key}}}`,
+          sourceEntity: typed.isWording ? 'Content' : 'CustomField',
+          sourceField: typed.key,
+          reason: 'SOURCE_DATA_MISMATCH',
+          isRequired: true,
+          label: `${section}: ${conflict.label.toLowerCase()} differs from the record`,
+          description: `In "${section}", ${describeConflict(conflict)}. Correct the text or the record, then make a new version.`,
+          suggestedPriority: 'Critical',
+        });
+      }
     }
 
     const isProtectedOverrideKey = (rawKey: string) => {

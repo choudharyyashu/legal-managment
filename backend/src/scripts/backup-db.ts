@@ -9,14 +9,21 @@
  * - Generates a valid SQL schema + data dump.
  * - Verifies backup integrity against core legal practice tables.
  *
- * RESTORE PROCEDURE:
- * To safely restore a backup file to a target database:
- *   mysql -h <HOST> -P <PORT> -u <USER> -p <DATABASE> < backend/backups/<BACKUP_FILE>.sql
+ * RUN: npm run db:backup -- --confirm-cloud
+ *
+ * RESTORE PROCEDURE (new, EMPTY database only; the file never drops or replaces a table):
+ *   RESTORE_DATABASE_URL=mysql://USER:PASS@HOST:PORT/EMPTY_DB npm run db:verify-dump -- <BACKUP_FILE>.sql
+ * or
+ *   mysql -h <HOST> -P <PORT> -u <USER> -p <EMPTY_DATABASE> < <BACKUP_FILE>.sql
  */
 
+import 'dotenv/config';
 import fs from 'fs';
 import path from 'path';
 import mysql from 'mysql2/promise';
+
+/** The last line of a complete file. A file that was cut off does not have it. */
+export const DUMP_END_MARK = '-- Dump completed';
 
 export interface DatabaseConfig {
   host: string;
@@ -121,14 +128,14 @@ export function validateTargetHost(config: DatabaseConfig, allowCloud: boolean):
 export function verifyBackupIntegrity(
   filePath: string,
   requiredTables: string[] = CORE_LEGAL_TABLES
-): { isValid: boolean; tableCount: number; missingTables: string[]; fileSizeBytes: number } {
+): { isValid: boolean; isComplete: boolean; tableCount: number; missingTables: string[]; fileSizeBytes: number } {
   if (!fs.existsSync(filePath)) {
-    return { isValid: false, tableCount: 0, missingTables: requiredTables, fileSizeBytes: 0 };
+    return { isValid: false, isComplete: false, tableCount: 0, missingTables: requiredTables, fileSizeBytes: 0 };
   }
 
   const stat = fs.statSync(filePath);
   if (stat.size === 0) {
-    return { isValid: false, tableCount: 0, missingTables: requiredTables, fileSizeBytes: 0 };
+    return { isValid: false, isComplete: false, tableCount: 0, missingTables: requiredTables, fileSizeBytes: 0 };
   }
 
   const content = fs.readFileSync(filePath, 'utf-8');
@@ -144,72 +151,145 @@ export function verifyBackupIntegrity(
   const createMatches = content.match(/CREATE TABLE/gi);
   const tableCount = createMatches ? createMatches.length : 0;
 
+  const isComplete = content.trimEnd().split('\n').pop()!.startsWith(DUMP_END_MARK) && /^COMMIT;$/m.test(content);
+
   return {
-    isValid: missingTables.length === 0 && tableCount > 0 && stat.size > 1024,
+    isValid: missingTables.length === 0 && tableCount > 0 && stat.size > 1024 && isComplete,
+    isComplete,
     tableCount,
     missingTables,
     fileSizeBytes: stat.size,
   };
 }
 
+const ident = (name: string) => `\`${name.replace(/`/g, '``')}\``;
+const INSERT_CHARACTERS = 512 * 1024;
+
+/** Opens a connection that returns every value exactly as MySQL prints it. */
+export async function openForDump(url?: string): Promise<{ connection: mysql.Connection; config: DatabaseConfig }> {
+  const config = parseDatabaseConfig(url);
+  const connection = await mysql.createConnection({
+    host: config.host,
+    port: config.port,
+    user: config.user,
+    password: config.password,
+    database: config.database,
+    charset: 'utf8mb4',
+    connectTimeout: 20000,
+    // No time zone shift, no lost milliseconds, no rounding of large numbers
+    dateStrings: true,
+    supportBigNumbers: true,
+    bigNumberStrings: true,
+    typeCast: (field: any, next: () => unknown) => (field.type === 'JSON' ? field.string('utf8') : next()),
+  });
+  await connection.query("SET time_zone = '+00:00'");
+  return { connection, config };
+}
+
+function sqlValue(v: unknown): string {
+  if (v === null || v === undefined) return 'NULL';
+  if (typeof v === 'number' || typeof v === 'bigint') return v.toString();
+  if (Buffer.isBuffer(v)) return v.length ? `0x${v.toString('hex')}` : "''";
+  return mysql.escape(String(v));
+}
+
 /**
- * Generates genuine SQL schema and data export statements.
+ * Generates the full SQL file: all tables as they were at one moment, their rows and the triggers.
+ * Anything that cannot be read stops it, so a partial file is never produced.
  */
-export async function generateSqlDump(connection: mysql.Connection, databaseName: string): Promise<string> {
-  const [tables] = await connection.query('SHOW TABLES');
-  const tableList = (tables as any[]).map((row) => Object.values(row)[0] as string);
+export async function generateSqlDump(
+  connection: mysql.Connection,
+  databaseName: string
+): Promise<{ sql: string; counts: Record<string, number>; triggers: number }> {
+  const query = async (sql: string) => (await connection.query(sql))[0] as any[];
+  await query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+  await query('START TRANSACTION WITH CONSISTENT SNAPSHOT');
+  const tables = (await query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")).map((row) => String(Object.values(row)[0]));
 
-  let sqlOutput = `-- =============================================================================\n`;
-  sqlOutput += `-- HEUGLY & BLUDWORTH Database Backup\n`;
-  sqlOutput += `-- Database: ${databaseName}\n`;
-  sqlOutput += `-- Timestamp: ${new Date().toISOString()}\n`;
-  sqlOutput += `-- =============================================================================\n\n`;
-  sqlOutput += `SET FOREIGN_KEY_CHECKS=0;\n`;
-  sqlOutput += `SET SQL_MODE="NO_AUTO_VALUE_ON_ZERO";\n`;
-  sqlOutput += `SET NAMES utf8mb4;\n\n`;
+  const out: string[] = [
+    '-- HEUGLY & BLUDWORTH Database Backup',
+    `-- Database: ${databaseName}`,
+    `-- Timestamp: ${new Date().toISOString()}`,
+    '-- Restore into a new, empty database.',
+    '',
+    'SET NAMES utf8mb4;',
+    "SET time_zone = '+00:00';",
+    'SET FOREIGN_KEY_CHECKS = 0;',
+    "SET SESSION sql_mode = 'NO_AUTO_VALUE_ON_ZERO';",
+    '',
+  ];
+  const counts: Record<string, number> = {};
 
-  for (const table of tableList) {
-    const [createResult] = await connection.query(`SHOW CREATE TABLE \`${table}\``);
-    const createTableSql = (createResult as any[])[0]['Create Table'];
+  // Creating a table ends a transaction in MySQL, so all tables come first and the rows follow in one transaction.
+  for (const table of tables) {
+    const [created] = await query(`SHOW CREATE TABLE ${ident(table)}`);
+    out.push(`${created['Create Table']};`, '');
+  }
+  out.push('START TRANSACTION;', '');
+  for (const table of tables) {
+    // MySQL works out generated columns itself and refuses a value for them
+    const columns = (await query(`SHOW COLUMNS FROM ${ident(table)}`))
+      .filter((c) => !/(VIRTUAL|STORED) GENERATED/i.test(c.Extra || ''))
+      .map((c) => ident(String(c.Field)));
+    const [rows] = (await connection.query({ sql: `SELECT ${columns.join(', ')} FROM ${ident(table)}`, rowsAsArray: true })) as any;
+    counts[table] = rows.length;
+    let batch: string[] = [];
+    let size = 0;
+    const flush = () => {
+      if (batch.length) out.push(`INSERT INTO ${ident(table)} (${columns.join(', ')}) VALUES\n${batch.join(',\n')};`);
+      batch = [];
+      size = 0;
+    };
+    for (const row of rows as unknown[][]) {
+      const text = `(${row.map(sqlValue).join(', ')})`;
+      if (size + text.length > INSERT_CHARACTERS) flush();
+      batch.push(text);
+      size += text.length;
+    }
+    flush();
+  }
+  out.push('', 'COMMIT;', '');
 
-    sqlOutput += `-- -------------------------------------------------------------\n`;
-    sqlOutput += `-- Table structure for table \`${table}\`\n`;
-    sqlOutput += `-- -------------------------------------------------------------\n`;
-    sqlOutput += `DROP TABLE IF EXISTS \`${table}\`;\n`;
-    sqlOutput += `${createTableSql};\n\n`;
+  const triggers = await query('SHOW TRIGGERS');
+  for (const { Trigger: name } of triggers) {
+    const [created] = await query(`SHOW CREATE TRIGGER ${ident(name)}`);
+    // The user that made the trigger need not exist on the server it is restored to
+    const create = String(created['SQL Original Statement']).replace(/^CREATE\s+DEFINER\s*=\s*\S+\s+/i, 'CREATE ');
+    out.push('DELIMITER $$', `${create}$$`, 'DELIMITER ;', '');
+  }
+  await query('COMMIT');
 
-    const [rows] = await connection.query(`SELECT * FROM \`${table}\``);
-    const rowList = rows as any[];
+  const rowTotal = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  out.push('SET FOREIGN_KEY_CHECKS = 1;', `${DUMP_END_MARK}: ${tables.length} tables, ${rowTotal} rows, ${triggers.length} triggers`, '');
+  return { sql: out.join('\n'), counts, triggers: triggers.length };
+}
 
-    if (rowList.length > 0) {
-      sqlOutput += `-- Dumping data for table \`${table}\`\n`;
-      sqlOutput += `LOCK TABLES \`${table}\` WRITE;\n`;
-
-      const columns = Object.keys(rowList[0])
-        .map((c) => `\`${c}\``)
-        .join(', ');
-
-      for (const row of rowList) {
-        const values = Object.values(row)
-          .map((v) => {
-            if (v === null || v === undefined) return 'NULL';
-            if (typeof v === 'number' || typeof v === 'bigint') return v.toString();
-            if (typeof v === 'boolean') return v ? '1' : '0';
-            if (v instanceof Date) return `'${v.toISOString().slice(0, 19).replace('T', ' ')}'`;
-            if (typeof v === 'object') return `'${JSON.stringify(v).replace(/'/g, "''")}'`;
-            return `'${String(v).replace(/\\/g, '\\\\').replace(/'/g, "''")}'`;
-          })
-          .join(', ');
-
-        sqlOutput += `INSERT INTO \`${table}\` (${columns}) VALUES (${values});\n`;
+/** The statements of a file made above, one by one. */
+export function splitDump(sql: string): string[] {
+  const statements: string[] = [];
+  let delimiter = ';';
+  let current: string[] = [];
+  let inString = false;
+  for (const line of sql.split('\n')) {
+    if (!inString && !current.length && (/^\s*$/.test(line) || line.startsWith('--'))) continue;
+    if (!inString && /^DELIMITER /.test(line)) {
+      delimiter = line.slice(10).trim();
+      continue;
+    }
+    if (delimiter === ';') {
+      for (let i = 0; i < line.length; i++) {
+        if (inString && line[i] === '\\') i++;
+        else if (line[i] === "'") inString = !inString;
       }
-
-      sqlOutput += `UNLOCK TABLES;\n\n`;
+    }
+    current.push(line);
+    if (!inString && line.endsWith(delimiter)) {
+      statements.push(current.join('\n').slice(0, -delimiter.length));
+      current = [];
     }
   }
-
-  sqlOutput += `SET FOREIGN_KEY_CHECKS=1;\n`;
-  return sqlOutput;
+  if (current.length) throw new Error('The file ends in the middle of a statement. It is incomplete.');
+  return statements;
 }
 
 /**
@@ -239,17 +319,11 @@ export async function backupDatabase(options?: {
     return 'DRY_RUN_SUCCESS';
   }
 
-  const connection = await mysql.createConnection({
-    host: config.host,
-    port: config.port,
-    user: config.user,
-    password: config.password,
-    database: config.database,
-  });
+  const { connection } = await openForDump(options?.targetUrl);
 
   try {
     console.log(`[Backup] Connected to database '${config.database}'. Extracting schema and data...`);
-    const sqlDump = await generateSqlDump(connection, config.database);
+    const dump = await generateSqlDump(connection, config.database);
 
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     const backupsDir = options?.outputDir || path.resolve(process.cwd(), 'backups');
@@ -259,17 +333,24 @@ export async function backupDatabase(options?: {
     }
 
     const backupFilePath = path.join(backupsDir, `backup-${config.database}-${timestamp}.sql`);
-    fs.writeFileSync(backupFilePath, sqlDump, 'utf-8');
+    // Written under another name first, so a file with the final name is always a finished one
+    const partialPath = `${backupFilePath}.partial`;
+    fs.writeFileSync(partialPath, dump.sql, { encoding: 'utf-8', mode: 0o600 });
 
-    const integrity = verifyBackupIntegrity(backupFilePath);
-    if (!integrity.isValid) {
+    const integrity = verifyBackupIntegrity(partialPath);
+    const expected = Object.keys(dump.counts).length;
+    if (!integrity.isValid || integrity.tableCount < expected) {
+      fs.rmSync(partialPath, { force: true });
       throw new Error(
-        `Backup verification failed: Missing required core tables [${integrity.missingTables.join(', ')}].`
+        integrity.missingTables.length
+          ? `Backup verification failed: Missing required core tables [${integrity.missingTables.join(', ')}].`
+          : `Backup verification failed: the file holds ${integrity.tableCount} of ${expected} tables or has no end mark.`
       );
     }
+    fs.renameSync(partialPath, backupFilePath);
 
     console.log(`[Backup] Backup successfully written to: ${backupFilePath}`);
-    console.log(`[Backup] Verified tables: ${integrity.tableCount}, File size: ${integrity.fileSizeBytes} bytes`);
+    console.log(`[Backup] Tables: ${expected}, rows: ${Object.values(dump.counts).reduce((a, n) => a + n, 0)}, triggers: ${dump.triggers}, File size: ${integrity.fileSizeBytes} bytes`);
     return backupFilePath;
   } finally {
     await connection.end();

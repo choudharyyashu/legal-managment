@@ -183,10 +183,17 @@ export class ReportService {
             .slice(0, limit)
         : rawLogs;
 
+    // Older entries say "SYSTEM" although a person was signed in; their user id is on the entry.
+    const unnamed = [...new Set(visibleLogs.filter((l) => l.userId && l.userName === 'SYSTEM').map((l) => l.userId as string))];
+    const people = unnamed.length
+      ? await prisma.user.findMany({ where: { id: { in: unnamed } }, select: { id: true, name: true } })
+      : [];
+    const nameOf = new Map(people.map((u) => [u.id, u.name]));
+
     return visibleLogs.map((l) => ({
       id: l.id,
       timestamp: l.timestamp.toISOString().replace('T', ' ').substring(0, 16),
-      user: l.userName || 'System / Auto Engine',
+      user: (l.userName === 'SYSTEM' && nameOf.get(l.userId || '')) || l.userName || 'System / Auto Engine',
       role: l.userRole || 'System',
       action: l.action,
       target: `${l.resourceType}${l.resourceId ? `:${l.resourceId}` : ''}`,

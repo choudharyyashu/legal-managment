@@ -3,15 +3,14 @@ import { z } from 'zod';
 export const liveReconciliationQuerySchema = z.object({
   reconciliationMonth: z.string().regex(/^\d{4}-\d{2}$/, 'reconciliationMonth must be YYYY-MM format'),
   bankStatementBalance: z.coerce.number().nonnegative().default(0),
-  depositsInTransit: z.coerce.number().nonnegative().default(0),
-  outstandingChecks: z.coerce.number().nonnegative().default(0),
 });
 
 export const submitReconciliationSchema = z.object({
   reconciliationMonth: z.string().regex(/^\d{4}-\d{2}$/, 'reconciliationMonth must be YYYY-MM format'),
   bankStatementBalance: z.number().nonnegative(),
-  depositsInTransit: z.number().nonnegative().default(0),
-  outstandingChecks: z.number().nonnegative().default(0),
+  // Worked out from the ledger. When sent, they must agree with it.
+  depositsInTransit: z.number().nonnegative().optional(),
+  outstandingChecks: z.number().nonnegative().optional(),
   auditCertificatePdfUrl: z.string().url().optional(),
   correctionReason: z.string().trim().min(10).max(500).optional(),
 });

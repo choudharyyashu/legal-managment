@@ -5,11 +5,12 @@ import crypto from 'crypto';
 import { prisma } from '../../../config/database.js';
 import { screenedMatterConditions } from '../../../middleware/matterAccess.js';
 import { AppError } from '../../../errors/AppError.js';
-import { createAuditLog } from '../../../utils/auditLogger.js';
+import { actorName, createAuditLog } from '../../../utils/auditLogger.js';
 import { logger } from '../../../utils/logger.js';
 import { MatterService } from '../../matters/matter.service.js';
 import { AuthenticatedUser } from '../../auth/auth.types.js';
 import { DraftDataResolver } from './draft.data-resolver.js';
+import { describeConflict, findWordingConflicts, matterFacts, typedIncidentDateConflict, typedTexts } from './wording-consistency.js';
 import { DraftEngine } from './draft.engine.js';
 import { DraftEnclosureService, enclosuresOf } from './draft-enclosures.service.js';
 import { TaskService } from '../../tasks/task.service.js';
@@ -1275,7 +1276,20 @@ export class DraftService {
         OR: [{ id: draftId }, { draftCode: draftId }],
       },
       include: {
-        matter: { select: { id: true, matterNumber: true, title: true, responsibleAttorneyId: true } },
+        matter: {
+          select: {
+            id: true,
+            matterNumber: true,
+            title: true,
+            responsibleAttorneyId: true,
+            // The facts the text is compared with before it is approved.
+            client: { select: { name: true } },
+            incidents: { select: { incidentDate: true } },
+            insurancePolicies: { select: { insuredName: true, claimNumber: true, policyNumber: true } },
+            demandPackages: { select: { claimNumber: true } },
+            settlementDisbursements: { select: { versions: { select: { grossSettlementAmount: true } } } },
+          },
+        },
         client: { select: { id: true, clientNumber: true, name: true } },
         template: { select: { id: true, templateCode: true, templateName: true, category: true } },
         templateVersion: {
@@ -1373,6 +1387,7 @@ export class DraftService {
         'MISSING_REQUIRED_LEGAL_DATA'
       );
     }
+    this.assertAgreesWithRecord(draft, isPdf ? [] : DraftEngine.extractTextFromDocx(fileBuffer));
     const resolvedStorageKey = isPdf
       ? (draft.pdfStorageKey || draft.docxStorageKey || '')
       : (draft.docxStorageKey || '');
@@ -1413,6 +1428,7 @@ export class DraftService {
       throw AppError.notFound(`Draft '${draftId}' not found.`, 'DRAFT_NOT_FOUND');
     }
     const snapshotFingerprint = this.draftApprovalFingerprint(snapshot);
+    const approverName = (await actorName(currentUser.id)) || currentUser.email || currentUser.id;
 
     // 5. ATOMIC APPROVAL: re-verify state, authorization, and file hash inside one transaction
     //    so Document + DocumentVersion + draft update + audit record commit or roll back together.
@@ -1504,7 +1520,7 @@ export class DraftService {
             s3StorageKey: resolvedStorageKey,
             sha256Checksum,
             uploadedByUserId: currentUser.id,
-            revisionNotes: `Approved and finalized from draft '${draft.draftCode}' by attorney ${(currentUser as any).name || currentUser.email || currentUser.id}.`,
+            revisionNotes: `Approved and finalized from draft '${draft.draftCode}' by ${approverName} (${currentUser.role}).`,
           },
         });
 
@@ -1548,6 +1564,7 @@ export class DraftService {
 
         await createAuditLog({
           userId: currentUser.id,
+          userName: approverName,
           userRole: currentUser.role,
           action: 'DOCUMENT_DRAFT_APPROVED',
           resourceType: 'DOCUMENT_DRAFT',
@@ -1557,6 +1574,7 @@ export class DraftService {
             finalDocumentId: doc.id,
             finalDocumentCode: docCode,
             reviewedByUserId: currentUser.id,
+            reviewedByName: approverName,
             reviewedAt: new Date().toISOString(),
             notes: input.notes,
             // What exactly was approved.
@@ -1639,6 +1657,30 @@ export class DraftService {
       const t = String(f?.type || '');
       return !['REJECTION_NOTICE', 'TRANSMISSION_EVIDENCE', 'SIGNATURE_EVIDENCE', 'STALE_SOURCE_NOTICE', 'DRAFT_INPUTS', 'REVIEW_REQUEST', 'ENCLOSURES', 'RESOLVED_SNAPSHOT', 'KEPT_FILE'].includes(t);
     });
+  }
+
+  /**
+   * Stops the approval of a document that contradicts the matter record or itself. It reads the file as well as the
+   * typed text, so it also covers wording kept in the template and drafts made before this check existed.
+   */
+  private static assertAgreesWithRecord(draft: any, lines: string[]): void {
+    const facts = matterFacts(draft.matter);
+    const inputs = this.getDraftInputs(draft.missingFieldsFlags);
+    const typedDate = typedIncidentDateConflict(inputs, facts);
+    const found = [
+      ...(typedDate ? [typedDate] : []),
+      ...typedTexts(inputs).flatMap((x) => findWordingConflicts(x.text, facts)),
+      // A finished document may rightly list other matters, as a conflict report does.
+      ...lines.flatMap((line) => findWordingConflicts(line, { ...facts, matterNumbers: [] })),
+    ];
+    const conflicts = found.filter((c, i) => found.findIndex((x) => x.kind === c.kind && x.found === c.found) === i);
+    if (conflicts.length > 0) {
+      throw AppError.unprocessable(
+        `Cannot approve draft '${draft.draftCode}': ${conflicts.map(describeConflict).join('; ')}. Correct the text or the record, then make a new version.`,
+        { conflicts },
+        'DOCUMENT_CONTRADICTS_RECORD'
+      );
+    }
   }
 
   private static draftApprovalFingerprint(d: any): string {
