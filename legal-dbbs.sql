@@ -5369,5 +5369,4 @@ INSERT INTO `role_permissions` (`id`, `role_id`, `permission_key`, `granted_at`)
 ('fcd0bf81-5876-4394-b67e-52add2d759e3', 'supervisor', 'reports:export', '2026-11-13 07:39:37.417'),
 ('fcfae69a-4b50-43eb-b18a-386c395f875f', 'paralegal', 'dashboard:workload_view', '2026-12-24 10:03:18.564'),
 ('fde7045b-162d-4131-951e-b636c8706843', 'super_admin', 'checklists:view', '2026-11-13 07:39:36.971');
-<br />
-<b>Fatal error</b>:  Maximum execution time of 300 seconds exceeded in <b>C:\xampp\phpMyAdmin\libraries\classes\Dbal\DbiMysqli.php</b> on line <b>210</b><br />
+COMMIT;
