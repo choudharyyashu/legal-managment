@@ -10,7 +10,7 @@ import { logger } from '../../../utils/logger.js';
 import { MatterService } from '../../matters/matter.service.js';
 import { AuthenticatedUser } from '../../auth/auth.types.js';
 import { DraftDataResolver } from './draft.data-resolver.js';
-import { describeConflict, findWordingConflicts, matterFacts, typedIncidentDateConflict, typedTexts } from './wording-consistency.js';
+import { describeConflict, findWordingConflicts, matterFacts, typedIncidentDateConflict, typedFactConflicts, typedTexts } from './wording-consistency.js';
 import { DraftEngine } from './draft.engine.js';
 import { DraftEnclosureService, enclosuresOf } from './draft-enclosures.service.js';
 import { TaskService } from '../../tasks/task.service.js';
@@ -1284,9 +1284,21 @@ export class DraftService {
             responsibleAttorneyId: true,
             // The facts the text is compared with before it is approved.
             client: { select: { name: true } },
-            incidents: { select: { incidentDate: true } },
-            insurancePolicies: { select: { insuredName: true, claimNumber: true, policyNumber: true } },
-            demandPackages: { select: { claimNumber: true } },
+            incidents: { select: { incidentDate: true, reportNumber: true } },
+            caseDocketNumber: true,
+            insurancePolicies: { select: { insuranceCompany: true, insuredName: true, claimNumber: true, policyNumber: true, adjusterName: true } },
+            demandPackages: { select: { claimNumber: true, demandedAmount: true, recipientCarrier: true, deadlineDate: true } },
+            medicalProviders: { select: { providerName: true, facilityAddress: true } },
+            wageLossRecords: { select: { employerName: true } },
+            liens: { select: { lienholderName: true } },
+            litigationCase: { select: { caseDocketNumber: true } },
+            bankruptcyCase: { select: { caseNumber: true, trusteeName: true, chapter: true, meeting341Date: true, monthlyGrossIncome: true } },
+            immigrationCase: { select: { visaCategory: true, beneficiaryName: true } },
+            probateCase: { select: { decedentName: true, dateOfDeath: true, personalRepName: true, courtCaseNumber: true } },
+            familyLawCase: { select: { courtDocketNumber: true, custodyArrangement: true } },
+            criminalCase: { select: { defendantName: true, prosecutingAgency: true, caseDocketNumber: true } },
+            appealsCase: { select: { appellateCourt: true, openingBriefDeadline: true, appellateDocketNumber: true, lowerCourtDocketNumber: true } },
+            evictionsCase: { select: { tenantName: true, landlordName: true, propertyAddress: true, monthlyRent: true } },
             settlementDisbursements: { select: { versions: { select: { grossSettlementAmount: true } } } },
           },
         },
@@ -1669,9 +1681,10 @@ export class DraftService {
     const typedDate = typedIncidentDateConflict(inputs, facts);
     const found = [
       ...(typedDate ? [typedDate] : []),
+      ...typedFactConflicts(inputs, draft.matter),
       ...typedTexts(inputs).flatMap((x) => findWordingConflicts(x.text, facts)),
       // A finished document may rightly list other matters, as a conflict report does.
-      ...lines.flatMap((line) => findWordingConflicts(line, { ...facts, matterNumbers: [] })),
+      ...lines.flatMap((line) => findWordingConflicts(line, { ...facts, matterNumbers: [], caseNumbers: [] })),
     ];
     const conflicts = found.filter((c, i) => found.findIndex((x) => x.kind === c.kind && x.found === c.found) === i);
     if (conflicts.length > 0) {

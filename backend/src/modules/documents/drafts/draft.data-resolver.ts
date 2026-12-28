@@ -1,5 +1,5 @@
 import { MissingFieldFlag } from './draft.types.js';
-import { describeConflict, findWordingConflicts, matterFacts, typedIncidentDateConflict, typedTexts } from './wording-consistency.js';
+import { describeConflict, findWordingConflicts, matterFacts, typedIncidentDateConflict, typedFactConflicts, typedTexts } from './wording-consistency.js';
 import { LEFT_OUT_HELP, staffWrittenInput, wordingLeftOut } from '../catalog/catalog-content.js';
 import {
   buildPiIntake,
@@ -1307,6 +1307,18 @@ export class DraftDataResolver {
         description: `${describeConflict(typedDate)}. Correct the incident record or the typed date.`,
         sourceRecordType: 'Personal Injury Incident',
         sourceRecordNavigationUrl: '/personal-injury/incident',
+        suggestedPriority: 'Critical',
+      });
+    }
+    for (const conflict of typedFactConflicts(customOverrides, matter)) {
+      missingFields.push({
+        placeholderTag: `{{CustomField.${conflict.key}}}`,
+        sourceEntity: 'CustomField',
+        sourceField: conflict.key,
+        reason: 'SOURCE_DATA_MISMATCH',
+        isRequired: true,
+        label: `${conflict.label} differs from the record`,
+        description: `${describeConflict(conflict)}. Correct the record or the typed value.`,
         suggestedPriority: 'Critical',
       });
     }
