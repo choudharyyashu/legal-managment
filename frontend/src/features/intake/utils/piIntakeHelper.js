@@ -75,18 +75,13 @@ function stripAllPiBlocks(text = '', tag = 'PI_INTAKE_DATA') {
   return out.trim();
 }
 
-export function serializePIIntakeData(piData = {}, userSummary = '') {
-  const cleanSummary = stripAllPiBlocks(userSummary);
-
-  // Create human-readable summary
-  const summaryParts = [];
-  if (cleanSummary) {
-    summaryParts.push(cleanSummary);
-  }
-
+/** The lines the questionnaire adds to the summary. An answer that is not known yet is left out. */
+function questionnaireLines(piData = {}) {
   const sections = [];
   if (piData.accidentDate || piData.accidentType || piData.accidentLocation) {
-    sections.push(`Incident: ${piData.accidentType || 'Accident'} on ${piData.accidentDate || 'Unknown Date'} at ${piData.accidentLocation || 'Unknown Location'}.`);
+    sections.push(
+      `Incident: ${piData.accidentType || 'Accident'}${piData.accidentDate ? ` on ${piData.accidentDate}` : ''}${piData.accidentLocation ? ` at ${piData.accidentLocation}` : ''}.`
+    );
   }
   if (piData.incidentDescription) {
     sections.push(`Details: ${piData.incidentDescription}`);
@@ -100,7 +95,31 @@ export function serializePIIntakeData(piData = {}, userSummary = '') {
   if (piData.insuranceCompany || piData.claimNumber) {
     sections.push(`Adverse Insurance: ${piData.insuranceCompany || 'Unknown Carrier'} (Claim #: ${piData.claimNumber || 'Pending'}, Adjuster: ${piData.adjusterName || 'Not Assigned'})`);
   }
+  return sections;
+}
 
+/** The summary as staff typed it, without the questionnaire's lines, so that editing an intake does not repeat them. */
+export function getTypedMatterSummary(matterSummary = '') {
+  const piData = parsePIIntakeData(matterSummary);
+  const added = questionnaireLines(piData);
+  const earlier = `Incident: ${piData.accidentType || 'Accident'} on ${piData.accidentDate || 'Unknown Date'} at ${piData.accidentLocation || 'Unknown Location'}.`;
+  return getCleanMatterSummary(matterSummary)
+    .split('\n\n')
+    .filter((part) => part !== earlier && !added.includes(part))
+    .join('\n\n')
+    .trim();
+}
+
+export function serializePIIntakeData(piData = {}, userSummary = '') {
+  const cleanSummary = stripAllPiBlocks(userSummary);
+
+  // Create human-readable summary
+  const summaryParts = [];
+  if (cleanSummary) {
+    summaryParts.push(cleanSummary);
+  }
+
+  const sections = questionnaireLines(piData);
   const humanReadable = summaryParts.concat(sections).join('\n\n');
   const metadataTag = `\n\n[PI_INTAKE_DATA: ${JSON.stringify(piData)}]`;
 
