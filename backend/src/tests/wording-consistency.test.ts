@@ -1,6 +1,6 @@
 /** Typed wording against the matter record. No database, no files. */
 import assert from 'node:assert/strict';
-import { findWordingConflicts, matterFacts, toIsoDay, typedIncidentDateConflict } from '../modules/documents/drafts/wording-consistency.js';
+import { findWordingConflicts, matterFacts, toIsoDay, typedFactConflicts, typedIncidentDateConflict } from '../modules/documents/drafts/wording-consistency.js';
 
 const facts = matterFacts({
   matterNumber: '26-PI-0105',
@@ -52,6 +52,34 @@ check('See related matter 26-PI-0102.', []);
 check('The case settled for $95,000.00.', ['SETTLEMENT_AMOUNT']);
 check('The case settled for $100,000.', []);
 check('Dear [Client Name], on behalf of {{Client.Name}}', ['UNFILLED_PLACEHOLDER', 'UNFILLED_PLACEHOLDER']);
+
+// Demands, estates and court cases
+const other = {
+  demandPackages: [{ demandedAmount: '50000.00' }],
+  probateCase: { decedentName: 'Abel Stone', dateOfDeath: new Date('2026-03-03T00:00:00Z'), courtCaseNumber: 'PRB-31' },
+};
+const otherFacts = matterFacts(other);
+for (const [text, expected] of [
+  ['We demand $60,000.00 within 30 days. The demand is for $60,000.00.', ['DEMAND_AMOUNT']],
+  ['The demand of $50,000 stands.', []],
+  ['Our earlier demand of $40,000 was refused.', []],
+  ['Date of death: March 4, 2026', ['DATE_OF_DEATH']],
+  ['The decedent died on March 3, 2026.', []],
+  ['Estate of Mary Jones', ['DECEDENT_NAME']],
+  ['Estate of Abel Stone', []],
+  ['Case No. PRB-99', ['CASE_NUMBER']],
+  ['Case No. PRB-31', []],
+] as const) {
+  assert.deepEqual(findWordingConflicts(text, otherFacts).map((c) => c.kind), expected, text);
+  passed++;
+}
+
+// A fact typed for the draft must be the record's own. A fact the record lacks may be typed.
+const typed = (inputs: Record<string, any>) => typedFactConflicts(inputs, other).map((c) => c.label);
+assert.deepEqual(typed({ demand_amount: '$60,000', decedent_name: 'Mary Jones', case_number: 'PRB-99', date_of_death: '2026-03-04' }), ['Demand amount', 'Decedent', 'Case number', 'Date of death']);
+assert.deepEqual(typed({ demand_amount: '50,000.00', decedent_name: 'abel  stone', case_number: 'prb-31', date_of_death: 'March 3, 2026' }), []);
+assert.deepEqual(typed({ trustee_name: 'Anyone', tenant_name: 'Anyone', decedent_name: '' }), []);
+passed += 3;
 
 // Nothing on the record, nothing to compare with
 assert.deepEqual(findWordingConflicts('the October 15, 2026 collision', matterFacts({})), []);

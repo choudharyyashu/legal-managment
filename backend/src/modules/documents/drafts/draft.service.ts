@@ -387,7 +387,11 @@ export class DraftService {
         evictionsCase: true,
         staffAssignments: { include: { user: { select: { name: true, role: true } } } },
         relatedParties: { orderBy: { createdAt: 'asc' } },
-        tasks: { where: { status: { not: 'Completed' } }, orderBy: { dueDate: 'asc' }, take: 25 },
+        // Every open task: a cut-off list, or one filled by the drafts' own review tasks, would hide real work.
+        tasks: {
+          where: { status: { notIn: ['Completed', 'Cancelled'] }, NOT: { title: { startsWith: 'Review Document Draft' } } },
+          orderBy: { dueDate: 'asc' },
+        },
         invoices: { orderBy: { dueDate: 'asc' } },
         medicalRecordRequests: { orderBy: { createdAt: 'desc' } },
         documentDrafts: {
@@ -1444,7 +1448,7 @@ export class DraftService {
 
     // 5. ATOMIC APPROVAL: re-verify state, authorization, and file hash inside one transaction
     //    so Document + DocumentVersion + draft update + audit record commit or roll back together.
-    const { finalizedDoc, updatedDraft } = await prisma.$transaction(
+    const { finalizedDoc, updatedDraft } = await DocumentService.withDocumentNumber(() => prisma.$transaction(
       async (tx) => {
         const current = await tx.documentDraft.findFirst({ where: { id: draft.id } });
         if (!current) {
@@ -1604,7 +1608,7 @@ export class DraftService {
         return { finalizedDoc: doc, updatedDraft: approved };
       },
       { maxWait: 10000, timeout: 20000 }
-    );
+    ));
 
     // 6. POST-COMMIT, NON-BLOCKING: auto-complete associated review tasks.
     let completedTasksCount = 0;
@@ -2277,7 +2281,7 @@ export class DraftService {
     const actorName = actorUser?.name || (currentUser as any).name || currentUser.email || currentUser.id;
     const recordedAt = new Date().toISOString();
 
-    const txResult = await prisma.$transaction(async (tx) => {
+    const txResult = await DocumentService.withDocumentNumber(() => prisma.$transaction(async (tx) => {
       let persistedDoc = targetDoc;
       let createdVersion: any = null;
 
@@ -2381,7 +2385,7 @@ export class DraftService {
       });
 
       return { persistedDoc, createdVersion, signatureEvidence };
-    });
+    }));
 
     const refreshedDraft = draft ? await this.getDraftById(draft.id, currentUser) : null;
     const refreshedDocument = txResult.persistedDoc

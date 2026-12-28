@@ -665,7 +665,7 @@ export class DraftDataResolver {
       runningBalanceFormatted: fmtUsd(t.runningBalance || 0),
       sourceReference: t.sourceReference || 'IOLTA Reference',
       purpose: t.purpose || 'Trust Accounting Entry',
-      dateFormatted: t.createdAt ? this.formatDate(t.createdAt, 'DATE_SHORT') : this.formatDate(now, 'DATE_SHORT'),
+      dateFormatted: t.createdAt ? this.formatDate(t.createdAt, 'DATE_LONG') : '',
     }));
     const trustPayorName =
       customOverrides?.payorName ||
@@ -825,7 +825,7 @@ export class DraftDataResolver {
         treatmentSummary: customOverrides?.treatment_summary || damagesRecord.treatmentSummary || customOverrides?.['Damages.treatmentSummary'] || null,
         futureTreatmentProjected: customOverrides?.future_treatment_projected !== undefined ? customOverrides.future_treatment_projected : (damagesRecord.futureTreatmentProjected !== undefined ? damagesRecord.futureTreatmentProjected : false),
         futureMedicalEstimatedCost: customOverrides?.future_medical_estimated_cost !== undefined ? customOverrides.future_medical_estimated_cost : (damagesRecord.futureMedicalEstimatedCost !== undefined ? damagesRecord.futureMedicalEstimatedCost : (totalFutureMedical > 0 ? totalFutureMedical : null)),
-        totalFutureMedical: totalFutureMedical > 0 ? totalFutureMedical : (damagesRecord.futureMedicalEstimatedCost || null),
+        totalFutureMedical: totalFutureMedical > 0 ? totalFutureMedical : (Number(damagesRecord.futureMedicalEstimatedCost) || null),
       },
       WageLoss: {
         employerName: customOverrides?.employer_name || wageLossRecord.employerName || customOverrides?.['WageLoss.employerName'] || null,
@@ -844,9 +844,9 @@ export class DraftDataResolver {
         accountNumber: billingSummary.accountNumber || null,
       },
       Specials: {
-        totalMedicalBilled: totalMedicalBilled > 0 ? totalMedicalBilled : (billingSummary.totalBilled || null),
-        totalLostWages: totalLostWages > 0 ? totalLostWages : (wageLossRecord.totalLostWages || null),
-        totalFutureMedical: totalFutureMedical > 0 ? totalFutureMedical : (damagesRecord.futureMedicalEstimatedCost || null),
+        totalMedicalBilled: totalMedicalBilled > 0 ? totalMedicalBilled : (Number(billingSummary.totalBilled) || null),
+        totalLostWages: totalLostWages > 0 ? totalLostWages : (Number(wageLossRecord.totalLostWages) || null),
+        totalFutureMedical: totalFutureMedical > 0 ? totalFutureMedical : (Number(damagesRecord.futureMedicalEstimatedCost) || null),
         totalSpecialDamages: customOverrides?.total_special_damages !== undefined ? customOverrides.total_special_damages : (calculatedSpecials > 0 ? calculatedSpecials : null),
         totalGeneralDamages: customOverrides?.total_general_damages !== undefined ? customOverrides.total_general_damages : null,
       },
@@ -1399,6 +1399,18 @@ export class DraftDataResolver {
           resolvedData[k] = v;
         }
       }
+    }
+
+    // "Paid in full" or "still owed" follows the typed figures (CAT-300), never a flag, and an unknown figure says neither.
+    const figure = (v: any) => (v === null || v === undefined || String(v).trim() === '' ? NaN : Number(String(v).replace(/[$,\s]/g, '')));
+    const owed = figure(customOverrides?.outstanding_balance);
+    if (Number.isFinite(owed)) {
+      const addsUp = Math.abs(figure(customOverrides?.judgment_amount) - figure(customOverrides?.total_collected) - owed) < 0.01;
+      resolvedData['has_balance_due'] = owed > 0;
+      resolvedData['is_full_satisfaction'] = owed === 0 && addsUp;
+    } else if (customOverrides && ('is_full_satisfaction' in customOverrides || 'has_balance_due' in customOverrides)) {
+      resolvedData['has_balance_due'] = false;
+      resolvedData['is_full_satisfaction'] = false;
     }
 
     // Which part of a questionnaire is shown follows the matter's practice area unless the caller chose one.

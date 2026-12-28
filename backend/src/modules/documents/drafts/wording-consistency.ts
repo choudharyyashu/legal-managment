@@ -154,7 +154,7 @@ export function findWordingConflicts(text: string, facts: MatterFacts): WordingC
       }
     }
     if (facts.demandAmounts?.length) {
-      for (const m of sentence.matchAll(/\bdemand(?:ed|s)?(?:\s+(?:amount|payment))?\s*(?::|of|for|is)\s*(?:the\s+(?:amount|sum)\s+of\s+)?\$\s?([\d,]+(?:\.\d{2})?)/gi)) {
+      for (const m of sentence.matchAll(/\bdemand(?:ed|s|ing)?(?:\s+(?:amount|payment))?(?:\s*:|(?:\s+(?:is|was))?(?:\s+(?:of|for))?)\s*(?:the\s+(?:amount|sum)\s+of\s+)?\$\s?([\d,]+(?:\.\d{2})?)/gi)) {
         const amount = Number(m[1].replace(/,/g, ''));
         if (/\b(?:prior|previous|earlier|first|initial|original)\b[^.;]{0,30}$/i.test(sentence.slice(0, m.index))) continue;
         if (!facts.demandAmounts.some((a) => Math.abs(a - amount) < 0.01)) {
