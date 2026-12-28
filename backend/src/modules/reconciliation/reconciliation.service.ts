@@ -1,9 +1,11 @@
 import crypto from 'crypto';
+import PDFDocument from 'pdfkit';
 import { prisma } from '../../config/database.js';
 import { Prisma } from '@prisma/client';
 import { AppError } from '../../errors/AppError.js';
 import { TRUST_JOURNAL_SOURCE, trustTransactionSign } from '../trust/trust.service.js';
-import { createAuditLog } from '../../utils/auditLogger.js';
+import { actorName, createAuditLog } from '../../utils/auditLogger.js';
+import { StorageService } from '../documents/storage/storage.service.js';
 import {
   ImportBankStatementInput,
   SubmitReconciliationInput,
@@ -276,6 +278,12 @@ export class ReconciliationService {
       );
     }
 
+    const auditorName = (await actorName(context.userId)) || `User ${context.userId}`;
+    const reconciledAt = new Date();
+    const certificatePdfUrl =
+      input.auditCertificatePdfUrl ||
+      (await this.generateAuditCertificatePdf(input.reconciliationMonth, liveStatus, auditorName, reconciledAt));
+
     const record = await prisma.threeWayReconciliation.upsert({
       where: { reconciliationMonth: input.reconciliationMonth },
       create: {
@@ -289,7 +297,7 @@ export class ReconciliationService {
         reconciliationVariance: liveStatus.reconciliationVariance,
         isBalanced: liveStatus.isBalanced,
         auditedByUserId: context.userId,
-        auditCertificatePdfUrl: input.auditCertificatePdfUrl,
+        auditCertificatePdfUrl: certificatePdfUrl,
       },
       update: {
         bankStatementBalance: liveStatus.bankStatementBalance,
@@ -301,8 +309,8 @@ export class ReconciliationService {
         reconciliationVariance: liveStatus.reconciliationVariance,
         isBalanced: liveStatus.isBalanced,
         auditedByUserId: context.userId,
-        auditCertificatePdfUrl: input.auditCertificatePdfUrl,
-        reconciledAt: new Date(),
+        auditCertificatePdfUrl: certificatePdfUrl,
+        reconciledAt,
       },
       include: {
         auditedByUser: { select: { id: true, name: true } },
@@ -311,6 +319,7 @@ export class ReconciliationService {
 
     await createAuditLog({
       userId: context.userId,
+      userName: auditorName,
       userRole: context.userRole,
       action: 'THREE_WAY_RECONCILIATION_AUDITED',
       resourceType: 'TRUST_ACCOUNTING',
@@ -335,6 +344,60 @@ export class ReconciliationService {
     });
 
     return this.formatRecord(record);
+  }
+
+  /** Generates and stores a PDF audit certificate for a balanced three-way IOLTA reconciliation. */
+  private static async generateAuditCertificatePdf(
+    reconciliationMonth: string,
+    status: ReconciliationStatusResponse,
+    auditorName: string,
+    reconciledAt: Date
+  ): Promise<string> {
+    const buffer = await new Promise<Buffer>((resolve, reject) => {
+      const doc = new PDFDocument({ margin: 50, size: 'LETTER' });
+      const chunks: Buffer[] = [];
+      doc.on('data', (c: Buffer) => chunks.push(c));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+
+      doc.fontSize(16).font('Helvetica-Bold').text('HEUGLY & BLUDWORTH, PLLC');
+      doc.fontSize(12).font('Helvetica').text('Three-Way IOLTA Trust Reconciliation Audit Certificate');
+      doc.moveDown(0.5);
+      doc.fontSize(10).text(`Reconciliation Period: ${reconciliationMonth}`);
+      doc.text(`Certified By: ${auditorName}`);
+      doc.text(`Certified At (UTC): ${reconciledAt.toISOString()}`);
+      doc.moveDown(1);
+
+      const fmt = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      doc.font('Helvetica-Bold').text('Three-Way Balance Summary');
+      doc.font('Helvetica').text(`Pillar 1 - Bank Statement Ending Balance: ${fmt(status.bankStatementBalance)}`);
+      doc.text(`  (+) Deposits in Transit: ${fmt(status.depositsInTransit)}`);
+      doc.text(`  (-) Outstanding Checks: ${fmt(status.outstandingChecks)}`);
+      doc.font('Helvetica-Bold').text(`  (=) Adjusted Bank Balance: ${fmt(status.adjustedBankBalance)}`);
+      doc.font('Helvetica').text(`Pillar 2 - General Ledger #2100 (Client Trust Liability): ${fmt(status.glTrustLiabilityBalance)}`);
+      doc.text(`Pillar 2 - General Ledger #1020 (IOLTA Trust Bank Asset): ${fmt(status.glTrustBankBalance)}`);
+      doc.text(`Pillar 3 - Client Trust Sub-Ledgers Total: ${fmt(status.clientSubledgersTotalBalance)}`);
+      doc.font('Helvetica-Bold').text(`Reconciliation Variance: ${fmt(status.reconciliationVariance)} (${status.isBalanced ? 'BALANCED' : 'UNBALANCED'})`);
+      doc.moveDown(1);
+
+      const openItems = status.items.filter((i) => !i.cleared);
+      doc.font('Helvetica-Bold').text(`Outstanding / Uncleared Items (${openItems.length})`);
+      doc.font('Helvetica');
+      if (openItems.length === 0) {
+        doc.text('None — all transactions cleared.');
+      } else {
+        for (const item of openItems) {
+          doc.text(`- ${item.date} | ${item.matterNumber} | ${item.transactionType} | ${fmt(Math.abs(item.amount))} | ${item.description || item.id}`);
+        }
+      }
+      doc.end();
+    });
+
+    const saved = await StorageService.writeFile(
+      `reconciliations/${reconciliationMonth}/audit-certificate-${reconciliationMonth}.pdf`,
+      buffer
+    );
+    return saved.storageKey;
   }
 
   static async getHistory(): Promise<ReconciliationRecordResponse[]> {
