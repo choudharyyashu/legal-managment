@@ -774,7 +774,7 @@ model Document {
   piWageLossVerifications  PIWageLossRecord[]                @relation("WageLossDoc")
 
   /// Left out of the client so that documents still load before the migration has run. See utils/late-columns.ts.
-  clientVisible           Boolean                           @default(true) @map("client_visible") @ignore
+  clientVisible           Boolean                           @default(false) @map("client_visible") @ignore
 
   @@map("documents")
 }

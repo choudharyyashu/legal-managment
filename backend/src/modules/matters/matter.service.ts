@@ -10,6 +10,7 @@ import {
 } from './matter.validation.js';
 import { MatterResponse, MatterStaffResponse } from './matter.types.js';
 import { contestedMatters, setLitigationContested } from '../../utils/late-columns.js';
+import { withCurrentIncident } from '../../utils/incident-summary.js';
 import { WorkflowRulesService } from '../workflows/workflow-rules.service.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { normalizePracticeAreaId } from '../../utils/practiceAreaCanonical.js';
@@ -324,7 +325,7 @@ export class MatterService {
 
     // Extra runtime safety filter
     const visibleMatters = rawMatters.filter((m) => this.isUserAuthorizedForMatter(m, currentUser));
-    const formatted = visibleMatters.map((m) => this.formatMatter(m));
+    const formatted = await withCurrentIncident(visibleMatters.map((m) => this.formatMatter(m)));
 
     return {
       matters: formatted,
@@ -375,7 +376,7 @@ export class MatterService {
       );
     }
 
-    return this.formatMatter(matter);
+    return (await withCurrentIncident([this.formatMatter(matter)]))[0];
   }
 
   /**
