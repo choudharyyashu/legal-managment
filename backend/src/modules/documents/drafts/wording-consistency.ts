@@ -13,10 +13,14 @@ export interface MatterFacts {
   policyNumbers: string[];
   matterNumbers: string[];
   settlementAmounts: number[];
+  demandAmounts?: number[];
+  deathDates?: string[]; // YYYY-MM-DD
+  decedentNames?: string[];
+  caseNumbers?: string[];
 }
 
 export interface WordingConflict {
-  kind: 'INCIDENT_DATE' | 'CLIENT_NAME' | 'INSURED_NAME' | 'CLAIM_NUMBER' | 'POLICY_NUMBER' | 'MATTER_NUMBER' | 'SETTLEMENT_AMOUNT' | 'UNFILLED_PLACEHOLDER';
+  kind: 'INCIDENT_DATE' | 'CLIENT_NAME' | 'INSURED_NAME' | 'CLAIM_NUMBER' | 'POLICY_NUMBER' | 'MATTER_NUMBER' | 'SETTLEMENT_AMOUNT' | 'DEMAND_AMOUNT' | 'DATE_OF_DEATH' | 'DECEDENT_NAME' | 'CASE_NUMBER' | 'TYPED_FACT' | 'UNFILLED_PLACEHOLDER';
   label: string;
   found: string;
   expected: string;
@@ -30,6 +34,9 @@ const EVENT = '(?:accident|collision|crash|wreck|incident|loss)';
 const OTHER_EVENT =
   /\b(?:after|since|following|before|until|from|because|regarding|about|concerning|relating|arising|for|to|and|treat\w*|visit\w*|saw|seen|sign\w*|filed|sent|receiv\w*|report\w*|letter|surgery|hospital\w*|admitted|deposition|hearing)\b/i;
 const OTHER_ACCIDENT = /\b(?:prior|previous|earlier|subsequent|later|unrelated|another|different|other)\b[^.;]{0,40}$/i;
+
+/** "in the related case no. 12" is another record, so it need not agree with this one. */
+const OTHER_RECORD = /\b(?:related|companion|other|another|prior|previous|separate)\b[^.;]{0,30}$/i;
 
 export function toIsoDay(text: string): string | null {
   const t = text.trim().toLowerCase();
@@ -146,6 +153,35 @@ export function findWordingConflicts(text: string, facts: MatterFacts): WordingC
         }
       }
     }
+    if (facts.demandAmounts?.length) {
+      for (const m of sentence.matchAll(/\bdemand(?:ed|s)?(?:\s+(?:amount|payment))?\s*(?::|of|for|is)\s*(?:the\s+(?:amount|sum)\s+of\s+)?\$\s?([\d,]+(?:\.\d{2})?)/gi)) {
+        const amount = Number(m[1].replace(/,/g, ''));
+        if (/\b(?:prior|previous|earlier|first|initial|original)\b[^.;]{0,30}$/i.test(sentence.slice(0, m.index))) continue;
+        if (!facts.demandAmounts.some((a) => Math.abs(a - amount) < 0.01)) {
+          add({ kind: 'DEMAND_AMOUNT', label: 'Demand amount', found: usd(amount), expected: facts.demandAmounts.map(usd).join(' or ') });
+        }
+      }
+    }
+    if (facts.deathDates?.length) {
+      const re = new RegExp(`(?:\\bdate\\s+of\\s+death\\s*(?::|is|was)?|\\b(?:decedent|deceased)\\b[^.;]{0,40}?\\b(?:died|passed\\s+away)\\s+on(?:\\s+or\\s+about)?)\\s*(${DATE})`, 'gi');
+      for (const m of sentence.matchAll(re)) {
+        const day = toIsoDay(m[1]);
+        if (day && facts.deathDates.includes(day)) continue;
+        add({ kind: 'DATE_OF_DEATH', label: 'Date of death', found: m[1], expected: facts.deathDates.map(longDay).join(' or ') });
+      }
+    }
+    if (facts.decedentNames?.length) {
+      for (const m of sentence.matchAll(new RegExp(`\\b[Ee](?:state|STATE)\\s+(?:of|OF)\\s+${NAME}`, 'g'))) {
+        if (OTHER_RECORD.test(sentence.slice(0, m.index)) || facts.decedentNames.some((n) => sameName(m[1], n))) continue;
+        add({ kind: 'DECEDENT_NAME', label: 'Decedent', found: m[1], expected: facts.decedentNames.join(' or ') });
+      }
+    }
+    if (facts.caseNumbers?.length) {
+      for (const m of sentence.matchAll(/\b(?:case|docket)\s*(?:number|no\.?|#)\s*(?::|is)?\s*#?((?=[\w-]*\d)[A-Za-z0-9][\w:-]{2,})/gi)) {
+        if (OTHER_RECORD.test(sentence.slice(0, m.index)) || facts.caseNumbers.some((k) => code(k) === code(m[1]))) continue;
+        add({ kind: 'CASE_NUMBER', label: 'Case number', found: m[1], expected: facts.caseNumbers.join(' or ') });
+      }
+    }
     for (const m of sentence.matchAll(/\{\{[^{}]*\}\}|\[(?:insert|enter|client|name|date|amount|address|claim number|your)\b[^\]]{0,60}\]|\blorem ipsum\b/gi)) {
       add({ kind: 'UNFILLED_PLACEHOLDER', label: 'Unfilled placeholder', found: m[0], expected: 'the actual text' });
     }
@@ -182,6 +218,77 @@ export function typedIncidentDateConflict(inputs: Record<string, any> | undefine
   return null;
 }
 
+type RecordFact = { label: string; keys: string[]; type?: 'date' | 'amount'; read: (m: any) => any[] };
+const each = (rows: any, field: string): any[] => (Array.isArray(rows) ? rows : rows ? [rows] : []).map((r) => r?.[field]);
+const caseNumbersOf = (m: any): any[] => [
+  m?.caseDocketNumber, m?.litigationCase?.caseDocketNumber, m?.bankruptcyCase?.caseNumber, m?.criminalCase?.caseDocketNumber,
+  m?.familyLawCase?.courtDocketNumber, m?.probateCase?.courtCaseNumber, m?.appealsCase?.appellateDocketNumber, m?.appealsCase?.lowerCourtDocketNumber,
+];
+
+/**
+ * Facts a matter record holds that can also be typed for a draft, where the typed value is what gets printed. `keys`
+ * are the input names without case or punctuation: claim_number, claimNumber and Insurance.claimNumber are the same.
+ */
+const RECORD_FACTS: RecordFact[] = [
+  { label: 'Insurance company', keys: ['insurancecompany', 'insuranceinsurancecompany', 'insurancecarriername', 'carriername'], read: (m) => each(m?.insurancePolicies, 'insuranceCompany') },
+  { label: 'Insured', keys: ['insuredname', 'insuranceinsuredname'], read: (m) => each(m?.insurancePolicies, 'insuredName') },
+  { label: 'Claim number', keys: ['claimnumber', 'insuranceclaimnumber', 'demandclaimnumber'], read: (m) => [...each(m?.insurancePolicies, 'claimNumber'), ...each(m?.demandPackages, 'claimNumber')] },
+  { label: 'Policy number', keys: ['policynumber', 'insurancepolicynumber'], read: (m) => each(m?.insurancePolicies, 'policyNumber') },
+  { label: 'Adjuster', keys: ['adjustername', 'insuranceadjustername'], read: (m) => each(m?.insurancePolicies, 'adjusterName') },
+  { label: 'Provider', keys: ['providername', 'medicalprovidername', 'medicalproviderprovidername'], read: (m) => each(m?.medicalProviders, 'providerName') },
+  { label: 'Provider address', keys: ['facilityaddress', 'provideraddress', 'medicalprovideraddress', 'medicalproviderfacilityaddress'], read: (m) => each(m?.medicalProviders, 'facilityAddress') },
+  { label: 'Police report number', keys: ['reportnumber', 'incidentreportnumber'], read: (m) => each(m?.incidents, 'reportNumber') },
+  { label: 'Demand amount', keys: ['demandamount', 'demandedamount', 'demanddemandedamount'], type: 'amount', read: (m) => each(m?.demandPackages, 'demandedAmount') },
+  { label: 'Demand recipient', keys: ['recipientcarrier', 'demandrecipientcarrier'], read: (m) => [...each(m?.demandPackages, 'recipientCarrier'), ...each(m?.insurancePolicies, 'insuranceCompany')] },
+  { label: 'Response deadline', keys: ['deadlinedate', 'demanddeadlinedate'], type: 'date', read: (m) => each(m?.demandPackages, 'deadlineDate') },
+  { label: 'Employer', keys: ['employername', 'wagelossemployername'], read: (m) => each(m?.wageLossRecords, 'employerName') },
+  { label: 'Lienholder', keys: ['lienholder', 'lienholdername'], read: (m) => each(m?.liens, 'lienholderName') },
+  { label: 'Trustee', keys: ['trusteename', 'bankruptcytrusteename'], read: (m) => each(m?.bankruptcyCase, 'trusteeName') },
+  { label: 'Chapter', keys: ['chapter', 'bankruptcychapter'], read: (m) => each(m?.bankruptcyCase, 'chapter') },
+  { label: 'Meeting of creditors', keys: ['meeting341date', 'bankruptcymeeting341date'], type: 'date', read: (m) => each(m?.bankruptcyCase, 'meeting341Date') },
+  { label: 'Monthly income', keys: ['monthlygrossincome', 'bankruptcymonthlygrossincome'], type: 'amount', read: (m) => each(m?.bankruptcyCase, 'monthlyGrossIncome') },
+  { label: 'Category', keys: ['visacategory', 'immigrationvisacategory'], read: (m) => each(m?.immigrationCase, 'visaCategory') },
+  { label: 'Beneficiary', keys: ['beneficiaryname', 'immigrationbeneficiaryname'], read: (m) => each(m?.immigrationCase, 'beneficiaryName') },
+  { label: 'Decedent', keys: ['decedentname', 'probatedecedentname'], read: (m) => each(m?.probateCase, 'decedentName') },
+  { label: 'Date of death', keys: ['dateofdeath', 'probatedateofdeath'], type: 'date', read: (m) => each(m?.probateCase, 'dateOfDeath') },
+  { label: 'Personal representative', keys: ['personalrepname', 'probatepersonalrepname'], read: (m) => each(m?.probateCase, 'personalRepName') },
+  { label: 'Defendant', keys: ['defendantname', 'criminaldefendantname'], read: (m) => each(m?.criminalCase, 'defendantName') },
+  { label: 'Prosecutor', keys: ['prosecutingagency', 'criminalprosecutingagency'], read: (m) => each(m?.criminalCase, 'prosecutingAgency') },
+  { label: 'Custody arrangement', keys: ['custodyarrangement', 'familylawcustodyarrangement'], read: (m) => each(m?.familyLawCase, 'custodyArrangement') },
+  { label: 'Appellate court', keys: ['appellatecourt', 'appealsappellatecourt'], read: (m) => each(m?.appealsCase, 'appellateCourt') },
+  { label: 'Opening brief deadline', keys: ['openingbriefdeadline', 'appealsopeningbriefdeadline'], type: 'date', read: (m) => each(m?.appealsCase, 'openingBriefDeadline') },
+  { label: 'Tenant', keys: ['tenantname', 'evictionstenantname'], read: (m) => each(m?.evictionsCase, 'tenantName') },
+  { label: 'Landlord', keys: ['landlordname', 'evictionslandlordname'], read: (m) => [...each(m?.evictionsCase, 'landlordName'), ...(m?.evictionsCase ? [m?.client?.name] : [])] },
+  { label: 'Property', keys: ['propertyaddress', 'evictionspropertyaddress'], read: (m) => each(m?.evictionsCase, 'propertyAddress') },
+  { label: 'Monthly rent', keys: ['monthlyrent', 'evictionsmonthlyrent'], type: 'amount', read: (m) => each(m?.evictionsCase, 'monthlyRent') },
+  { label: 'Case number', keys: ['casenumber', 'casedocketnumber', 'docketnumber', 'courtdocketnumber', 'courtcasedocketnumber', 'bankruptcycasenumber', 'familylawcourtdocketnumber', 'criminalcasedocketnumber'], read: caseNumbersOf },
+];
+const FACT_BY_KEY = new Map(RECORD_FACTS.flatMap((f) => f.keys.map((k) => [k, f] as const)));
+const isoOf = (v: any): string | null => (v instanceof Date ? v.toISOString().slice(0, 10) : toIsoDay(String(v)));
+const numberOf = (v: any): number => Number(String(v).replace(/[$,\s]/g, ''));
+
+/** Facts typed for a draft that differ from the ones the matter record holds. A fact the record lacks may be typed. */
+export function typedFactConflicts(inputs: Record<string, any> | undefined, matter: any): Array<WordingConflict & { key: string }> {
+  const out: Array<WordingConflict & { key: string }> = [];
+  for (const [key, typed] of Object.entries(inputs || {})) {
+    if (typed === null || typed === undefined || typeof typed === 'object' || !String(typed).trim()) continue;
+    const fact = FACT_BY_KEY.get(code(key));
+    if (!fact) continue;
+    const known = fact.read(matter).filter((v) => v !== null && v !== undefined && String(v).trim() !== '');
+    if (!known.length) continue;
+    const agrees = known.some((v) =>
+      fact.type === 'date' ? isoOf(typed) === isoOf(v) : fact.type === 'amount' ? Math.abs(numberOf(typed) - numberOf(v)) < 0.01 : plain(String(typed)) === plain(String(v))
+    );
+    if (agrees) continue;
+    const show = (v: any) => (fact.type === 'date' ? longDay(isoOf(v) || '') : fact.type === 'amount' ? usd(numberOf(v)) : String(v));
+    const found = fact.type === 'amount' && Number.isFinite(numberOf(typed)) ? usd(numberOf(typed)) : String(typed);
+    if (!out.some((c) => c.label === fact.label && c.found === found)) {
+      out.push({ key, kind: 'TYPED_FACT', label: fact.label, found, expected: [...new Set(known.map(show))].join(' or ') });
+    }
+  }
+  return out;
+}
+
 const list = (values: any[]): string[] => [...new Set(values.map((v) => String(v ?? '').trim()).filter(Boolean))];
 
 /** The facts as they stand on the record. What was typed into the draft is not a fact. */
@@ -202,6 +309,10 @@ export function matterFacts(matter: any): MatterFacts {
       .flatMap((s: any) => s?.versions || [])
       .map((v: any) => Number(v?.grossSettlementAmount))
       .filter((n: number) => Number.isFinite(n) && n > 0),
+    demandAmounts: (matter?.demandPackages || []).map((d: any) => Number(d?.demandedAmount)).filter((n: number) => Number.isFinite(n) && n > 0),
+    deathDates: list([matter?.probateCase?.dateOfDeath].map((d) => (d ? isoOf(d) : ''))),
+    decedentNames: list([matter?.probateCase?.decedentName]),
+    caseNumbers: list(caseNumbersOf(matter)),
   };
 }
 
