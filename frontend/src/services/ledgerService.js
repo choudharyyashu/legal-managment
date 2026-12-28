@@ -15,7 +15,8 @@ export const ledgerService = {
 
   async getJournals(params = {}) {
     const res = await apiClient.get('/ledger/journals', params);
-    return res?.data || { journals: [], pagination: {} };
+    // The API sends the page numbers beside the list, not inside it
+    return { journals: Array.isArray(res?.data) ? res.data : (res?.data?.journals || []), pagination: res?.pagination || res?.data?.pagination || {} };
   },
 
   async getJournalById(id) {

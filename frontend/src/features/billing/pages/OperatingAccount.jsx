@@ -28,12 +28,13 @@ export function OperatingAccount() {
     setLoading(true);
     setError(null);
     try {
-      const res = await ledgerService.getJournals();
-      const rawJournals = Array.isArray(res)
-        ? res
-        : Array.isArray(res?.data)
-        ? res.data
-        : (res?.journals || []);
+      // The balance is the sum of every entry on account 1010, so all pages are needed
+      const rawJournals = [];
+      for (let page = 1, totalPages = 1; page <= totalPages; page++) {
+        const res = await ledgerService.getJournals({ accountNumber: 1010, page, limit: 200 });
+        rawJournals.push(...(res?.journals || []));
+        totalPages = res?.pagination?.totalPages || 1;
+      }
 
       const opTransactions = [];
       rawJournals.forEach((j) => {
@@ -41,7 +42,7 @@ export function OperatingAccount() {
           j.entries.forEach((e) => {
             const accNum = String(e.accountNumber || e.account?.accountNumber || '');
             const accName = e.accountName || e.account?.accountName || '';
-            if (accNum === '1010' || accNum === '1000' || accName.toLowerCase().includes('operating')) {
+            if (accNum === '1010') {
               const debitVal = Number(e.debit || (e.entryType === 'DEBIT' ? e.amount : 0) || 0);
               const creditVal = Number(e.credit || (e.entryType === 'CREDIT' ? e.amount : 0) || 0);
               const isDeposit = debitVal > 0;
@@ -306,7 +307,7 @@ export function OperatingAccount() {
           </div>
 
           <div className="p-2.5 bg-blue-50 border border-blue-200 rounded text-blue-900 text-[11px]">
-            Disbursement will immediately deduct from the operating bank balance and create an audit log entry.
+            Disbursement will immediately deduct from the operating bank balance and create an audit log entry. Costs entered under a matter's Expenses are already posted here; do not record them again.
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-[#D9D6CF]">

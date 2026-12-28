@@ -92,8 +92,10 @@ export function BillingReports() {
     });
   }, [timeEntries, matters]);
 
-  const totalBilled = Number(financials.totalInvoiced) || 0;
-  const totalCollected = Number(financials.totalCollected) || 0;
+  // A settlement fee is taken from trust without an invoice: it is earned and collected at the same time
+  const trustFees = Number(financials.uninvoicedTrustFees) || 0;
+  const totalBilled = (Number(financials.totalInvoiced) || 0) + trustFees;
+  const totalCollected = (Number(financials.totalCollected) || 0) + trustFees;
   const realizationRate = totalBilled > 0
     ? ((totalCollected / totalBilled) * 100).toFixed(1) + '%'
     : '0.0%';
@@ -223,6 +225,9 @@ export function BillingReports() {
           <p className="text-2xl font-serif font-bold text-[#06244B] mt-1">
             {formatCurrency(totalBilled)}
           </p>
+          {trustFees > 0 && (
+            <span className="text-[11px] text-[#667085]">Includes {formatCurrency(trustFees)} settlement and trust fees without an invoice</span>
+          )}
         </div>
         <div className="p-4 bg-white rounded border border-[#D9D6CF] shadow-subtle">
           <span className="text-xs text-[#667085] uppercase font-semibold">Total Collections (YTD)</span>

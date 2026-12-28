@@ -179,6 +179,7 @@ export class MatterService {
       practiceAreaCode: raw.practiceArea?.code || 'GEN',
       practiceAreaColor: raw.practiceArea?.brandColor,
       currentStageId: raw.currentStageId || null,
+      ...(raw.currentStage !== undefined ? { currentStageName: raw.currentStage?.stageName || null } : {}),
       status: raw.status,
       responsibleAttorneyId: raw.responsibleAttorneyId,
       responsibleAttorneyName: raw.responsibleAttorney?.name || 'Lead Counsel',
@@ -322,6 +323,7 @@ export class MatterService {
             },
           },
           litigationCase: { select: COURT_SUMMARY_SELECT },
+          currentStage: { select: { stageName: true } },
           _count: {
             select: { tasks: true, documents: true, timeEntries: true },
           },
@@ -365,6 +367,7 @@ export class MatterService {
           },
         },
         litigationCase: { select: COURT_SUMMARY_SELECT },
+        currentStage: { select: { stageName: true } },
         _count: {
           select: { tasks: true, documents: true, timeEntries: true },
         },

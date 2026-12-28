@@ -294,7 +294,8 @@ export class LedgerService {
         where,
         skip,
         take: limit,
-        orderBy: { transactionDate: 'desc' },
+        // Many journals share a day: without a fixed order a page can repeat or miss one
+        orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
         include: {
           createdByUser: { select: { id: true, name: true } },
           entries: {

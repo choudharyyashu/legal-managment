@@ -54,7 +54,7 @@ export function MatterReports() {
         clientName: m.clientName || 'Firm Client',
         practiceArea: m.practiceAreaName || m.practiceArea || 'General Practice',
         leadAttorney: m.responsibleAttorneyName || m.assignedAttorneyName || 'Assigned Counsel',
-        currentStage: m.stage || m.status || 'Active',
+        currentStage: m.currentStageName || m.status || 'Active',
         daysInactive: Math.max(30, Math.floor((now - updated) / (1000 * 60 * 60 * 24))),
         lastActivityDate: localDay(updated),
         stalledReason: 'No docket advancement or stage transition recorded in past 30 days.',
@@ -63,7 +63,7 @@ export function MatterReports() {
 
   // Missing Documents dynamically identified from live matters without documents attached
   const missingDocMatters = matters
-    .filter((m) => !m.documentsCount || m.documentsCount === 0)
+    .filter((m) => !m.documentCount)
     .slice(0, 5)
     .map((m, idx) => ({
       id: `md-${m.id || idx}`,
@@ -186,7 +186,7 @@ export function MatterReports() {
           `"${(m.title || '').replace(/"/g, '""')}"`,
           `"${(m.clientName || '').replace(/"/g, '""')}"`,
           `"${(m.practiceAreaName || m.practiceArea || '').replace(/"/g, '""')}"`,
-          `"${(m.stage || '').replace(/"/g, '""')}"`,
+          `"${(m.currentStageName || '').replace(/"/g, '""')}"`,
           m.budget || 0,
           m.totalBilled || 0,
           `"${(m.status || '').replace(/"/g, '""')}"`,
@@ -231,11 +231,11 @@ export function MatterReports() {
       render: (val) => <span className="text-xs text-[#202A35] font-medium">{val}</span>,
     },
     {
-      key: 'stage',
+      key: 'currentStageName',
       label: 'Current Stage',
       render: (val) => (
         <span className="text-[11px] bg-[#F5F0E5] text-[#06244B] font-semibold px-2 py-0.5 rounded border border-[#D9D6CF]">
-          {val || 'Fact Discovery'}
+          {val || 'Not set'}
         </span>
       ),
     },

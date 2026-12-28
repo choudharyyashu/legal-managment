@@ -79,8 +79,10 @@ export function FinancialReports() {
   }, []);
 
   // Compute dynamic realization percentage without fake fallbacks
-  const grossBilled = financials !== null ? Number(financials.totalInvoiced) || 0 : 0;
-  const grossCollected = financials !== null ? Number(financials.totalCollected) || 0 : 0;
+  // A settlement fee is taken from trust without an invoice: it is earned and collected at the same time
+  const trustFees = Number(financials?.uninvoicedTrustFees) || 0;
+  const grossBilled = (Number(financials?.totalInvoiced) || 0) + trustFees;
+  const grossCollected = (Number(financials?.totalCollected) || 0) + trustFees;
   const realizationPct =
     grossBilled > 0
       ? ((grossCollected / grossBilled) * 100).toFixed(1) + '%'
@@ -118,14 +120,14 @@ export function FinancialReports() {
           'Gross Fees Billed (YTD)',
           financials !== null ? formatCurrency(grossBilled) : 'Unavailable',
           'Dynamic Target',
-          'Actual Database Invoices',
+          'Invoices and Trust Fees',
         ],
         [
           'Cash Realization',
           'Gross Collections (YTD)',
           financials !== null ? formatCurrency(grossCollected) : 'Unavailable',
           'Collected Fees',
-          'Actual Operating Payments',
+          'Payments and Trust Fees',
         ],
         ['Efficiency', 'Overall Realization Rate', realizationPct, 'Realization Metric', 'Calculated Cash Realization'],
         [
@@ -247,6 +249,9 @@ export function FinancialReports() {
           <p className="text-2xl font-serif font-bold text-[#06244B] mt-1">
             {loading ? 'Loading...' : financials !== null ? formatCurrency(grossBilled) : 'Unavailable'}
           </p>
+          {trustFees > 0 && (
+            <span className="text-[11px] text-[#667085]">Includes {formatCurrency(trustFees)} settlement and trust fees without an invoice</span>
+          )}
         </div>
         <div className="p-4 bg-white rounded border border-[#D9D6CF] shadow-subtle">
           <span className="text-xs text-[#667085] uppercase font-semibold">Gross Collected (YTD)</span>

@@ -24,6 +24,8 @@ export interface DashboardSummaryResponse {
     totalCollected: number;
     totalOutstandingAr: number;
     totalTrustBalance: number;
+    /** Fees moved from trust to operating without an invoice, such as a settlement's contingency fee. */
+    uninvoicedTrustFees: number;
   };
   practiceAreas: Array<{
     name: string;

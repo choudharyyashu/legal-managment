@@ -1,6 +1,7 @@
 import { prisma } from '../../config/database.js';
 import { getScreenedMatterIds } from '../../middleware/matterAccess.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
+import { TRUST_JOURNAL_SOURCE, TRUST_REVERSAL_SOURCE } from '../trust/trust.service.js';
 import { DashboardSummaryResponse, ArAgingResponse } from './report.types.js';
 
 export class ReportService {
@@ -35,6 +36,7 @@ export class ReportService {
       invoices,
       trustLedgers,
       practiceAreas,
+      trustFees,
     ] = await Promise.all([
       prisma.client.count(),
       prisma.client.count({ where: { status: 'Active' } }),
@@ -58,6 +60,15 @@ export class ReportService {
           code: true,
           _count: { select: { matters: hasScreened ? { where: matterWhere } : true } },
         },
+      }),
+      // An invoice paid from trust credits receivables (1200), so invoiced fees are not counted twice here
+      prisma.generalLedgerEntry.aggregate({
+        where: {
+          accountNumber: 4000,
+          journal: { sourceType: { in: [TRUST_JOURNAL_SOURCE, TRUST_REVERSAL_SOURCE] } },
+          ...(hasScreened ? { OR: [{ matterId: null }, { matterId: { notIn: screenedIds } }] } : {}),
+        },
+        _sum: { credit: true, debit: true },
       }),
     ]);
 
@@ -92,6 +103,7 @@ export class ReportService {
         totalCollected: Number(totalCollected.toFixed(2)),
         totalOutstandingAr: Number(totalOutstandingAr.toFixed(2)),
         totalTrustBalance: Number(totalTrustBalance.toFixed(2)),
+        uninvoicedTrustFees: Number((Number(trustFees._sum.credit || 0) - Number(trustFees._sum.debit || 0)).toFixed(2)),
       },
       practiceAreas: practiceAreas.map((pa) => ({
         name: pa.name,
