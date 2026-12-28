@@ -87,7 +87,8 @@ const tx: any = {
       return { ...state.subLedger, client: { id: 'c1' }, matter: { id: 'm1', matterNumber: 'M-SYNTH-1', title: 'Synthetic PI' } };
     },
   },
-  $queryRaw: async () => [{ id: 'sl-1', balance: state.subLedger.balance }],
+  // The payout also asks for deposits already on the ledger; there are none here.
+  $queryRaw: async (sql: any) => (/FROM trust_transactions/.test([].concat(sql?.strings ?? sql).join('')) ? [] : [{ id: 'sl-1', balance: state.subLedger.balance }]),
   trustTransaction: {
     create: async ({ data }: any) => {
       maybeFail('trustTransaction.create');

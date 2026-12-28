@@ -11,7 +11,7 @@ import { createAuditLog } from '../../utils/auditLogger.js';
 import { PITreatmentService } from './pi-treatment.service.js';
 import { MatterService } from '../matters/matter.service.js';
 import { TrustApprovalPolicy } from '../trust/trust-approval-policy.js';
-import { TrustService } from '../trust/trust.service.js';
+import { TRUST_REVERSAL_SOURCE, TrustService } from '../trust/trust.service.js';
 import { SettlementSafetyValidator } from './settlement-safety.js';
 import {
   centsToDollars,
@@ -1724,6 +1724,68 @@ export class PersonalInjuryService {
     return vendor;
   }
 
+  /**
+   * The deposits that already brought in this settlement's money, so that a payout does not deposit it a second time.
+   * Only a person knows whether a deposit on the ledger is the settlement check or a retainer, so it is asked, never guessed.
+   */
+  private static async settlementDepositsOnLedger(
+    trustSubLedgerId: string,
+    gross: number,
+    chosen: unknown,
+    tx: Prisma.TransactionClient
+  ): Promise<{ id: string; amount: number }[]> {
+    if (chosen !== undefined && !(Array.isArray(chosen) && chosen.every((x) => typeof x === 'string'))) {
+      throw AppError.badRequest('settlementDepositIds must be a list of trust deposit ids.', 'INVALID_SETTLEMENT_DEPOSIT');
+    }
+    // The ledger lock makes a deposit being recorded at this moment wait, or be seen here.
+    await tx.$queryRaw`SELECT id, balance FROM trust_sub_ledgers WHERE id = ${trustSubLedgerId} FOR UPDATE`;
+    const rows = await tx.$queryRaw<any[]>`
+      SELECT t.id, t.amount, t.source_reference, t.purpose, t.clearance_status, t.created_at
+      FROM trust_transactions t
+      WHERE t.trust_sub_ledger_id = ${trustSubLedgerId}
+        AND LOWER(t.transaction_type) = 'deposit'
+        AND t.clearance_status <> 'RETURNED'
+        AND NOT EXISTS (SELECT 1 FROM pi_settlement_execution_lines l WHERE l.trust_transaction_id = t.id)
+        AND NOT EXISTS (SELECT 1 FROM general_ledger_journals j WHERE j.source_type = ${TRUST_REVERSAL_SOURCE} AND j.source_id = t.id)
+      ORDER BY t.created_at DESC
+      FOR UPDATE`;
+    if (chosen === undefined) {
+      if (rows.length === 0) return [];
+      throw new AppError(
+        'Trust deposits are already recorded on this matter. Choose the ones that are this settlement\'s money, or confirm that none is, so the money is not counted twice.',
+        409,
+        'SETTLEMENT_DEPOSIT_CHOICE_REQUIRED',
+        {
+          grossSettlementAmount: gross,
+          deposits: rows.map((r) => ({
+            id: r.id,
+            amount: Number(r.amount),
+            sourceReference: r.source_reference,
+            purpose: r.purpose,
+            clearanceStatus: r.clearance_status,
+            createdAt: r.created_at,
+          })),
+        }
+      );
+    }
+    const used = [...new Set(chosen as string[])].map((id) => {
+      const row = rows.find((r) => r.id === id);
+      if (!row) throw AppError.badRequest('A chosen deposit is not an open deposit on this matter\'s trust ledger.', 'INVALID_SETTLEMENT_DEPOSIT');
+      if (row.clearance_status !== 'CLEARED') {
+        throw AppError.conflict(`Deposit ${row.source_reference} has not cleared the bank yet. Pay out the settlement once it has.`, 'SETTLEMENT_DEPOSIT_NOT_CLEARED');
+      }
+      return { id: row.id as string, amount: Number(row.amount) };
+    });
+    const total = used.reduce((sum, d) => sum + Math.round(d.amount * 100), 0) / 100;
+    if (used.length > 0 && total !== gross) {
+      throw AppError.badRequest(
+        `The chosen deposits total $${total.toFixed(2)}, but the settlement is $${gross.toFixed(2)}. Record the missing deposit or correct the settlement first.`,
+        'SETTLEMENT_DEPOSIT_MISMATCH'
+      );
+    }
+    return used;
+  }
+
   static async executeSettlement(
     matterId: string,
     versionId: string,
@@ -1737,6 +1799,8 @@ export class PersonalInjuryService {
       signedClosingStatementDocId?: string;
       clientAdvancePayee?: string;
       otherDeductionsPayee?: string;
+      /** Trust deposits already recorded that are this settlement's money. Empty: none is, so record the deposit now. */
+      settlementDepositIds?: string[];
     }
   ) {
     const matter = await MatterService.getMatterByIdOrNumber(matterId, currentUser);
@@ -1879,8 +1943,18 @@ export class PersonalInjuryService {
       let trustSubLedgerId = ensuredLedger.id;
       SettlementSafetyValidator.validateCrossMatterSubledger(matter.id, ensuredLedger.matterId);
 
-      // 1. Gross Settlement Deposit -> Trust (Dr 1020 / Cr 2100)
-      if (gross > 0) {
+      // 1. Gross Settlement Deposit -> Trust (Dr 1020 / Cr 2100), unless the check was already deposited.
+      const recorded = await this.settlementDepositsOnLedger(trustSubLedgerId, gross, context?.settlementDepositIds, tx);
+      recorded.forEach((d, i) =>
+        linesData.push({
+          lineIdentifier: i === 0 ? 'GROSS_DEPOSIT' : `GROSS_DEPOSIT:${d.id}`,
+          disbursementRole: 'GROSS_DEPOSIT',
+          payeeName: matter.title,
+          amount: d.amount,
+          trustTransactionId: d.id,
+        })
+      );
+      if (gross > 0 && recorded.length === 0) {
         const dep = await TrustService.executeDepositOperation(
           {
             matterId: matter.id,
@@ -2211,6 +2285,7 @@ export class PersonalInjuryService {
           executionId: result.execution.id,
           totalDisbursed: result.totalDisbursed,
           clientApprovalRecorded: Boolean(clientApproval),
+          existingDepositsUsed: context?.settlementDepositIds || [],
         },
         ipAddress: context?.ipAddress,
         userAgent: context?.userAgent,

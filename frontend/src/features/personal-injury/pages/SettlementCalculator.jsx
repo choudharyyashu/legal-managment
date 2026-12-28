@@ -68,6 +68,15 @@ export function SettlementCalculator() {
     clientAdvancePayee: '',
     otherDeductionsPayee: '',
   });
+  // Deposits already on the trust ledger. Staff say which are this settlement's money, so it is not deposited twice.
+  const [depositOptions, setDepositOptions] = useState(null);
+  const [depositChoice, setDepositChoice] = useState([]);
+  const [noneIsSettlement, setNoneIsSettlement] = useState(false);
+  const askForDeposits = (deposits) => {
+    setDepositOptions(deposits);
+    setDepositChoice([]);
+    setNoneIsSettlement(false);
+  };
   const [isSaving, setIsSaving] = useState(false);
   const [isExecuting, setIsExecuting] = useState(false);
   const [activeSettlementVersionNumber, setActiveSettlementVersionNumber] = useState(null);
@@ -493,6 +502,7 @@ export function SettlementCalculator() {
         ...(executeForm.signedClosingStatementDocId.trim() ? { signedClosingStatementDocId: executeForm.signedClosingStatementDocId.trim() } : {}),
         ...(executeForm.clientAdvancePayee.trim() ? { clientAdvancePayee: executeForm.clientAdvancePayee.trim() } : {}),
         ...(executeForm.otherDeductionsPayee.trim() ? { otherDeductionsPayee: executeForm.otherDeductionsPayee.trim() } : {}),
+        ...(depositOptions ? { settlementDepositIds: noneIsSettlement ? [] : depositChoice } : {}),
       };
       const result = await piService.executeSettlement(activeCaseId, activeSettlementVersionId, payload);
       setExecutedRecord(result?.execution || { id: 'executed', totalDisbursed: result?.totalDisbursed });
@@ -503,6 +513,10 @@ export function SettlementCalculator() {
         addToast(`Settlement executed atomically to IOLTA Trust (${formatCurrency(result?.totalDisbursed ?? numericGross)} disbursed).`, 'success');
       }
     } catch (err) {
+      if (err?.code === 'SETTLEMENT_DEPOSIT_CHOICE_REQUIRED' && Array.isArray(err.details?.deposits)) {
+        askForDeposits(err.details.deposits);
+        return;
+      }
       addToast(err?.response?.data?.message || err?.message || 'Failed to execute settlement to trust.', 'error');
     } finally {
       setIsExecuting(false);
@@ -533,7 +547,7 @@ export function SettlementCalculator() {
                 size="sm"
                 variant="outline"
                 icon={ShieldCheck}
-                onClick={() => setIsExecuteModalOpen(true)}
+                onClick={() => { askForDeposits(null); setIsExecuteModalOpen(true); }}
                 disabled={isExecuting || !figuresReady || Boolean(executedRecord)}
                 className={executedRecord ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : ''}
               >
@@ -1038,11 +1052,43 @@ export function SettlementCalculator() {
               onChange={(e) => setExecuteForm((p) => ({ ...p, otherDeductionsPayee: e.target.value }))}
             />
           )}
+          {depositOptions && (
+            <fieldset className="p-3 rounded border border-amber-300 bg-amber-50 text-amber-900 space-y-2">
+              <legend className="px-1 font-semibold">Which deposit is this settlement&apos;s money?</legend>
+              <p>
+                These deposits are already on the trust ledger. The ones you choose must total {formatCurrency(numericGross)}, and will not be deposited again.
+              </p>
+              {depositOptions.map((d) => (
+                <label key={d.id} className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={depositChoice.includes(d.id)}
+                    disabled={noneIsSettlement || d.clearanceStatus !== 'CLEARED'}
+                    onChange={(e) => setDepositChoice((ids) => (e.target.checked ? [...ids, d.id] : ids.filter((x) => x !== d.id)))}
+                  />
+                  <span>
+                    <strong>{formatCurrency(d.amount)}</strong> · {new Date(d.createdAt).toLocaleDateString('en-US')} · {d.sourceReference} · {d.purpose}
+                    {d.clearanceStatus !== 'CLEARED' && ' · not cleared by the bank yet'}
+                  </span>
+                </label>
+              ))}
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={noneIsSettlement}
+                  onChange={(e) => { setNoneIsSettlement(e.target.checked); setDepositChoice([]); }}
+                />
+                <span>None of these. Record the settlement deposit of {formatCurrency(numericGross)} now.</span>
+              </label>
+            </fieldset>
+          )}
           <div className="flex justify-end gap-2 pt-3 border-t border-[#D9D6CF]">
             <Button type="button" variant="outline" size="sm" onClick={() => setIsExecuteModalOpen(false)} disabled={isExecuting}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm" disabled={isExecuting}>
+            <Button type="submit" variant="primary" size="sm" disabled={isExecuting || Boolean(depositOptions && !noneIsSettlement && depositChoice.length === 0)}>
               {isExecuting ? 'Executing Trust Payout...' : 'Confirm & Execute Settlement'}
             </Button>
           </div>

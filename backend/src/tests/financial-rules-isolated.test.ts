@@ -239,6 +239,59 @@ async function main() {
     assert.equal(r.code, 'SETTLEMENT_LINE_NOT_REVERSIBLE');
   });
 
+  await test('a settlement check that was already deposited is not deposited again', async () => {
+    const { m } = await piCase('Deposited', 7000);
+    const s = await save(m.id, {});
+    const idOf = (r: any) => { assert.equal(r.status, 201, r.message); return r.data.transaction.id as string; };
+    const check = idOf(await deposit(m.id, 100000, `STLCHK-${m.id.slice(0, 8)}`));
+    const retainer = idOf(await deposit(m.id, 500, `RET-${m.id.slice(0, 8)}`));
+    const asked = await pay(m.id, current(s).id);
+    assert.equal(asked.code, 'SETTLEMENT_DEPOSIT_CHOICE_REQUIRED');
+    assert.equal(asked.status, 409);
+    assert.equal((await pay(m.id, current(s).id, { settlementDepositIds: [retainer] })).code, 'SETTLEMENT_DEPOSIT_MISMATCH');
+    assert.equal((await pay(m.id, current(s).id, { settlementDepositIds: [check, retainer] })).code, 'SETTLEMENT_DEPOSIT_MISMATCH');
+    assert.equal((await pay(m.id, current(s).id, { settlementDepositIds: ['someone-elses'] })).code, 'INVALID_SETTLEMENT_DEPOSIT');
+    assert.equal((await pay(m.id, current(s).id, { settlementDepositIds: check })).code, 'INVALID_SETTLEMENT_DEPOSIT');
+    assert.equal(await ledgerBalance(m.id), 100500, 'nothing moved while the answer was missing or wrong');
+    const [x, y] = await Promise.all([1, 2].map(() => pay(m.id, current(s).id, { settlementDepositIds: [check] })));
+    assert.deepEqual([x.status, y.status], [201, 201], `${x.message} ${y.message}`);
+    assert.equal(await ledgerBalance(m.id), 500, 'only the retainer is left');
+    assert.equal(await gl(m.id, 1020), 500);
+    const line = await prisma.pISettlementExecutionLine.findFirst({ where: { trustTransactionId: check } });
+    assert.equal(line?.disbursementRole, 'GROSS_DEPOSIT');
+    assert.equal((await api('POST', `/trust/transactions/${check}/reverse`, BL, { reason: 'Deposit used by a settlement' })).code, 'SETTLEMENT_LINE_NOT_REVERSIBLE');
+  });
+
+  await test('two part payments, a retainer only, and uncleared or reversed deposits', async () => {
+    const two = (await piCase('Parts', 7000)).m;
+    const s2 = await save(two.id, {});
+    const parts = [];
+    for (const [n, a] of [[1, 60000.25], [2, 39999.75]]) parts.push((await deposit(two.id, a, `PART${n}-${two.id.slice(0, 8)}`)).data.transaction.id);
+    const x = await pay(two.id, current(s2).id, { settlementDepositIds: parts });
+    assert.equal(x.status, 201, x.message);
+    assert.equal(await ledgerBalance(two.id), 0);
+    assert.equal(x.data.totalDisbursed, 100000);
+
+    const ret = (await piCase('Retainer', 7000)).m;
+    const s3 = await save(ret.id, {});
+    await deposit(ret.id, 500, `R-${ret.id.slice(0, 8)}`);
+    assert.equal((await pay(ret.id, current(s3).id, { settlementDepositIds: [] })).status, 201);
+    assert.equal(await ledgerBalance(ret.id), 500);
+
+    const pend = (await piCase('Pending', 7000)).m;
+    const s4 = await save(pend.id, {});
+    const p = await deposit(pend.id, 100000, `P-${pend.id.slice(0, 8)}`, { clearanceStatus: 'PENDING' });
+    assert.equal((await pay(pend.id, current(s4).id, { settlementDepositIds: [p.data.transaction.id] })).code, 'SETTLEMENT_DEPOSIT_NOT_CLEARED');
+
+    const rev = (await piCase('Reversed', 7000)).m;
+    const s5 = await save(rev.id, {});
+    const r = await deposit(rev.id, 100000, `V-${rev.id.slice(0, 8)}`);
+    const undone = await api('POST', `/trust/transactions/${r.data.transaction.id}/reverse`, BL, { reason: 'Entered on the wrong matter' });
+    assert.ok(undone.status < 300, undone.message);
+    assert.equal((await pay(rev.id, current(s5).id)).status, 201, 'a reversed deposit is not asked about');
+    assert.equal(await ledgerBalance(rev.id), 0);
+  });
+
   await test('client approval is stored when supplied, and incomplete approval is refused', async () => {
     const { m } = await piCase('Approval', null, 0);
     const s = await save(m.id, {});

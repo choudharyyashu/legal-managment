@@ -94,9 +94,9 @@ async function main() {
   await prisma.expense.create({ data: { expenseCode: 'EXP-T1', matterId: pi, incurredByUserId: users.attorney, date: day('2026-06-01'), category: 'Filing', amount: 300 } });
   const made = await api('POST', `/pi/matters/${pi}/settlements`, tokens.attorney, { grossSettlementAmount: 30000, contingencyFeePercentage: 33.33 });
   assert.ok([200, 201].includes(made.status), made.message);
-  await api('POST', '/trust/deposits', tokens.super_admin, { matterId: pi, amount: 30000, sourceReference: 'CHK-1', purpose: 'Settlement deposit' });
+  const dep = await api('POST', '/trust/deposits', tokens.super_admin, { matterId: pi, amount: 30000, sourceReference: 'CHK-1', purpose: 'Settlement deposit' });
   const settled = await prisma.pISettlementDisbursementVersion.findFirstOrThrow({ where: { settlementDisbursement: { matterId: pi } } });
-  const paid = await api('POST', `/pi/matters/${pi}/settlements/${settled.id}/execute`, tokens.super_admin, {});
+  const paid = await api('POST', `/pi/matters/${pi}/settlements/${settled.id}/execute`, tokens.super_admin, { settlementDepositIds: [dep.data.transaction.id] });
   assert.ok([200, 201].includes(paid.status), paid.message);
   await prisma.bankruptcyCase.create({ data: { matterId: id('pa-bk'), chapter: 'Chapter 7', caseNumber: 'BK-1', trusteeName: 'Tess Trustee', monthlyGrossIncome: 4100, meeting341Date: day('2027-01-20'), creditors: { create: [{ creditorName: 'Test Bank', claimType: 'Unsecured Nonpriority', claimAmount: 900 }] } } });
   await prisma.immigrationCase.create({ data: { matterId: id('pa-imm'), visaCategory: 'H-1B', beneficiaryName: 'Ana Lima', parties: { create: [{ name: 'Ana Lima', relationshipRole: 'Principal Beneficiary' }] } } });
@@ -110,15 +110,17 @@ async function main() {
 
   // Two documents have lines that are printed only when the event that starts them says so.
   const CONDITIONS: Record<string, object> = { 'CAT-001': { is_rescheduled: true }, 'CAT-003': { scan_incomplete: true } };
+  // A typed fact must be the record's own, or the draft is stopped.
+  const ON_RECORD: Record<string, string> = { Lienholder: 'Test Hospital', tenant_name: 'T. Hall', property_address: '4 Oak St' };
   const typed = (item: any) => ({
     ...CONDITIONS[item.catalogId],
     ...Object.fromEntries(
       catalogRequirements(item)
         .filter((r) => r.source === 'input')
-        .map((r) => [r.key, r.type === 'date' ? '2026-10-09' : r.type === 'currency' ? 1234.5 : `Entry for ${r.key.replace(/_/g, ' ')}`])
+        .map((r) => [r.key, ON_RECORD[r.key] ? ON_RECORD[r.key] : r.type === 'date' ? '2026-10-09' : r.type === 'currency' ? 1234.5 : `Entry for ${r.key.replace(/_/g, ' ')}`])
     ),
   });
-  const shown = (r: any) => (r.type === 'date' ? 'October 9, 2026' : r.type === 'currency' ? '$1,234.50' : `Entry for ${r.key.replace(/_/g, ' ')}`);
+  const shown = (r: any) => (ON_RECORD[r.key] ? ON_RECORD[r.key] : r.type === 'date' ? 'October 9, 2026' : r.type === 'currency' ? '$1,234.50' : `Entry for ${r.key.replace(/_/g, ' ')}`);
   const RAW = /\{\{|\}\}|undefined|\bnull\b|\[object|NaN|Invalid Date|GMT|CustomField|\[MISSING|\[FIRM-APPROVED|CAT-\d{3}/;
   const tally = { facts: 0, wordingBlocked: 0, docx: 0, pdf: 0, rebuilt: 0 };
   /** Six at a time, so the computer and the database are not flooded. */

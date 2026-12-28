@@ -146,7 +146,7 @@ async function main() {
     assert.equal(dep.status, 201, dep.message);
     await waitFor('CAT-144', () => prisma.documentDraft.findFirst({ where: { matterId: m.id, template: { templateCode: 'CAT-144' } } }));
     const version = await prisma.pISettlementDisbursementVersion.findFirstOrThrow({ where: { settlementDisbursement: { matterId: m.id } }, orderBy: { versionNumber: 'desc' } });
-    const paid = await api('POST', `/pi/matters/${m.id}/settlements/${version.id}/execute`, tokens.super_admin, {});
+    const paid = await api('POST', `/pi/matters/${m.id}/settlements/${version.id}/execute`, tokens.super_admin, { settlementDepositIds: [dep.data.transaction.id] });
     assert.ok([200, 201].includes(paid.status), paid.message);
     const letters = await waitFor('two CAT-146 letters', async () => {
       const l = await prisma.documentDraft.findMany({ where: { matterId: m.id, template: { templateCode: 'CAT-146' } } });
