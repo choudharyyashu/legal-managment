@@ -771,7 +771,7 @@ export class DraftDataResolver {
         jurisdictionVenue: intake.jurisdictionVenue,
       },
       Incident: {
-        accidentDate: customOverrides?.accident_date || customOverrides?.incident_date || incidentRecord.incidentDate || customOverrides?.['Incident.accidentDate'] || null,
+        accidentDate: incidentRecord.incidentDate || customOverrides?.accident_date || customOverrides?.incident_date || customOverrides?.['Incident.accidentDate'] || null,
         accidentType: customOverrides?.accident_type || incidentRecord.accidentType || customOverrides?.['Incident.accidentType'] || null,
         incidentLocation: customOverrides?.incident_location || incidentRecord.incidentLocation || customOverrides?.['Incident.incidentLocation'] || null,
         policeAgency: customOverrides?.police_agency || incidentRecord.policeAgency || customOverrides?.['Incident.policeAgency'] || null,
@@ -1201,7 +1201,10 @@ export class DraftDataResolver {
       const isAttorneyName = sEntity.includes('attorney') && mapping.sourceField.toLowerCase() === 'name';
 
       // Who the client and the attorney are and which matter this is come from the record alone; wording comes from approvedWording alone.
-      const isFixed = ['client', 'matter', 'content', 'responsibleattorney', 'attorney'].includes(sEntity);
+      // When the matter already has a verified incidentDate, customOverrides cannot silently replace Incident.accidentDate.
+      const isFixed =
+        ['client', 'matter', 'content', 'responsibleattorney', 'attorney'].includes(sEntity) ||
+        (sEntity === 'incident' && mapping.sourceField.toLowerCase() === 'accidentdate' && Boolean(incidentRecord.incidentDate));
 
       if (!isFixed && customOverrides && customOverrides[cleanTag] !== undefined && !isProtectedTag(cleanTag)) {
         val = isAttorneyName && val ? val : customOverrides[cleanTag];
