@@ -12,6 +12,7 @@ import { prisma, disconnectDatabase } from '../config/database.js';
 import { Server } from 'http';
 import { TokenService } from '../modules/auth/token.service.js';
 import { testAdminPassword } from './test-admin-password.js';
+import { ensureTestAdmin } from './test-fixtures.js';
 
 interface TestResult {
   name: string;
@@ -36,6 +37,8 @@ async function runTestSuite() {
   console.log('================================================================');
   console.log('HEUGLY & BLUDWORTH - End-to-End Auth & RBAC Verification Suite');
   console.log('================================================================\n');
+
+  await ensureTestAdmin();
 
   // Start temporary server
   const testPort = 5892;

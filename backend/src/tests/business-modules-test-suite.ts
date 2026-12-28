@@ -11,6 +11,7 @@ import { app } from '../app.js';
 import { prisma, disconnectDatabase } from '../config/database.js';
 import { Server } from 'http';
 import { testAdminPassword } from './test-admin-password.js';
+import { ensureTestAdmin } from './test-fixtures.js';
 
 interface TestResult {
   name: string;
@@ -66,6 +67,7 @@ async function runBusinessModulesTestSuite() {
     // -------------------------------------------------------------------------
     // SETUP: Log in as Super Admin
     // -------------------------------------------------------------------------
+    await ensureTestAdmin();
     const loginRes = await fetch(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

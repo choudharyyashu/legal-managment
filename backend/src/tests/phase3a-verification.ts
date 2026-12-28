@@ -1,7 +1,7 @@
 /**
  * LEGAL MANAGEMENT SYSTEM - PHASE 3.A SANDBOX VERIFICATION TEST SUITE
  * 
- * Strict Isolation: Connects ONLY to legalpro_isolated_test
+ * Strict Isolation: Connects ONLY to a local test database
  * Verifies the 5 Approved Automations:
  * 1. CAT-001 - Consultation Confirmation & Rescheduling Lifecycle
  * 2. CAT-002 - Prospective Client Questionnaire (Practice Area Segregation)
@@ -24,13 +24,14 @@ process.chdir(backendDir);
 dotenv.config({ path: path.resolve(backendDir, '.env') });
 
 // Enforce Sandbox Database Isolation URL from environment BEFORE any module imports database
-const ISOLATED_TEST_DB_URL = process.env.ISOLATED_TEST_DB_URL || '';
-if (!ISOLATED_TEST_DB_URL || !ISOLATED_TEST_DB_URL.includes('isolated_test')) {
-  throw new Error('ISOLATED_TEST_DB_URL env var pointing to an isolated test database is required to run phase3a-verification.');
+const ISOLATED_TEST_DB_URL = process.env.ISOLATED_TEST_DB_URL || process.env.TEST_DATABASE_URL || '';
+if (!ISOLATED_TEST_DB_URL || !/test/i.test(new URL(ISOLATED_TEST_DB_URL).pathname)) {
+  throw new Error('ISOLATED_TEST_DB_URL or TEST_DATABASE_URL env var pointing to an isolated test database is required to run phase3a-verification.');
 }
 process.env.DATABASE_URL = ISOLATED_TEST_DB_URL;
 
 import { prisma } from '../config/database.js';
+import { assertTestDatabase, ensureBaselineDraft } from './test-fixtures.js';
 import { DocumentEventBus } from '../modules/documents/events/event-bus.js';
 import { DOCUMENT_EVENT } from '../modules/documents/events/event.types.js';
 import { AutoDraftService } from '../modules/documents/events/auto-draft.service.js';
@@ -100,19 +101,18 @@ async function waitForTask(query: any, maxWaitMs = 90000, intervalMs = 1000) {
 async function runPhase3aVerification() {
   console.log('================================================================');
   console.log('LEGAL MANAGEMENT SYSTEM - PHASE 3.A SANDBOX VERIFICATION');
-  console.log('Target DB: legalpro_isolated_test');
+  console.log('Target DB: a local test database');
   console.log('Time: ' + new Date().toISOString());
   console.log('================================================================\n');
 
   // STAGE 0: DATABASE ISOLATION VERIFICATION
   const dbCheck: any = await prisma.$queryRawUnsafe('SELECT DATABASE() as db, @@hostname as host, @@port as port');
   const activeDb = dbCheck[0]?.db;
-  if (activeDb !== 'legalpro_isolated_test') {
-    throw new Error(`CRITICAL FAILURE: Connected to '${activeDb}'! Must be 'legalpro_isolated_test'. Aborting tests.`);
-  }
+  await assertTestDatabase();
   record('STAGE 0', 'Database Isolation Verified', 'PASSED', { activeDb, host: dbCheck[0]?.host });
 
   // STAGE 0.1: BASELINE HISTORICAL RECORDS SNAPSHOT
+  await ensureBaselineDraft();
   const baselineIntake = await prisma.intake.findUnique({ where: { intakeNumber: 'INT-26-0001' } });
   const baselineMatter = await prisma.matter.findUnique({ where: { matterNumber: '26-FAM-0101' } });
   const baselineDraft = await prisma.documentDraft.findUnique({ where: { draftCode: 'DFT-26-0001' } });

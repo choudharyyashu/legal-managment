@@ -5,10 +5,13 @@
  * Catalog Scope: IDs 096, 112, 113, 116 (with ID 115 boundary protection)
  */
 
+if (process.env.TEST_DATABASE_URL) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+
 import fs from 'fs/promises';
 import path from 'path';
 import PizZip from 'pizzip';
 import { prisma } from '../config/database.js';
+import { assertTestDatabase, ensureTestAdmin } from './test-fixtures.js';
 import { PersonalInjuryService } from '../modules/personal-injury/pi.service.js';
 import { AuthenticatedUser } from '../modules/auth/auth.types.js';
 import { AutoDraftService } from '../modules/documents/events/auto-draft.service.js';
@@ -65,22 +68,21 @@ export async function runPIDocumentAutomationTestSuite(): Promise<void> {
   console.log('========================================================================');
   console.log('HEUGLY & BLUDWORTH - PERSONAL INJURY DOCUMENT AUTOMATION TEST SUITE');
   console.log('Phase 1 Implementation: IDs 096, 112, 113, 116 & Boundary Protection');
-  console.log('Target Database: legal-db-test (Isolated)');
+  console.log('Target Database: a local test database (Isolated)');
   console.log('========================================================================\n');
 
   // Verify running against test database
   const dbResult: any = await prisma.$queryRaw`SELECT DATABASE() as dbName`;
   const currentDb = dbResult[0]?.dbName;
   console.log(`[SAFETY CHECK] Connected database: ${currentDb}`);
-  if (currentDb !== 'legal-db-test') {
-    throw new Error(`CRITICAL ABORT: Test suite must run against 'legal-db-test', but is connected to '${currentDb}'!`);
-  }
+  await assertTestDatabase();
+  await ensureTestAdmin();
 
   // Find or setup Attorney User (Edward Heugly)
   const attorney = await prisma.user.findFirst({
     where: { email: 'e.heugly@utahslawyers.com' },
   });
-  if (!attorney) throw new Error('Test attorney e.heugly@utahslawyers.com not found in legal-db-test');
+  if (!attorney) throw new Error('Test attorney e.heugly@utahslawyers.com not found in the test database');
 
   const testUser: AuthenticatedUser = {
     id: attorney.id,

@@ -23,6 +23,7 @@
  * 16. RBAC dedicated permission mapping (documents:approve, send segregated from upload; paralegal denied)
  */
 
+import PizZip from 'pizzip';
 import { StorageService } from '../modules/documents/storage/storage.service.js';
 import { prisma } from '../config/database.js';
 import { AppError } from '../errors/AppError.js';
@@ -56,6 +57,17 @@ function record(testNumber: number, name: string, passed: boolean, actual: any, 
     console.error(`   Expected: ${JSON.stringify(expected)}`);
     console.error(`   Actual:   ${JSON.stringify(actual)}`);
   }
+}
+
+/** The smallest real Word file: approval opens the draft to take its draft mark off. */
+function draftFile(): Buffer {
+  const zip = new PizZip();
+  zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
+  zip.file(
+    'word/document.xml',
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Demand letter</w:t></w:r></w:p></w:body></w:document>'
+  );
+  return zip.generate({ type: 'nodebuffer' }) as Buffer;
 }
 
 async function runSubstageCTests() {
@@ -325,7 +337,7 @@ async function runSubstageCTests() {
   (StorageService as any).exists = () => true;
   (prisma as any).$transaction = async (work: any) => (typeof work === 'function' ? work(prisma) : Promise.all(work));
   (prisma as any).$queryRaw = async () => [];
-  (StorageService as any).readFile = async () => Buffer.from('PK draft');
+  (StorageService as any).readFile = async () => draftFile();
   (StorageService as any).writeFile = async (storageKey: string, buf: Buffer) => ({ storageKey, absolutePath: storageKey, fileSizeBytes: buf.length, sha256Checksum: 'sum' });
   (StorageService as any).verifyIntegrity = async () => ({ exists: true, verified: true });
   (prisma as any).matter = {

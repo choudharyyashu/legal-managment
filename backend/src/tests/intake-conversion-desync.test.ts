@@ -15,6 +15,7 @@ import path from 'path';
 import dotenv from 'dotenv';
 dotenv.config({ path: path.resolve(process.cwd(), 'backend/.env') });
 import { prisma } from '../config/database.js';
+import { ensureBaselineRecords } from './test-fixtures.js';
 import { IntakeService } from '../modules/intakes/intake.service.js';
 
 async function runIntakeRegressionSuite() {
@@ -36,6 +37,7 @@ async function runIntakeRegressionSuite() {
     }
   }
 
+  await ensureBaselineRecords();
   const attorneyUser = await prisma.user.findFirst({ select: { id: true, name: true, role: true } });
   check('Attorney user available for audit context', Boolean(attorneyUser));
   const ctx = {

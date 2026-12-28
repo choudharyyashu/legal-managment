@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Circle,
   Plus,
+  ChevronLeft,
   ChevronRight,
   FileCheck,
   Sliders,
@@ -44,6 +45,8 @@ export function WorkflowChecklists() {
   const [activeTab, setActiveTab] = useState('checklists'); // 'checklists' | 'builder'
   const [selectedPracticeArea, setSelectedPracticeArea] = useState('ALL');
   const [selectedMatterId, setSelectedMatterId] = useState('');
+  const [stagePage, setStagePage] = useState(1);
+  const [stagePageSize, setStagePageSize] = useState(5);
 
   // Live database state
   const [stages, setStages] = useState([]);
@@ -143,6 +146,18 @@ export function WorkflowChecklists() {
     if (selectedPracticeArea === 'ALL') return stages;
     return stages.filter((s) => s.practiceAreaId === selectedPracticeArea);
   }, [stages, selectedPracticeArea]);
+
+  const stageTotalPages = stagePageSize === 0 ? 1 : Math.max(1, Math.ceil(filteredStages.length / stagePageSize));
+  const safeStagePage = Math.min(stagePage, stageTotalPages);
+  const paginatedStages = useMemo(() => {
+    if (stagePageSize === 0) return filteredStages;
+    const start = (safeStagePage - 1) * stagePageSize;
+    return filteredStages.slice(start, start + stagePageSize);
+  }, [filteredStages, safeStagePage, stagePageSize]);
+
+  useEffect(() => {
+    setStagePage(1);
+  }, [selectedPracticeArea, stagePageSize]);
 
   // Derived automation rules from autoTasks across all stages
   const automationRules = useMemo(() => {
@@ -405,7 +420,7 @@ export function WorkflowChecklists() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-6">
-              {filteredStages.map((stage) => {
+              {paginatedStages.map((stage) => {
                 const isDirty = dirtyStages.has(stage.id);
                 const items = editableChecklists[stage.id] || [];
 
@@ -618,6 +633,89 @@ export function WorkflowChecklists() {
                   </div>
                 );
               })}
+
+              {/* Stage Pagination */}
+              <div className="bg-white px-4 py-3 rounded border border-[#D9D6CF] shadow-subtle flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-3 text-[#667085] text-[11px]">
+                  <span>
+                    Showing{' '}
+                    <span className="font-semibold text-[#06244B]">
+                      {stagePageSize === 0 ? 1 : (safeStagePage - 1) * stagePageSize + 1}
+                    </span>
+                    –
+                    <span className="font-semibold text-[#06244B]">
+                      {stagePageSize === 0
+                        ? filteredStages.length
+                        : Math.min(safeStagePage * stagePageSize, filteredStages.length)}
+                    </span>{' '}
+                    of <span className="font-semibold text-[#06244B]">{filteredStages.length}</span> stages
+                  </span>
+                  <label className="flex items-center gap-1.5">
+                    <span>Per page:</span>
+                    <select
+                      value={stagePageSize}
+                      onChange={(e) => setStagePageSize(Number(e.target.value))}
+                      className="px-2 py-1 rounded border border-[#D9D6CF] bg-white text-[#06244B] text-[11px] font-medium"
+                    >
+                      <option value={5}>5</option>
+                      <option value={10}>10</option>
+                      <option value={20}>20</option>
+                      <option value={0}>All</option>
+                    </select>
+                  </label>
+                </div>
+
+                {stageTotalPages > 1 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-1 sm:pb-0">
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      icon={ChevronLeft}
+                      disabled={safeStagePage <= 1}
+                      onClick={() => setStagePage((prev) => Math.max(1, prev - 1))}
+                      className="px-2 py-1 text-xs"
+                    >
+                      Previous
+                    </Button>
+                    {Array.from({ length: stageTotalPages }, (_, i) => i + 1)
+                      .filter((p) => {
+                        if (stageTotalPages <= 7) return true;
+                        if (p === 1 || p === stageTotalPages) return true;
+                        return Math.abs(p - safeStagePage) <= 1;
+                      })
+                      .map((p, idx, arr) => {
+                        const prevP = arr[idx - 1];
+                        const showEllipsis = prevP && p - prevP > 1;
+                        return (
+                          <React.Fragment key={p}>
+                            {showEllipsis && <span className="px-1 text-slate-400">...</span>}
+                            <button
+                              type="button"
+                              onClick={() => setStagePage(p)}
+                              className={`w-7 h-7 rounded text-xs font-semibold flex items-center justify-center transition-colors ${
+                                safeStagePage === p
+                                  ? 'bg-[#06244B] text-white shadow-sm'
+                                  : 'bg-white text-slate-700 border border-[#D9D6CF] hover:bg-slate-100'
+                              }`}
+                            >
+                              {p}
+                            </button>
+                          </React.Fragment>
+                        );
+                      })}
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      icon={ChevronRight}
+                      disabled={safeStagePage >= stageTotalPages}
+                      onClick={() => setStagePage((prev) => Math.min(stageTotalPages, prev + 1))}
+                      className="px-2 py-1 text-xs"
+                    >
+                      Next
+                    </Button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>

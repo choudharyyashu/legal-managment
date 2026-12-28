@@ -1,5 +1,6 @@
 import { TokenService } from '../modules/auth/token.service.js';
 import { app } from '../app.js';
+import { ensureBaselineRecords } from './test-fixtures.js';
 import { Server } from 'http';
 
 function assert(condition: boolean, message: string) {
@@ -13,6 +14,7 @@ async function testLinkConversionRouteAuth() {
   console.log('TEST: LINK-CONVERSION ROUTE AUTH & RBAC VERIFICATION');
   console.log('================================================================\n');
 
+  const { admin, attorney, paralegal } = await ensureBaselineRecords();
   const testPort = 5899;
   const server: Server = await new Promise((resolve) => {
     const s = app.listen(testPort, () => resolve(s));
@@ -35,7 +37,7 @@ async function testLinkConversionRouteAuth() {
     // 2. Unauthorized user (Paralegal lacking 'clients:create' permission)
     console.log('Test 2: Unauthorized role (Paralegal Marcus Vance lacking clients:create permission)...');
     const paralegalToken = TokenService.generateAccessToken({
-      userId: 'a0b374d7-a8b4-4d42-b4c1-909094f4598b', // Real Marcus Vance from DB
+      userId: paralegal.id,
       userCode: 'USR-PARA-01',
       email: 'm.vance@utahslawyers.com',
       role: 'paralegal',
@@ -60,7 +62,7 @@ async function testLinkConversionRouteAuth() {
     console.log('Test 3: Caller-supplied spoofed identity rejection...');
     // Even if body includes userId: 'admin' or userRole: 'super_admin', controller ignores it and uses req.user
     const spoofToken = TokenService.generateAccessToken({
-      userId: 'a0b374d7-a8b4-4d42-b4c1-909094f4598b',
+      userId: paralegal.id,
       userCode: 'USR-PARA-01',
       email: 'm.vance@utahslawyers.com',
       role: 'paralegal',
@@ -76,7 +78,7 @@ async function testLinkConversionRouteAuth() {
       body: JSON.stringify({
         clientId: 'CLI-1001',
         matterId: '26-FAM-0101',
-        userId: '66c97d44-096b-4d34-8bd1-5691ba855e23',
+        userId: admin.id,
         role: 'super_admin',
         userRole: 'super_admin',
       }),
@@ -88,7 +90,7 @@ async function testLinkConversionRouteAuth() {
     // 4. Input validation: missing clientId
     console.log('Test 4: Input validation (missing required clientId)...');
     const attorneyToken = TokenService.generateAccessToken({
-      userId: '8640f71a-0142-42f4-a4c0-732537dcd9b7', // Real Thomas Bludworth from DB
+      userId: attorney.id,
       userCode: 'USR-ATTY-01',
       email: 't.bludworth@utahslawyers.com',
       role: 'attorney',

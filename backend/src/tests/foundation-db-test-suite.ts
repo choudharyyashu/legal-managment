@@ -1,17 +1,16 @@
 // Explicit Test Database Isolation Guard
-if (!process.env.DATABASE_URL || !process.env.DATABASE_URL.includes('-test')) {
-  process.env.DATABASE_URL = 'mysql://root:@localhost:3306/legal-db-test';
-}
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || 'mysql://root:@localhost:3306/legal-db-test';
 
-if (!process.env.DATABASE_URL.includes('-test')) {
+if (!/test/i.test(new URL(process.env.DATABASE_URL).pathname)) {
   throw new Error(
-    `CRITICAL TEST ISOLATION GUARD: Automated tests must run against an isolated test database ('legal-db-test'). Current target: ${process.env.DATABASE_URL}. Execution aborted to protect primary database.`
+    `CRITICAL TEST ISOLATION GUARD: Automated tests must run against an isolated test database ('legal-db-test'). Current target: ${new URL(process.env.DATABASE_URL).pathname.slice(1)}. Execution aborted to protect primary database.`
   );
 }
 
 import { app } from '../app.js';
 import { prisma } from '../config/database.js';
 import { config } from '../config/env.js';
+import { ensureWorkflowStages } from './test-fixtures.js';
 import { Server } from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -163,6 +162,7 @@ async function runFoundationTestSuite() {
     // TEST 10: Workflow Stages Verification Across All 9 Practice Areas
     // -------------------------------------------------------------------------
     {
+      await ensureWorkflowStages();
       const stageCount = await prisma.workflowStage.count();
       const distinctPracticeAreas = await prisma.workflowStage.groupBy({
         by: ['practiceAreaId'],

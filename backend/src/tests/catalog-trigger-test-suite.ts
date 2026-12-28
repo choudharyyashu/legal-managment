@@ -14,8 +14,11 @@
 
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import assert from 'assert';
 import { DraftEngine } from '../modules/documents/drafts/draft.engine.js';
+
+const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 interface CatalogItem {
   catalogId: string;
@@ -56,8 +59,7 @@ console.log('================================================================\n'
 
 async function run300CatalogTestSuite() {
   const catalogFilePath = path.resolve(
-    process.cwd(),
-    'backend',
+    backendRoot,
     'src',
     'modules',
     'documents',
@@ -91,7 +93,7 @@ async function run300CatalogTestSuite() {
     }
     categoryStats[catName].total++;
 
-    const templateDir = path.resolve(process.cwd(), 'storage', 'templates', catId);
+    const templateDir = path.resolve(backendRoot, 'storage', 'templates', catId);
     let templateFile = '';
     let fileSize = 0;
 
@@ -221,7 +223,7 @@ async function run300CatalogTestSuite() {
   console.log('----------------------------------------------------------------\n');
 
   // Export full JSON results file for client audit inspection
-  const outPath = path.resolve(process.cwd(), 'storage', 'CATALOG_300_TRIGGER_AUDIT_REPORT.json');
+  const outPath = path.resolve(backendRoot, 'storage', 'CATALOG_300_TRIGGER_AUDIT_REPORT.json');
   fs.writeFileSync(outPath, JSON.stringify({
     executionTimestamp: new Date().toISOString(),
     totalTemplates: items.length,

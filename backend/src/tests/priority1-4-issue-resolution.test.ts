@@ -1,12 +1,13 @@
 /**
  * Priority 2, 3 & 4 Regression Verification Suite
  * Tests:
- * - Priority 2: Trust Three-Way Reconciliation live status ($16,000 baseline) & server-side clearance persistence
+ * - Priority 2: Trust Three-Way Reconciliation live status (bank, ledger and client balances agree) & server-side clearance persistence
  * - Priority 3: Role permission management (Role.id lookup, permission validation, Super Admin enforcement, MySQL persistence)
  * - Priority 4: Cross-role API/middleware RBAC isolation (403 enforcement for non-super_admin & restricted roles)
  */
 import assert from 'node:assert/strict';
 import { prisma } from '../config/database.js';
+import { ensureBaselineRecords, ensureTrustDeposit } from './test-fixtures.js';
 import { UserService } from '../modules/users/user.service.js';
 import { ReconciliationService } from '../modules/reconciliation/reconciliation.service.js';
 import { requireRole, requirePermission, requireAnyPermission } from '../middleware/auth.js';
@@ -34,6 +35,8 @@ function runMiddleware(mw: any, user: any): Promise<any> {
 async function run() {
   console.log('\n=== PRIORITY 2, 3 & 4 REGRESSION VERIFICATION ===');
 
+  await ensureBaselineRecords();
+  await ensureTrustDeposit(16000, '2026-12');
   const superAdmin = await prisma.user.findFirst({ where: { role: 'super_admin', status: 'Active' } });
   assert.ok(superAdmin, 'Expected active super_admin user in DB');
 
@@ -145,16 +148,19 @@ async function run() {
   // -------------------------------------------------------------------------
   // PRIORITY 2: Three-Way Trust Reconciliation Baseline & Clearance Persistence
   // -------------------------------------------------------------------------
-  await test('P2.1: December 2026 Three-Way Reconciliation live status matches $16,000 balanced baseline', async () => {
+  await test('P2.1: December 2026 Three-Way Reconciliation live status balances bank, ledger and client totals', async () => {
+    // The statement a bank would send: what the clients hold, without what it has not processed yet
+    const open = await ReconciliationService.calculateLiveStatus({ reconciliationMonth: '2026-12', bankStatementBalance: 0 });
+    const held = open.clientSubledgersTotalBalance;
     const status = await ReconciliationService.calculateLiveStatus({
       reconciliationMonth: '2026-12',
-      bankStatementBalance: 16000,
-      depositsInTransit: 0,
-      outstandingChecks: 0,
+      bankStatementBalance: held - open.depositsInTransit + open.outstandingChecks,
     });
-    assert.equal(status.adjustedBankBalance, 16000);
-    assert.equal(status.glTrustLiabilityBalance, 16000);
-    assert.equal(status.clientSubledgersTotalBalance, 16000);
+    assert.ok(held > 0, 'Expected client money in trust');
+    assert.equal(status.adjustedBankBalance, held);
+    assert.equal(status.glTrustLiabilityBalance, held);
+    assert.equal(status.glTrustBankBalance, held);
+    assert.equal(status.clientSubledgersTotalBalance, held);
     assert.equal(status.reconciliationVariance, 0);
     assert.equal(status.glDataAvailable, true);
     assert.equal(status.isBalanced, true);

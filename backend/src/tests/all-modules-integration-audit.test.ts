@@ -17,9 +17,13 @@
 
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { app } from '../app.js';
 import { prisma } from '../config/database.js';
 import { AppError } from '../errors/AppError.js';
+
+/** The paths below start at the project folder, wherever the suite is started from. */
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
 // Services
 import { PersonalInjuryService } from '../modules/personal-injury/pi.service.js';
@@ -65,8 +69,8 @@ async function runMasterAudit() {
   // -------------------------------------------------------------------------
   console.log('--- 1. PRISMA SCHEMA & GENERATED CLIENT VERIFICATION ---');
 
-  const schemaPath = path.resolve('backend/prisma/schema.prisma');
-  const clientDtsPath = path.resolve('backend/node_modules/.prisma/client/index.d.ts');
+  const schemaPath = path.resolve(projectRoot, 'backend/prisma/schema.prisma');
+  const clientDtsPath = path.resolve(projectRoot, 'backend/node_modules/.prisma/client/index.d.ts');
 
   const schemaExists = fs.existsSync(schemaPath);
   assert('Prisma', 'Schema', 'schema.prisma exists on disk', schemaExists);
@@ -133,7 +137,7 @@ async function runMasterAudit() {
   // -------------------------------------------------------------------------
   console.log('\n--- 2. EXPRESS ROUTE REGISTRATION AUDIT IN app.ts ---');
 
-  const appFilePath = path.resolve('backend/src/app.ts');
+  const appFilePath = path.resolve(projectRoot, 'backend/src/app.ts');
   const appFileContent = fs.readFileSync(appFilePath, 'utf8');
 
   const registeredRoutes = [
@@ -174,7 +178,7 @@ async function runMasterAudit() {
   ];
 
   for (const rf of routeFiles) {
-    const content = fs.readFileSync(path.resolve(rf.path), 'utf8');
+    const content = fs.readFileSync(path.resolve(projectRoot, rf.path), 'utf8');
     const hasRequireAuth = content.includes('requireAuth');
     const appliesMiddleware = /\w+outer\.use\(requireAuth[,)]/.test(content);
     assert('Security', rf.module, `${rf.module} routes protected with requireAuth middleware`, hasRequireAuth && appliesMiddleware);
@@ -300,7 +304,7 @@ async function runMasterAudit() {
   ];
 
   for (const s of frontendServices) {
-    const sPath = path.resolve(s.file);
+    const sPath = path.resolve(projectRoot, s.file);
     const exists = fs.existsSync(sPath);
     assert('Frontend Service', s.module, `Service file ${path.basename(s.file)} exists`, exists);
     if (exists) {

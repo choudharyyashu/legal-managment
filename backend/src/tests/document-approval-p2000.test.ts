@@ -16,6 +16,7 @@ import fs from 'fs';
 import dotenv from 'dotenv';
 dotenv.config({ path: path.resolve(process.cwd(), 'backend/.env') });
 import { prisma } from '../config/database.js';
+import { ensureBaselineRecords } from './test-fixtures.js';
 import { DraftService } from '../modules/documents/drafts/draft.service.js';
 
 async function runRegressionSuite() {
@@ -80,6 +81,7 @@ async function runRegressionSuite() {
   // TEST 3: Database-Backed Insertion with Full 71-char MIME (Zero P2000)
   // ---------------------------------------------------------------------------
   console.log('\nTest 3: Database-backed DocumentVersion creation with full DOCX MIME...');
+  await ensureBaselineRecords();
   const versionsBefore = await prisma.documentVersion.count();
   const matter = await prisma.matter.findFirst({ select: { id: true, clientId: true } });
   const user = await prisma.user.findFirst({ select: { id: true } });
