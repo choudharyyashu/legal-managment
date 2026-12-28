@@ -6,6 +6,7 @@ import { AuthenticatedUser } from '../auth/auth.types.js';
 import { assertMatterAccess, getScreenedMatterIds } from '../../middleware/matterAccess.js';
 import { CreateJournalInput, CreateAccountInput, ChartOfAccountQueryInput } from './ledger.validation.js';
 import { ChartOfAccountResponse, GeneralLedgerJournalResponse, TrialBalanceResponse, JournalQueryInput } from './ledger.types.js';
+import { firmDay, firmMonthEnd } from '../../utils/firm-time.js';
 
 /** Trust control accounts: 1020 IOLTA Trust Bank, 2100 Client Trust Liability. */
 export const TRUST_CONTROL_ACCOUNTS = [1020, 2100];
@@ -31,8 +32,7 @@ export class LedgerService {
         where: { reconciliationMonth: month },
         select: { isBalanced: true, reconciledAt: true },
       });
-      const monthEnd = new Date(Date.UTC(year, monthNum, 1));
-      if (certified?.isBalanced && certified.reconciledAt >= monthEnd) {
+      if (certified?.isBalanced && certified.reconciledAt >= firmMonthEnd(month)) {
         throw AppError.conflict(
           `Trust accounting for ${month} is closed: its three-way reconciliation is certified. Post the entry, or a correction, in an open month.`,
           'ACCOUNTING_PERIOD_CLOSED'
@@ -198,7 +198,7 @@ export class LedgerService {
     const isBalanced = variance < 0.01;
 
     return {
-      asOfDate: asOfDate || new Date().toISOString().split('T')[0],
+      asOfDate: asOfDate || firmDay(),
       accounts: items,
       totalDebits,
       totalCredits,

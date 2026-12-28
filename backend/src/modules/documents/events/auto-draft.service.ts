@@ -33,6 +33,7 @@ import {
 import { DocumentEventBus, DomainEventContext } from './event-bus.js';
 import { DOCUMENTS_START, DocumentsStartPayload, TASK_ADDED } from './catalog-record-triggers.js';
 import { documentsNamedByTask } from './catalog-start-rules.js';
+import { addDays, firmDate, firmDateIn, firmDay, firmMoment } from '../../../utils/firm-time.js';
 
 export class AutoDraftService {
   /**
@@ -383,8 +384,7 @@ export class AutoDraftService {
       }
 
       const assigneeId = matter.responsibleAttorneyId || user.id;
-      const dueDate = new Date();
-      dueDate.setDate(dueDate.getDate() + 2);
+      const dueDate = firmDateIn(2);
 
       const created = await TaskService.createTask(
         {
@@ -802,7 +802,6 @@ export class AutoDraftService {
 
       // Idempotency check: Don't create duplicate follow-up letter for the same deficiency on the same day
       const deficiencyKey = payload.followUpNotes ? payload.followUpNotes.trim().slice(0, 30) : null;
-      const today = new Date().toISOString().split('T')[0];
       const existingDraft116 = await prisma.documentDraft.findFirst({
         where: {
           matterId: matter.id,
@@ -811,7 +810,7 @@ export class AutoDraftService {
             { title: { contains: payload.providerName } },
             ...(deficiencyKey
               ? [{ title: { contains: deficiencyKey } }]
-              : [{ createdAt: { gte: new Date(`${today}T00:00:00.000Z`) } }]),
+              : [{ createdAt: { gte: firmMoment(firmDay()) } }]),
           ],
         },
       });
@@ -1259,7 +1258,7 @@ export class AutoDraftService {
           assignedToUserId: matter.responsibleAttorneyId || user.id,
           title: `Review Lien Payoff Confirmation: ${payload.lienholderName} (${agreedFormatted})`,
           description: `Verify agreed settlement terms and payment instructions before sending to ${payload.lienholderName}.`,
-          dueDate: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+          dueDate: addDays(firmDay(), 2),
           priority: 'High',
           reminderSetting: '1 day prior',
         },
@@ -2233,7 +2232,7 @@ export class AutoDraftService {
               practiceAreaId: intake.practiceAreaId || 'pa-civ',
               responsibleAttorneyId: activeAttorney?.id || user.id,
               billingType: 'Hourly',
-              openDate: new Date(),
+              openDate: firmDate(),
               status: 'Intake',
             },
             include: { client: true, responsibleAttorney: true },

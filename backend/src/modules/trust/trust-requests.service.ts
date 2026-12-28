@@ -20,6 +20,7 @@ import { MatterService } from '../matters/matter.service.js';
 import { TrustApprovalPolicy } from './trust-approval-policy.js';
 import { TrustService } from './trust.service.js';
 import { CreateTrustRequestInput } from './trust.validation.js';
+import { firmDay } from '../../utils/firm-time.js';
 
 type Meta = { ipAddress?: string; userAgent?: string };
 
@@ -240,7 +241,7 @@ export class TrustRequestsService {
         paymentMethod: 'Trust Transfer' as const,
         destinationAccount: 'Operating Account (1010)' as const,
         transactionReference: request.sourceReference,
-        receivedDate: new Date().toISOString().split('T')[0],
+        receivedDate: firmDay(),
       };
       const applied = await BillingService.applyPayment(input, context, tx);
       return { trustTransactionId: applied.trustTransactionId!, report: () => BillingService.reportPayment(applied, input, context) };

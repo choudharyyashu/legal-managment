@@ -22,6 +22,7 @@ import { RecordTriggers } from '../documents/events/catalog-record-triggers.js';
 import { invalidateScreenedMatterCache } from '../../utils/screenedMatterCache.js';
 import { assertMatterCanClose } from './matter-closing.js';
 import { COURT_SUMMARY_SELECT, courtSummary } from '../litigation/court-summary.js';
+import { firmDate } from '../../utils/firm-time.js';
 
 export class MatterService {
   /**
@@ -522,7 +523,7 @@ export class MatterService {
               flatFeeAmount: input.billingType === 'Flat Fee' ? input.flatFeeAmount : null,
               contingencyPercentage: input.billingType === 'Contingency' ? input.contingencyPercentage : null,
               budget: input.budget || 0,
-              openDate: input.openDate ? new Date(input.openDate) : new Date(),
+              openDate: input.openDate ? new Date(input.openDate) : firmDate(),
               statuteOfLimitations: input.statuteOfLimitations ? new Date(input.statuteOfLimitations) : null,
               nextCourtDate: input.nextCourtDate ? new Date(input.nextCourtDate) : null,
               courtName: input.courtName?.trim() || null,
@@ -821,7 +822,7 @@ export class MatterService {
           : {}),
         ...(input.responsibleAttorneyId !== undefined ? { responsibleAttorneyId: input.responsibleAttorneyId } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
-        ...(isConcluding ? { closeDate: new Date() } : isReopening ? { closeDate: null } : {}),
+        ...(isConcluding ? { closeDate: firmDate() } : isReopening ? { closeDate: null } : {}),
         ...(input.billingType !== undefined ? { billingType: input.billingType } : {}),
         ...(resolvedHourlyRate !== undefined ? { hourlyRate: resolvedHourlyRate } : {}),
         ...(resolvedFlatFeeAmount !== undefined ? { flatFeeAmount: resolvedFlatFeeAmount } : {}),
@@ -902,7 +903,7 @@ export class MatterService {
         data: {
           status: input.status,
           ...(move ? { currentStageId: move.to.id } : {}),
-          closeDate: isConcluding ? new Date() : existing.status === 'Concluded' && input.status !== 'Concluded' ? null : undefined,
+          closeDate: isConcluding ? firmDate() : existing.status === 'Concluded' && input.status !== 'Concluded' ? null : undefined,
         },
         include: {
           litigationCase: { select: COURT_SUMMARY_SELECT },

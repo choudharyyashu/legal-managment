@@ -20,6 +20,7 @@ import { createAuditLog } from '../../utils/auditLogger.js';
 import { TaskService } from '../tasks/task.service.js';
 import { MatterService } from '../matters/matter.service.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
+import { firmDate, firmDateIn } from '../../utils/firm-time.js';
 
 export interface WorkflowTaskResult {
   task: any;
@@ -193,8 +194,7 @@ export class PIWorkflowAutomationService {
     context: { ipAddress?: string; userAgent?: string }
   ): Promise<WorkflowTaskResult> {
     const assigneeId = matter.responsibleAttorneyId || currentUser.id;
-    const dueDate = new Date();
-    dueDate.setDate(dueDate.getDate() + 2); // 2 business days review window
+    const dueDate = firmDateIn(2); // 2 business days review window
 
     return this.createIdempotentWorkflowTask(
       {
@@ -229,8 +229,7 @@ export class PIWorkflowAutomationService {
     context: { ipAddress?: string; userAgent?: string }
   ): Promise<WorkflowTaskResult> {
     const assigneeId = matter.responsibleAttorneyId || currentUser.id;
-    const dueDate = new Date();
-    dueDate.setDate(dueDate.getDate() + 7); // 7 calendar days to obtain client signature
+    const dueDate = firmDateIn(7); // 7 calendar days to obtain client signature
 
     return this.createIdempotentWorkflowTask(
       {
@@ -302,8 +301,7 @@ export class PIWorkflowAutomationService {
 
     // 2. Create task to transmit records request now that authorization is signed
     const assigneeId = matter.responsibleAttorneyId || currentUser.id;
-    const dueDate = new Date();
-    dueDate.setDate(dueDate.getDate() + 2); // 2 business days to transmit packet
+    const dueDate = firmDateIn(2); // 2 business days to transmit packet
 
     const transmissionTask = await this.createIdempotentWorkflowTask(
       {
@@ -360,8 +358,7 @@ export class PIWorkflowAutomationService {
     context: { ipAddress?: string; userAgent?: string }
   ): Promise<WorkflowTaskResult> {
     const assigneeId = matter.responsibleAttorneyId || currentUser.id;
-    const dueDate = new Date();
-    dueDate.setDate(dueDate.getDate() + 30); // 30-day statutory medical provider turnaround
+    const dueDate = firmDateIn(30); // 30-day statutory medical provider turnaround
 
     return this.createIdempotentWorkflowTask(
       {
@@ -397,8 +394,7 @@ export class PIWorkflowAutomationService {
     context: { ipAddress?: string; userAgent?: string }
   ): Promise<WorkflowTaskResult> {
     const assigneeId = matter.responsibleAttorneyId || currentUser.id;
-    const dueDate = new Date();
-    dueDate.setDate(dueDate.getDate() + 5); // 5 business days to cure deficiency
+    const dueDate = firmDateIn(5); // 5 business days to cure deficiency
 
     return this.createIdempotentWorkflowTask(
       {
@@ -432,8 +428,7 @@ export class PIWorkflowAutomationService {
     context: { ipAddress?: string; userAgent?: string }
   ): Promise<WorkflowTaskResult> {
     const assigneeId = matter.responsibleAttorneyId || currentUser.id;
-    const dueDate = new Date();
-    dueDate.setDate(dueDate.getDate() + 3); // 3 business days demand review window
+    const dueDate = firmDateIn(3); // 3 business days demand review window
 
     const amountFormatted = demandPackage.demandedAmount
       ? Number(demandPackage.demandedAmount).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
@@ -600,7 +595,7 @@ export class PIWorkflowAutomationService {
   }> {
     const asOf = params.asOfDate ? new Date(params.asOfDate) : new Date();
     // Compare date boundary (midnight)
-    const asOfDateOnly = new Date(asOf.toISOString().split('T')[0]);
+    const asOfDateOnly = params.asOfDate ? new Date(asOf.toISOString().split('T')[0]) : firmDate(asOf);
 
     const where: any = {
       status: { in: ['Not Started', 'In Progress'] },
@@ -689,8 +684,7 @@ export class PIWorkflowAutomationService {
       },
     });
 
-    const todayStr = new Date().toISOString().split('T')[0];
-    const today = new Date(todayStr);
+    const today = firmDate();
 
     let overdueCount = 0;
     let pendingRemindersCount = 0;
