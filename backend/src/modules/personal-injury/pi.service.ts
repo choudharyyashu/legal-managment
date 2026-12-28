@@ -1285,8 +1285,9 @@ export class PersonalInjuryService {
           category: updated.category,
           assertedAmount: Number(updated.assertedAmount || 0),
           agreedAmount: agreedPayoff,
-          paymentInstructions: input.paymentInstructions || 'Direct trust account disbursement upon execution of lien satisfaction',
-          releaseTerms: input.releaseTerms || 'Full, final, and unconditional release of all healthcare provider lien claims',
+          // Left empty when nobody entered them, so the draft asks for them. Terms are never assumed.
+          paymentInstructions: input.paymentInstructions || undefined,
+          releaseTerms: input.releaseTerms || undefined,
         },
         { user: currentUser }
       );

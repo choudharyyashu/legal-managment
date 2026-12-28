@@ -74,10 +74,14 @@ const PAYMENT_LABELS: Record<string, string> = {
   ATTORNEY_FEE: 'Attorney fee',
   LITIGATION_COSTS: 'Case expenses',
   LIEN_PAYOFF: 'Lien payoff',
-  CLIENT_NET: 'Payment to client',
   CLIENT_ADVANCES: 'Client advances',
   OTHER_DEDUCTIONS: 'Other deductions',
+  CLIENT_NET: 'Payment to client',
 };
+/** The lines of one payout are saved at the same moment, so the time alone leaves their order to chance. */
+const PAYOUT_ORDER = Object.keys(PAYMENT_LABELS);
+const inPayoutOrder = (lines: any[]) =>
+  [...lines].sort((a, b) => PAYOUT_ORDER.indexOf(a.disbursementRole) - PAYOUT_ORDER.indexOf(b.disbursementRole) || String(a.payeeName).localeCompare(String(b.payeeName)));
 
 export function buildRecords(
   m: any,
@@ -208,7 +212,7 @@ export function buildRecords(
         : null
       : null,
     settlementPayments: list(
-      payments.filter((p: any) => p.disbursementRole !== 'GROSS_DEPOSIT').map((p: any) => {
+      inPayoutOrder(payments).filter((p: any) => p.disbursementRole !== 'GROSS_DEPOSIT').map((p: any) => {
         const label = PAYMENT_LABELS[p.disbursementRole] || 'Payment';
         const payee = p.payeeName && !same(p.payeeName, label) ? `${label} to ${p.payeeName}` : label;
         return `${payee}: ${usd(p.amount)}`;

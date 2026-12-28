@@ -13,6 +13,28 @@ import { MatterService } from '../matters/matter.service.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 
 export class DocumentService {
+  private static numbering: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Taking the next document number and storing the document is done by one request at a time, and tried again when
+   * another server took the number. Two approvals at the same moment would otherwise end in an error for one of them.
+   */
+  public static withDocumentNumber<T>(work: () => Promise<T>): Promise<T> {
+    const attempt = async (left: number): Promise<T> => {
+      try {
+        return await work();
+      } catch (err: any) {
+        const numberTaken = err?.code === 'P2002' && /document_?code/i.test(`${JSON.stringify(err.meta ?? '')} ${err.message}`);
+        if ((!numberTaken && err?.code !== 'P2034') || left <= 0) throw err;
+        await new Promise((done) => setTimeout(done, 20 + Math.random() * 80));
+        return attempt(left - 1);
+      }
+    };
+    const run = this.numbering.then(() => attempt(5));
+    this.numbering = run.catch(() => undefined);
+    return run;
+  }
+
   public static async generateDocumentCode(client: any = prisma): Promise<string> {
     const year = new Date().getFullYear().toString().slice(-2);
     let attempts = 0;
@@ -214,11 +236,9 @@ export class DocumentService {
     const client = await prisma.client.findUnique({ where: { id: input.clientId } });
     if (!client) throw AppError.badRequest('Referenced client not found.', 'CLIENT_NOT_FOUND');
 
-    const documentCode = await this.generateDocumentCode();
-
-    const created = await prisma.document.create({
+    const created = await this.withDocumentNumber(async () => prisma.document.create({
       data: {
-        documentCode,
+        documentCode: await this.generateDocumentCode(),
         matterId: matter.id,
         clientId: input.clientId,
         title: input.title,
@@ -234,7 +254,7 @@ export class DocumentService {
         matter: { select: { id: true, matterNumber: true, title: true } },
         client: { select: { id: true, clientNumber: true, name: true } },
       },
-    });
+    }));
 
     await createAuditLog({
       userId: context.userId,
@@ -242,7 +262,7 @@ export class DocumentService {
       action: 'DOCUMENT_CREATED',
       resourceType: 'DOCUMENT',
       resourceId: created.id,
-      details: { documentCode, title: input.title, matterNumber: matter.matterNumber },
+      details: { documentCode: created.documentCode, title: input.title, matterNumber: matter.matterNumber },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
     });

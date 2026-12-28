@@ -167,7 +167,7 @@ export class AutomationCatalogService {
         '',
         'II. DEPOSIT RECEIPT, PAYOR & FUND AVAILABILITY:',
         'Payor / Remitting Source: {{TrustLedger.PayorName}}',
-        'Deposit Reference: {{TrustLedger.SourceReference}} | Last Reconciled: {{TrustLedger.LastAuditDate}}',
+        'Deposit Reference: {{TrustLedger.SourceReference}}',
         'Settlement Deposit Received: {{TrustLedger.DepositAmountFormatted}} | Current Sub-Ledger Balance: {{TrustLedger.BalanceFormatted}}',
         'Funds Availability Status: {{TrustLedger.AvailabilityStatus}}',
         '',

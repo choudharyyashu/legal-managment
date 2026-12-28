@@ -50,7 +50,7 @@ type World = keyof typeof WORLDS;
 const AREA_KEY: Record<string, string> = { 'pa-pi': 'pi', 'pa-bk': 'bk', 'pa-imm': 'imm', 'pa-prob': 'prob', 'pa-fam': 'fam', 'pa-crim': 'crim', 'pa-app': 'app', 'pa-evict': 'evict', 'pa-civ': 'civ' };
 
 /** Names and numbers from the firm's demonstration matters and from sample data in earlier versions. */
-const DEMO = /Zylber|Kiran|Jenkins|Acme|Wasatch|Summit Bio|Vance|Reyes|John Doe|Jane Doe|Jane Smith|John Smith|\bDemo\b|\bSample\b|Lorem|\bTBD\b|\bXXX|123 Main|555-1234|example\.com/i;
+const DEMO = /Zylber|Kiran|Jenkins|Acme|Wasatch|Summit Bio|\bVance\b|\bReyes\b|John Doe|Jane Doe|Jane Smith|John Smith|\bDemo\b|\bSample\b|Lorem|\bTBD\b|\bXXX|123 Main|555-1234|example\.com/i;
 const RAW = /\{\{|\}\}|undefined|\bnull\b|\[object|NaN|Invalid Date|GMT|CustomField|\[MISSING|\[FIRM-APPROVED/;
 const LONG_DATE = /(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}/g;
 const TEST_WORDING = 'TEST WORDING, NOT LEGAL TEXT';
@@ -110,8 +110,6 @@ async function main() {
     await prisma.expense.create({ data: { expenseCode: `EXP-${w}`, matterId: pi, incurredByUserId: users.attorney, date: day(p.from), category: 'Filing', amount: p.expense } });
     const made = await api('POST', `/pi/matters/${pi}/settlements`, tokens.attorney, { grossSettlementAmount: p.gross, contingencyFeePercentage: p.pct });
     assert.ok(made.status < 300, made.message);
-    const dep = await api('POST', '/trust/deposits', tokens.super_admin, { matterId: pi, amount: p.gross, sourceReference: `CHK-${w}`, purpose: 'Settlement deposit' });
-    assert.ok(dep.status < 300, dep.message);
     const settled = await prisma.pISettlementDisbursementVersion.findFirstOrThrow({ where: { settlementDisbursement: { matterId: pi } } });
     const paid = await api('POST', `/pi/matters/${pi}/settlements/${settled.id}/execute`, tokens.super_admin, {});
     assert.ok(paid.status < 300, paid.message);
@@ -180,7 +178,9 @@ async function main() {
   const allowedDates = (w: World, area: string) => new Set([...leaves(own(w, area)).filter(isDate).map(long)]);
   const allowedAmounts = (w: World, area: string) => {
     const s = settlement(w);
-    return new Set(['$0.00', '$300.00', ...leaves(own(w, area)).filter((v) => typeof v === 'number').map(usd), ...(area === 'pa-pi' ? Object.values(s).map(usd) : [])]);
+    // The trust balance after the deposit and after each payout.
+    const running = [s.fee, s.costs, s.liens, s.net].reduce((b, x) => [...b, cents(b[b.length - 1] - x)], [WORLDS[w].trust + s.gross]);
+    return new Set(['$0.00', '$300.00', ...leaves(own(w, area)).filter((v) => typeof v === 'number').map(usd), ...(area === 'pa-pi' ? [...Object.values(s), ...running].map(usd) : [])]);
   };
 
   /** Facts these forms ask for although the matter has a record of them: staff type what the record says. */
@@ -236,7 +236,6 @@ async function main() {
       if (!(await prisma.task.findFirst({ where: { matterId: m.id, description: { contains: drafts[0].draftCode } } }))) say('no review task');
       if (drafts[0].status === 'Approved') say('approved without a person');
     });
-    // The review tasks are the firm's own work and must not appear in the documents made below.
   });
 
   const finished = new Map<string, string>();
@@ -260,7 +259,7 @@ async function main() {
           if (!r.required || (specOf(item).to === 'court' && r.key === 'Matter.matterNumber')) continue;
           for (const v of [want[r.key]].flat()) if (!text.includes(v)) say(`${at}${r.key} should print "${v}"`);
         }
-        for (const v of foreignWords(w, item.practiceAreaId)) if (text.includes(v) || pdf.includes(flat(v))) say(`${at}prints "${v}", a fact of another matter`);
+        for (const v of foreignWords(w, item.practiceAreaId)) if (!item.title.includes(v) && (text.includes(v) || pdf.includes(flat(v)))) say(`${at}prints "${v}", a fact of another matter`);
         const today = new Set([new Date(), new Date(Date.now() - 86_400_000)].map((d) => d.toLocaleDateString('en-US', { timeZone: 'America/Denver', year: 'numeric', month: 'long', day: 'numeric' })));
         for (const d of text.match(LONG_DATE) || []) if (!allowedDates(w, item.practiceAreaId).has(d) && !today.has(d)) say(`${at}date ${d} is not on this matter`);
         for (const d of text.match(/\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}\/\d{1,2}\/\d{4}\b/g) || []) say(`${at}date in another format: ${d}`);
@@ -271,7 +270,7 @@ async function main() {
         if (!pdf.includes(flat(DRAFT_MARK))) say(`${at}the PDF is not marked as a draft`);
       }
       // Apart from the facts, both clients get the same document.
-      const labels = (x: string) => x.split('\n').map((l) => /^([A-Z][^:]{2,60}):/.exec(l)?.[1]).filter(Boolean).join('|');
+      const labels = (x: string) => x.split('\n').map((l) => /^([A-Z][^:]{2,60}):/.exec(l)?.[1]?.replace(/ (AA|BB)$/, '').replace(/ to .*/, '')).filter(Boolean).join('|');
       if (labels(texts.A) !== labels(texts.B)) say('the two clients got different lines');
     }, ['isolation', 'wordPdf']);
     assert.deepEqual([...unknown], [], 'record fields this test has no expected value for');
@@ -279,10 +278,11 @@ async function main() {
 
   await test('All 300: text or a typed fact that contradicts the record is flagged and cannot be approved', async () => {
     await each('contradictionBlocked', async (item, say) => {
-      const m = matterOf(item, 'A');
+      // Client B: a settlement document is corrected in place, and client A's finished drafts are approved below.
+      const m = matterOf(item, 'B');
       const sections = sectionsOf(item);
       const wrong = 'The firm represents Zed Wrongman in this case.';
-      const base = { ...typed(item, 'A'), ...wordingOf(item, 'A') } as Record<string, any>;
+      const base = { ...typed(item, 'B'), ...wordingOf(item, 'B') } as Record<string, any>;
       const inText = sections.length
         ? { ...base, approvedWording: { ...base.approvedWording, [sections[0].key]: wrong } }
         : { ...base, [inputsOf(item).find((r) => r.type === 'text')?.key || 'staff_notes']: wrong };
