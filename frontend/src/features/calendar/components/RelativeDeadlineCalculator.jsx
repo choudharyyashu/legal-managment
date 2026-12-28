@@ -13,11 +13,12 @@ import {
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
+import { localDay, dayFromToday, toLocalDate } from '../../../utils/formatDate';
 
 export function RelativeDeadlineCalculator({
   isOpen,
   onClose,
-  initialAnchorDate = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+  initialAnchorDate = dayFromToday(90),
   anchorEventType = 'Trial Date',
   matterNumber = '',
   matterTitle = 'Selected Legal Matter',
@@ -30,7 +31,7 @@ export function RelativeDeadlineCalculator({
 
   // Helper to add/subtract days and adjust for Utah URCP Rule 6 (weekend rollover)
   const calculateRuleDate = (baseDateStr, daysOffset) => {
-    const base = new Date(baseDateStr);
+    const base = toLocalDate(baseDateStr);
     base.setDate(base.getDate() + daysOffset);
 
     // Rule 6(a): If last day falls on weekend, roll to next business day
@@ -41,7 +42,7 @@ export function RelativeDeadlineCalculator({
       base.setDate(base.getDate() + 1); // Sunday -> Monday
     }
 
-    return base.toISOString().split('T')[0];
+    return localDay(base);
   };
 
   const statutoryRules = [

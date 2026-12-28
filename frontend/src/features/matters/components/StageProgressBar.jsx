@@ -166,8 +166,8 @@ export function StageProgressBar({ matter, onStageAdvance }) {
     }
   };
 
-  const resolveMatterStatusForStage = (stageName, targetIdx) => {
-    if (targetIdx === stages.length - 1) return 'Concluded';
+  // Reaching the last stage does not close the matter: its work, such as paying out money, is still to be done.
+  const resolveMatterStatusForStage = (stageName) => {
     const lower = String(stageName || '').toLowerCase();
     if (lower.includes('trial')) return 'Trial Prep';
     if (lower.includes('discovery')) return 'In Discovery';
@@ -182,7 +182,7 @@ export function StageProgressBar({ matter, onStageAdvance }) {
     }
     setAdvancing(true);
     try {
-      const targetStatus = resolveMatterStatusForStage(targetStage.name, targetIdx);
+      const targetStatus = resolveMatterStatusForStage(targetStage.name);
       await updateMatterStatus(matter.id, targetStatus, targetStage.id);
       if (onStageAdvance) {
         await onStageAdvance(targetStage.name);
@@ -204,7 +204,7 @@ export function StageProgressBar({ matter, onStageAdvance }) {
     setAdvancing(true);
 
     try {
-      const status = resolveMatterStatusForStage(targetStage.name, stages.indexOf(targetStage));
+      const status = resolveMatterStatusForStage(targetStage.name);
       const updated = await updateMatterStatus(matter.id, status, targetStage.id, { createStageTasks: true });
       const { created = [], failed = [] } = updated?.stageTasks || {};
       await refreshTasks?.();
@@ -216,6 +216,23 @@ export function StageProgressBar({ matter, onStageAdvance }) {
       setBranchTargetId('');
     } catch (err) {
       addToast(err?.message || 'Failed to advance workflow stage.', 'error');
+    } finally {
+      setAdvancing(false);
+    }
+  };
+
+  const isConcluded = matter.status === 'Concluded';
+  const canClose = !nextStage && !isConcluded;
+
+  const handleCloseMatter = async () => {
+    if (advancing) return;
+    setAdvancing(true);
+    try {
+      await updateMatterStatus(matter.id, 'Concluded');
+      addToast(`Matter ${matter.matterNumber} is closed (Concluded).`, 'success');
+      setIsAdvanceModalOpen(false);
+    } catch (err) {
+      addToast(err?.message || 'Failed to close the matter.', 'error');
     } finally {
       setAdvancing(false);
     }
@@ -250,6 +267,18 @@ export function StageProgressBar({ matter, onStageAdvance }) {
           >
             <span>Advance to {nextStage.name}</span>
             <ChevronRight className="w-3.5 h-3.5 ml-1" />
+          </Button>
+        )}
+        {canClose && (
+          <Button
+            size="xs"
+            variant="primary"
+            disabled={!isDbStagesLoaded}
+            onClick={() => setIsAdvanceModalOpen(true)}
+            className="self-start sm:self-auto cursor-pointer"
+          >
+            <span>Close Matter</span>
+            <Lock className="w-3.5 h-3.5 ml-1" />
           </Button>
         )}
       </div>
@@ -302,11 +331,11 @@ export function StageProgressBar({ matter, onStageAdvance }) {
       </div>
 
       {/* Stage Advance Modal with Stage-Gate Checklist */}
-      {isAdvanceModalOpen && nextStage && (
+      {isAdvanceModalOpen && (nextStage || canClose) && (
         <Modal
           isOpen={isAdvanceModalOpen}
           onClose={() => setIsAdvanceModalOpen(false)}
-          title={`Advance Matter: "${currentStage.name}" → "${targetStage.name}"`}
+          title={nextStage ? `Advance Matter: "${currentStage.name}" → "${targetStage.name}"` : `Close Matter ${matter.matterNumber}`}
           size="md"
         >
           <div className="space-y-4 text-xs text-[#202A35]">
@@ -315,12 +344,16 @@ export function StageProgressBar({ matter, onStageAdvance }) {
               <div>
                 <p className="font-semibold text-[#06244B]">Stage-Gate Compliance Validation:</p>
                 <p className="text-[11px] text-[#667085] leading-relaxed mt-0.5">
-                  Under Utah law practice standards, proceeding to <strong>{targetStage.name}</strong> requires all predecessor conditions for <strong>{currentStage.name}</strong> to be satisfied.
+                  {nextStage ? (
+                    <>Under Utah law practice standards, proceeding to <strong>{targetStage.name}</strong> requires all predecessor conditions for <strong>{currentStage.name}</strong> to be satisfied.</>
+                  ) : (
+                    <>Tick every item of <strong>{currentStage.name}</strong> before you close this matter.</>
+                  )}
                 </p>
               </div>
             </div>
 
-            {branches.length > 0 && (
+            {nextStage && branches.length > 0 && (
               <div>
                 <label htmlFor="stage-target" className="block font-semibold text-[#06244B] mb-1">Move to</label>
                 <select id="stage-target" value={branchTargetId} onChange={(e) => setBranchTargetId(e.target.value)} className="w-full p-2 border border-[#D9D6CF] rounded bg-white">
@@ -376,10 +409,21 @@ export function StageProgressBar({ matter, onStageAdvance }) {
                 <span>What happens when you confirm:</span>
               </span>
               <ul className="list-disc pl-4 space-y-0.5 text-[10px] text-blue-800">
-                <li>The matter moves to <strong>"{targetStage.name}"</strong>, and the audit log records it</li>
-                {[...targetStage.autoTasks.map((t) => t.title), ...parallelTasks.map((r) => r.name)].map((title) => (
-                  <li key={title}>Task: {title}</li>
-                ))}
+                {nextStage ? (
+                  <>
+                    <li>The matter moves to <strong>"{targetStage.name}"</strong>, and the audit log records it</li>
+                    {targetStage === stages[stages.length - 1] && <li>The matter stays open. You close it yourself when this last stage is done</li>}
+                    {[...targetStage.autoTasks.map((t) => t.title), ...parallelTasks.map((r) => r.name)].map((title) => (
+                      <li key={title}>Task: {title}</li>
+                    ))}
+                  </>
+                ) : (
+                  <>
+                    <li>The matter becomes <strong>Concluded</strong> with today's closing date, and the audit log records it</li>
+                    <li>If the trust ledger still holds money, the matter is not closed</li>
+                    <li>If tasks or invoices are still open, you see them and decide</li>
+                  </>
+                )}
               </ul>
             </div>
 
@@ -392,10 +436,10 @@ export function StageProgressBar({ matter, onStageAdvance }) {
                 variant="primary"
                 size="sm"
                 disabled={!allRequirementsMet || advancing}
-                onClick={handleAdvanceStage}
+                onClick={nextStage ? handleAdvanceStage : handleCloseMatter}
                 className={allRequirementsMet && !advancing ? '' : 'opacity-50 cursor-not-allowed'}
               >
-                <span>{advancing ? 'Advancing...' : 'Confirm & Advance Stage'}</span>
+                <span>{nextStage ? (advancing ? 'Advancing...' : 'Confirm & Advance Stage') : advancing ? 'Closing...' : 'Close Matter'}</span>
                 <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
               </Button>
             </div>

@@ -6,7 +6,7 @@ import { PageHeader } from '../../../components/shared/PageHeader';
 import { DataTable } from '../../../components/ui/DataTable';
 import { StatusBadge } from '../../../components/shared/StatusBadge';
 import { Button } from '../../../components/ui/Button';
-import { formatDate, formatRelativeDays } from '../../../utils/formatDate';
+import { formatDate, formatRelativeDays, localDay } from '../../../utils/formatDate';
 import { RelativeDeadlineCalculator } from '../components/RelativeDeadlineCalculator';
 import { calendarService } from '../../../services/calendarService';
 
@@ -29,7 +29,7 @@ export function CourtDeadlines() {
         matterNumber: ev.matterNumber || ev.matter?.matterNumber || currentMatter?.matterNumber || 'Matter',
         matterTitle: ev.matterTitle || ev.matter?.title || currentMatter?.title || 'Matter Deadline',
         court: ev.location || 'Utah Third District Court',
-        dueDate: ev.startTime ? new Date(ev.startTime).toISOString().split('T')[0] : '',
+        dueDate: ev.startTime ? localDay(new Date(ev.startTime)) : '',
         type: ev.eventType || 'Filing Deadline',
         jurisdictionRule: ev.judge || ev.description || 'URCP Rule 26',
         assignedAttorney: ev.createdByName || ev.assignedUser?.name || currentMatter?.responsibleAttorneyName || 'Assigned Counsel',

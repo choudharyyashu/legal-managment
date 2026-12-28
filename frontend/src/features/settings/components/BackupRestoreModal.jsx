@@ -17,6 +17,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { useToast } from '../../../components/ui/Toast';
 import { backupService } from '../../../services/backupService';
+import { localDay } from '../../../utils/formatDate';
 
 export function BackupRestoreModal({ isOpen, onClose }) {
   const { addToast } = useToast();
@@ -95,7 +96,7 @@ export function BackupRestoreModal({ isOpen, onClose }) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `legalpro-firm-export-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `legalpro-firm-export-${localDay()}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

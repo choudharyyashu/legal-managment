@@ -49,7 +49,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { MatterForm } from '../forms/MatterForm';
 import { TimeEntryForm } from '../../time-tracking/forms/TimeEntryForm';
 import { formatCurrency, formatHours } from '../../../utils/formatCurrency';
-import { formatDate } from '../../../utils/formatDate';
+import { formatDate, localDay, dayFromToday } from '../../../utils/formatDate';
 import { documentService } from '../../../services/documentService';
 import { matterService } from '../../../services/matterService';
 import { calendarService } from '../../../services/calendarService';
@@ -66,6 +66,7 @@ import { MatterDocumentSteps } from '../components/MatterDocumentSteps';
 import { OfficialForms } from '../components/OfficialForms';
 import { ClosingStatementModal } from '../../personal-injury/components/ClosingStatementModal';
 import { DraftReviewModal } from '../../documents/components/DraftReviewModal';
+import { courtFacts } from '../../litigation/courtFacts';
 
 const buildRelatedCases = (matter, allMatters = []) => {
   if (!matter || !Array.isArray(allMatters) || !matter.clientId) return [];
@@ -104,7 +105,7 @@ export function MatterDetails() {
 
   // New task form state
   const [newTaskTitle, setNewTaskTitle] = useState('');
-  const [newTaskDue, setNewTaskDue] = useState(new Date().toISOString().split('T')[0]);
+  const [newTaskDue, setNewTaskDue] = useState(localDay());
   const [newTaskPriority, setNewTaskPriority] = useState('High');
 
   const [fetchedMatter, setFetchedMatter] = useState(null);
@@ -136,7 +137,7 @@ export function MatterDetails() {
   const [approvalItems, setApprovalItems] = useState([]);
   const [matterStage, setMatterStage] = useState(() => matter?.stage || 'Intake & Conflicts');
 
-  const todayIso = new Date().toISOString().split('T')[0];
+  const todayIso = localDay();
 
   // Panel filters & modal states
   const [isAddActionOpen, setIsAddActionOpen] = useState(false);
@@ -378,7 +379,7 @@ export function MatterDetails() {
         totalOtherDeductions: calc.totalOtherDeductions,
         netClientProceeds: calc.netClientProceeds,
         settlementVersionNumber: latestVer?.versionNumber ?? null,
-        statementDate: new Date().toISOString().split('T')[0],
+        statementDate: localDay(),
       });
       setIsMatterClosingOpen(true);
     } catch (err) {
@@ -506,7 +507,7 @@ export function MatterDetails() {
       description: newActionForm.description.trim() || 'Follow-up matter action item.',
       assignedUser: newActionForm.assignedUser.trim() || matter.responsibleAttorneyName || currentUser?.name || '',
       priority: newActionForm.priority,
-      dueDate: newActionForm.dueDate || new Date().toISOString().split('T')[0],
+      dueDate: newActionForm.dueDate || localDay(),
       status: 'Pending',
     };
     const updated = [item, ...nextActions];
@@ -518,7 +519,7 @@ export function MatterDetails() {
         description: '',
         assignedUser: '',
         priority: 'High',
-        dueDate: new Date().toISOString().split('T')[0],
+        dueDate: localDay(),
       });
       setIsAddActionOpen(false);
       addToast(`Added next action: "${item.title}".`, 'success');
@@ -529,14 +530,14 @@ export function MatterDetails() {
 
   const handleMissingInfoAction = async (itemId, actionType) => {
     const prev = missingInfoItems;
-    const today = new Date().toISOString().split('T')[0];
+    const today = localDay();
     const updated = missingInfoItems.map((item) => {
       if (item.id !== itemId) return item;
       if (actionType === 'received') {
         return { ...item, status: 'Received', followUpDate: today };
       }
       if (actionType === 'follow_up') {
-        const nextWeek = new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0];
+        const nextWeek = dayFromToday(5);
         return { ...item, status: 'Follow-up Sent', followUpDate: nextWeek };
       }
       return { ...item, status: 'Missing' };
@@ -579,7 +580,7 @@ export function MatterDetails() {
       return;
     }
     const prev = approvalItems;
-    const today = new Date().toISOString().split('T')[0];
+    const today = localDay();
     const updated = approvalItems.map((ap) =>
       ap.id === item.id
         ? {
@@ -899,8 +900,8 @@ export function MatterDetails() {
           </div>
           <div>
             <span className="text-[#667085] block font-medium">Next Court Appearance:</span>
-            <span className={`text-sm font-semibold ${matter.nextCourtDate ? 'text-[#B42318]' : 'text-[#667085]'}`}>
-              {matter.nextCourtDate ? formatDate(matter.nextCourtDate, { short: true }) : 'None Scheduled'}
+            <span className={`text-sm font-semibold ${courtFacts(matter).nextDate ? 'text-[#B42318]' : 'text-[#667085]'}`}>
+              {courtFacts(matter).nextDate ? formatDate(courtFacts(matter).nextDate, { short: true }) : 'None Scheduled'}
             </span>
           </div>
         </div>
@@ -1013,11 +1014,11 @@ export function MatterDetails() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                   <div>
                     <span className="text-[#667085] block font-medium">Court / Administrative Forum:</span>
-                    <span className="text-sm font-semibold text-[#06244B]">{matter.courtName || 'N/A'}</span>
+                    <span className="text-sm font-semibold text-[#06244B]">{courtFacts(matter).courtName || 'N/A'}</span>
                   </div>
                   <div>
                     <span className="text-[#667085] block font-medium">Presiding Judge / Hearing Officer:</span>
-                    <span className="text-sm font-semibold text-[#06244B]">{matter.judge || 'N/A'}</span>
+                    <span className="text-sm font-semibold text-[#06244B]">{courtFacts(matter).judge || 'N/A'}</span>
                   </div>
                   <div>
                     <span className="text-[#667085] block font-medium">Statute of Limitations / Bar Date:</span>
@@ -1372,7 +1373,7 @@ export function MatterDetails() {
                                 handleRequestStatusAction(
                                   req.id,
                                   req.status,
-                                  `Follow-up notice transmitted on ${new Date().toISOString().split('T')[0]}.`
+                                  `Follow-up notice transmitted on ${localDay()}.`
                                 )
                               }
                             >

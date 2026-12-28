@@ -4,6 +4,7 @@ import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { CheckSquare, Square, Eye, FileText, Printer, ShieldCheck } from 'lucide-react';
+import { dayFromToday } from '../../../utils/formatDate';
 
 export const DEMAND_CHECKLIST = [
   { key: 'incidentReport', label: '1. Incident / Police Crash Report & Citations' },
@@ -63,7 +64,7 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
         policyLimitsDemand: false,
         // The office's own date: in Utah the UTC date is already tomorrow in the evening.
         datePrepared: new Date().toLocaleDateString('en-CA'),
-        responseDeadline: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
+        responseDeadline: dayFromToday(30),
         carrierRecipient: '',
         packageStatus: 'Drafting Package',
         attorneyReviewStatus: 'Draft',
@@ -93,7 +94,7 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
     const selectedMatter = cases.find(c => c.id === formData.matterId);
 
     const carrierName = formData.carrierRecipient || 'Adverse Liability Carrier';
-    const deadlineVal = formData.responseDeadline || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const deadlineVal = formData.responseDeadline || dayFromToday(30);
     const amountVal = Number(formData.demandAmount) || 0;
     const titleVal = selectedMatter?.matterTitle
       ? `Settlement Demand Letter - ${selectedMatter.matterTitle}`

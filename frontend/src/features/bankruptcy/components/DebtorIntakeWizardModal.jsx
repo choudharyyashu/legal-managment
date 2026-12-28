@@ -27,6 +27,7 @@ import { matterService } from '../../../services/matterService';
 import { bankruptcyService } from '../../../services/bankruptcyService';
 import { evaluateMeansTest } from '../../../data/utahMeansTestHelper';
 import { calculateExemptionEquity } from '../../../data/utahExemptionsHelper';
+import { localDay } from '../../../utils/formatDate';
 
 export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
   const { clients } = useClients();
@@ -144,7 +145,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
 
     setSubmitting(true);
     try {
-      const todayIso = new Date().toISOString().split('T')[0];
+      const todayIso = localDay();
       const meansStatusText = !meansTest
         ? 'Pending Means-Test'
         : meansTest.isBelowMedian

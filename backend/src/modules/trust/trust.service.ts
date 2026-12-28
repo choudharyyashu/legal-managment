@@ -2,6 +2,7 @@ import { prisma } from '../../config/database.js';
 import { Prisma } from '@prisma/client';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { numberedWrite } from '../../utils/numbered-write.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import {
   CreateTrustBankAccountInput,
@@ -529,9 +530,9 @@ export class TrustService {
         role: context.userRole,
       } as AuthenticatedUser);
     }
-    const { transaction, updatedLedger, newBalance } = await prisma.$transaction(async (tx) => {
+    const { transaction, updatedLedger, newBalance } = await numberedWrite('money', () => prisma.$transaction(async (tx) => {
       return this.executeDepositOperation(input, context, tx, { checkDuplicate: !input.confirmDuplicate });
-    });
+    }));
 
     await createAuditLog({
       userId: context.userId,
@@ -599,10 +600,10 @@ export class TrustService {
       } as AuthenticatedUser);
     }
     await TrustApprovalPolicy.assertDirectPaymentAllowed(input.amount);
-    const posted = await prisma.$transaction(async (tx) => {
+    const posted = await numberedWrite('money', () => prisma.$transaction(async (tx) => {
       await this.assertNotOnOpenInvoice(input, tx);
       return this.executeDisbursementOperation(input, context, tx, { checkDuplicate: !input.confirmDuplicate });
-    });
+    }));
     return this.reportDisbursement(posted, input, context);
   }
 
@@ -805,7 +806,7 @@ export class TrustService {
       await MatterService.getMatterByIdOrNumber(matterId, currentUser);
     }
     await TrustApprovalPolicy.assertDirectPaymentAllowed(input.amount);
-    const posted = await prisma.$transaction((tx) => this.executeTransferOperation(input, { userId: currentUser.id }, tx));
+    const posted = await numberedWrite('money', () => prisma.$transaction((tx) => this.executeTransferOperation(input, { userId: currentUser.id }, tx)));
     return this.reportTransfer(posted, input, currentUser, meta);
   }
 

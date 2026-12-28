@@ -21,9 +21,11 @@ import { useMatters } from '../../../context/MatterContext';
 import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { litigationService } from '../../../services/litigationService';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
+import { courtFacts } from '../courtFacts';
+import { dayFromToday } from '../../../utils/formatDate';
 
 export function CourtScheduling() {
-  const { matters } = useMatters();
+  const { matters, refreshMatters } = useMatters();
   const cases = React.useMemo(() => {
     return (matters || [])
       .filter((m) => matchesPracticeArea(m.practiceAreaId, 'pa-civ') || m.practiceAreaName?.toLowerCase().includes('litigation') || m.isLitigationContested)
@@ -31,10 +33,10 @@ export function CourtScheduling() {
         id: m.id,
         caseNumber: m.matterNumber,
         caseTitle: m.title,
-        courtName: m.courtName || '',
-        judge: m.judge || 'Judge Unassigned',
-        trialDate: m.nextCourtDate ? new Date(m.nextCourtDate).toISOString().split('T')[0] : '',
-        tier: m.courtName ? 'District Court' : 'Pre-Trial',
+        courtName: courtFacts(m).courtName || '',
+        judge: courtFacts(m).judge || 'Judge Unassigned',
+        trialDate: courtFacts(m).nextDate || '',
+        tier: courtFacts(m).courtName ? 'District Court' : 'Pre-Trial',
         leadAttorney: m.responsibleAttorneyName || '',
         status: m.status || 'Active',
       }));
@@ -109,6 +111,7 @@ export function CourtScheduling() {
         addToast('Court hearing added to docket.', 'success');
       }
       await loadHearings(activeCase.id);
+      refreshMatters?.();
       setIsAddHearingOpen(false);
       setEditingHearingId(null);
       setNewHearingDate('');
@@ -127,6 +130,7 @@ export function CourtScheduling() {
     try {
       await litigationService.deleteHearing(activeCase.id, hearingId);
       await loadHearings(activeCase.id);
+      refreshMatters?.();
       addToast('Court hearing deleted.', 'info');
     } catch (err) {
       addToast(err?.message || 'Failed to delete court hearing.', 'error');
@@ -186,6 +190,7 @@ export function CourtScheduling() {
         notes: `Rule 6 Trial Setting: ${recalcReason}`,
       });
       await loadHearings(activeCase.id);
+      refreshMatters?.();
       setIsRecalcModalOpen(false);
       addToast(`Trial date ${newTrialDate} saved to litigation case & hearings. Dependent dates shown below are Rule 6 calculations.`, 'success');
     } catch (err) {
@@ -243,7 +248,7 @@ export function CourtScheduling() {
               size="sm"
               icon={RotateCcw}
               onClick={() => {
-                setNewTrialDate(activeCase.trialDate || new Date(Date.now() + 180 * 86400000).toISOString().split('T')[0]);
+                setNewTrialDate(activeCase.trialDate || dayFromToday(180));
                 setIsRecalcModalOpen(true);
               }}
               className="bg-[#A4432B] hover:bg-[#8B3824]"

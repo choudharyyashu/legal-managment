@@ -21,11 +21,12 @@ import { useToast } from '../../../components/ui/Toast';
 import { reconciliationService } from '../../../services/reconciliationService';
 import { BankStatementImportBox } from './BankStatementImportBox';
 import { useAuth } from '../../../hooks/useAuth';
+import { localDay } from '../../../utils/formatDate';
 
 export function BankReconciliationModal({
   isOpen,
   onClose,
-  initialPeriod = new Date().toISOString().slice(0, 7),
+  initialPeriod = localDay().slice(0, 7),
   onReconciliationComplete,
 }) {
   const { addToast } = useToast();

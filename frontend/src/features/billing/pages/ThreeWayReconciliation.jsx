@@ -29,7 +29,7 @@ import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
 import { formatCurrency } from '../../../utils/formatCurrency';
-import { formatDate } from '../../../utils/formatDate';
+import { formatDate, localDay } from '../../../utils/formatDate';
 
 export function ThreeWayReconciliation() {
   const { addToast } = useToast();
@@ -52,7 +52,7 @@ export function ThreeWayReconciliation() {
     return opts;
   }, []);
 
-  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [selectedMonth, setSelectedMonth] = useState(() => localDay().slice(0, 7));
   const [ledgerTotalCount, setLedgerTotalCount] = useState(0);
   const [activeTab, setActiveTab] = useState('ledgers'); // 'ledgers' | 'transactions' | 'history'
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
@@ -316,7 +316,7 @@ export function ThreeWayReconciliation() {
   // Direct Formal 3-Way Reconciliation Compliance File Generator (Utah RPC 1.15)
   const handleDownloadComplianceReport = (monthStr = selectedMonth) => {
     const periodName = formatPeriodLabel(monthStr);
-    const auditTimestamp = new Date().toISOString().split('T')[0];
+    const auditTimestamp = localDay();
 
     const csvLines = [
       `"${(branding?.firmName || 'Firm').replace(/"/g, '""')} — Three-Way Reconciliation Worksheet"`,

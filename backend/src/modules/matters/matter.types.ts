@@ -38,6 +38,8 @@ export interface MatterResponse {
   courtName: string | null;
   judge: string | null;
   caseDocketNumber: string | null;
+  /** Court, judge and next date from the Litigation Workspace. Only on lists and on a single matter. */
+  court?: import('../litigation/court-summary.js').CourtSummary;
   description: string | null;
   isEthicalWallEnabled: boolean;
   ethicalWallExcludedRole: string | null;

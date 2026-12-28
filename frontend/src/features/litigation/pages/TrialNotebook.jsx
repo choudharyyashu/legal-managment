@@ -25,6 +25,7 @@ import { useMatters } from '../../../context/MatterContext';
 import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { litigationService } from '../../../services/litigationService';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
+import { courtFacts } from '../courtFacts';
 
 export function TrialNotebook() {
   const { matters } = useMatters();
@@ -35,10 +36,10 @@ export function TrialNotebook() {
         id: m.id,
         caseNumber: m.matterNumber,
         caseTitle: m.title,
-        courtName: m.courtName || '',
-        judge: m.judge || 'Judge Unassigned',
-        trialDate: m.nextCourtDate ? new Date(m.nextCourtDate).toISOString().split('T')[0] : 'Not Set',
-        tier: m.courtName ? 'District Court' : 'Pre-Trial',
+        courtName: courtFacts(m).courtName || '',
+        judge: courtFacts(m).judge || 'Judge Unassigned',
+        trialDate: courtFacts(m).nextDate || 'Not Set',
+        tier: courtFacts(m).courtName ? 'District Court' : 'Pre-Trial',
         leadAttorney: m.responsibleAttorneyName || '',
         status: m.status || 'Active',
       }));

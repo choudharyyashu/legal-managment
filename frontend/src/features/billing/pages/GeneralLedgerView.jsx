@@ -5,7 +5,7 @@ import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { SearchBar } from '../../../components/shared/SearchBar';
 import { formatCurrency } from '../../../utils/formatCurrency';
-import { formatDate } from '../../../utils/formatDate';
+import { formatDate, localDay } from '../../../utils/formatDate';
 import { useToast } from '../../../components/ui/Toast';
 
 export function GeneralLedgerView() {
@@ -132,7 +132,7 @@ export function GeneralLedgerView() {
       const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      const timestamp = new Date().toISOString().split('T')[0];
+      const timestamp = localDay();
       link.href = url;
       link.setAttribute('download', `General_Ledger_Double_Entry_Journal_${timestamp}.csv`);
       document.body.appendChild(link);

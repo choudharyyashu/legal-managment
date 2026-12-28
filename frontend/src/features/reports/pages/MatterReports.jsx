@@ -26,7 +26,7 @@ import { DataTable } from '../../../components/ui/DataTable';
 import { StatusBadge } from '../../../components/shared/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { formatCurrency, formatHours } from '../../../utils/formatCurrency';
-import { formatDate } from '../../../utils/formatDate';
+import { formatDate, localDay, daysUntil } from '../../../utils/formatDate';
 
 export function MatterReports() {
   const navigate = useNavigate();
@@ -56,7 +56,7 @@ export function MatterReports() {
         leadAttorney: m.responsibleAttorneyName || m.assignedAttorneyName || 'Assigned Counsel',
         currentStage: m.stage || m.status || 'Active',
         daysInactive: Math.max(30, Math.floor((now - updated) / (1000 * 60 * 60 * 24))),
-        lastActivityDate: updated.toISOString().split('T')[0],
+        lastActivityDate: localDay(updated),
         stalledReason: 'No docket advancement or stage transition recorded in past 30 days.',
       };
     });
@@ -81,13 +81,11 @@ export function MatterReports() {
   const approachingDeadlines = tasks
     .filter((t) => t.status !== 'Completed' && t.dueDate)
     .filter((t) => {
-      const due = new Date(t.dueDate);
-      const daysUntil = Math.ceil((due - now) / (1000 * 60 * 60 * 24));
-      return daysUntil >= 0 && daysUntil <= 30;
+      const days = daysUntil(t.dueDate);
+      return days >= 0 && days <= 30;
     })
     .map((t) => {
-      const due = new Date(t.dueDate);
-      const daysRemaining = Math.max(0, Math.ceil((due - now) / (1000 * 60 * 60 * 24)));
+      const daysRemaining = daysUntil(t.dueDate);
       return {
         id: t.id,
         matterNumber: t.matterNumber || 'Active Matter',
@@ -103,10 +101,9 @@ export function MatterReports() {
 
   // Overdue Tasks dynamically derived from live overdue tasks in firm
   const overdueTasks = tasks
-    .filter((t) => t.status !== 'Completed' && t.dueDate && new Date(t.dueDate) < now)
+    .filter((t) => t.status !== 'Completed' && t.dueDate && daysUntil(t.dueDate) < 0)
     .map((t) => {
-      const due = new Date(t.dueDate);
-      const daysOverdue = Math.max(1, Math.floor((now - due) / (1000 * 60 * 60 * 24)));
+      const daysOverdue = -daysUntil(t.dueDate);
       return {
         id: t.id,
         title: t.title,
@@ -123,7 +120,7 @@ export function MatterReports() {
     try {
       let csvContent = '';
       let filename = '';
-      const today = new Date().toISOString().split('T')[0];
+      const today = localDay();
 
       if (activeReportTab === 'stalled') {
         filename = `Stalled_Matters_Audit_Report_${today}.csv`;

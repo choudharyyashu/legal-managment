@@ -3,6 +3,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
+import { localDay } from '../../../utils/formatDate';
 
 export function DamagesModal({ isOpen, onClose, onSave, damagesRecord, cases = [], defaultCaseId = '' }) {
   const [formData, setFormData] = useState({
@@ -105,7 +106,7 @@ export function DamagesModal({ isOpen, onClose, onSave, damagesRecord, cases = [
             {
               document: formData.medicalEvidenceDocument,
               facility: formData.medicalFacility,
-              date: new Date().toISOString().split('T')[0],
+              date: localDay(),
               finding: formData.medicalFinding,
             },
             ...(damagesRecord?.supportingMedicalEvidence?.slice(1) || []),

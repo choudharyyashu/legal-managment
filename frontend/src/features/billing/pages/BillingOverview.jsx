@@ -31,6 +31,7 @@ import { PageHeader } from '../../../components/shared/PageHeader';
 import { StatCard } from '../../../components/shared/StatCard';
 import { Button } from '../../../components/ui/Button';
 import { formatCurrency, formatHours } from '../../../utils/formatCurrency';
+import { toLocalDate } from '../../../utils/formatDate';
 
 export function BillingOverview() {
   const navigate = useNavigate();
@@ -64,7 +65,7 @@ export function BillingOverview() {
 
       const monthInvoices = (invoices || []).filter((inv) => {
         if (!inv.issueDate) return false;
-        const invDate = new Date(inv.issueDate);
+        const invDate = toLocalDate(inv.issueDate);
         return (
           invDate.getFullYear() === year &&
           invDate.getMonth() === monthIndex &&
@@ -80,7 +81,7 @@ export function BillingOverview() {
       // Collections: actual payment receipts recorded in this calendar month using payment.receivedDate
       const monthPayments = (payments || []).filter((p) => {
         if (!p.receivedDate) return false;
-        const pDate = new Date(p.receivedDate);
+        const pDate = toLocalDate(p.receivedDate);
         return pDate.getFullYear() === year && pDate.getMonth() === monthIndex;
       });
 

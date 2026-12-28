@@ -29,6 +29,7 @@ import { piService } from '../../../services/piService';
 import { expenseService } from '../../../services/expenseService';
 import { loadSettlementFigures } from '../../../services/settlementFigures';
 import { SettlementStatementModal } from '../components/SettlementStatementModal';
+import { localDay } from '../../../utils/formatDate';
 
 export function SettlementCalculator() {
   const { matters } = useMatters();
@@ -160,7 +161,7 @@ export function SettlementCalculator() {
       try {
         const created = await expenseService.createExpense({
           matterId: selectedMatter.id,
-          date: new Date().toISOString().split('T')[0],
+          date: localDay(),
           category: desc,
           amount: amt,
           vendorName: desc,
@@ -290,7 +291,7 @@ export function SettlementCalculator() {
       });
 
       // Generate & auto-download Closing Statement CSV
-      const timestamp = new Date().toISOString().split('T')[0];
+      const timestamp = localDay();
       const matterNum = selectedMatter?.matterNumber || 'PI-Matter';
 
       const csvLines = [

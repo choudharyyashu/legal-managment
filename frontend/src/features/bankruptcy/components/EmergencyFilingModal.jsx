@@ -3,6 +3,7 @@ import { AlertTriangle, Clock, ShieldCheck, Flame, CheckCircle, FileText } from 
 import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { useToast } from '../../../components/ui/Toast';
+import { dayFromToday } from '../../../utils/formatDate';
 
 export function EmergencyFilingModal({ isOpen, onClose, bankruptcyCase, onConfirmEmergencyFiling }) {
   const [emergencyReason, setEmergencyReason] = useState('Imminent Sheriff Wage Garnishment (25% check withholding)');
@@ -18,7 +19,7 @@ export function EmergencyFilingModal({ isOpen, onClose, bankruptcyCase, onConfir
       return;
     }
 
-    const deficiencyDeadline = new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0];
+    const deficiencyDeadline = dayFromToday(14);
     if (onConfirmEmergencyFiling) {
       onConfirmEmergencyFiling(bankruptcyCase.id, deficiencyDeadline, emergencyReason);
     }

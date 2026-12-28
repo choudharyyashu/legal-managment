@@ -16,7 +16,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { DatePicker } from '../../../components/ui/DatePicker';
-import { formatDate } from '../../../utils/formatDate';
+import { formatDate, localDay } from '../../../utils/formatDate';
 
 export function TeamTasks() {
   const { tasks, addTask, updateTaskStatus, updateTask, refreshTasks } = useTasks();
@@ -38,7 +38,7 @@ export function TeamTasks() {
   const [title, setTitle] = useState('');
   const [assignedToId, setAssignedToId] = useState(allUsers[0]?.id || '');
   const [matterId, setMatterId] = useCaseChoice(matters);
-  const [dueDate, setDueDate] = useState(new Date().toISOString().split('T')[0]);
+  const [dueDate, setDueDate] = useState(localDay());
   const [priority, setPriority] = useState('High');
   const [description, setDescription] = useState('');
 

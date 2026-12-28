@@ -27,6 +27,7 @@ import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
 import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
+import { courtFacts } from '../courtFacts';
 
 export function LitigationDashboard() {
   const { matters } = useMatters();
@@ -38,12 +39,14 @@ export function LitigationDashboard() {
         caseNumber: m.matterNumber,
         caseTitle: m.title,
         matterType: m.practiceAreaName || 'Civil Litigation',
-        courtVenue: m.courtName || 'Court Venue Pending',
-        courtName: m.courtName || '',
-        judge: m.judge || 'Judge Unassigned',
-        trialDate: m.nextCourtDate ? new Date(m.nextCourtDate).toISOString().split('T')[0] : 'Not Set',
+        courtVenue: courtFacts(m).courtName || 'Court Venue Pending',
+        courtName: courtFacts(m).courtName || '',
+        judge: courtFacts(m).judge || 'Judge Unassigned',
+        trialDate: courtFacts(m).nextDate || 'Not Set',
+        trialDateType: courtFacts(m).nextDateType,
+        isUpcoming: courtFacts(m).isUpcoming,
         role: m.billingType || 'Litigation Docket',
-        tier: m.courtName ? 'District Court' : 'Pre-Trial',
+        tier: courtFacts(m).courtName ? 'District Court' : 'Pre-Trial',
         leadAttorney: m.responsibleAttorneyName || '',
         status: m.status || 'Active',
       }));
@@ -97,10 +100,10 @@ export function LitigationDashboard() {
     {
       key: 'trialDate',
       label: 'Next Trial / Milestone',
-      render: (val) => (
+      render: (val, row) => (
         <div className="text-xs">
           <span className="font-bold text-[#06244B] block">{val}</span>
-          <span className="text-[10px] text-emerald-700 font-semibold">Jury Trial Setting</span>
+          <span className="text-[10px] text-emerald-700 font-semibold">{row.trialDateType}</span>
         </div>
       ),
     },
@@ -201,7 +204,7 @@ export function LitigationDashboard() {
         const discoveryCount = cases.filter((c) => c.status === 'In Discovery').length;
         const trialPrepCount = cases.filter((c) => c.status === 'Trial Prep').length;
         const scheduledCases = [...cases]
-          .filter((c) => c.trialDate && c.trialDate !== 'Not Set')
+          .filter((c) => c.isUpcoming)
           .sort((a, b) => a.trialDate.localeCompare(b.trialDate));
         const nextTrialCase = scheduledCases[0] || null;
         return (

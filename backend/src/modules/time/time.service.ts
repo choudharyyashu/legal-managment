@@ -4,6 +4,7 @@ import { screenedMatterConditions } from '../../middleware/matterAccess.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { numberedWrite } from '../../utils/numbered-write.js';
 import {
   CreateTimeEntryInput,
   UpdateTimeEntryInput,
@@ -142,11 +143,10 @@ export class TimeService {
 
     const rate = input.rate !== undefined ? input.rate : Number(user.billingRate || matter.hourlyRate || 0);
     const amount = Number((input.hours * rate).toFixed(2));
-    const entryCode = await this.generateEntryCode();
 
-    const created = await prisma.timeEntry.create({
+    const created = await numberedWrite('time-entry', async () => prisma.timeEntry.create({
       data: {
-        entryCode,
+        entryCode: await this.generateEntryCode(),
         matterId: matter.id,
         userId: context.userId,
         date: new Date(input.date),
@@ -163,7 +163,7 @@ export class TimeService {
         matter: { select: { id: true, matterNumber: true, title: true } },
         user: { select: { id: true, name: true } },
       },
-    });
+    }));
 
     await createAuditLog({
       userId: context.userId,
@@ -171,7 +171,7 @@ export class TimeService {
       action: 'TIME_ENTRY_CREATED',
       resourceType: 'BILLING',
       resourceId: created.id,
-      details: { entryCode, hours: input.hours, amount, matterNumber: matter.matterNumber },
+      details: { entryCode: created.entryCode, hours: input.hours, amount, matterNumber: matter.matterNumber },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
     });

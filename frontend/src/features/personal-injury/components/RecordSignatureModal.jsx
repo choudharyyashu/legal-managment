@@ -17,6 +17,7 @@ import { Input } from '../../../components/ui/Input';
 import { piService } from '../../../services/piService';
 import { documentService } from '../../../services/documentService';
 import { useToast } from '../../../components/ui/Toast';
+import { localDay, toLocalDate } from '../../../utils/formatDate';
 
 export function RecordSignatureModal({
   isOpen,
@@ -30,7 +31,7 @@ export function RecordSignatureModal({
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [availableDocs, setAvailableDocs] = useState([]);
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = localDay();
 
   const [formData, setFormData] = useState({
     authorizationDocumentId: '',
@@ -108,7 +109,7 @@ export function RecordSignatureModal({
       return;
     }
 
-    const sigDate = new Date(formData.signatureDate);
+    const sigDate = toLocalDate(formData.signatureDate);
     const today = new Date();
     today.setHours(23, 59, 59, 999);
     if (sigDate > today) {

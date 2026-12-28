@@ -15,6 +15,7 @@ import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { piService } from '../../../services/piService';
 import { useToast } from '../../../components/ui/Toast';
+import { localDay } from '../../../utils/formatDate';
 
 const VALID_STATUSES = [
   { value: 'Drafted', label: 'Drafted (Internal Review)' },
@@ -36,7 +37,7 @@ export function UpdateRequestStatusModal({
   const { addToast } = useToast();
   const [loading, setLoading] = useState(false);
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = localDay();
 
   const currentStatus = provider?.recordsStatus || 'Drafted';
   const isAuthSigned = Boolean(

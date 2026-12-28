@@ -4,6 +4,7 @@ import { expenseService } from '../services/expenseService';
 import { billingService } from '../services/billingService';
 import { trustService } from '../services/trustService';
 import { useAuth } from '../hooks/useAuth';
+import { localDay, dayFromToday } from '../utils/formatDate';
 
 const TimeContext = createContext();
 
@@ -38,7 +39,7 @@ export function TimeProvider({ children }) {
       userName: t.user?.name || t.userName || 'Staff Member',
       activityType: t.activityType || 'Legal Analysis',
       description: t.description || '',
-      date: t.date ? new Date(t.date).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+      date: t.date ? new Date(t.date).toISOString().split('T')[0] : localDay(),
       isBillable: t.isBillable !== false,
       status: t.status || 'Submitted',
       reviewComment: t.rejectionComment || t.reviewComment || null,
@@ -57,7 +58,7 @@ export function TimeProvider({ children }) {
     category: e.category || 'Other',
     description: e.vendorName ? `${e.category || 'Expense'} — ${e.vendorName}` : (e.description || e.category || ''),
     vendorName: e.vendorName || '',
-    date: e.date ? new Date(e.date).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+    date: e.date ? new Date(e.date).toISOString().split('T')[0] : localDay(),
     isBillable: e.isBillable !== false,
     status: e.status || 'Unbilled',
   });
@@ -198,7 +199,7 @@ export function TimeProvider({ children }) {
     try {
       const payload = {
         matterId: entryData.matterId,
-        date: entryData.date || new Date().toISOString().split('T')[0],
+        date: entryData.date || localDay(),
         hours: Number(entryData.hours) || 1,
         rate: Number(entryData.rate) || 350,
         activityType: entryData.activityType || 'Legal Analysis',
@@ -234,7 +235,7 @@ export function TimeProvider({ children }) {
     try {
       const payload = {
         matterId: expenseData.matterId,
-        date: expenseData.date || new Date().toISOString().split('T')[0],
+        date: expenseData.date || localDay(),
         category: expenseData.category || 'Court Filing Fees',
         amount: Number(expenseData.amount) || 0,
         vendorName: (expenseData.vendorName || expenseData.description || '').trim() || undefined,
@@ -274,8 +275,8 @@ export function TimeProvider({ children }) {
       const payload = {
         clientId: invoiceData.clientId,
         matterId: invoiceData.matterId,
-        issueDate: invoiceData.issueDate || new Date().toISOString().split('T')[0],
-        dueDate: invoiceData.dueDate || new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
+        issueDate: invoiceData.issueDate || localDay(),
+        dueDate: invoiceData.dueDate || dayFromToday(30),
         notes: invoiceData.notes || undefined,
         lineItems: Array.isArray(invoiceData.lineItems) && invoiceData.lineItems.length > 0
           ? invoiceData.lineItems.map(li => {
@@ -332,7 +333,7 @@ export function TimeProvider({ children }) {
         paymentMethod: method || 'Check',
         destinationAccount: method === 'Trust Transfer' ? 'Trust Account (1020)' : 'Operating Account (1010)',
         transactionReference: reference || undefined,
-        receivedDate: new Date().toISOString().split('T')[0],
+        receivedDate: localDay(),
       };
 
       const { sentForApproval, result } =
@@ -374,7 +375,7 @@ export function TimeProvider({ children }) {
       paymentMethod,
       destinationAccount: paymentMethod === 'Trust Transfer' ? 'Trust Account (1020)' : 'Operating Account (1010)',
       ...(transactionReference ? { transactionReference } : {}),
-      receivedDate: new Date().toISOString().split('T')[0],
+      receivedDate: localDay(),
       allocations: allocations.map((a) => ({
         invoiceId: a.invoiceId,
         amount: Number(Number(a.amount).toFixed(2)),

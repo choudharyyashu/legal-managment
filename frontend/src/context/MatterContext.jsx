@@ -34,6 +34,17 @@ const normalizeMatter = (m) => ({
   ethicalWallExcludedRole: m.ethicalWallExcludedRole || null,
 });
 
+// The server lists what is still open on a matter before it closes it. The person decides whether to close it anyway.
+const withClosingConfirmation = async (save) => {
+  try {
+    return await save({});
+  } catch (err) {
+    if (err?.code !== 'MATTER_HAS_OPEN_ITEMS') throw err;
+    if (!window.confirm(`${err.message}\n\nClose this matter anyway?`)) throw new Error('The matter was not closed.');
+    return save({ confirmOpenItems: true });
+  }
+};
+
 export function MatterProvider({ children }) {
   const { isAuthenticated, currentUser } = useAuth();
   const [matters, setMatters] = useState([]);
@@ -255,9 +266,9 @@ export function MatterProvider({ children }) {
 
   const updateMatter = async (id, updatedFields) => {
     try {
-      const updated = await matterService.updateMatter(id, updatedFields);
+      const updated = await withClosingConfirmation((extra) => matterService.updateMatter(id, { ...updatedFields, ...extra }));
       const normalized = normalizeMatter(updated);
-      setMatters((prev) => prev.map((m) => (m.id === id || m.matterNumber === id ? normalized : m)));
+      setMatters((prev) => prev.map((m) => (m.id === id || m.matterNumber === id ? { ...m, ...normalized } : m)));
       return normalized;
     } catch (err) {
       throw err;
@@ -266,9 +277,9 @@ export function MatterProvider({ children }) {
 
   const updateMatterStatus = async (id, status, currentStageId = null, options = {}) => {
     try {
-      const updated = await matterService.updateMatterStatus(id, status, currentStageId, options);
+      const updated = await withClosingConfirmation((extra) => matterService.updateMatterStatus(id, status, currentStageId, { ...options, ...extra }));
       const normalized = normalizeMatter(updated);
-      setMatters((prev) => prev.map((m) => (m.id === id || m.matterNumber === id ? normalized : m)));
+      setMatters((prev) => prev.map((m) => (m.id === id || m.matterNumber === id ? { ...m, ...normalized } : m)));
       return normalized;
     } catch (err) {
       throw err;

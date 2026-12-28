@@ -5,6 +5,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
 import { taskService } from '../../../services/taskService';
 import { documentService } from '../../../services/documentService';
+import { dayFromToday } from '../../../utils/formatDate';
 
 export function DocumentRequestModal({
   isOpen,
@@ -19,7 +20,7 @@ export function DocumentRequestModal({
   const [loading, setLoading] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
-  const [newDue, setNewDue] = useState(new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]);
+  const [newDue, setNewDue] = useState(dayFromToday(7));
   const [submitting, setSubmitting] = useState(false);
   const [uploadTargetId, setUploadTargetId] = useState(null);
   const fileInputRef = useRef(null);

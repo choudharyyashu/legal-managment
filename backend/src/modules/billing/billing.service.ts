@@ -4,6 +4,7 @@ import { AuthenticatedUser } from '../auth/auth.types.js';
 import { Prisma } from '@prisma/client';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { numberedWrite } from '../../utils/numbered-write.js';
 import { TrustApprovalPolicy } from '../trust/trust-approval-policy.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import { TRUST_JOURNAL_SOURCE } from '../trust/trust.service.js';
@@ -181,7 +182,7 @@ export class BillingService {
     }
 
     // Perform validation, concurrency locking, invoice creation, and billing status updates in an atomic transaction
-    const invoice = await prisma.$transaction(async (tx) => {
+    const invoice = await numberedWrite('money', () => prisma.$transaction(async (tx) => {
       // 1. Time entries validation and concurrency locking
       if (rawTimeIds.length > 0) {
         // Concurrency row lock: prevent race conditions from concurrent invoice requests
@@ -399,7 +400,7 @@ export class BillingService {
       }
 
       return createdInvoice;
-    });
+    }));
 
     await createAuditLog({
       userId: context.userId,
@@ -589,7 +590,7 @@ export class BillingService {
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<{ payment: PaymentRecordResponse; invoice: InvoiceResponse }> {
     if (input.paymentMethod === 'Trust Transfer') await TrustApprovalPolicy.assertDirectPaymentAllowed(input.amount);
-    const applied = await prisma.$transaction((tx) => this.applyPayment(input, context, tx));
+    const applied = await numberedWrite('money', () => prisma.$transaction((tx) => this.applyPayment(input, context, tx)));
     return this.reportPayment(applied, input, context);
   }
 
@@ -613,7 +614,7 @@ export class BillingService {
       await TrustApprovalPolicy.assertDirectPaymentAllowed(totalAllocated);
     }
 
-    const appliedBatch = await prisma.$transaction(async (tx) => {
+    const appliedBatch = await numberedWrite('money', () => prisma.$transaction(async (tx) => {
       const targetInvoices = await tx.invoice.findMany({
         where: { id: { in: input.allocations.map((a) => a.invoiceId) } },
         select: { id: true, clientId: true },
@@ -657,7 +658,7 @@ export class BillingService {
         results.push({ applied, itemInput });
       }
       return results;
-    });
+    }));
 
     const payments: PaymentRecordResponse[] = [];
     const invoices: InvoiceResponse[] = [];

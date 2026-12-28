@@ -11,6 +11,7 @@ import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { getScreenedMatterIds } from '../../middleware/matterAccess.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { numberedWrite } from '../../utils/numbered-write.js';
 import { RecordTriggers } from '../documents/events/catalog-record-triggers.js';
 import { databaseUpdateRequired } from '../../utils/late-columns.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
@@ -198,7 +199,7 @@ export class TrustRequestsService {
     const context = { userId: user.id, userRole: user.role, ...meta, approvedRequestId: request.id };
     const amount = Number(request.amount);
 
-    const { row, report } = await prisma.$transaction(async (tx) => {
+    const { row, report } = await numberedWrite('money', () => prisma.$transaction(async (tx) => {
       await this.lockPending(id, tx);
       const paid = await this.pay(request, amount, user, context, tx);
       const updated = await tx.trustDisbursementRequest.update({
@@ -213,7 +214,7 @@ export class TrustRequestsService {
         include: INCLUDE,
       });
       return { row: updated, report: paid.report };
-    });
+    }));
 
     await this.audit('TRUST_PAYMENT_APPROVED', row, user, meta, {
       requestedByUserId: request.requestedByUserId,

@@ -1,6 +1,7 @@
 import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { numberedWrite } from '../../utils/numbered-write.js';
 import {
   CreateClientInput,
   UpdateClientInput,
@@ -299,10 +300,9 @@ export class ClientService {
 
     while (attempts < 3) {
       try {
-        const [clientNumber] = await Promise.all([this.generateClientNumber(), validateAttorney()]);
+        await validateAttorney();
 
         const data = {
-          clientNumber,
           name: input.name.trim(),
           clientType: resolvedType,
           primaryContact: input.primaryContact?.trim() || null,
@@ -319,9 +319,14 @@ export class ClientService {
             select: { id: true, name: true, title: true, role: true },
           },
         };
-        newClient = options.promoteClientId
-          ? await db.client.update({ where: { id: options.promoteClientId }, data, include })
-          : await db.client.create({ data, include });
+        const write = async () => {
+          const numbered = { clientNumber: await this.generateClientNumber(), ...data };
+          return options.promoteClientId
+            ? db.client.update({ where: { id: options.promoteClientId }, data: numbered, include })
+            : db.client.create({ data: numbered, include });
+        };
+        // Inside a caller's transaction the caller repeats the whole transaction, so nothing is queued here.
+        newClient = options.tx ? await write() : await numberedWrite('client', write);
         break; // Successfully created
       } catch (err: any) {
         attempts++;

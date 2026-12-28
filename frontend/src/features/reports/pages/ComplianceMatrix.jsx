@@ -20,6 +20,7 @@ import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { Link } from 'react-router-dom';
 import { useToast } from '../../../components/ui/Toast';
+import { localDay } from '../../../utils/formatDate';
 
 export const COMPLIANCE_REQUIREMENTS_DATA = [
   {
@@ -163,7 +164,7 @@ export function ComplianceMatrix() {
 
   const handleExportComplianceMatrix = () => {
     try {
-      const today = new Date().toISOString().split('T')[0];
+      const today = localDay();
       const filename = `RFP_Compliance_Verification_Matrix_${today}.csv`;
 
       const headers = [

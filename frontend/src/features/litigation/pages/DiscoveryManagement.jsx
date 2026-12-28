@@ -25,10 +25,12 @@ import { useMatters } from '../../../context/MatterContext';
 import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { litigationService } from '../../../services/litigationService';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
+import { courtFacts } from '../courtFacts';
 import { BatesModal } from '../components/BatesModal';
 import { DepositionsPanel } from '../components/DepositionsPanel';
 import { RecordPanel } from '../../../components/shared/RecordPanel';
 import { SUBPOENAS, WRITTEN_DISCOVERY, isSubpoena, isWrittenDiscovery } from '../../../data/practiceRecords';
+import { localDay } from '../../../utils/formatDate';
 
 export function DiscoveryManagement() {
   const { matters } = useMatters();
@@ -40,10 +42,10 @@ export function DiscoveryManagement() {
         caseNumber: m.matterNumber,
         matterNumber: m.matterNumber,
         caseTitle: m.title,
-        courtName: m.courtName || '',
-        judge: m.judge || '',
-        trialDate: m.nextCourtDate ? new Date(m.nextCourtDate).toISOString().split('T')[0] : '',
-        tier: m.courtName ? 'District Court' : 'Pre-Trial',
+        courtName: courtFacts(m).courtName || '',
+        judge: courtFacts(m).judge || '',
+        trialDate: courtFacts(m).nextDate || '',
+        tier: courtFacts(m).courtName ? 'District Court' : 'Pre-Trial',
         leadAttorney: m.responsibleAttorneyName || '',
         status: m.status || 'Active',
       }));
@@ -92,7 +94,7 @@ export function DiscoveryManagement() {
 
   // New Privilege Log entry state
   const [privBates, setPrivBates] = useState('PRIV-0001');
-  const [privDate, setPrivDate] = useState(new Date().toISOString().split('T')[0]);
+  const [privDate, setPrivDate] = useState(localDay());
   const [privAuthor, setPrivAuthor] = useState('');
   const [privRecipients, setPrivRecipients] = useState('');
   const [privSubject, setPrivSubject] = useState('');

@@ -7,6 +7,7 @@ import { documentService } from '../../../services/documentService';
 import { useToast } from '../../../components/ui/Toast';
 import { useAuth } from '../../../hooks/useAuth';
 import { usePermissions } from '../../../hooks/usePermissions';
+import { localDay } from '../../../utils/formatDate';
 
 export function ClosingStatementModal({
   isOpen,
@@ -184,7 +185,7 @@ export function ClosingStatementModal({
     otherDeductions = [],
     totalOtherDeductions = 0,
     netClientProceeds = 0,
-    statementDate = new Date().toISOString().split('T')[0],
+    statementDate = localDay(),
   } = model;
 
   return (

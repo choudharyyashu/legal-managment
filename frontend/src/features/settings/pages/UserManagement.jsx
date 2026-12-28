@@ -39,7 +39,7 @@ import { Select } from '../../../components/ui/Select';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { ROLE_LIST } from '../../../config/roles';
 import { PERMISSION_GROUPS, PERMISSIONS } from '../../../config/permissions';
-import { formatDate } from '../../../utils/formatDate';
+import { formatDate, localDay } from '../../../utils/formatDate';
 import { userService } from '../../../services/userService';
 
 export function UserManagement() {
@@ -657,7 +657,7 @@ export function UserManagement() {
 
   const handleExportUsers = () => {
     try {
-      const today = new Date().toISOString().split('T')[0];
+      const today = localDay();
       const filename = `Firm_Personnel_User_Roster_${today}.csv`;
 
       const headers = [

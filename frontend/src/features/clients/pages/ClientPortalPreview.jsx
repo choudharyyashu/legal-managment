@@ -460,7 +460,7 @@ export function ClientPortalPreview() {
                     <div key={ev.id} className="p-4 rounded border-l-4 border-l-[#A4432B] border border-[#D9D6CF] bg-white">
                       <p className="font-bold text-sm text-[#06244B]">{ev.title}</p>
                       <p className="text-[#667085] mt-1">{ev.location || ev.type || 'Scheduled Event'}</p>
-                      <p className="text-[#A4432B] font-semibold mt-1">{ev.startDate ? formatDate(ev.startDate) : ev.date || ''}</p>
+                      <p className="text-[#A4432B] font-semibold mt-1">{ev.startTime ? formatDate(new Date(ev.startTime), { includeTime: true }) : ''}</p>
                     </div>
                   ))
                 )}

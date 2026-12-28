@@ -93,7 +93,16 @@ export function Dashboard() {
     calendarService.getEvents({ limit: 4 })
       .then((events) => {
         if (isMounted && Array.isArray(events)) {
-          setUpcomingEvents(events.slice(0, 4));
+          const time = (value) => (value ? new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+          setUpcomingEvents(
+            events.slice(0, 4).map((e) => ({
+              ...e,
+              type: e.type || e.eventType || 'Event',
+              date: e.startTime ? new Date(e.startTime) : null,
+              startTime: time(e.startTime),
+              endTime: time(e.endTime),
+            }))
+          );
         }
       })
       .catch((err) => {

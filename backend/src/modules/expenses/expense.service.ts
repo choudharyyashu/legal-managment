@@ -3,6 +3,7 @@ import { screenedMatterConditions } from '../../middleware/matterAccess.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { numberedWrite } from '../../utils/numbered-write.js';
 import { CreateExpenseInput, UpdateExpenseInput } from './expense.validation.js';
 import { ExpenseResponse, ExpenseListQuery } from './expense.types.js';
 
@@ -106,11 +107,10 @@ export class ExpenseService {
     });
     if (!matter) throw AppError.badRequest('Referenced matter not found.', 'MATTER_NOT_FOUND');
 
-    const expenseCode = await this.generateExpenseCode();
 
-    const created = await prisma.expense.create({
+    const created = await numberedWrite('expense', async () => prisma.expense.create({
       data: {
-        expenseCode,
+        expenseCode: await this.generateExpenseCode(),
         matterId: matter.id,
         incurredByUserId: context.userId,
         date: new Date(input.date),
@@ -125,7 +125,7 @@ export class ExpenseService {
         matter: { select: { id: true, matterNumber: true, title: true } },
         incurredByUser: { select: { id: true, name: true } },
       },
-    });
+    }));
 
     await createAuditLog({
       userId: context.userId,
@@ -133,7 +133,7 @@ export class ExpenseService {
       action: 'EXPENSE_CREATED',
       resourceType: 'BILLING',
       resourceId: created.id,
-      details: { expenseCode, amount: input.amount, matterNumber: matter.matterNumber },
+      details: { expenseCode: created.expenseCode, amount: input.amount, matterNumber: matter.matterNumber },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
     });

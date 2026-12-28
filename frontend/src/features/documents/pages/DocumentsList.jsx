@@ -34,7 +34,7 @@ import { DraftReviewModal } from '../components/DraftReviewModal';
 import { CatalogDocumentModal } from '../components/CatalogDocumentModal';
 import { StatusBadge } from '../components/StatusBadge';
 import { REVIEW_STATES, WORDING_STATES, gapsOf, isWordingGap, reviewStateOf } from '../utils/documentStatus';
-import { formatDate } from '../../../utils/formatDate';
+import { formatDate, localDay } from '../../../utils/formatDate';
 
 const DOCUMENT_CATEGORIES = [
   'Pleading',
@@ -145,7 +145,7 @@ export function DocumentsList() {
             clientName: d.clientName || d.client?.name || 'Firm Client',
             category: d.category || 'Pleading',
             version: d.currentVersion || d.versions?.[0]?.versionLabel || 'v1.0',
-            uploadedAt: d.createdAt ? new Date(d.createdAt).toISOString().split('T')[0] : '',
+            uploadedAt: d.createdAt ? localDay(d.createdAt) : '',
             uploadedByName: d.versions?.[0]?.uploadedByName || 'Firm Staff',
             isPrivileged: Boolean(d.isPrivileged),
             clientVisible: Boolean(d.clientVisible),
@@ -159,7 +159,7 @@ export function DocumentsList() {
                     version: v.versionLabel,
                     fileName: v.fileName,
                     sha256Checksum: v.sha256Checksum,
-                    date: v.uploadedAt ? new Date(v.uploadedAt).toISOString().split('T')[0] : '',
+                    date: v.uploadedAt ? localDay(v.uploadedAt) : '',
                     author: v.uploadedByName || 'Firm Staff',
                     note: v.revisionNotes || 'Uploaded version',
                   }))

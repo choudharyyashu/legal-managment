@@ -72,6 +72,8 @@ export const updateMatterSchema = z.object({
   isEthicalWallEnabled: z.boolean().optional(),
   ethicalWallExcludedRole: z.string().trim().max(100).optional().nullable(),
   isLitigationContested: z.boolean().optional(),
+  /** Close the matter although tasks, invoices or checklist items are open. Client money in trust still stops it. */
+  confirmOpenItems: z.boolean().optional(),
 }).refine(
   (data) => {
     if (data.billingType === 'Hourly' && data.hourlyRate === null) {
@@ -95,6 +97,8 @@ export const updateMatterStatusSchema = z.object({
   currentStageId: z.string().optional().nullable(),
   /** Create the new stage's automatic and parallel tasks. Older screens create them themselves and do not send this. */
   createStageTasks: z.boolean().optional(),
+  /** Close the matter although tasks, invoices or checklist items are open. Client money in trust still stops it. */
+  confirmOpenItems: z.boolean().optional(),
 });
 
 export const assignStaffSchema = z.object({

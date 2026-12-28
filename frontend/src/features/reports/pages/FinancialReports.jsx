@@ -6,6 +6,7 @@ import { Button } from '../../../components/ui/Button';
 import { formatCurrency } from '../../../utils/formatCurrency';
 import { reportService } from '../../../services/reportService';
 import { useAuth } from '../../../hooks/useAuth';
+import { localDay } from '../../../utils/formatDate';
 
 export function FinancialReports() {
   const { addToast } = useToast();
@@ -99,7 +100,7 @@ export function FinancialReports() {
 
   const handleExportFinancialPackage = () => {
     try {
-      const today = new Date().toISOString().split('T')[0];
+      const today = localDay();
       const filename = `Executive_Financial_Summary_Package_${today}.csv`;
 
       const curAr = arAging || { current: 0, days31to60: 0, days61to90: 0, daysOver90: 0, totalOutstanding: 0 };

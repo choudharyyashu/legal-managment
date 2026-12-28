@@ -6,6 +6,7 @@ import { formatCurrency } from '../../../utils/formatCurrency';
 import { useToast } from '../../../components/ui/Toast';
 import { calculateSettlement, formatFeeRateDisplay, mapMatterExpensesForSettlement, mapMatterLiensForSettlement } from '../../../utils/settlementCalculations';
 import { loadSettlementFigures } from '../../../services/settlementFigures';
+import { localDay } from '../../../utils/formatDate';
 
 export function SettlementStatementModal({
   isOpen,
@@ -312,7 +313,7 @@ export function SettlementStatementModal({
 
   const handleDownloadStatement = () => {
     try {
-      const timestamp = new Date().toISOString().split('T')[0];
+      const timestamp = localDay();
       const csvLines = [
         `"HEUGLY & BLUDWORTH, PLLC - CONTINGENCY SETTLEMENT STATEMENT"`,
         `"Matter Caption:","${effectiveMatterTitle.replace(/"/g, '""')}"`,

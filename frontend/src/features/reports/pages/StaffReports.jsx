@@ -7,6 +7,7 @@ import { PageHeader } from '../../../components/shared/PageHeader';
 import { DataTable } from '../../../components/ui/DataTable';
 import { Button } from '../../../components/ui/Button';
 import { formatCurrency, formatHours } from '../../../utils/formatCurrency';
+import { localDay } from '../../../utils/formatDate';
 
 export function StaffReports() {
   const { allUsers } = useAuth();
@@ -127,7 +128,7 @@ export function StaffReports() {
       const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      const timestamp = new Date().toISOString().split('T')[0];
+      const timestamp = localDay();
       link.href = url;
       link.setAttribute('download', `Attorney_Staff_Productivity_Report_${timestamp}.csv`);
       document.body.appendChild(link);

@@ -13,7 +13,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { DatePicker } from '../../../components/ui/DatePicker';
-import { formatDate } from '../../../utils/formatDate';
+import { formatDate, localDay } from '../../../utils/formatDate';
 import { formatCurrency } from '../../../utils/formatCurrency';
 
 export function ExpensesList() {
@@ -30,7 +30,7 @@ export function ExpensesList() {
   const [category, setCategory] = useState('Court Filing Fees');
   const [matterId, setMatterId] = useCaseChoice(matters);
   const [amount, setAmount] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(localDay());
   const [vendorName, setVendorName] = useState('');
   const [description, setDescription] = useState('');
 
@@ -39,7 +39,7 @@ export function ExpensesList() {
     setCategory('Court Filing Fees');
     setMatterId(null);
     setAmount('');
-    setDate(new Date().toISOString().split('T')[0]);
+    setDate(localDay());
     setVendorName('');
     setDescription('');
     setIsAddModalOpen(true);
@@ -50,7 +50,7 @@ export function ExpensesList() {
     setCategory(exp.category || 'Court Filing Fees');
     setMatterId(exp.matterId || '');
     setAmount(String(exp.amount ?? ''));
-    setDate(exp.date || new Date().toISOString().split('T')[0]);
+    setDate(exp.date || localDay());
     setVendorName(exp.vendorName || '');
     setDescription(exp.description || '');
     setIsAddModalOpen(true);

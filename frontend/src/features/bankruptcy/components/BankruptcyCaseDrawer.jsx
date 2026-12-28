@@ -35,6 +35,7 @@ import { usePermissions } from '../../../hooks/usePermissions';
 import { RecordPanel } from '../../../components/shared/RecordPanel';
 import { SECTION_521 } from '../../../data/practiceRecords';
 import { Chapter13PlanPanel } from './Chapter13PlanPanel';
+import { localDay, toLocalDate } from '../../../utils/formatDate';
 
 const USUAL_521_DOCUMENTS = [
   'Pre-Filing Certificate of Credit Counseling',
@@ -115,9 +116,9 @@ export function BankruptcyCaseDrawer({
     let syncedTrustee = currentCase.trusteeName;
 
     if (latestMeeting?.meetingDateTime) {
-      const parsed = new Date(latestMeeting.meetingDateTime);
+      const parsed = toLocalDate(latestMeeting.meetingDateTime);
       if (!Number.isNaN(parsed.getTime())) {
-        syncedDate = parsed.toISOString().split('T')[0];
+        syncedDate = localDay(parsed);
         syncedTrustee = latestMeeting.trusteeName || syncedTrustee;
         const matterId = currentCase.matterId || currentCase.id;
         try {

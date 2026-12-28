@@ -27,6 +27,7 @@ import { matchesPracticeArea } from '../../../data/practiceAreas';
 import { piService } from '../../../services/piService';
 import { expenseService } from '../../../services/expenseService';
 import { loadSettlementFigures } from '../../../services/settlementFigures';
+import { localDay } from '../../../utils/formatDate';
 
 export function SettlementCalculator() {
   const { addToast } = useToast();
@@ -284,7 +285,7 @@ export function SettlementCalculator() {
       try {
         const created = await expenseService.createExpense({
           matterId: activeCaseId,
-          date: new Date().toISOString().split('T')[0],
+          date: localDay(),
           category: desc,
           amount: amt,
           vendorName: desc,
@@ -429,7 +430,7 @@ export function SettlementCalculator() {
     otherDeductions,
     totalOtherDeductions: combinedOtherAndAdvances,
     netClientProceeds,
-    statementDate: new Date().toISOString().split('T')[0],
+    statementDate: localDay(),
   };
 
   // recoverySource: names another payer after the first recovery was paid out.

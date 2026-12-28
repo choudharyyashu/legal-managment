@@ -8,6 +8,7 @@ import { screenedMatterConditions } from '../../middleware/matterAccess.js';
 import { Prisma } from '@prisma/client';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { numberedWrite } from '../../utils/numbered-write.js';
 import { PITreatmentService } from './pi-treatment.service.js';
 import { MatterService } from '../matters/matter.service.js';
 import { TrustApprovalPolicy } from '../trust/trust-approval-policy.js';
@@ -278,21 +279,20 @@ export class PersonalInjuryService {
     RecordTriggers.saved('medicalProvider', { matterId: matter.id, before: null, after: provider }, currentUser);
 
     // Create medical record request record
-    const requestCode = await this.generateRequestCode();
     const dueDate = new Date();
     dueDate.setDate(dueDate.getDate() + 30); // 30 days statutory turnaround standard
 
-    const recordRequest = await prisma.medicalRecordRequest.create({
+    const recordRequest = await numberedWrite('record-request', async () => prisma.medicalRecordRequest.create({
       data: {
         matterId: matter.id,
         providerId: provider.id,
-        requestCode,
+        requestCode: await this.generateRequestCode(),
         status: 'Drafted',
         authorizationSigned: false,
         requestSentDate: null,
         requestDueDate: dueDate,
       },
-    });
+    }));
 
     // Create workflow task to obtain client signed authorization if requested (Sub-Stage E)
     let authorizationTask = null;
@@ -1858,7 +1858,7 @@ export class PersonalInjuryService {
       }
     }
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await numberedWrite('money', () => prisma.$transaction(async (tx) => {
       // Serialize payouts per matter, so two versions cannot both pass the checks below at the same time.
       await tx.$queryRaw`SELECT id FROM matters WHERE id = ${matter.id} FOR UPDATE`;
 
@@ -2271,7 +2271,7 @@ export class PersonalInjuryService {
         idempotent: false,
         totalDisbursed: this.computeTotalDisbursed(execution),
       };
-    });
+    }));
 
     if (!result.idempotent) {
       await createAuditLog({

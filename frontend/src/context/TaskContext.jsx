@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { taskService } from '../services/taskService';
 import { useAuth } from '../hooks/useAuth';
+import { localDay } from '../utils/formatDate';
 
 const TaskContext = createContext();
 
@@ -33,7 +34,7 @@ export function TaskProvider({ children }) {
       dueDate: t.dueDate ? new Date(t.dueDate).toISOString().split('T')[0] : '',
       priority: t.priority || 'Medium',
       status: t.status || 'Not Started',
-      completedAt: t.completedAt ? new Date(t.completedAt).toISOString().split('T')[0] : null,
+      completedAt: t.completedAt ? localDay(t.completedAt) : null,
       urcpRuleReference: t.urcpRuleReference || null,
     };
   };
@@ -69,7 +70,7 @@ export function TaskProvider({ children }) {
         title: taskData.title,
         description: taskData.description || undefined,
         assignedToUserId: taskData.assignedToUserId || taskData.assignedToId,
-        dueDate: taskData.dueDate || new Date().toISOString().split('T')[0],
+        dueDate: taskData.dueDate || localDay(),
         priority: taskData.priority || 'Medium',
         reminderSetting: taskData.reminderSetting || taskData.reminder || '1 day prior',
         urcpRuleReference: taskData.urcpRuleReference || undefined,

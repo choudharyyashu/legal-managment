@@ -29,7 +29,7 @@ import { StatusBadge } from '../../../components/shared/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { SearchBar } from '../../../components/shared/SearchBar';
 import { Modal } from '../../../components/ui/Modal';
-import { formatDate } from '../../../utils/formatDate';
+import { formatDate, localDay, dayFromToday } from '../../../utils/formatDate';
 import { formatCurrency } from '../../../utils/formatCurrency';
 import { SettlementStatementModal } from '../components/SettlementStatementModal';
 
@@ -79,8 +79,8 @@ export function InvoicesList() {
   // Create Invoice Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [newMatterId, setNewMatterId] = useCaseChoice(matters);
-  const [newIssueDate, setNewIssueDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [newDueDate, setNewDueDate] = useState(() => new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0]);
+  const [newIssueDate, setNewIssueDate] = useState(() => localDay());
+  const [newDueDate, setNewDueDate] = useState(() => dayFromToday(30));
   const [newNotes, setNewNotes] = useState('Professional legal services rendered pursuant to legal representation agreement.');
   const [newLineItems, setNewLineItems] = useState([]);
   const [isSubmittingInvoice, setIsSubmittingInvoice] = useState(false);
@@ -103,8 +103,8 @@ export function InvoicesList() {
   // Reset modal state cleanly to prevent stale data retention
   const resetCreateModalState = () => {
     setNewMatterId(null);
-    setNewIssueDate(new Date().toISOString().split('T')[0]);
-    setNewDueDate(new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0]);
+    setNewIssueDate(localDay());
+    setNewDueDate(dayFromToday(30));
     setNewNotes('Professional legal services rendered pursuant to legal representation agreement.');
     setNewLineItems([]);
   };

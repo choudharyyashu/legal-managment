@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { clientService } from '../services/clientService';
 import { intakeService } from '../services/intakeService';
 import { useAuth } from '../hooks/useAuth';
+import { localDay } from '../utils/formatDate';
 
 const ClientContext = createContext();
 
@@ -21,7 +22,7 @@ export function ClientProvider({ children }) {
     assignedAttorneyName: c.assignedAttorney?.name || c.assignedAttorneyName || 'Unassigned',
     totalMatters: c._count?.matters !== undefined ? c._count.matters : (c.totalMatters || 0),
     outstandingBalance: c.outstandingBalance || 0,
-    createdAt: c.createdAt ? new Date(c.createdAt).toISOString().split('T')[0] : '',
+    createdAt: c.createdAt ? localDay(c.createdAt) : '',
   });
 
   // Normalizes an intake object
@@ -48,7 +49,7 @@ export function ClientProvider({ children }) {
     convertedToClient: Boolean(i.convertedToClient),
     convertedClientId: i.convertedClientId || null,
     convertedMatterId: i.convertedMatterId || null,
-    createdAt: i.createdAt ? new Date(i.createdAt).toISOString().split('T')[0] : '',
+    createdAt: i.createdAt ? localDay(i.createdAt) : '',
   });
 
   const refreshClients = useCallback(async (params = {}) => {

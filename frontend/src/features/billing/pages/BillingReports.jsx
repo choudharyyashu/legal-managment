@@ -8,6 +8,7 @@ import { formatCurrency, formatHours } from '../../../utils/formatCurrency';
 import { useTime } from '../../../context/TimeContext';
 import { useMatters } from '../../../context/MatterContext';
 import { reportService } from '../../../services/reportService';
+import { localDay } from '../../../utils/formatDate';
 
 const DEFAULT_PRACTICE_GROUPS = [
   'Civil Litigation & Dispute Resolution',
@@ -172,7 +173,7 @@ export function BillingReports() {
       const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      const timestamp = new Date().toISOString().split('T')[0];
+      const timestamp = localDay();
       link.href = url;
       link.setAttribute('download', `Heugly_Bludworth_Billing_Report_${timestamp}.csv`);
       document.body.appendChild(link);

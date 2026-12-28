@@ -23,6 +23,7 @@ import { matterService } from '../../../services/matterService';
 import { immigrationService } from '../../../services/immigrationService';
 import { useClients } from '../../../context/ClientContext';
 import { useAuth } from '../../../hooks/useAuth';
+import { localDay, toLocalDate } from '../../../utils/formatDate';
 
 export function ImmigrationCasesList() {
   const { clients } = useClients();
@@ -136,7 +137,7 @@ export function ImmigrationCasesList() {
 
     const rfeDueSoon = allReceipts.filter((r) => {
       if (!r.rfeDueDate) return false;
-      const d = new Date(r.rfeDueDate);
+      const d = toLocalDate(r.rfeDueDate);
       return !isNaN(d.getTime()) && d <= in30Days;
     });
 
@@ -149,7 +150,7 @@ export function ImmigrationCasesList() {
       rfeHighlight: rfeDueSoon[0]?.receiptNumber || 'No active RFEs',
       interviewsCount: scheduledInterviews.length,
       nextInterviewHighlight: scheduledInterviews[0]?.interviewDate
-        ? new Date(scheduledInterviews[0].interviewDate).toLocaleDateString()
+        ? toLocalDate(scheduledInterviews[0].interviewDate).toLocaleDateString()
         : 'No upcoming interviews',
     };
   }, [cases]);
@@ -203,7 +204,7 @@ export function ImmigrationCasesList() {
         billingType: 'Flat Fee',
         flatFeeAmount: 0,
         status: 'Active',
-        openDate: new Date().toISOString().split('T')[0],
+        openDate: localDay(),
       });
 
       await immigrationService.saveImmigrationCase(createdMatter.id, {
@@ -224,7 +225,7 @@ export function ImmigrationCasesList() {
         await immigrationService.createReceipt(createdMatter.id, {
           receiptNumber: newReceiptNumber.trim().toUpperCase(),
           formType: 'I-130',
-          filingDate: new Date().toISOString().split('T')[0],
+          filingDate: localDay(),
           currentStatus: 'Case Was Received',
         });
       }

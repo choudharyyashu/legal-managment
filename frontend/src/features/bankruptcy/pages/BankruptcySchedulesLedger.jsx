@@ -32,7 +32,7 @@ export function BankruptcySchedulesLedger() {
   const [assetDesc, setAssetDesc] = useState('');
   const [assetVal, setAssetVal] = useState('');
   const [assetExempt, setAssetExempt] = useState('');
-  const [assetLaw, setAssetLaw] = useState('Utah Code § 78B-5-505');
+  const [assetLaw, setAssetLaw] = useState('');
   const [isAddIJOpen, setIsAddIJOpen] = useState(false);
   const [editingIJId, setEditingIJId] = useState(null);
   const [ijCode, setIjCode] = useState('I');
@@ -54,7 +54,7 @@ export function BankruptcySchedulesLedger() {
             description: s.description,
             value: Number(s.valueAmount || 0),
             exemptAmount: Number(s.exemptAmount || 0),
-            law: s.statutoryExemptionLaw || 'Utah Code § 78B-5-505',
+            law: s.statutoryExemptionLaw || '',
           }));
         const scheduleIItems = rawSchedules
           .filter((s) => s.scheduleCode === 'I')
@@ -158,6 +158,17 @@ export function BankruptcySchedulesLedger() {
     await loadBankruptcySchedules(activeMatterId);
   };
 
+  // A new entry starts empty, so nothing from an entry that was opened before is saved with it.
+  const openAddAsset = () => {
+    setEditingScheduleId(null);
+    setAssetScheduleCode('A/B');
+    setAssetDesc('');
+    setAssetVal('');
+    setAssetExempt('');
+    setAssetLaw('');
+    setIsAddAssetOpen(true);
+  };
+
   const handleAddScheduleAsset = async (e) => {
     e.preventDefault();
     if (!activeMatterId || !assetDesc.trim()) return;
@@ -167,7 +178,7 @@ export function BankruptcySchedulesLedger() {
         description: assetDesc.trim(),
         valueAmount: Number(assetVal) || 0,
         exemptAmount: Number(assetExempt) || 0,
-        statutoryExemptionLaw: assetLaw.trim() || 'Utah Code § 78B-5-505',
+        statutoryExemptionLaw: assetLaw.trim() || null,
       };
       if (editingScheduleId) {
         await bankruptcyService.updateScheduleItem(activeMatterId, editingScheduleId, payload);
@@ -182,6 +193,7 @@ export function BankruptcySchedulesLedger() {
       setAssetDesc('');
       setAssetVal('');
       setAssetExempt('');
+      setAssetLaw('');
     } catch (err) {
       addToast(err?.message || 'Failed to save schedule item.', 'error');
     }
@@ -403,7 +415,7 @@ export function BankruptcySchedulesLedger() {
         <div className="bg-white rounded-lg border border-[#D9D6CF] p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h4 className="font-bold text-sm text-[#06244B]">Schedule A/B: Real Property &amp; Personal Assets Inventory</h4>
-            <Button size="sm" variant="primary" icon={Plus} onClick={() => setIsAddAssetOpen(true)} disabled={!activeMatterId}>
+            <Button size="sm" variant="primary" icon={Plus} onClick={openAddAsset} disabled={!activeMatterId}>
               Add Asset / Exemption
             </Button>
           </div>
@@ -426,7 +438,7 @@ export function BankruptcySchedulesLedger() {
                     <td className="p-2.5">{item.description}</td>
                     <td className="p-2.5 font-bold">${item.value.toLocaleString()}</td>
                     <td className="p-2.5 font-bold text-emerald-700">${item.exemptAmount.toLocaleString()}</td>
-                    <td className="p-2.5 text-[11px] text-[#667085]">{item.law}</td>
+                    <td className="p-2.5 text-[11px] text-[#667085]">{item.law || 'Not recorded'}</td>
                     <td className="p-2.5 text-right space-x-2">
                       <button
                         type="button"
@@ -436,7 +448,7 @@ export function BankruptcySchedulesLedger() {
                           setAssetDesc(item.description || '');
                           setAssetVal(String(item.value ?? ''));
                           setAssetExempt(String(item.exemptAmount ?? ''));
-                          setAssetLaw(item.law || 'Utah Code § 78B-5-505');
+                          setAssetLaw(item.law || '');
                           setIsAddAssetOpen(true);
                         }}
                         className="text-[#06244B] font-semibold hover:underline"

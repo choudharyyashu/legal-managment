@@ -24,8 +24,10 @@ import { useMatters } from '../../../context/MatterContext';
 import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { litigationService } from '../../../services/litigationService';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
+import { courtFacts } from '../courtFacts';
 import { RecordPanel, formatDay } from '../../../components/shared/RecordPanel';
 import { SERVICE_PARTIES } from '../../../data/practiceRecords';
+import { localDay } from '../../../utils/formatDate';
 
 export function PleadingsService() {
   const { matters } = useMatters();
@@ -36,10 +38,10 @@ export function PleadingsService() {
         id: m.id,
         caseNumber: m.matterNumber,
         caseTitle: m.title,
-        courtName: m.courtName || '',
-        judge: m.judge || '',
-        trialDate: m.nextCourtDate ? new Date(m.nextCourtDate).toISOString().split('T')[0] : '',
-        tier: m.courtName ? 'District Court' : 'Pre-Trial',
+        courtName: courtFacts(m).courtName || '',
+        judge: courtFacts(m).judge || '',
+        trialDate: courtFacts(m).nextDate || '',
+        tier: courtFacts(m).courtName ? 'District Court' : 'Pre-Trial',
         leadAttorney: m.responsibleAttorneyName || '',
         status: m.status || 'Active',
       }));
@@ -53,7 +55,7 @@ export function PleadingsService() {
   const [newPleadingTitle, setNewPleadingTitle] = useState('');
   const [newPleadingType, setNewPleadingType] = useState('Complaint');
   const [newFilingParty, setNewFilingParty] = useState('Plaintiff');
-  const [newFiledDate, setNewFiledDate] = useState(new Date().toISOString().split('T')[0]);
+  const [newFiledDate, setNewFiledDate] = useState(localDay());
   const [newEcfDocketNumber, setNewEcfDocketNumber] = useState('');
   const [isDefensiveIntakeOpen, setIsDefensiveIntakeOpen] = useState(false);
   const { addToast } = useToast();
@@ -120,7 +122,7 @@ export function PleadingsService() {
   const [servedPlaintiff, setServedPlaintiff] = useState('');
   const [servedCourt, setServedCourt] = useState('');
   const [responseDueDate, setResponseDueDate] = useState('');
-  const [servedDate, setServedDate] = useState(new Date().toISOString().split('T')[0]);
+  const [servedDate, setServedDate] = useState(localDay());
   const [insurerName, setInsurerName] = useState('');
   const [claimNumber, setClaimNumber] = useState('');
 
@@ -257,7 +259,7 @@ export function PleadingsService() {
                     setNewPleadingTitle(pl.title || '');
                     setNewPleadingType(pl.pleadingType || 'Complaint');
                     setNewFilingParty(pl.filingParty || 'Plaintiff');
-                    setNewFiledDate(pl.filedDate ? String(pl.filedDate).split('T')[0] : new Date().toISOString().split('T')[0]);
+                    setNewFiledDate(pl.filedDate ? String(pl.filedDate).split('T')[0] : localDay());
                     setNewEcfDocketNumber(pl.ecfDocketNumber || '');
                     setIsAddPleadingOpen(true);
                   }}

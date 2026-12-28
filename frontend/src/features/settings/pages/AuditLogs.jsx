@@ -6,7 +6,7 @@ import { StatusBadge } from '../../../components/shared/StatusBadge';
 import { SearchBar } from '../../../components/shared/SearchBar';
 import { Button } from '../../../components/ui/Button';
 import { useToast } from '../../../components/ui/Toast';
-import { formatDate } from '../../../utils/formatDate';
+import { formatDate, localDay } from '../../../utils/formatDate';
 import { reportService } from '../../../services/reportService';
 
 export function AuditLogs() {
@@ -176,7 +176,7 @@ export function AuditLogs() {
 
   const handleExportAuditLogs = () => {
     try {
-      const today = new Date().toISOString().split('T')[0];
+      const today = localDay();
       let csvContent = '';
       let filename = '';
 

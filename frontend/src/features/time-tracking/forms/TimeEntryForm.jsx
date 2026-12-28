@@ -9,6 +9,7 @@ import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { DatePicker } from '../../../components/ui/DatePicker';
+import { localDay } from '../../../utils/formatDate';
 
 export function TimeEntryForm({ defaultMatterId = null, onSuccess, onCancel }) {
   const { addTimeEntry } = useTime();
@@ -28,7 +29,7 @@ export function TimeEntryForm({ defaultMatterId = null, onSuccess, onCancel }) {
   const [pickedMatterId, setPickedMatterId] = useState(null);
   const clientId = pickedClientId ?? startMatter?.clientId ?? '';
   const matterId = pickedMatterId ?? startMatter?.id ?? '';
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(localDay());
   const [hours, setHours] = useState('1.5');
   const [rate, setRate] = useState(currentUser.rate || 450);
   const [description, setDescription] = useState('');

@@ -3,6 +3,7 @@ import { screenedMatterConditions } from '../../middleware/matterAccess.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { numberedWrite } from '../../utils/numbered-write.js';
 import { logger } from '../../utils/logger.js';
 import {
   CreateIntakeInput,
@@ -165,42 +166,26 @@ export class IntakeService {
     input: CreateIntakeInput,
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<IntakeResponse> {
-    let intakeNumber = await this.generateIntakeNumber();
     const canonicalPracticeAreaId = normalizePracticeAreaId(input.practiceAreaId);
 
-    let created: any;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        created = await prisma.intake.create({
-          data: {
-            intakeNumber,
-            prospectiveClient: input.prospectiveClient,
-            contactPerson: input.contactPerson,
-            email: input.email,
-            phone: input.phone,
-            practiceAreaId: canonicalPracticeAreaId,
-            adverseParties: input.adverseParties,
-            matterSummary: input.matterSummary,
-            disputeAmount: input.disputeAmount,
-            jurisdictionVenue: input.jurisdictionVenue,
-            conflictStatus: 'In Review',
-          },
-          include: { practiceArea: true },
-        });
-        break;
-      } catch (err: any) {
-        if (err?.code === 'P2002' && attempt < 2) {
-          const year = new Date().getFullYear().toString().slice(-2);
-          const prefix = `INT-${year}-`;
-          const seqMatch = intakeNumber.startsWith(prefix) ? Number.parseInt(intakeNumber.slice(prefix.length), 10) : NaN;
-          intakeNumber = Number.isFinite(seqMatch)
-            ? `${prefix}${String(seqMatch + 1).padStart(4, '0')}`
-            : `${prefix}${Date.now().toString().slice(-4)}`;
-          continue;
-        }
-        throw err;
-      }
-    }
+    const created: any = await numberedWrite('intake', async () =>
+      prisma.intake.create({
+        data: {
+          intakeNumber: await this.generateIntakeNumber(),
+          prospectiveClient: input.prospectiveClient,
+          contactPerson: input.contactPerson,
+          email: input.email,
+          phone: input.phone,
+          practiceAreaId: canonicalPracticeAreaId,
+          adverseParties: input.adverseParties,
+          matterSummary: input.matterSummary,
+          disputeAmount: input.disputeAmount,
+          jurisdictionVenue: input.jurisdictionVenue,
+          conflictStatus: 'In Review',
+        },
+        include: { practiceArea: true },
+      })
+    );
 
     // Emit INTAKE_PROSPECT_SAVED event immediately for CAT-002 auto-drafting
     DocumentEventBus.emitAsync(
@@ -231,7 +216,7 @@ export class IntakeService {
         resourceType: 'INTAKE',
         resourceId: created.id,
         details: {
-          intakeNumber,
+          intakeNumber: created.intakeNumber,
           prospectiveClient: input.prospectiveClient,
           practiceAreaId: canonicalPracticeAreaId,
         },

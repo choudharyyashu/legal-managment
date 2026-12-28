@@ -21,6 +21,7 @@ import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { RecurringTaskModal } from '../components/RecurringTaskModal';
 import { saveSeries } from '../../../utils/recurrence';
+import { localDay } from '../../../utils/formatDate';
 
 export function CalendarPage() {
   const { matters } = useMatters();
@@ -42,7 +43,7 @@ export function CalendarPage() {
   const [eventTitle, setEventTitle] = useState('');
   const [eventMatterId, setEventMatterId] = useState('');
   const [eventType, setEventType] = useState('Hearing');
-  const [eventDate, setEventDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [eventDate, setEventDate] = useState(() => localDay());
   const [eventStartTime, setEventStartTime] = useState('09:00');
   const [eventEndTime, setEventEndTime] = useState('10:00');
   const [eventLocation, setEventLocation] = useState('');
@@ -400,7 +401,7 @@ export function CalendarPage() {
                 className={`min-h-[110px] p-2 transition-colors ${
                   !day.isCurrentMonth
                     ? 'bg-[#F9FAFB]/50'
-                    : day.dateStr === new Date().toISOString().split('T')[0]
+                    : day.dateStr === localDay()
                       ? 'bg-amber-50/40'
                       : 'hover:bg-gray-50/60'
                 }`}

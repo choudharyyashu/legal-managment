@@ -4,6 +4,7 @@ import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
 import { documentService } from '../../../services/documentService';
+import { localDay } from '../../../utils/formatDate';
 
 function normalizeSignatureStatus(rawStatus, hasEnvelope = false, hasSignedAt = false) {
   const s = String(rawStatus || '').trim();
@@ -43,7 +44,7 @@ export function SignatureTrackingModal({
   const [resolvedDocumentId, setResolvedDocumentId] = useState(documentId || null);
   const [editableSignerName, setEditableSignerName] = useState(signerName || '');
   const [editableSignerEmail, setEditableSignerEmail] = useState(signerEmail || '');
-  const [executionDate, setExecutionDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [executionDate, setExecutionDate] = useState(() => localDay());
   const [executionNotes, setExecutionNotes] = useState('');
   const [selectedPdfFile, setSelectedPdfFile] = useState(null);
 
@@ -65,7 +66,7 @@ export function SignatureTrackingModal({
     setResolvedDocumentId(documentId || null);
     setEditableSignerName(signerName || '');
     setEditableSignerEmail(signerEmail || '');
-    setExecutionDate(new Date().toISOString().slice(0, 10));
+    setExecutionDate(localDay());
     setExecutionNotes('');
     setSelectedPdfFile(null);
     setErrorMessage('');

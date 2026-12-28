@@ -29,6 +29,7 @@ import { formatCurrency } from '../../../utils/formatCurrency';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
+import { localDay } from '../../../utils/formatDate';
 
 export function MedicalTreatment() {
   const { addToast } = useToast();
@@ -55,7 +56,7 @@ export function MedicalTreatment() {
   const [treatmentTotals, setTreatmentTotals] = useState({ billed: 0, paid: 0, adjusted: 0, balance: 0 });
   const [newBillForm, setNewBillForm] = useState({ providerId: '', accountNumber: '', serviceCategory: '', totalBilled: '', treatmentStatus: 'ACTIVE' });
   const [paymentModalBill, setPaymentModalBill] = useState(null);
-  const [paymentForm, setPaymentForm] = useState({ transactionType: 'PAYMENT', paymentSource: 'HEALTH_INSURANCE', amount: '', paymentDate: new Date().toISOString().split('T')[0], checkOrReferenceNumber: '' });
+  const [paymentForm, setPaymentForm] = useState({ transactionType: 'PAYMENT', paymentSource: 'HEALTH_INSURANCE', amount: '', paymentDate: localDay(), checkOrReferenceNumber: '' });
   const [savingBill, setSavingBill] = useState(false);
 
   const handleOpenSignatureModal = (provider) => {
@@ -284,7 +285,7 @@ export function MedicalTreatment() {
         checkOrReferenceNumber: paymentForm.checkOrReferenceNumber.trim() || undefined,
       });
       setPaymentModalBill(null);
-      setPaymentForm({ transactionType: 'PAYMENT', paymentSource: 'HEALTH_INSURANCE', amount: '', paymentDate: new Date().toISOString().split('T')[0], checkOrReferenceNumber: '' });
+      setPaymentForm({ transactionType: 'PAYMENT', paymentSource: 'HEALTH_INSURANCE', amount: '', paymentDate: localDay(), checkOrReferenceNumber: '' });
       loadBills(activeCaseId);
       addToast('Provider bill payment/adjustment recorded.', 'success');
     } catch (err) {

@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { portalService } from '../../services/portalService';
+import { formatDate } from '../../utils/formatDate';
 
 export function ClientPortalDashboard() {
   const navigate = useNavigate();
@@ -650,7 +651,7 @@ export function ClientPortalDashboard() {
                         <div>
                           <dt className="text-[#667085] font-medium">Next Court Date</dt>
                           <dd className="text-[#A4432B] font-semibold mt-0.5">
-                            {new Date(activeMatter.nextCourtDate).toLocaleString()}
+                            {formatDate(activeMatter.nextCourtDate, { includeTime: !/T00:00:00/.test(activeMatter.nextCourtDate) })}
                           </dd>
                         </div>
                       )}

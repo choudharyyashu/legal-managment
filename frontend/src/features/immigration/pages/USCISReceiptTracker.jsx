@@ -6,6 +6,7 @@ import { Input } from '../../../components/ui/Input';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
 import { immigrationService } from '../../../services/immigrationService';
+import { localDay } from '../../../utils/formatDate';
 
 export function USCISReceiptTracker() {
   const { matters = [] } = useMatters();
@@ -21,7 +22,7 @@ export function USCISReceiptTracker() {
   const [newReceiptNum, setNewReceiptNum] = useState('');
   const [newFormType, setNewFormType] = useState('I-130');
   const [newCenter, setNewCenter] = useState('National Benefits Center (IOE)');
-  const [newFilingDate, setNewFilingDate] = useState(new Date().toISOString().split('T')[0]);
+  const [newFilingDate, setNewFilingDate] = useState(localDay());
   const [savingNew, setSavingNew] = useState(false);
 
   const [isEditOpen, setIsEditOpen] = useState(false);

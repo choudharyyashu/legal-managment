@@ -24,6 +24,7 @@ import { Button } from '../../../components/ui/Button';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { ROLE_LIST } from '../../../config/roles';
 import { PERMISSION_GROUPS, PERMISSION_ACTIONS } from '../../../config/permissions';
+import { localDay } from '../../../utils/formatDate';
 
 export function RolesPermissions() {
   const { rolePermissions, updateRolePermission, resetRolePermissionsToDefault } = useAuth();
@@ -107,7 +108,7 @@ export function RolesPermissions() {
 
   const handleExportRBACMatrix = () => {
     try {
-      const today = new Date().toISOString().split('T')[0];
+      const today = localDay();
       const filename = `RBAC_Security_Permissions_Matrix_${today}.csv`;
 
       const headers = [

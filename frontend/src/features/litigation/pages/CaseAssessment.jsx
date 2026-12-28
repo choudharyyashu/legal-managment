@@ -16,6 +16,7 @@ import { LitigationNavigationHeader } from '../components/LitigationNavigationHe
 import { useMatters } from '../../../context/MatterContext';
 import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
+import { courtFacts } from '../courtFacts';
 import { RecordPanel } from '../../../components/shared/RecordPanel';
 import { LITIGATION_HOLDS, LITIGATION_JUDGMENTS, PROOF_MATRIX } from '../../../data/practiceRecords';
 
@@ -29,12 +30,12 @@ export function CaseAssessment() {
         caseNumber: m.matterNumber,
         caseTitle: m.title,
         matterType: m.practiceAreaName || 'Civil Litigation',
-        courtVenue: m.courtName || 'Court Venue Pending',
-        courtName: m.courtName || '',
-        judge: m.judge || 'Judge Unassigned',
+        courtVenue: courtFacts(m).courtName || 'Court Venue Pending',
+        courtName: courtFacts(m).courtName || '',
+        judge: courtFacts(m).judge || 'Judge Unassigned',
         role: m.billingType || 'Litigation Docket',
-        trialDate: m.nextCourtDate ? new Date(m.nextCourtDate).toISOString().split('T')[0] : '',
-        tier: m.courtName ? 'District Court' : 'Pre-Trial',
+        trialDate: courtFacts(m).nextDate || '',
+        tier: courtFacts(m).courtName ? 'District Court' : 'Pre-Trial',
         leadAttorney: m.responsibleAttorneyName || '',
         status: m.status || 'Active',
       }));

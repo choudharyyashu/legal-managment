@@ -9,6 +9,7 @@ import { formatCurrency } from '../../../utils/formatCurrency';
 import { BankReconciliationModal } from '../components/BankReconciliationModal';
 import { useToast } from '../../../components/ui/Toast';
 import { ledgerService } from '../../../services/ledgerService';
+import { localDay } from '../../../utils/formatDate';
 
 export function OperatingAccount() {
   const { addToast } = useToast();
@@ -107,7 +108,7 @@ export function OperatingAccount() {
     setSubmitting(true);
     try {
       await ledgerService.createJournal({
-        transactionDate: new Date().toISOString().split('T')[0],
+        transactionDate: localDay(),
         memo: disbDesc.trim(),
         entries: [
           {
