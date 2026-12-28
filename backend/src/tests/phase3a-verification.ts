@@ -31,7 +31,7 @@ if (!ISOLATED_TEST_DB_URL || !/test/i.test(new URL(ISOLATED_TEST_DB_URL).pathnam
 process.env.DATABASE_URL = ISOLATED_TEST_DB_URL;
 
 import { prisma } from '../config/database.js';
-import { assertTestDatabase, ensureBaselineDraft } from './test-fixtures.js';
+import { assertTestDatabase, ensureBaselineDraft, ensureBaselineRecords } from './test-fixtures.js';
 import { DocumentEventBus } from '../modules/documents/events/event-bus.js';
 import { DOCUMENT_EVENT } from '../modules/documents/events/event.types.js';
 import { AutoDraftService } from '../modules/documents/events/auto-draft.service.js';
@@ -57,7 +57,7 @@ function record(suite: string, name: string, status: 'PASSED' | 'FAILED', detail
 }
 
 const adminUser: AuthenticatedUser = {
-  id: '66c97d44-096b-4d34-8bd1-5691ba855e23',
+  id: '', // set from the test database when the suite starts
   userCode: 'USR-ADMIN',
   name: 'Eleanor Heugly, Esq.',
   email: 'e.heugly@utahslawyers.com',
@@ -66,7 +66,7 @@ const adminUser: AuthenticatedUser = {
 };
 
 const attorneyUser: AuthenticatedUser = {
-  id: '8640f71a-0142-42f4-a4c0-732537dcd9b7',
+  id: '', // set from the test database when the suite starts
   userCode: 'USR-ATTY',
   name: 'Thomas Bludworth, Esq.',
   email: 't.bludworth@utahslawyers.com',
@@ -112,6 +112,9 @@ async function runPhase3aVerification() {
   record('STAGE 0', 'Database Isolation Verified', 'PASSED', { activeDb, host: dbCheck[0]?.host });
 
   // STAGE 0.1: BASELINE HISTORICAL RECORDS SNAPSHOT
+  const people = await ensureBaselineRecords();
+  adminUser.id = people.admin.id;
+  attorneyUser.id = people.attorney.id;
   await ensureBaselineDraft();
   const baselineIntake = await prisma.intake.findUnique({ where: { intakeNumber: 'INT-26-0001' } });
   const baselineMatter = await prisma.matter.findUnique({ where: { matterNumber: '26-FAM-0101' } });
