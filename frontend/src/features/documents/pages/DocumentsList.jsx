@@ -73,6 +73,10 @@ export function DocumentsList() {
 
   const [viewMode, setViewMode] = useState('documents'); // 'documents' | 'drafts' | 'automations'
   const [drafts, setDrafts] = useState([]);
+  const [docPage, setDocPage] = useState(1);
+  const [docPageSize, setDocPageSize] = useState(10);
+  const [draftPage, setDraftPage] = useState(1);
+  const [draftPageSize, setDraftPageSize] = useState(10);
   const [selectedReviewDraft, setSelectedReviewDraft] = useState(null);
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
 
@@ -270,6 +274,44 @@ export function DocumentsList() {
       return matchesSearch && matchesCat && matchesPrivilege;
     });
   }, [documents, searchQuery, categoryFilter, privilegeFilter, searchOCR]);
+
+  const filteredDrafts = useMemo(() => {
+    const q = searchQuery.toLowerCase();
+    return drafts.filter((d) => {
+      if (!d) return false;
+      if (draftStateFilter && reviewStateOf(d) !== draftStateFilter) return false;
+      return (
+        !q ||
+        d.title?.toLowerCase().includes(q) ||
+        d.draftCode?.toLowerCase().includes(q) ||
+        d.templateCode?.toLowerCase().includes(q) ||
+        d.matterNumber?.toLowerCase().includes(q) ||
+        d.clientName?.toLowerCase().includes(q)
+      );
+    });
+  }, [drafts, draftStateFilter, searchQuery]);
+
+  const docTotalPages = Math.max(1, Math.ceil(filteredDocs.length / docPageSize));
+  const safeDocPage = Math.min(docPage, docTotalPages);
+  const paginatedDocs = useMemo(() => {
+    const start = (safeDocPage - 1) * docPageSize;
+    return filteredDocs.slice(start, start + docPageSize);
+  }, [filteredDocs, safeDocPage, docPageSize]);
+
+  const draftTotalPages = Math.max(1, Math.ceil(filteredDrafts.length / draftPageSize));
+  const safeDraftPage = Math.min(draftPage, draftTotalPages);
+  const paginatedDrafts = useMemo(() => {
+    const start = (safeDraftPage - 1) * draftPageSize;
+    return filteredDrafts.slice(start, start + draftPageSize);
+  }, [filteredDrafts, safeDraftPage, draftPageSize]);
+
+  useEffect(() => {
+    setDocPage(1);
+  }, [searchQuery, categoryFilter, privilegeFilter, searchOCR, docPageSize]);
+
+  useEffect(() => {
+    setDraftPage(1);
+  }, [searchQuery, draftStateFilter, draftPageSize]);
 
   const handleUploadSubmit = async (e) => {
     e.preventDefault();
@@ -698,7 +740,7 @@ export function DocumentsList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EAECF0]">
-                {filteredDocs.map((doc) => (
+                {paginatedDocs.map((doc) => (
                   <tr key={doc.id} className="hover:bg-[#F9FAFB]/70">
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-3">
@@ -830,6 +872,77 @@ export function DocumentsList() {
               </tbody>
             </table>
           </div>
+          {filteredDocs.length > 0 && (
+            <div className="bg-[#F9FAFB] px-4 py-3 border-t border-[#EAECF0] flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-3 text-slate-500 text-[11px]">
+                <span>
+                  Showing <span className="font-semibold text-slate-800">{(safeDocPage - 1) * docPageSize + 1}</span>–<span className="font-semibold text-slate-800">{Math.min(safeDocPage * docPageSize, filteredDocs.length)}</span> of <span className="font-semibold text-slate-800">{filteredDocs.length}</span> documents
+                </span>
+                <label className="flex items-center gap-1.5">
+                  <span>Per page:</span>
+                  <select
+                    value={docPageSize}
+                    onChange={(e) => setDocPageSize(Number(e.target.value))}
+                    className="px-2 py-1 rounded border border-[#D0D5DD] bg-white text-slate-700 text-[11px] font-medium"
+                  >
+                    {[10, 25, 50, 100].map((size) => (
+                      <option key={size} value={size}>{size}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {docTotalPages > 1 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-1 sm:pb-0">
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    icon={ChevronLeft}
+                    disabled={safeDocPage <= 1}
+                    onClick={() => setDocPage((prev) => Math.max(1, prev - 1))}
+                    className="px-2 py-1 text-xs"
+                  >
+                    Previous
+                  </Button>
+                  {Array.from({ length: docTotalPages }, (_, i) => i + 1)
+                    .filter((p) => {
+                      if (docTotalPages <= 7) return true;
+                      if (p === 1 || p === docTotalPages) return true;
+                      return Math.abs(p - safeDocPage) <= 1;
+                    })
+                    .map((p, idx, arr) => {
+                      const prevP = arr[idx - 1];
+                      const showEllipsis = prevP && p - prevP > 1;
+                      return (
+                        <React.Fragment key={p}>
+                          {showEllipsis && <span className="px-1 text-slate-400">...</span>}
+                          <button
+                            type="button"
+                            onClick={() => setDocPage(p)}
+                            className={`w-7 h-7 rounded text-xs font-semibold flex items-center justify-center transition-colors ${
+                              safeDocPage === p
+                                ? 'bg-[#06244B] text-white shadow-sm'
+                                : 'bg-white text-slate-700 border border-[#D0D5DD] hover:bg-slate-100'
+                            }`}
+                          >
+                            {p}
+                          </button>
+                        </React.Fragment>
+                      );
+                    })}
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    icon={ChevronRight}
+                    disabled={safeDocPage >= docTotalPages}
+                    onClick={() => setDocPage((prev) => Math.min(docTotalPages, prev + 1))}
+                    className="px-2 py-1 text-xs"
+                  >
+                    Next
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -859,32 +972,16 @@ export function DocumentsList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EAECF0]">
-                {(() => {
-                  const filteredDrafts = drafts.filter((d) => {
-                    if (!d) return false;
-                    if (draftStateFilter && reviewStateOf(d) !== draftStateFilter) return false;
-                    const q = searchQuery.toLowerCase();
-                    return (
-                      !q ||
-                      d.title?.toLowerCase().includes(q) ||
-                      d.draftCode?.toLowerCase().includes(q) ||
-                      d.templateCode?.toLowerCase().includes(q) ||
-                      d.matterNumber?.toLowerCase().includes(q) ||
-                      d.clientName?.toLowerCase().includes(q)
-                    );
-                  });
-                  if (filteredDrafts.length === 0) {
-                    return (
-                      <tr>
-                        <td colSpan={7} className="py-10 text-center text-slate-500">
-                          {drafts.length === 0
-                            ? 'No document drafts generated yet. Click "Generate Draft" or open a document in the 300 Document Automations tab.'
-                            : 'No drafts match this search and filter.'}
-                        </td>
-                      </tr>
-                    );
-                  }
-                  return filteredDrafts.map((d) => {
+                {filteredDrafts.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-10 text-center text-slate-500">
+                      {drafts.length === 0
+                        ? 'No document drafts generated yet. Click "Generate Draft" or open a document in the 300 Document Automations tab.'
+                        : 'No drafts match this search and filter.'}
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedDrafts.map((d) => {
                     const gaps = gapsOf(d);
                     const wordingCount = gaps.filter(isWordingGap).length;
                     const factCount = gaps.length - wordingCount;
@@ -936,11 +1033,82 @@ export function DocumentsList() {
                         </td>
                       </tr>
                     );
-                  });
-                })()}
+                  })
+                )}
               </tbody>
             </table>
           </div>
+          {filteredDrafts.length > 0 && (
+            <div className="bg-[#F9FAFB] px-4 py-3 border-t border-[#EAECF0] flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-3 text-slate-500 text-[11px]">
+                <span>
+                  Showing <span className="font-semibold text-slate-800">{(safeDraftPage - 1) * draftPageSize + 1}</span>–<span className="font-semibold text-slate-800">{Math.min(safeDraftPage * draftPageSize, filteredDrafts.length)}</span> of <span className="font-semibold text-slate-800">{filteredDrafts.length}</span> drafts
+                </span>
+                <label className="flex items-center gap-1.5">
+                  <span>Per page:</span>
+                  <select
+                    value={draftPageSize}
+                    onChange={(e) => setDraftPageSize(Number(e.target.value))}
+                    className="px-2 py-1 rounded border border-[#D0D5DD] bg-white text-slate-700 text-[11px] font-medium"
+                  >
+                    {[10, 25, 50, 100].map((size) => (
+                      <option key={size} value={size}>{size}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {draftTotalPages > 1 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-1 sm:pb-0">
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    icon={ChevronLeft}
+                    disabled={safeDraftPage <= 1}
+                    onClick={() => setDraftPage((prev) => Math.max(1, prev - 1))}
+                    className="px-2 py-1 text-xs"
+                  >
+                    Previous
+                  </Button>
+                  {Array.from({ length: draftTotalPages }, (_, i) => i + 1)
+                    .filter((p) => {
+                      if (draftTotalPages <= 7) return true;
+                      if (p === 1 || p === draftTotalPages) return true;
+                      return Math.abs(p - safeDraftPage) <= 1;
+                    })
+                    .map((p, idx, arr) => {
+                      const prevP = arr[idx - 1];
+                      const showEllipsis = prevP && p - prevP > 1;
+                      return (
+                        <React.Fragment key={p}>
+                          {showEllipsis && <span className="px-1 text-slate-400">...</span>}
+                          <button
+                            type="button"
+                            onClick={() => setDraftPage(p)}
+                            className={`w-7 h-7 rounded text-xs font-semibold flex items-center justify-center transition-colors ${
+                              safeDraftPage === p
+                                ? 'bg-[#06244B] text-white shadow-sm'
+                                : 'bg-white text-slate-700 border border-[#D0D5DD] hover:bg-slate-100'
+                            }`}
+                          >
+                            {p}
+                          </button>
+                        </React.Fragment>
+                      );
+                    })}
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    icon={ChevronRight}
+                    disabled={safeDraftPage >= draftTotalPages}
+                    onClick={() => setDraftPage((prev) => Math.min(draftTotalPages, prev + 1))}
+                    className="px-2 py-1 text-xs"
+                  >
+                    Next
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
