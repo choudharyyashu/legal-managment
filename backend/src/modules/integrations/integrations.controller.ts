@@ -18,6 +18,7 @@ import { IntegrationSyncService, IntegrationSchedulerService } from './integrati
 import { IntegrationProviderId } from './integrations.types.js';
 import { CommunicationService } from '../communications/communication.service.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
+import { firmDate } from '../../utils/firm-time.js';
 
 function buildFrontendIntegrationsUrl(params: Record<string, string>): string {
   const origin = (process.env.CLIENT_ORIGIN || 'http://localhost:3000').split(',')[0].trim().replace(/\/+$/, '');
@@ -668,7 +669,7 @@ export class IntegrationsController {
                 paymentMethod: 'LawPay Sandbox',
                 destinationAccount: req.body?.accountCategory === 'TRUST' ? 'TRUST' : 'OPERATING',
                 transactionReference: String(txId),
-                receivedDate: new Date(),
+                receivedDate: firmDate(),
                 recordedByUserId: fallbackUser.id,
               },
             });

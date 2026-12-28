@@ -23,6 +23,7 @@ import {
 import { DocumentEventBus, buildDomainEventContext } from '../documents/events/event-bus.js';
 import { MatterService } from '../matters/matter.service.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
+import { firmDate, firmDay, firmMoment, firmMonthEnd } from '../../utils/firm-time.js';
 
 /** Journal source types linking a general ledger journal to the trust transaction it records. */
 export const TRUST_JOURNAL_SOURCE = 'TRUST_TRANSACTION';
@@ -166,7 +167,7 @@ export class TrustService {
           pendingBalance: 0.0,
           availableBalance: 0.0,
           ...(resolvedBankId ? { trustBankAccountId: resolvedBankId } : {}),
-          lastAuditDate: new Date(),
+          lastAuditDate: firmDate(),
         },
       });
     } else if (trustBankAccountId && !subLedger.trustBankAccountId && (client as any).trustSubLedger?.update) {
@@ -339,7 +340,7 @@ export class TrustService {
         balance: calculatedBalance.toNumber(),
         pendingBalance: nextPending.toNumber(),
         availableBalance: nextAvailable.toNumber(),
-        lastAuditDate: new Date(),
+        lastAuditDate: firmDate(),
       } as any,
       include: {
         client: { select: { id: true, clientNumber: true, name: true } },
@@ -350,7 +351,7 @@ export class TrustService {
     // Post balanced General Ledger journal entry for trust deposit (Requirement 2):
     // Debit 1020 - IOLTA Trust Bank (Asset increases)
     // Credit 2100 - Client Trust Liability (Liability increases)
-    const txDate = new Date().toISOString().split('T')[0];
+    const txDate = firmDay();
     const matterNumber = ledgerRecord.matter?.matterNumber || 'Matter';
     const memo = `Trust Deposit - Matter ${matterNumber} (${input.sourceReference || input.purpose || 'Client Retainer'})`;
 
@@ -456,7 +457,7 @@ export class TrustService {
       data: {
         balance: calculatedBalance.toNumber(),
         availableBalance: nextAvailable.toNumber(),
-        lastAuditDate: new Date(),
+        lastAuditDate: firmDate(),
       } as any,
       include: {
         client: { select: { id: true, clientNumber: true, name: true } },
@@ -467,7 +468,7 @@ export class TrustService {
     // Post balanced General Ledger journal entry for external trust disbursement (Requirement 3):
     // Debit 2100 - Client Trust Liability (Liability decreases)
     // Credit 1020 - IOLTA Trust Bank (Asset decreases)
-    const txDate = new Date().toISOString().split('T')[0];
+    const txDate = firmDay();
     const matterNumber = ledgerRecord.matter?.matterNumber || 'Matter';
     const memo = `Trust Disbursement - Matter ${matterNumber} (${input.purpose || input.sourceReference || 'Disbursement'})`;
 
@@ -769,7 +770,7 @@ export class TrustService {
         data: {
           balance,
           availableBalance: balance.minus(ledgerPending),
-          lastAuditDate: new Date(),
+          lastAuditDate: firmDate(),
         } as any,
         include: {
           client: { select: { id: true, clientNumber: true, name: true } },
@@ -783,7 +784,7 @@ export class TrustService {
 
     await LedgerService.executePostJournal(
       {
-        transactionDate: new Date().toISOString().split('T')[0],
+        transactionDate: firmDay(),
         memo: `Trust transfer ${out.updated.matter.matterNumber} to ${into.updated.matter.matterNumber} (${input.purpose})`,
         entries: [
           { accountNumber: 2100, debit: amount.toNumber(), credit: 0, matterId: input.fromMatterId },
@@ -927,7 +928,7 @@ export class TrustService {
       });
       const updated = await tx.trustSubLedger.update({
         where: { id: original.trustSubLedgerId },
-        data: { balance: newBalance, lastAuditDate: new Date() },
+        data: { balance: newBalance, lastAuditDate: firmDate() },
         include: {
           client: { select: { id: true, clientNumber: true, name: true } },
           matter: { select: { id: true, matterNumber: true, title: true } },
@@ -936,7 +937,7 @@ export class TrustService {
 
       await LedgerService.executePostJournal(
         {
-          transactionDate: new Date().toISOString().split('T')[0],
+          transactionDate: firmDay(),
           memo: `Reversal of ${journal.journalNumber} - ${input.reason}`,
           entries: journal.entries.map((e: any) => ({
             accountNumber: e.accountNumber,
@@ -1062,9 +1063,8 @@ export class TrustService {
         const year = parseInt(parts[0], 10);
         const monthNum = parseInt(parts[1], 10);
         if (!isNaN(year) && !isNaN(monthNum)) {
-          const startDate = new Date(Date.UTC(year, monthNum - 1, 1, 0, 0, 0, 0));
-          const endDate = new Date(Date.UTC(year, monthNum, 0, 23, 59, 59, 999));
-          where.createdAt = { gte: startDate, lte: endDate };
+          const month = `${year}-${String(monthNum).padStart(2, '0')}`;
+          where.createdAt = { gte: firmMoment(`${month}-01`), lt: firmMonthEnd(month) };
         }
       }
     } else if (query?.startDate || query?.endDate) {
@@ -1178,7 +1178,7 @@ export class TrustService {
       });
       const updatedLedger = await (tx.trustSubLedger as any).update({
         where: { id: original.trustSubLedgerId },
-        data: { pendingBalance: nextPending.toNumber(), availableBalance: nextAvailable.toNumber(), lastAuditDate: new Date() },
+        data: { pendingBalance: nextPending.toNumber(), availableBalance: nextAvailable.toNumber(), lastAuditDate: firmDate() },
         include: {
           client: { select: { id: true, clientNumber: true, name: true } },
           matter: { select: { id: true, matterNumber: true, title: true } },
@@ -1278,7 +1278,7 @@ export class TrustService {
           balance: nextBal.toNumber(),
           pendingBalance: nextPending.toNumber(),
           availableBalance: nextAvailable.toNumber(),
-          lastAuditDate: new Date(),
+          lastAuditDate: firmDate(),
         },
         include: {
           client: { select: { id: true, clientNumber: true, name: true } },
@@ -1289,7 +1289,7 @@ export class TrustService {
 
       await LedgerService.executePostJournal(
         {
-          transactionDate: new Date().toISOString().split('T')[0],
+          transactionDate: firmDay(),
           memo: `NSF / Returned Trust Deposit (${original.sourceReference}) - ${input.reason}`,
           entries: [
             { accountNumber: 2100, debit: amount.toNumber(), credit: 0, matterId: original.trustSubLedger.matterId },

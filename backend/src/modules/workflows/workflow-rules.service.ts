@@ -20,6 +20,7 @@ import { AuthenticatedUser } from '../auth/auth.types.js';
 import { CalendarService } from '../calendar/calendar.service.js';
 import { MatterService } from '../matters/matter.service.js';
 import { TaskService } from '../tasks/task.service.js';
+import { addDays, firmDate, firmDay, firmMoment } from '../../utils/firm-time.js';
 
 export const WORKFLOW_RULE_TYPES = ['BRANCH', 'PARALLEL_TASK', 'ESCALATION'] as const;
 const ROLES = ['attorney', 'paralegal', 'billing', 'supervisor', 'super_admin'] as const;
@@ -233,7 +234,7 @@ export class WorkflowRulesService {
             title: task.title,
             description: task.note,
             assignedToUserId: await this.assignee(matter, task.role),
-            dueDate: isoDay(Date.now() + task.dueDays * DAY),
+            dueDate: addDays(firmDay(), task.dueDays),
             priority: task.priority,
           } as any,
           actor
@@ -246,14 +247,14 @@ export class WorkflowRulesService {
     }
 
     if (created.length && automatic.length) {
-      const day = isoDay(Date.now() + Math.min(...automatic.map((t: any) => t.dueDays)) * DAY);
+      const day = addDays(firmDay(), Math.min(...automatic.map((t: any) => t.dueDays)));
       await CalendarService.createEvent(
         {
           matterId,
           title: `${stage.stageName} Milestone`,
           eventType: 'Filing Deadline',
-          startTime: `${day}T09:00:00.000Z`,
-          endTime: `${day}T09:30:00.000Z`,
+          startTime: firmMoment(day, '09:00').toISOString(),
+          endTime: firmMoment(day, '09:30').toISOString(),
           location: matter.courtName || 'Matter Workflow Milestone',
           isCourtAppearance: false,
         },
@@ -302,7 +303,7 @@ export class WorkflowRulesService {
         status: { not: 'Completed' },
         // Escalations are not escalated themselves.
         taskCode: { not: { startsWith: 'ESC-' } },
-        dueDate: { lte: new Date(isoDay(now - rule.config.days * DAY)) },
+        dueDate: { lte: new Date(addDays(firmDay(now), -rule.config.days)) },
         matter: this.matterFilter(rule),
       },
       select: { id: true, title: true, dueDate: true, matter: { select: ASSIGNABLE }, assignee: { select: { name: true } } },
@@ -336,7 +337,7 @@ export class WorkflowRulesService {
         code: `ESC-${fingerprint(rule.id, m.id, String(m.currentStageId), entry?.id || 'opened')}`,
         matter: m,
         title: `No movement: ${m.currentStage?.stageName}`,
-        text: `The matter has been in "${m.currentStage?.stageName}" since ${isoDay(since)} (${days} days).`,
+        text: `The matter has been in "${m.currentStage?.stageName}" since ${firmDay(since)} (${days} days).`,
       }];
     });
   }
@@ -352,7 +353,7 @@ export class WorkflowRulesService {
           description: `${item.text}\nEscalation rule: ${rule.name}`,
           assignedToUserId,
           createdByUserId: rule.updatedByUserId || assignedToUserId,
-          dueDate: new Date(isoDay(now)),
+          dueDate: firmDate(now),
           priority: rule.config.priority,
           status: 'Not Started',
         },

@@ -40,6 +40,7 @@ import {
   DraftRejectionResult,
   DraftSendResult,
 } from './draft.types.js';
+import { addDays, firmDateIn, firmDay } from '../../../utils/firm-time.js';
 
 export class DraftService {
   public static resolveStoragePath(storageKey: string): string {
@@ -1181,9 +1182,7 @@ export class DraftService {
     // 5. Default Due Date (7 days from today if not provided)
     let dueDateStr = input.dueDate;
     if (!dueDateStr) {
-      const d = new Date();
-      d.setDate(d.getDate() + 7);
-      dueDateStr = d.toISOString().split('T')[0];
+      dueDateStr = addDays(firmDay(), 7);
     }
 
     // 6. Create Task via TaskService
@@ -1897,8 +1896,7 @@ export class DraftService {
     }
 
     // 7. Create or reuse correction task for paralegal/drafter (idempotent)
-    const dueDate = new Date();
-    dueDate.setDate(dueDate.getDate() + 2);
+    const dueDate = firmDateIn(2);
 
     let correctionTask: any = await prisma.task.findFirst({
       where: {

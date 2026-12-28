@@ -159,7 +159,7 @@ export function ChartOfAccounts() {
                   : 'text-[#667085] hover:text-[#06244B]'
               }`}
             >
-              {cat === 'ALL' ? 'All Classes' : `${cat}s`}
+              {cat === 'ALL' ? 'All Classes' : cat.endsWith('y') ? `${cat.slice(0, -1)}ies` : `${cat}s`}
             </button>
           ))}
         </div>

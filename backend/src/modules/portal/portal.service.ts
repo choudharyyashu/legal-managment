@@ -24,6 +24,7 @@ import {
   ClientPortalInvoiceSummary,
   ClientPortalSignaturePayload,
 } from './portal.types.js';
+import { firmDateIn } from '../../utils/firm-time.js';
 
 export class ClientPortalService {
   /**
@@ -693,8 +694,7 @@ export class ClientPortalService {
 
     // Create attorney triage task for uploaded client document
     if (systemUser) {
-      const dueDate = new Date();
-      dueDate.setDate(dueDate.getDate() + 2);
+      const dueDate = firmDateIn(2);
       await prisma.task
         .create({
           data: {
@@ -851,8 +851,7 @@ export class ClientPortalService {
       (await prisma.user.findFirst({ where: { status: 'Active' }, select: { id: true } }))?.id;
 
     if (systemUser) {
-      const dueDate = new Date();
-      dueDate.setDate(dueDate.getDate() + 1);
+      const dueDate = firmDateIn(1);
       await prisma.task
         .create({
           data: {

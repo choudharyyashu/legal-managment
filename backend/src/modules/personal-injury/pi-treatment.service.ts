@@ -15,6 +15,7 @@ import { RecordTriggers } from '../documents/events/catalog-record-triggers.js';
 import { MatterService } from '../matters/matter.service.js';
 import { DEMAND_CHECKLIST, DEMAND_REVIEW_STATUSES, demandState } from './demand-state.js';
 import { bool, checks, date, DEFAULTED, FieldSpecs, longText, money, readFields, REQUIRED, text } from '../practice-areas/practice-records.js';
+import { firmDate } from '../../utils/firm-time.js';
 
 const TREATMENT_STATUSES = ['ACTIVE', 'CONCLUDED', 'DISCHARGED', 'RELEASED'];
 const PAYMENT_SOURCES = ['PIP', 'MEDPAY', 'HEALTH_INSURANCE', 'CLIENT', 'OTHER'];
@@ -256,7 +257,7 @@ export class PITreatmentService {
           transactionType: 'REVERSAL',
           paymentSource: original.paymentSource,
           amount: original.amount,
-          paymentDate: new Date(),
+          paymentDate: firmDate(),
           reversalOfRecordId: original.id,
           reasonNotes: reason,
           createdByUserId: user.id,

@@ -10,6 +10,7 @@ import { prisma } from '../../../config/database.js';
 import { logger } from '../../../utils/logger.js';
 import { AutoDraftService } from './auto-draft.service.js';
 import { DATE_RULES } from './catalog-start-rules.js';
+import { firmDate } from '../../../utils/firm-time.js';
 
 const DAY = 86_400_000;
 /** Drafts of one document made in one run, so that old matters do not flood the attorneys when it is switched on. */
@@ -23,14 +24,13 @@ interface Due {
 }
 const OPEN = { status: { notIn: ['Concluded', 'Closed', 'Archived'] } };
 const WORKING = ['Active', 'In Discovery', 'Trial Prep'];
-const dayOf = (date: Date) => new Date(`${date.toISOString().slice(0, 10)}T00:00:00Z`);
 const onMatter = (practiceAreaId: string) => ({ matter: { ...OPEN, practiceAreaId } });
 
 const DUE: Record<string, (n: number, now: Date) => Promise<Due[]>> = {
   'CAT-012': async (_, now) =>
     (
       await prisma.task.findMany({
-        where: { description: { contains: '[DOC_REQ]' }, status: { notIn: ['Completed', 'Cancelled'] }, dueDate: { lt: dayOf(now) }, matter: OPEN },
+        where: { description: { contains: '[DOC_REQ]' }, status: { notIn: ['Completed', 'Cancelled'] }, dueDate: { lt: firmDate(now) }, matter: OPEN },
         select: { matterId: true, dueDate: true },
       })
     ).map((t) => ({ matterId: t.matterId, since: t.dueDate })),
@@ -73,7 +73,7 @@ const DUE: Record<string, (n: number, now: Date) => Promise<Due[]>> = {
   'CAT-117': async (_, now) =>
     (
       await prisma.medicalRecordRequest.findMany({
-        where: { status: 'Sent', recordsReceivedDate: null, requestDueDate: { lt: dayOf(now) }, ...onMatter('pa-pi') },
+        where: { status: 'Sent', recordsReceivedDate: null, requestDueDate: { lt: firmDate(now) }, ...onMatter('pa-pi') },
         select: { matterId: true, requestDueDate: true },
       })
     ).map((r) => ({ matterId: r.matterId, since: r.requestDueDate! })),
@@ -89,7 +89,7 @@ const DUE: Record<string, (n: number, now: Date) => Promise<Due[]>> = {
   'CAT-134': async (_, now) =>
     (
       await prisma.pIDemandPackage.findMany({
-        where: { sentDate: { not: null }, responseReceivedDate: null, deadlineDate: { lt: dayOf(now) }, ...onMatter('pa-pi') },
+        where: { sentDate: { not: null }, responseReceivedDate: null, deadlineDate: { lt: firmDate(now) }, ...onMatter('pa-pi') },
         select: { matterId: true, deadlineDate: true },
       })
     ).map((d) => ({ matterId: d.matterId, since: d.deadlineDate })),
@@ -97,7 +97,7 @@ const DUE: Record<string, (n: number, now: Date) => Promise<Due[]>> = {
     (
       await prisma.immigrationParty.findMany({
         where: {
-          statusExpirationDate: { gte: dayOf(now), lte: new Date(now.getTime() + days * DAY) },
+          statusExpirationDate: { gte: firmDate(now), lte: new Date(now.getTime() + days * DAY) },
           immigrationCase: { matter: OPEN },
         },
         select: { statusExpirationDate: true, immigrationCase: { select: { matterId: true } } },

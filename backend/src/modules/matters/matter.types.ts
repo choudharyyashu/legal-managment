@@ -23,6 +23,8 @@ export interface MatterResponse {
   practiceAreaCode: string;
   practiceAreaColor?: string;
   currentStageId: string | null;
+  /** Only on lists and on a single matter. */
+  currentStageName?: string | null;
   status: string;
   responsibleAttorneyId: string;
   responsibleAttorneyName: string;

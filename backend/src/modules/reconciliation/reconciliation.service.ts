@@ -3,7 +3,9 @@ import PDFDocument from 'pdfkit';
 import { prisma } from '../../config/database.js';
 import { Prisma } from '@prisma/client';
 import { AppError } from '../../errors/AppError.js';
-import { TRUST_JOURNAL_SOURCE, trustTransactionSign } from '../trust/trust.service.js';
+import { AuthenticatedUser } from '../auth/auth.types.js';
+import { getScreenedMatterIds } from '../../middleware/matterAccess.js';
+import { TRUST_JOURNAL_SOURCE, TRUST_REVERSAL_SOURCE, trustTransactionSign } from '../trust/trust.service.js';
 import { actorName, createAuditLog } from '../../utils/auditLogger.js';
 import { StorageService } from '../documents/storage/storage.service.js';
 import {
@@ -22,6 +24,7 @@ import {
   OperatingReconciliationItem,
   TrustReconciliationItem,
 } from './reconciliation.types.js';
+import { firmMonthEnd } from '../../utils/firm-time.js';
 
 export class ReconciliationService {
   private static formatRecord(rec: any): ReconciliationRecordResponse {
@@ -42,6 +45,61 @@ export class ReconciliationService {
     };
   }
 
+  /**
+   * Every trust transaction with the day it counts on: the date of its general ledger journal, so the client ledgers
+   * and the general ledger always put it in the same month. A transfer has one journal, linked to the outgoing side;
+   * the journal of a reversal or returned deposit is linked to the original transaction. Older transactions without a
+   * linked journal keep the UTC day they were recorded on, which is the date their journals were given.
+   */
+  private static async trustTransactionsWithDay() {
+    const [transactions, journals] = await Promise.all([
+      prisma.trustTransaction.findMany({
+        select: {
+          id: true, trustSubLedgerId: true, trustBankAccountId: true, transactionType: true, amount: true, createdAt: true,
+          clearanceStatus: true, purpose: true, sourceReference: true,
+          trustSubLedger: { select: { matter: { select: { matterNumber: true } } } },
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+      prisma.generalLedgerJournal.findMany({
+        where: { sourceType: { in: [TRUST_JOURNAL_SOURCE, TRUST_REVERSAL_SOURCE] } },
+        select: { sourceType: true, sourceId: true, transactionDate: true, createdAt: true },
+      }),
+    ]);
+    const days = new Map<string | null, Date>();
+    for (const j of journals) if (j.sourceType === TRUST_JOURNAL_SOURCE) days.set(j.sourceId, j.transactionDate);
+
+    type Row = (typeof transactions)[number];
+    const byReference = new Map<string, Row[]>();
+    for (const t of transactions) {
+      if (!days.has(t.id)) byReference.set(t.sourceReference, [...(byReference.get(t.sourceReference) || []), t]);
+    }
+    // The other side was saved in the same database transaction, so it is the nearest one in time
+    const give = (reference: string, at: Date, date: Date, matches: (t: Row) => boolean) => {
+      const gap = (t: Row) => Math.abs(t.createdAt.getTime() - at.getTime());
+      const [other] = (byReference.get(reference) || [])
+        .filter((t) => !days.has(t.id) && gap(t) < 60_000 && matches(t))
+        .sort((a, b) => gap(a) - gap(b));
+      if (other) days.set(other.id, date);
+    };
+    for (const out of transactions) {
+      const date = days.get(out.id);
+      if (date && /^transfer out$/i.test(out.transactionType)) {
+        give(out.sourceReference, out.createdAt, date, (t) => /^transfer in$/i.test(t.transactionType) && t.amount.equals(out.amount));
+      }
+    }
+    const byId = new Map(transactions.map((t) => [t.id, t]));
+    for (const j of journals) {
+      const original = j.sourceType === TRUST_REVERSAL_SOURCE ? byId.get(j.sourceId as string) : undefined;
+      if (!original) continue;
+      for (const prefix of ['REV-', 'NSF-']) {
+        give(`${prefix}${original.sourceReference}`.slice(0, 100), j.createdAt, j.transactionDate, (t) =>
+          t.trustSubLedgerId === original.trustSubLedgerId && t.amount.equals(original.amount));
+      }
+    }
+    return transactions.map((t) => ({ ...t, day: days.get(t.id) || t.createdAt }));
+  }
+
   static async calculateLiveStatus(query: LiveReconciliationQuery): Promise<ReconciliationStatusResponse> {
     let cutoffDate: Date | null = null;
     if (query.reconciliationMonth && /^\d{4}-\d{2}$/.test(query.reconciliationMonth)) {
@@ -56,29 +114,8 @@ export class ReconciliationService {
     let subledgerTotal = subLedgers.reduce((sum, l) => sum.plus(l.balance), new Prisma.Decimal(0));
 
     if (cutoffDate && typeof (prisma.trustTransaction as any)?.findMany === 'function') {
-      const cutoff = cutoffDate;
-      const [recordedAfter, backdated, postdated] = await Promise.all([
-        prisma.trustTransaction.findMany({
-          where: { createdAt: { gt: cutoff } },
-          select: { id: true, transactionType: true, amount: true },
-        }),
-        prisma.generalLedgerJournal.findMany({
-          where: { sourceType: TRUST_JOURNAL_SOURCE, createdAt: { gt: cutoff }, transactionDate: { lte: cutoff } },
-          select: { sourceId: true },
-        }),
-        prisma.generalLedgerJournal.findMany({
-          where: { sourceType: TRUST_JOURNAL_SOURCE, createdAt: { lte: cutoff }, transactionDate: { gt: cutoff } },
-          select: { sourceId: true },
-        }),
-      ]);
-      const backdatedIds = new Set(backdated.map((j) => j.sourceId));
-      const postdatedTx = postdated.length
-        ? await prisma.trustTransaction.findMany({
-            where: { id: { in: postdated.map((j) => j.sourceId as string) } },
-            select: { id: true, transactionType: true, amount: true },
-          })
-        : [];
-      for (const t of [...recordedAfter.filter((r) => !backdatedIds.has(r.id)), ...postdatedTx]) {
+      for (const t of await this.trustTransactionsWithDay()) {
+        if (t.day <= cutoffDate) continue;
         subledgerTotal = subledgerTotal.minus(new Prisma.Decimal(t.amount).mul(trustTransactionSign(t.transactionType)));
       }
     }
@@ -167,23 +204,35 @@ export class ReconciliationService {
    * month or an earlier one. The transaction's own status is "CLEARED" from the moment it is entered, so that alone
    * is no proof; "PENDING" does keep a deposit outstanding.
    */
+  /**
+   * Hides what names a matter the user is screened from. The line and its amount stay: the bank statement cannot be
+   * reconciled with entries missing.
+   */
+  static async maskScreenedItems<T extends { id: string; description: string; journalId?: string; matterNumber?: string | null }>(
+    items: T[],
+    user: AuthenticatedUser
+  ): Promise<T[]> {
+    const screened = await getScreenedMatterIds(user);
+    if (screened.length === 0 || items.length === 0) return items;
+    const [transactions, journals] = await Promise.all([
+      prisma.trustTransaction.findMany({ where: { trustSubLedger: { matterId: { in: screened } } }, select: { id: true } }),
+      prisma.generalLedgerJournal.findMany({ where: { entries: { some: { matterId: { in: screened } } } }, select: { id: true } }),
+    ]);
+    const hidden = new Set([...transactions, ...journals].map((r) => r.id));
+    return items.map((item) =>
+      hidden.has(item.journalId ?? item.id)
+        ? { ...item, description: 'Restricted matter', ...('matterNumber' in item ? { matterNumber: null } : {}) }
+        : item
+    );
+  }
+
   static async getOutstandingItems(
     reconciliationMonth: string
   ): Promise<{ items: TrustReconciliationItem[]; depositsInTransit: number; outstandingChecks: number }> {
     const [year, month] = reconciliationMonth.split('-').map(Number);
     const cutoff = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
-    const [transactions, journals, confirmations] = await Promise.all([
-      prisma.trustTransaction.findMany({
-        select: {
-          id: true, transactionType: true, amount: true, createdAt: true, clearanceStatus: true, purpose: true, sourceReference: true,
-          trustSubLedger: { select: { matter: { select: { matterNumber: true } } } },
-        },
-        orderBy: { createdAt: 'asc' },
-      }),
-      prisma.generalLedgerJournal.findMany({
-        where: { sourceType: TRUST_JOURNAL_SOURCE },
-        select: { sourceId: true, transactionDate: true },
-      }),
+    const [transactions, confirmations] = await Promise.all([
+      this.trustTransactionsWithDay(),
       prisma.auditLog.findMany({
         where: { action: 'TRUST_RECON_ITEM_CLEARANCE', resourceType: 'TRUST_RECONCILIATION' },
         orderBy: { timestamp: 'desc' },
@@ -202,13 +251,11 @@ export class ReconciliationService {
       if (cleared && (!clearedIn.has(id) || inMonth < clearedIn.get(id)!)) clearedIn.set(id, inMonth);
     }
 
-    // The same day the client ledgers and the general ledger use for this transaction
-    const journalDate = new Map(journals.map((j) => [j.sourceId, j.transactionDate]));
     const items: TrustReconciliationItem[] = [];
     let inTransit = new Prisma.Decimal(0);
     let outstanding = new Prisma.Decimal(0);
     for (const t of transactions) {
-      const date = journalDate.get(t.id) || t.createdAt;
+      const date = t.day;
       if (date > cutoff) continue;
       const confirmed = clearedIn.get(t.id);
       const isPending = t.clearanceStatus === 'PENDING';
@@ -269,8 +316,7 @@ export class ReconciliationService {
     const existing = await prisma.threeWayReconciliation.findUnique({
       where: { reconciliationMonth: input.reconciliationMonth },
     });
-    const [closeYear, closeMonth] = input.reconciliationMonth.split('-').map(Number);
-    const isClosed = Boolean(existing?.isBalanced && existing.reconciledAt >= new Date(Date.UTC(closeYear, closeMonth, 1)));
+    const isClosed = Boolean(existing?.isBalanced && existing.reconciledAt >= firmMonthEnd(input.reconciliationMonth));
     if (isClosed && (context.userRole !== 'super_admin' || !input.correctionReason)) {
       throw AppError.conflict(
         `Reconciliation for ${input.reconciliationMonth} is already certified and closed. Replacing it needs a super admin and a written correctionReason.`,
@@ -1059,18 +1105,14 @@ export class ReconciliationService {
     if (input.accountScope === 'TRUST') {
       const [year, month] = input.reconciliationMonth.split('-').map(Number);
       const cutoff = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
-      const txs = await prisma.trustTransaction.findMany({
-        where: {
-          createdAt: { lte: cutoff },
-          ...(input.trustBankAccountId ? ({ trustBankAccountId: input.trustBankAccountId } as any) : {}),
-        },
-        select: { id: true, transactionType: true, amount: true, createdAt: true, sourceReference: true },
-      });
+      const txs = (await this.trustTransactionsWithDay()).filter(
+        (t) => t.day <= cutoff && (!input.trustBankAccountId || t.trustBankAccountId === input.trustBankAccountId)
+      );
       candidates = txs.map((t) => ({
         id: t.id,
         amount: Number(t.amount),
         isCredit: trustTransactionSign(t.transactionType) === 1,
-        date: t.createdAt.toISOString().split('T')[0],
+        date: t.day.toISOString().split('T')[0],
         ref: (t.sourceReference || '').toLowerCase(),
       }));
     } else {

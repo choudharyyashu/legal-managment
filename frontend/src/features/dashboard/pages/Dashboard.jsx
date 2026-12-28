@@ -40,7 +40,7 @@ import { calendarService } from '../../../services/calendarService';
 import { reportService } from '../../../services/reportService';
 import { documentService } from '../../../services/documentService';
 import { communicationService } from '../../../services/communicationService';
-import { formatDate } from '../../../utils/formatDate';
+import { formatDate, localDay, toLocalDate } from '../../../utils/formatDate';
 import { EndToEndDemoWizard } from '../../intake/components/EndToEndDemoWizard';
 
 export function Dashboard() {
@@ -58,6 +58,7 @@ export function Dashboard() {
   const [metricsStatus, setMetricsStatus] = useState('loading');
   const [eventsLoaded, setEventsLoaded] = useState(false);
   const [upcomingEvents, setUpcomingEvents] = useState([]);
+  const [upcomingCount, setUpcomingCount] = useState(0);
   const [recentMessages, setRecentMessages] = useState([]);
   const [recentDocumentsCount, setRecentDocumentsCount] = useState(0);
 
@@ -90,10 +91,12 @@ export function Dashboard() {
       })
       .catch(() => {});
 
-    calendarService.getEvents({ limit: 4 })
+    // From the start of today: without a start date the oldest events come first
+    calendarService.getEvents({ startDate: toLocalDate(localDay()).toISOString() })
       .then((events) => {
         if (isMounted && Array.isArray(events)) {
           const time = (value) => (value ? new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+          setUpcomingCount(events.length);
           setUpcomingEvents(
             events.slice(0, 4).map((e) => ({
               ...e,
@@ -295,7 +298,7 @@ export function Dashboard() {
 
         <StatCard
           title="Upcoming Deadlines"
-          value={eventsLoaded ? upcomingEvents.length : LOADING}
+          value={eventsLoaded ? upcomingCount : LOADING}
           subtitle="Court hearings &amp; orders"
           icon={AlertTriangle}
           onClick={() => navigate('/deadlines')}

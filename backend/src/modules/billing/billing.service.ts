@@ -11,6 +11,7 @@ import { TRUST_JOURNAL_SOURCE } from '../trust/trust.service.js';
 import { CreateInvoiceInput, UpdateInvoiceStatusInput, RecordPaymentInput, AllocatePaymentsInput } from './billing.validation.js';
 import { InvoiceResponse, InvoiceListQuery, PaymentRecordResponse } from './billing.types.js';
 import { DocumentEventBus, buildDomainEventContext } from '../documents/events/event-bus.js';
+import { firmDate, firmDay } from '../../utils/firm-time.js';
 
 export class BillingService {
   private static async generateInvoiceNumber(client: any = prisma): Promise<string> {
@@ -519,7 +520,7 @@ export class BillingService {
         if (existingArJournal) {
           await LedgerService.executePostJournal(
             {
-              transactionDate: new Date().toISOString().split('T')[0],
+              transactionDate: firmDay(),
               memo: `Invoice Void Reversal - ${inv.invoiceNumber}`,
               entries: [
                 {
@@ -792,7 +793,7 @@ export class BillingService {
         where: { id: subLedger.id },
         data: {
           balance: newTrustBal.toNumber(),
-          lastAuditDate: new Date(),
+          lastAuditDate: firmDate(),
         },
       });
 

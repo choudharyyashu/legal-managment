@@ -35,6 +35,7 @@ import {
 import { SignAuthorizationInput, UpdateRecordsRequestStatusInput, UpdateVendorAssignmentInput } from './pi.validation.js';
 import { PIWorkflowAutomationService } from './pi.workflow.js';
 import { demandState } from './demand-state.js';
+import { addDays, firmDate, firmDateIn } from '../../utils/firm-time.js';
 
 const ADDITIONAL_RECOVERY = 'PI_ADDITIONAL_RECOVERY_CONFIRMED';
 
@@ -279,8 +280,7 @@ export class PersonalInjuryService {
     RecordTriggers.saved('medicalProvider', { matterId: matter.id, before: null, after: provider }, currentUser);
 
     // Create medical record request record
-    const dueDate = new Date();
-    dueDate.setDate(dueDate.getDate() + 30); // 30 days statutory turnaround standard
+    const dueDate = firmDateIn(30); // 30 days statutory turnaround standard
 
     const recordRequest = await numberedWrite('record-request', async () => prisma.medicalRecordRequest.create({
       data: {
@@ -1035,9 +1035,8 @@ export class PersonalInjuryService {
     };
 
     if (input.status === 'Sent') {
-      const sentDate = input.sentDate ? new Date(input.sentDate) : new Date();
-      const dueDate = new Date(sentDate);
-      dueDate.setDate(dueDate.getDate() + 30); // 30-day statutory turnaround standard
+      const sentDate = input.sentDate ? new Date(input.sentDate) : firmDate();
+      const dueDate = new Date(addDays(sentDate.toISOString().slice(0, 10), 30)); // 30-day statutory turnaround standard
 
       updateData.requestSentDate = sentDate;
       updateData.requestDueDate = dueDate;
@@ -2382,7 +2381,7 @@ export class PersonalInjuryService {
         assignedStaffId: input.assignedStaffId || currentUser.id,
         serviceScope: input.serviceScope || input.scopeOfWork || 'General Expert/Vendor Assignment',
         status: input.status || 'ASSIGNED',
-        assignedDate: input.assignedDate ? new Date(input.assignedDate) : new Date(),
+        assignedDate: input.assignedDate ? new Date(input.assignedDate) : firmDate(),
         dueDate: input.dueDate ? new Date(input.dueDate) : null,
         authorizedAmount: new Prisma.Decimal(input.authorizedAmount || 0),
         invoicedAmount: new Prisma.Decimal(input.invoicedAmount || 0),
