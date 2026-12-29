@@ -25,10 +25,9 @@ export function FirmBranding() {
   const { addToast } = useToast();
   const fileInputRef = useRef(null);
 
-  // Authorization check: Super Admin or supervisor or user with branding:manage permission
+  // Authorization check: Super Admin or a user with branding:manage permission, as on the server
   const isAuthorized =
     currentUser?.role === 'super_admin' ||
-    currentUser?.role === 'supervisor' ||
     currentUser?.permissions?.includes('branding:manage');
 
   const [formState, setFormState] = useState({
