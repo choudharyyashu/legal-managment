@@ -141,7 +141,7 @@ export function Sidebar({ collapsed, setCollapsed }) {
   const rawNavItems = [
     {
       id: 'dashboard',
-      label: '1. Dashboard',
+      label: 'Dashboard',
       to: '/dashboard',
       icon: LayoutDashboard,
       badge: null,
@@ -149,7 +149,7 @@ export function Sidebar({ collapsed, setCollapsed }) {
     },
     {
       id: 'clients',
-      label: '2. Clients & Matters',
+      label: 'Clients & Matters',
       icon: Briefcase,
       subItems: [
         { label: 'All Clients', to: '/clients', icon: Users },
@@ -179,7 +179,7 @@ export function Sidebar({ collapsed, setCollapsed }) {
     },
     {
       id: 'tasks',
-      label: '3. Tasks & Activities',
+      label: 'Tasks & Activities',
       icon: CalendarCheck,
       badge: urgentTasksCount > 0 ? urgentTasksCount : null,
       badgeColor: 'bg-[#B42318]',
@@ -202,7 +202,7 @@ export function Sidebar({ collapsed, setCollapsed }) {
     },
     {
       id: 'billing',
-      label: '4. Billing & Accounting',
+      label: 'Billing & Accounting',
       icon: CreditCard,
       subItems: [
         { label: 'Billing Overview', to: '/billing', icon: CreditCard },
@@ -221,7 +221,7 @@ export function Sidebar({ collapsed, setCollapsed }) {
     },
     {
       id: 'settings',
-      label: '5. Reports & Settings',
+      label: 'Reports & Settings',
       icon: Settings,
       subItems: [
         { label: 'RFP Compliance Matrix (Req 9)', to: '/reports/compliance', icon: Award },
@@ -270,7 +270,10 @@ export function Sidebar({ collapsed, setCollapsed }) {
       return permissions.canAccessRoute(item.to);
     }
     return true;
-  });
+  }).map((item, index) => ({
+    ...item,
+    label: `${index + 1}. ${item.label}`,
+  }));
 
   return (
     <aside
