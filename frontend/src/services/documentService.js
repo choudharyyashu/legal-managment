@@ -46,6 +46,16 @@ export const documentService = {
     return [];
   },
 
+  /** Repository page with the backend's total and page metadata preserved. */
+  async getDocumentsPage(params = {}) {
+    const res = await apiClient.get('/documents', params);
+    const items = Array.isArray(res?.data) ? res.data : Array.isArray(res?.data?.documents) ? res.data.documents : [];
+    return {
+      documents: items,
+      pagination: res?.pagination || res?.data?.pagination || { page: params.page || 1, limit: params.limit || 20, total: items.length, totalPages: 1 },
+    };
+  },
+
   // Lightweight count for dashboards: asks for a single row and reads pagination.total
   async getDocumentsCount(params = {}) {
     const res = await apiClient.get('/documents', { ...params, limit: 1, page: 1 });

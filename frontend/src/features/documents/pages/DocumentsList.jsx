@@ -33,7 +33,7 @@ import { GenerateDraftModal } from '../components/GenerateDraftModal';
 import { DraftReviewModal } from '../components/DraftReviewModal';
 import { CatalogDocumentModal } from '../components/CatalogDocumentModal';
 import { StatusBadge } from '../components/StatusBadge';
-import { REVIEW_STATES, WORDING_STATES, gapsOf, isWordingGap, reviewStateOf } from '../utils/documentStatus';
+import { REVIEW_STATES, WORDING_STATES, gapsOf, isWordingGap, may, reviewStateOf } from '../utils/documentStatus';
 import { formatDate, localDay } from '../../../utils/formatDate';
 
 const DOCUMENT_CATEGORIES = [
@@ -59,12 +59,27 @@ const DOCUMENT_CATEGORIES = [
   'Other',
 ];
 
+const documentApiMessage = (err, fallback) => {
+  const status = Number(err?.status);
+  const serverMessage = String(err?.message || '').trim();
+  if (status === 400) return `Check the document details and selected matter. ${serverMessage || 'The request was not valid.'}`;
+  if (status === 413) return `This file exceeds the 25 MiB upload limit. ${serverMessage}`.trim();
+  if (status === 415) return `This file type is not supported. Choose PDF, DOC, DOCX, TXT, PNG, JPG, or TIFF. ${serverMessage}`.trim();
+  return serverMessage || fallback;
+};
+
 export function DocumentsList() {
-  const { matters } = useMatters();
+  const { matters, activeMatter } = useMatters();
   const { currentUser } = useAuth();
   const { addToast } = useToast();
+  const canUploadDocuments = may(currentUser, 'documents:upload');
+  const canDeleteDocuments = may(currentUser, 'documents:delete');
+  const canViewDocuments = may(currentUser, 'documents:view');
 
   const [documents, setDocuments] = useState([]);
+  const [repositoryTotal, setRepositoryTotal] = useState(0);
+  const [isLoadingDocuments, setIsLoadingDocuments] = useState(true);
+  const [documentsError, setDocumentsError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [privilegeFilter, setPrivilegeFilter] = useState('all');
@@ -75,6 +90,7 @@ export function DocumentsList() {
   const [drafts, setDrafts] = useState([]);
   const [docPage, setDocPage] = useState(1);
   const [docPageSize, setDocPageSize] = useState(10);
+  const [docTotal, setDocTotal] = useState(0);
   const [draftPage, setDraftPage] = useState(1);
   const [draftPageSize, setDraftPageSize] = useState(10);
   const [selectedReviewDraft, setSelectedReviewDraft] = useState(null);
@@ -130,11 +146,31 @@ export function DocumentsList() {
   const [isDeleting, setIsDeleting] = useState(false);
 
   const loadDocuments = useCallback(async () => {
+    setIsLoadingDocuments(true);
+    setDocumentsError('');
     try {
-      const res = await documentService.getDocuments({
-        limit: 100,
-        ...(searchOCR && searchQuery ? { search: searchQuery, ocrSearch: 'true' } : {}),
-      });
+      const scope = activeMatter?.id ? { matterId: activeMatter.id } : {};
+      const [pageResult, countResult] = await Promise.all([
+        documentService.getDocumentsPage({
+          ...scope,
+          page: docPage,
+          limit: docPageSize,
+          search: searchQuery.trim() || undefined,
+          ocrSearch: String(Boolean(searchOCR)),
+          category: categoryFilter || undefined,
+          ...(privilegeFilter === 'all' ? {} : { isPrivileged: String(privilegeFilter === 'privileged') }),
+        }),
+        documentService.getDocumentsCount(scope),
+      ]);
+      const res = pageResult.documents;
+      setRepositoryTotal(countResult);
+      const total = Number(pageResult.pagination?.total ?? res.length);
+      setDocTotal(total);
+      const serverPageCount = Math.max(1, Number(pageResult.pagination?.totalPages) || Math.ceil(total / docPageSize) || 1);
+      if (docPage > serverPageCount) {
+        setDocPage(serverPageCount);
+        return;
+      }
       if (Array.isArray(res)) {
         setDocuments(
           res.map((d) => ({
@@ -174,10 +210,13 @@ export function DocumentsList() {
         setDocuments([]);
       }
     } catch (err) {
-      console.warn('Could not load documents from API:', err?.message);
-      setDocuments([]);
+      const message = err?.message || 'Could not load Repository Documents.';
+      setDocumentsError(message);
+      addToast(message, 'error');
+    } finally {
+      setIsLoadingDocuments(false);
     }
-  }, [searchOCR, searchQuery]);
+  }, [activeMatter?.id, addToast, categoryFilter, docPage, docPageSize, privilegeFilter, searchOCR, searchQuery]);
 
   const loadDrafts = useCallback(async () => {
     try {
@@ -241,39 +280,8 @@ export function DocumentsList() {
     }
   }, [viewMode, loadAutomations]);
 
-  const filteredDocs = useMemo(() => {
-    return documents.filter((doc) => {
-      const q = searchQuery.toLowerCase();
-      const matchesVersion =
-        Array.isArray(doc.versionHistory) &&
-        doc.versionHistory.some(
-          (v) =>
-            (v.fileName && v.fileName.toLowerCase().includes(q)) ||
-            (v.sha256Checksum && v.sha256Checksum.toLowerCase().includes(q)) ||
-            (v.note && v.note.toLowerCase().includes(q))
-        );
-      const matchesStandard =
-        searchQuery === '' ||
-        doc.title.toLowerCase().includes(q) ||
-        (doc.documentCode && doc.documentCode.toLowerCase().includes(q)) ||
-        (doc.fileName && doc.fileName.toLowerCase().includes(q)) ||
-        (doc.batesNumberStart && doc.batesNumberStart.toLowerCase().includes(q)) ||
-        (doc.matterTitle && doc.matterTitle.toLowerCase().includes(q)) ||
-        (doc.clientName && doc.clientName.toLowerCase().includes(q)) ||
-        matchesVersion;
-
-      const matchesOCR = searchOCR && doc.ocrText && doc.ocrText.toLowerCase().includes(q);
-      const matchesSearch = matchesStandard || matchesOCR;
-
-      const matchesCat = categoryFilter === '' || doc.category === categoryFilter;
-      const matchesPrivilege =
-        privilegeFilter === 'all' ||
-        (privilegeFilter === 'privileged' && doc.isPrivileged) ||
-        (privilegeFilter === 'public' && !doc.isPrivileged);
-
-      return matchesSearch && matchesCat && matchesPrivilege;
-    });
-  }, [documents, searchQuery, categoryFilter, privilegeFilter, searchOCR]);
+  // API supplies the filtered page and total; avoid re-filtering only the current page locally.
+  const filteredDocs = documents;
 
   const filteredDrafts = useMemo(() => {
     const q = searchQuery.toLowerCase();
@@ -291,12 +299,9 @@ export function DocumentsList() {
     });
   }, [drafts, draftStateFilter, searchQuery]);
 
-  const docTotalPages = Math.max(1, Math.ceil(filteredDocs.length / docPageSize));
+  const docTotalPages = Math.max(1, Math.ceil(docTotal / docPageSize));
   const safeDocPage = Math.min(docPage, docTotalPages);
-  const paginatedDocs = useMemo(() => {
-    const start = (safeDocPage - 1) * docPageSize;
-    return filteredDocs.slice(start, start + docPageSize);
-  }, [filteredDocs, safeDocPage, docPageSize]);
+  const paginatedDocs = filteredDocs;
 
   const draftTotalPages = Math.max(1, Math.ceil(filteredDrafts.length / draftPageSize));
   const safeDraftPage = Math.min(draftPage, draftTotalPages);
@@ -307,7 +312,7 @@ export function DocumentsList() {
 
   useEffect(() => {
     setDocPage(1);
-  }, [searchQuery, categoryFilter, privilegeFilter, searchOCR, docPageSize]);
+  }, [searchQuery, categoryFilter, privilegeFilter, searchOCR, docPageSize, activeMatter?.id]);
 
   useEffect(() => {
     setDraftPage(1);
@@ -358,7 +363,7 @@ export function DocumentsList() {
       await loadDocuments();
       await loadStorageStats();
     } catch (err) {
-      addToast(err?.message || 'Failed to upload document to vault.', 'error');
+      addToast(documentApiMessage(err, 'Failed to upload document to vault.'), 'error');
     } finally {
       setIsUploading(false);
     }
@@ -385,7 +390,7 @@ export function DocumentsList() {
       await loadDocuments();
       await loadStorageStats();
     } catch (err) {
-      addToast(err?.message || 'Failed to upload new revision.', 'error');
+      addToast(documentApiMessage(err, 'Failed to upload new revision.'), 'error');
     } finally {
       setIsUploading(false);
     }
@@ -554,7 +559,7 @@ export function DocumentsList() {
         breadcrumbs={[{ label: 'Clients & Matters', to: '/clients' }, { label: 'Documents' }]}
         actions={
           <div className="flex items-center gap-2">
-            <Button
+            {canUploadDocuments && <Button
               variant="outline"
               size="sm"
               icon={Sparkles}
@@ -562,15 +567,15 @@ export function DocumentsList() {
               className="border-[#06244B] text-[#06244B] hover:bg-[#06244B]/5"
             >
               Generate Draft
-            </Button>
-            <Button
+            </Button>}
+            {canUploadDocuments && <Button
               variant="primary"
               size="sm"
               icon={Upload}
               onClick={() => setIsUploadModalOpen(true)}
             >
               Upload Document
-            </Button>
+            </Button>}
           </div>
         }
       />
@@ -587,7 +592,7 @@ export function DocumentsList() {
           }`}
         >
           <FileText className="w-4 h-4 shrink-0" />
-          <span>Repository Documents ({documents.length})</span>
+          <span>Repository Documents ({repositoryTotal})</span>
         </button>
 
         <button
@@ -740,7 +745,7 @@ export function DocumentsList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EAECF0]">
-                {paginatedDocs.map((doc) => (
+                {!isLoadingDocuments && !documentsError && paginatedDocs.map((doc) => (
                   <tr key={doc.id} className="hover:bg-[#F9FAFB]/70">
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-3">
@@ -775,6 +780,7 @@ export function DocumentsList() {
                       </button>
                     </td>
                     <td className="py-3 px-3">
+                      {canUploadDocuments ? <>
                       <button
                         type="button"
                         onClick={() => handleTogglePrivilege(doc)}
@@ -799,6 +805,7 @@ export function DocumentsList() {
                           {doc.clientVisible ? 'Client can see' : 'Hidden from client'}
                         </button>
                       )}
+                      </> : <span className="text-[11px] text-slate-600">{doc.isPrivileged ? 'Privileged (RPC 1.6)' : 'Standard / Court'}</span>}
                     </td>
                     <td className="py-3 px-3">
                       <span className="text-[11px] px-2.5 py-0.5 rounded-md bg-slate-100 text-[#344054] font-medium border">
@@ -815,15 +822,15 @@ export function DocumentsList() {
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
-                        <button
+                        {canViewDocuments && <button
                           type="button"
                           onClick={() => handleOpenPreview(doc)}
                           className="p-1.5 rounded-lg border border-[#D0D5DD] bg-white text-[#344054] hover:text-[#06244B] cursor-pointer"
                           title="Preview & OCR Extraction"
                         >
                           <Eye className="w-3.5 h-3.5" />
-                        </button>
-                        <button
+                        </button>}
+                        {canUploadDocuments && <button
                           type="button"
                           onClick={() => {
                             setRenameDoc(doc);
@@ -833,50 +840,59 @@ export function DocumentsList() {
                           title="Rename Display Title (Preserves Immutable Code & Versions)"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
+                        </button>}
+                        {canViewDocuments && <button
                           type="button"
                           onClick={() => setVersionDoc(doc)}
                           className="p-1.5 rounded-lg border border-[#D0D5DD] bg-white text-[#344054] hover:text-[#06244B] cursor-pointer"
                           title="Version History & Restore"
                         >
                           <History className="w-3.5 h-3.5" />
-                        </button>
-                        <button
+                        </button>}
+                        {canViewDocuments && <button
                           type="button"
                           onClick={() => handleDownloadDocument(doc)}
                           className="p-1.5 rounded-lg border border-[#D0D5DD] bg-white text-[#344054] hover:text-[#06244B] cursor-pointer"
                           title="Download Latest Version"
                         >
                           <Download className="w-3.5 h-3.5" />
-                        </button>
-                        <button
+                        </button>}
+                        {canDeleteDocuments && <button
                           type="button"
                           onClick={() => setDeleteDocTarget(doc)}
                           className="p-1.5 rounded-lg border border-[#D0D5DD] bg-white text-rose-600 hover:bg-rose-50 hover:border-rose-300 cursor-pointer"
                           title="Delete Document"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>
                 ))}
-                {filteredDocs.length === 0 && (
+                {isLoadingDocuments && (
+                  <tr><td colSpan={7} className="py-10 text-center text-slate-500"><span className="inline-flex items-center gap-2"><span className="w-4 h-4 rounded-full border-2 border-[#06244B]/20 border-t-[#06244B] animate-spin" />Loading repository documents…</span></td></tr>
+                )}
+                {!isLoadingDocuments && documentsError && (
+                  <tr><td colSpan={7} className="py-8 text-center">
+                    <p role="alert" className="text-sm text-rose-700">{documentsError}</p>
+                    <Button size="xs" variant="outline" onClick={loadDocuments} className="mt-3">Retry</Button>
+                  </td></tr>
+                )}
+                {!isLoadingDocuments && !documentsError && filteredDocs.length === 0 && (
                   <tr>
                     <td colSpan={7} className="py-10 text-center text-slate-500">
-                      No documents found in repository. Upload a document or approve a draft to store it here.
+                      {searchQuery || categoryFilter || privilegeFilter !== 'all' ? 'No documents match the selected search or filters.' : 'No documents found in repository. Upload a document or approve a draft to store it here.'}
                     </td>
                   </tr>
                 )}
               </tbody>
             </table>
           </div>
-          {filteredDocs.length > 0 && (
+          {!isLoadingDocuments && !documentsError && filteredDocs.length > 0 && (
             <div className="bg-[#F9FAFB] px-4 py-3 border-t border-[#EAECF0] flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-3 text-slate-500 text-[11px]">
                 <span>
-                  Showing <span className="font-semibold text-slate-800">{(safeDocPage - 1) * docPageSize + 1}</span>–<span className="font-semibold text-slate-800">{Math.min(safeDocPage * docPageSize, filteredDocs.length)}</span> of <span className="font-semibold text-slate-800">{filteredDocs.length}</span> documents
+                  Showing <span className="font-semibold text-slate-800">{(safeDocPage - 1) * docPageSize + 1}</span>–<span className="font-semibold text-slate-800">{Math.min(safeDocPage * docPageSize, docTotal)}</span> of <span className="font-semibold text-slate-800">{docTotal}</span> matching documents
                 </span>
                 <label className="flex items-center gap-1.5">
                   <span>Per page:</span>
@@ -1333,7 +1349,7 @@ export function DocumentsList() {
           maxWidth="max-w-xl"
         >
           <div className="space-y-4 text-xs text-[#202A35]">
-            <form onSubmit={handleUploadNewVersion} className="p-3 bg-slate-50 border border-[#D9D6CF] rounded-lg space-y-2.5">
+            {canUploadDocuments && <form onSubmit={handleUploadNewVersion} className="p-3 bg-slate-50 border border-[#D9D6CF] rounded-lg space-y-2.5">
               <span className="font-bold text-[#06244B] block">Upload New File Revision</span>
               <input
                 type="file"
@@ -1353,7 +1369,7 @@ export function DocumentsList() {
                   {isUploading ? 'Uploading...' : 'Upload Revision'}
                 </Button>
               </div>
-            </form>
+            </form>}
 
             <div className="space-y-2 max-h-64 overflow-y-auto">
               {versionDoc.versionHistory?.map((vh, i) => (
@@ -1381,7 +1397,7 @@ export function DocumentsList() {
                         Get
                       </Button>
                     )}
-                    {vh.id && vh.version !== versionDoc.version && (
+                    {canUploadDocuments && vh.id && vh.version !== versionDoc.version && (
                       <Button
                         size="xs"
                         variant="outline"
@@ -1426,9 +1442,9 @@ export function DocumentsList() {
                   </span>
                 )}
               </div>
-              <Button size="xs" variant="outline" icon={ScanText} loading={runningOcr} onClick={handleRunOcr}>
+              {canUploadDocuments && <Button size="xs" variant="outline" icon={ScanText} loading={runningOcr} onClick={handleRunOcr}>
                 Run / Refresh OCR Extraction
-              </Button>
+              </Button>}
             </div>
 
             {previewOcrData?.method && (

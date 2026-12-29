@@ -4,7 +4,9 @@ import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { hiddenFromClient, setClientVisible } from '../../utils/late-columns.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { logger } from '../../utils/logger.js';
 import { CreateDocumentInput, UpdateDocumentInput, UploadVersionInput } from './document.validation.js';
+import { decodeBase64Document, validateDocumentFile } from './document-upload.validation.js';
 import { DocumentResponse, DocumentListQuery, DocumentVersionResponse } from './document.types.js';
 import { StorageService } from './storage/storage.service.js';
 import { OcrService, OcrExtractionResult } from './ocr/ocr.service.js';
@@ -51,6 +53,23 @@ export class DocumentService {
 
   private static sanitizeFileName(fileName: string): string {
     return path.basename(fileName || 'document.bin').replace(/[^a-zA-Z0-9._-]/g, '_');
+  }
+
+  private static async removeStoredFileAfterFailure(storageKey: string, documentCode: string): Promise<void> {
+    let lastError: unknown = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await StorageService.deleteFile(storageKey);
+        return;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    logger.error('Document upload failed and its stored file could not be removed', {
+      documentCode,
+      error: String(lastError),
+    });
+    throw new AppError('Document upload failed and temporary file cleanup could not be confirmed.', 500, 'DOCUMENT_FILE_CLEANUP_FAILED');
   }
 
   private static formatVersion(version: any): DocumentVersionResponse {
@@ -233,6 +252,10 @@ export class DocumentService {
     const actor = this.actorFromContext(context, currentUser);
     const matter = await MatterService.getMatterByIdOrNumber(input.matterId, actor);
 
+    if (input.clientId !== matter.clientId) {
+      throw AppError.badRequest('The selected client does not belong to the selected matter.', 'CLIENT_MATTER_MISMATCH');
+    }
+
     const client = await prisma.client.findUnique({ where: { id: input.clientId } });
     if (!client) throw AppError.badRequest('Referenced client not found.', 'CLIENT_NOT_FOUND');
 
@@ -291,42 +314,126 @@ export class DocumentService {
     currentUser?: AuthenticatedUser
   ): Promise<{ document: DocumentResponse; version: DocumentVersionResponse; ocrExtraction: OcrExtractionResult }> {
     const actor = this.actorFromContext(context, currentUser);
+    const rawBuffer = input.fileBuffer && input.fileBuffer.length > 0
+      ? input.fileBuffer
+      : input.fileContentBase64
+        ? decodeBase64Document(input.fileContentBase64)
+        : null;
+    if (!rawBuffer) throw AppError.badRequest('A file attachment or base64 payload is required.', 'FILE_REQUIRED');
+    const upload = validateDocumentFile(input.fileName, input.fileType, rawBuffer);
     const matter = await MatterService.getMatterByIdOrNumber(input.matterId, actor);
 
     const clientId = input.clientId || matter.clientId;
-    const doc = await this.createDocument(
-      {
-        matterId: matter.id,
-        clientId,
-        title: input.title,
-        category: (input.category as any) || 'Other',
-        isPrivileged: Boolean(input.isPrivileged),
-        privilegeType: input.privilegeType,
-      },
-      context,
-      actor
-    );
+    if (clientId !== matter.clientId) {
+      throw AppError.badRequest('The selected client does not belong to the selected matter.', 'CLIENT_MATTER_MISMATCH');
+    }
 
-    const uploadResult = await this.uploadVersion(
-      doc.id,
-      {
-        fileName: input.fileName,
-        fileType: input.fileType,
-        fileSizeBytes: input.fileBuffer?.length,
-        fileContentBase64: input.fileContentBase64,
-        revisionNotes: input.revisionNotes || 'Initial document upload & OCR indexing.',
-      },
-      context,
-      input.fileBuffer,
-      actor
-    );
+    // OCR is run before writing bytes or creating DB rows, so validation/OCR failures leave no partial upload.
+    const ocrExtraction = await OcrService.extract(upload.buffer, upload.fileName, upload.fileType);
+    const classification = ocrExtraction.text ? OcrService.classifyDocument(ocrExtraction.text) : null;
 
-    const refreshed = await this.getDocumentByIdOrCode(doc.id, actor);
-    return {
-      document: refreshed,
-      version: uploadResult,
-      ocrExtraction: uploadResult.ocrExtraction,
-    };
+    return this.withDocumentNumber(async () => {
+      const documentCode = await this.generateDocumentCode();
+      const versionLabel = 'v1.0';
+      const relativeKey = `vault/${matter.id}/${documentCode}/${versionLabel}_${crypto.randomUUID()}_${upload.fileName}`;
+      let storedKey = relativeKey;
+      let committed: any;
+
+      try {
+        const stored = await StorageService.writeFile(relativeKey, upload.buffer);
+        storedKey = stored.storageKey;
+
+        committed = await prisma.$transaction(async (tx: any) => {
+          const created = await tx.document.create({
+            data: {
+              documentCode,
+              matterId: matter.id,
+              clientId,
+              title: input.title,
+              category: input.category || 'Other',
+              isPrivileged: Boolean(input.isPrivileged),
+              privilegeType: input.privilegeType,
+              currentVersion: versionLabel,
+              ocrContent: ocrExtraction.text || null,
+            },
+            include: {
+              matter: { select: { id: true, matterNumber: true, title: true } },
+              client: { select: { id: true, clientNumber: true, name: true } },
+            },
+          });
+          const version = await tx.documentVersion.create({
+            data: {
+              documentId: created.id,
+              versionLabel,
+              fileName: upload.fileName,
+              fileType: upload.fileType,
+              fileSizeBytes: BigInt(stored.fileSizeBytes),
+              s3StorageKey: stored.storageKey,
+              sha256Checksum: stored.sha256Checksum,
+              uploadedByUserId: context.userId,
+              revisionNotes: input.revisionNotes || 'Initial document upload & OCR indexing.',
+            },
+            include: { uploadedByUser: { select: { id: true, name: true } } },
+          });
+          await createAuditLog({
+            userId: context.userId,
+            userRole: context.userRole,
+            action: 'DOCUMENT_CREATED',
+            resourceType: 'DOCUMENT',
+            resourceId: created.id,
+            details: { documentCode, title: input.title, matterNumber: matter.matterNumber },
+            ipAddress: context.ipAddress,
+            userAgent: context.userAgent,
+            client: tx,
+            throwOnError: true,
+          });
+          await createAuditLog({
+            userId: context.userId,
+            userRole: context.userRole,
+            action: 'DOCUMENT_VERSION_UPLOADED',
+            resourceType: 'DOCUMENT',
+            resourceId: created.id,
+            details: {
+              documentCode,
+              versionLabel,
+              fileName: upload.fileName,
+              sha256: stored.sha256Checksum,
+              ocrMethod: ocrExtraction.method,
+              ocrWords: ocrExtraction.wordCount,
+              ...(classification ? { ocrDocumentType: classification.category, ocrConfidence: classification.confidence } : {}),
+            },
+            ipAddress: context.ipAddress,
+            userAgent: context.userAgent,
+            client: tx,
+            throwOnError: true,
+          });
+          return { created, version };
+        });
+      } catch (err) {
+        await this.removeStoredFileAfterFailure(storedKey, documentCode);
+        throw err;
+      }
+
+      if (ocrExtraction.pagesNotRead) {
+        try {
+          OcrQueue.add({
+            documentId: committed.created.id,
+            versionLabel,
+            storageKey: storedKey,
+            fileName: upload.fileName,
+            fileType: upload.fileType,
+          });
+        } catch (err) {
+          logger.warn('Document OCR retry could not be queued', { documentCode, error: String(err) });
+        }
+      }
+
+      return {
+        document: this.formatResponse(committed.created),
+        version: { ...this.formatVersion(committed.version), ocrExtraction, ...(classification ? { classification } : {}) } as any,
+        ocrExtraction,
+      };
+    });
   }
 
   static async uploadVersion(
@@ -343,82 +450,94 @@ export class DocumentService {
     const versionNumber = existingVersions + 1;
     const versionLabel = `v${versionNumber}.0`;
 
-    let buffer: Buffer;
+    let rawBuffer: Buffer;
     if (rawFileBuffer && rawFileBuffer.length > 0) {
-      buffer = rawFileBuffer;
+      rawBuffer = rawFileBuffer;
     } else if (input.fileContentBase64) {
-      const cleanedBase64 = input.fileContentBase64.includes(',')
-        ? input.fileContentBase64.split(',')[1]
-        : input.fileContentBase64;
-      buffer = Buffer.from(cleanedBase64, 'base64');
+      rawBuffer = decodeBase64Document(input.fileContentBase64);
     } else {
-      buffer = Buffer.from(`Vault-File-${doc.documentCode}-${versionLabel}`);
+      throw AppError.badRequest('A file attachment or base64 payload is required.', 'FILE_REQUIRED');
     }
 
-    const safeFileName = this.sanitizeFileName(input.fileName);
-    const relativeKey = `vault/${doc.matterId}/${doc.documentCode}/${versionLabel}_${safeFileName}`;
-    const stored = await StorageService.writeFile(relativeKey, buffer);
+    const upload = validateDocumentFile(input.fileName, input.fileType, rawBuffer);
+    if (input.fileSizeBytes !== undefined && BigInt(input.fileSizeBytes) !== BigInt(upload.buffer.length)) {
+      throw AppError.badRequest('Provided file size does not match the uploaded content.', 'FILE_SIZE_MISMATCH');
+    }
 
     // Automatically run OCR & heuristic document classification on uploaded content
-    const ocrExtraction = await OcrService.extract(buffer, safeFileName, input.fileType);
+    const ocrExtraction = await OcrService.extract(upload.buffer, upload.fileName, upload.fileType);
     const classification = ocrExtraction.text
       ? OcrService.classifyDocument(ocrExtraction.text)
       : null;
 
-    const fileSizeBytes = BigInt(input.fileSizeBytes ?? stored.fileSizeBytes);
-
-    const version = await prisma.documentVersion.create({
-      data: {
-        documentId: doc.id,
-        versionLabel,
-        fileName: safeFileName,
-        fileType: input.fileType,
-        fileSizeBytes,
-        s3StorageKey: stored.storageKey,
-        sha256Checksum: stored.sha256Checksum,
-        uploadedByUserId: context.userId,
-        revisionNotes: input.revisionNotes,
-      },
-      include: {
-        uploadedByUser: { select: { id: true, name: true } },
-      },
-    });
-
-    await prisma.document.update({
-      where: { id: doc.id },
-      data: {
-        currentVersion: versionLabel,
-        ...(ocrExtraction.text ? { ocrContent: ocrExtraction.text } : {}),
-      },
-    });
-    if (ocrExtraction.pagesNotRead) {
-      OcrQueue.add({
-        documentId: doc.id,
-        versionLabel,
-        storageKey: stored.storageKey,
-        fileName: safeFileName,
-        fileType: input.fileType,
+    const relativeKey = `vault/${doc.matterId}/${doc.documentCode}/${versionLabel}_${crypto.randomUUID()}_${upload.fileName}`;
+    let storedKey = relativeKey;
+    let version: any;
+    try {
+      const stored = await StorageService.writeFile(relativeKey, upload.buffer);
+      storedKey = stored.storageKey;
+      version = await prisma.$transaction(async (tx: any) => {
+        const created = await tx.documentVersion.create({
+          data: {
+            documentId: doc.id,
+            versionLabel,
+            fileName: upload.fileName,
+            fileType: upload.fileType,
+            fileSizeBytes: BigInt(stored.fileSizeBytes),
+            s3StorageKey: stored.storageKey,
+            sha256Checksum: stored.sha256Checksum,
+            uploadedByUserId: context.userId,
+            revisionNotes: input.revisionNotes,
+          },
+          include: { uploadedByUser: { select: { id: true, name: true } } },
+        });
+        await tx.document.update({
+          where: { id: doc.id },
+          data: {
+            currentVersion: versionLabel,
+            ...(ocrExtraction.text ? { ocrContent: ocrExtraction.text } : {}),
+          },
+        });
+        await createAuditLog({
+          userId: context.userId,
+          userRole: context.userRole,
+          action: 'DOCUMENT_VERSION_UPLOADED',
+          resourceType: 'DOCUMENT',
+          resourceId: doc.id,
+          details: {
+            documentCode: doc.documentCode,
+            versionLabel,
+            fileName: upload.fileName,
+            sha256: stored.sha256Checksum,
+            ocrMethod: ocrExtraction.method,
+            ocrWords: ocrExtraction.wordCount,
+            ...(classification ? { ocrDocumentType: classification.category, ocrConfidence: classification.confidence } : {}),
+          },
+          ipAddress: context.ipAddress,
+          userAgent: context.userAgent,
+          client: tx,
+          throwOnError: true,
+        });
+        return created;
       });
+    } catch (err) {
+      await this.removeStoredFileAfterFailure(storedKey, doc.documentCode);
+      throw err;
     }
 
-    await createAuditLog({
-      userId: context.userId,
-      userRole: context.userRole,
-      action: 'DOCUMENT_VERSION_UPLOADED',
-      resourceType: 'DOCUMENT',
-      resourceId: doc.id,
-      details: {
-        documentCode: doc.documentCode,
-        versionLabel,
-        fileName: safeFileName,
-        sha256: stored.sha256Checksum,
-        ocrMethod: ocrExtraction.method,
-        ocrWords: ocrExtraction.wordCount,
-        ...(classification ? { ocrDocumentType: classification.category, ocrConfidence: classification.confidence } : {}),
-      },
-      ipAddress: context.ipAddress,
-      userAgent: context.userAgent,
-    });
+    if (ocrExtraction.pagesNotRead) {
+      try {
+        OcrQueue.add({
+          documentId: doc.id,
+          versionLabel,
+          storageKey: storedKey,
+          fileName: upload.fileName,
+          fileType: upload.fileType,
+        });
+      } catch (err) {
+        logger.warn('Document OCR retry could not be queued', { documentCode: doc.documentCode, error: String(err) });
+      }
+    }
 
     return {
       ...this.formatVersion(version),
