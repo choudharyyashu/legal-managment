@@ -19,6 +19,7 @@ import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { CatalogDocumentModal } from './CatalogDocumentModal';
 import { StatusBadge } from './StatusBadge';
 import { WORDING_STATES } from '../utils/documentStatus';
+import { AiNotice } from '../../../components/shared/AiNotice';
 
 export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] }) {
   const navigate = useNavigate();
@@ -482,6 +483,7 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
             </div>
           </div>
         )}
+        <AiNotice />
       </div>
     </Modal>
   );

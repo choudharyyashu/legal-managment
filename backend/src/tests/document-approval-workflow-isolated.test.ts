@@ -12,7 +12,7 @@ import { startIsolated, ApiResult } from './isolated-harness.js';
 async function main() {
   const t = await startIsolated();
   const { prisma, api, tokens, users, newClient, newMatter, test, finish } = t;
-  const { DraftEngine, DRAFT_MARK } = await import('../modules/documents/drafts/draft.engine.js');
+  const { DraftEngine, DRAFT_MARK, AI_NOTE } = await import('../modules/documents/drafts/draft.engine.js');
   const { StorageService } = await import('../modules/documents/storage/storage.service.js');
   const [atty, para, bill, admin] = [tokens.attorney, tokens.paralegal, tokens.billing, tokens.super_admin];
   const attorneyName = `Isolated attorney ${t.run}`;
@@ -237,14 +237,15 @@ async function main() {
       return x;
     };
     assert.ok(textOf(await get('docx')).startsWith(DRAFT_MARK));
-    assert.ok((await pdfText(await get('pdf'))).includes(DRAFT_MARK));
+    const draftPdf = await pdfText(await get('pdf'));
+    assert.ok(draftPdf.includes(DRAFT_MARK) && draftPdf.includes(AI_NOTE));
     ok(await api('POST', `/documents/drafts/${d.id}/approve`, atty, { notes: 'Read and approved' }));
     const row = await prisma.documentDraft.findUniqueOrThrow({ where: { id: d.id }, include: { reviewedByUser: true } });
     assert.equal(row.reviewedByUser!.name, attorneyName);
     assert.ok(row.reviewedAt && row.finalDocumentId);
     assert.ok(!textOf(await get('docx')).includes(DRAFT_MARK));
     const pdf = await pdfText(await get('pdf'));
-    for (const own of [DRAFT_MARK, d.draftCode, 'CONFIDENTIAL LEGAL INSTRUMENT']) assert.ok(!pdf.includes(own), own);
+    for (const own of [DRAFT_MARK, AI_NOTE, d.draftCode, 'CONFIDENTIAL LEGAL INSTRUMENT']) assert.ok(!pdf.includes(own), own);
     const version = await prisma.documentVersion.findFirstOrThrow({ where: { documentId: row.finalDocumentId! } });
     const log = await prisma.auditLog.findFirstOrThrow({ where: { action: 'DOCUMENT_DRAFT_APPROVED', resourceId: d.id } });
     assert.equal((log.details as any).sha256Checksum, version.sha256Checksum);

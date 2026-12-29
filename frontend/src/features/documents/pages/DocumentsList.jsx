@@ -35,6 +35,7 @@ import { CatalogDocumentModal } from '../components/CatalogDocumentModal';
 import { StatusBadge } from '../components/StatusBadge';
 import { REVIEW_STATES, WORDING_STATES, gapsOf, isWordingGap, reviewStateOf } from '../utils/documentStatus';
 import { formatDate, localDay } from '../../../utils/formatDate';
+import { AiNotice } from '../../../components/shared/AiNotice';
 
 const DOCUMENT_CATEGORIES = [
   'Pleading',
@@ -1644,6 +1645,8 @@ export function DocumentsList() {
           </div>
         </Modal>
       )}
+
+      <AiNotice className="py-3" />
 
       <GenerateDraftModal
         isOpen={isGenerateModalOpen}
