@@ -9,7 +9,6 @@ import { documentService } from '../../../services/documentService';
 import { isAttorney, isWordingGap, may, WORDING_STATES } from '../utils/documentStatus';
 import { StatusBadge } from './StatusBadge';
 import { FactInputs, WordingInputs, filledIn } from './DocumentFields';
-import { AiNotice } from '../../../components/shared/AiNotice';
 
 const RECIPIENTS = {
   client: 'The client', court: 'The court', insurer: 'The insurance company', provider: 'The medical provider',
@@ -306,7 +305,6 @@ export function CatalogDocumentModal({ catalogId, matters = [], defaultMatterId 
               )}
             </div>
           )}
-          <AiNotice />
         </div>
       )}
     </Modal>

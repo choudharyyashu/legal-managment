@@ -22,7 +22,6 @@ import { StatusBadge } from './StatusBadge';
 import { DraftEnclosures } from './DraftEnclosures';
 import { FactInputs, WordingInputs, filledIn } from './DocumentFields';
 import { SignatureTrackingModal } from './SignatureTrackingModal';
-import { AiNotice } from '../../../components/shared/AiNotice';
 
 export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChanged }) {
   const navigate = useNavigate();
@@ -858,8 +857,6 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
             </div>
           </div>
         )}
-
-        <AiNotice />
 
         {/* Footer */}
         <div className="flex justify-end pt-3 border-t border-[#EAECF0]">

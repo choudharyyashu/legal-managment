@@ -564,12 +564,6 @@ export function specOf(item: { catalogId: string }): DocumentSpec {
   return spec;
 }
 
-/** Documents that collect or report information: they keep the AI note after approval. Letters, filings and agreements do not. */
-export function carriesAiNote(templateCode?: string | null): boolean {
-  const spec = CATALOG_SPECS[templateCode || ''];
-  return Boolean(spec) && (['questionnaire', 'checklist', 'worksheet'].includes(spec.kind) || (spec.kind === 'report' && spec.to === 'internal'));
-}
-
 export const sectionsOf = (item: { catalogId: string }): SectionSpec[] => specOf(item).sections || [];
 
 /** The wording the firm must supply before this document can be approved, or null when it needs none. */

@@ -18,7 +18,7 @@ process.env.NODE_ENV = 'test';
 async function main() {
   const { prisma } = await import('../config/database.js');
   const { DraftService } = await import('../modules/documents/drafts/draft.service.js');
-  const { DraftEngine, DRAFT_MARK, AI_NOTE } = await import('../modules/documents/drafts/draft.engine.js');
+  const { DraftEngine, DRAFT_MARK } = await import('../modules/documents/drafts/draft.engine.js');
   const { RegenerationService } = await import('../modules/documents/regeneration/regeneration.service.js');
   const db = prisma as any;
   const service = DraftService as any;
@@ -74,7 +74,7 @@ async function main() {
   db.$queryRaw = async () => [{ client_id: 'c1' }];
   db.$transaction = async (work: any) => work(db);
 
-  const text = (docx: Buffer) => DraftEngine.extractTextFromDocx(docx).filter((line) => ![DRAFT_MARK, AI_NOTE].includes(line)).join('\n');
+  const text = (docx: Buffer) => DraftEngine.extractTextFromDocx(docx).filter((line) => line !== DRAFT_MARK).join('\n');
   const stored = (id: string) => path.join(storage, drafts.get(id).docxStorageKey);
   const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
   const make = (n: number, status?: any) =>
@@ -103,7 +103,6 @@ async function main() {
     const word = await DraftService.downloadDraft(first.id, 'docx', user);
     assert.equal(text(word.buffer), originalText);
     assert.ok(DraftEngine.extractTextFromDocx(word.buffer).includes(DRAFT_MARK), 'the download carries the draft mark');
-    assert.ok(DraftEngine.extractTextFromDocx(word.buffer).includes(AI_NOTE), 'this old template has no footer, so the AI note is its last line');
     assert.deepEqual(fs.readFileSync(stored(first.id)), original, 'the stored file is back, byte for byte');
     fs.rmSync(stored(first.id));
     const pdf = await DraftService.downloadDraft(first.id, 'pdf', user);

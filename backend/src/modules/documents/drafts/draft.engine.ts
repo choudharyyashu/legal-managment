@@ -28,8 +28,6 @@ const FIRM_LINES = [
   '136 E South Temple, Suite 1400, Salt Lake City, UT 84111 • (801) 532-7300',
 ];
 export const DRAFT_MARK = 'DRAFT - NOT APPROVED BY AN ATTORNEY';
-/** The small print under information documents and under every draft that is not approved yet. */
-export const AI_NOTE = 'AI can make mistakes. Please check important information.';
 /** A fixed file time, so the same content always gives the same file and checksum. */
 const ZIP_DATE = new Date(2026, 0, 1);
 const W_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
@@ -192,32 +190,9 @@ export class DraftEngine {
     return out;
   }
 
-  /** The same document with the AI note in small print under the page number. A file without our footer gets it as its last line. */
-  static addAiNote(docxBuffer: Buffer): Buffer {
-    const zip = new PizZip(docxBuffer);
-    if (this.hasAiNote(zip)) return docxBuffer;
-    const note = `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:color w:val="667085"/><w:sz w:val="14"/></w:rPr><w:t>${AI_NOTE}</w:t></w:r></w:p>`;
-    const footer = zip.file('word/footer1.xml')?.asText();
-    const body = zip.file('word/document.xml')?.asText();
-    if (footer?.includes('</w:ftr>')) {
-      zip.file('word/footer1.xml', footer.replace('</w:ftr>', () => `${note}</w:ftr>`), { date: ZIP_DATE });
-    } else if (body) {
-      // The page settings must stay the last element of the body.
-      const settings = body.lastIndexOf('<w:sectPr');
-      const at = settings > body.lastIndexOf('</w:p>') ? settings : body.lastIndexOf('</w:body>');
-      if (at < 0) return docxBuffer;
-      zip.file('word/document.xml', body.slice(0, at) + note + body.slice(at), { date: ZIP_DATE });
-    }
-    return zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer;
-  }
-
-  private static hasAiNote(zip: any): boolean {
-    return ['word/footer1.xml', 'word/document.xml'].some((name) => zip.file(name)?.asText().includes(AI_NOTE));
-  }
-
   /** The same document with a line at the top saying it is not approved. The stored file is not changed. */
   static markDocxAsDraft(docxBuffer: Buffer): Buffer {
-    const zip = new PizZip(this.addAiNote(docxBuffer));
+    const zip = new PizZip(docxBuffer);
     const xml = zip.file('word/document.xml')?.asText();
     if (!xml) return docxBuffer;
     const mark = `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="B42318"/></w:rPr><w:t>${DRAFT_MARK}</w:t></w:r></w:p>`;
@@ -353,8 +328,6 @@ export class DraftEngine {
   ): Promise<Buffer> {
     const paragraphs = this.extractTextFromDocx(docxBuffer);
     const headings = this.boldParagraphs(docxBuffer);
-    // Printed under the page number, unless the note is already the last line of the text.
-    const aiNote = !paragraphs.includes(AI_NOTE) && (metadata?.isDraft || this.hasAiNote(new PizZip(docxBuffer)));
 
     return await new Promise<Buffer>((resolve, reject) => {
       const pdf = new PDFDocument({
@@ -451,7 +424,6 @@ export class DraftEngine {
             footerY,
             { align: 'center', width: 492, lineBreak: false }
           );
-        if (aiNote) pdf.fontSize(7).text(AI_NOTE, 60, footerY + 12, { align: 'center', width: 492, lineBreak: false });
         pdf.page.margins.bottom = prevBottomMargin;
       }
 
