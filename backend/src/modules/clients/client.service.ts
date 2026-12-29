@@ -9,6 +9,7 @@ import {
 } from './client.validation.js';
 import { ClientResponse, ClientStatus } from './client.types.js';
 import { MatterService } from '../matters/matter.service.js';
+import { getScreenedMatterIds, screenedClientWhere } from '../../middleware/matterAccess.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { isMissingTableError } from '../related-parties/related-party.service.js';
 
@@ -77,7 +78,7 @@ export class ClientService {
   /**
    * Retrieves paginated list of clients with search, filtering, and sorting
    */
-  static async getClients(query: ClientQueryInput): Promise<{
+  static async getClients(query: ClientQueryInput, currentUser?: AuthenticatedUser): Promise<{
     clients: ClientResponse[];
     pagination: {
       total: number;
@@ -99,7 +100,9 @@ export class ClientService {
     } = query;
 
     const skip = (page - 1) * limit;
-    const where: any = {};
+    const screenedIds = currentUser ? await getScreenedMatterIds(currentUser) : [];
+    // In `AND` so the text search below can use `OR`
+    const where: any = { AND: [screenedClientWhere(screenedIds)] };
 
     if (status) {
       where.status = status;

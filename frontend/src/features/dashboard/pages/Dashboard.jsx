@@ -40,6 +40,7 @@ import { calendarService } from '../../../services/calendarService';
 import { reportService } from '../../../services/reportService';
 import { documentService } from '../../../services/documentService';
 import { communicationService } from '../../../services/communicationService';
+import { isHighPriority } from '../../../utils/taskPriority';
 import { formatDate, localDay, toLocalDate } from '../../../utils/formatDate';
 import { EndToEndDemoWizard } from '../../intake/components/EndToEndDemoWizard';
 
@@ -48,7 +49,7 @@ export function Dashboard() {
   const { currentUser } = useAuth();
   const permissions = usePermissions();
   const { clients, intakes } = useClients();
-  const { matters } = useMatters();
+  const { matters, activeMatter } = useMatters();
   const { tasks, updateTaskStatus, loading: tasksContextLoading } = useTasks();
   const { timeEntries, approveTimeEntry, rejectTimeEntry, loading: timeContextLoading } = useTime();
   const { addToast } = useToast();
@@ -58,7 +59,6 @@ export function Dashboard() {
   const [metricsStatus, setMetricsStatus] = useState('loading');
   const [eventsLoaded, setEventsLoaded] = useState(false);
   const [upcomingEvents, setUpcomingEvents] = useState([]);
-  const [upcomingCount, setUpcomingCount] = useState(0);
   const [recentMessages, setRecentMessages] = useState([]);
   const [recentDocumentsCount, setRecentDocumentsCount] = useState(0);
 
@@ -68,6 +68,8 @@ export function Dashboard() {
   const [isTimeModalOpen, setIsTimeModalOpen] = useState(false);
   const [isDemoWizardOpen, setIsDemoWizardOpen] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState(null);
+  const [rejectTargetId, setRejectTargetId] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
 
   useEffect(() => {
     let isMounted = true;
@@ -82,23 +84,13 @@ export function Dashboard() {
         if (isMounted) setMetricsStatus('failed');
       });
 
-    communicationService.getCommunications({ limit: 4 })
-      .then((data) => {
-        if (isMounted) {
-          const rows = Array.isArray(data) ? data : (data?.communications || []);
-          setRecentMessages(rows.slice(0, 4));
-        }
-      })
-      .catch(() => {});
-
     // From the start of today: without a start date the oldest events come first
     calendarService.getEvents({ startDate: toLocalDate(localDay()).toISOString() })
       .then((events) => {
         if (isMounted && Array.isArray(events)) {
           const time = (value) => (value ? new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
-          setUpcomingCount(events.length);
           setUpcomingEvents(
-            events.slice(0, 4).map((e) => ({
+            events.map((e) => ({
               ...e,
               type: e.type || e.eventType || 'Event',
               date: e.startTime ? new Date(e.startTime) : null,
@@ -115,14 +107,32 @@ export function Dashboard() {
         if (isMounted) setEventsLoaded(true);
       });
 
+    return () => { isMounted = false; };
+  }, []);
+
+  // Messages and filings belong to the selected matter, or to the whole firm when none is selected
+  const activeMatterId = activeMatter?.id;
+  useEffect(() => {
+    let isMounted = true;
+    const scope = activeMatterId ? { matterId: activeMatterId } : {};
+    setRecentMessages([]);
+
+    communicationService.getCommunications({ limit: 4, ...scope })
+      .then((data) => {
+        if (isMounted) {
+          const rows = Array.isArray(data) ? data : (data?.communications || []);
+          setRecentMessages(rows.slice(0, 4));
+        }
+      })
+      .catch((err) => {
+        console.warn('Could not fetch communications for dashboard:', err?.message);
+      });
+
     // Roles without documents:view (e.g. billing) get a 403 from this API, so skip the call for them
-    if (permissions.hasPermission('documents:view')) documentService.getDocumentsCount()
+    if (permissions.hasPermission('documents:view')) documentService.getDocumentsCount(scope)
       .then((count) => {
         if (isMounted && typeof count === 'number') {
           setRecentDocumentsCount(count);
-          try {
-            localStorage.setItem('hb_cached_recent_docs_count', String(count));
-          } catch {}
         }
       })
       .catch((err) => {
@@ -130,7 +140,7 @@ export function Dashboard() {
       });
 
     return () => { isMounted = false; };
-  }, []);
+  }, [activeMatterId]);
 
   // Derived metrics (live backend counts with fallback to context arrays)
   const LOADING = '…';
@@ -142,35 +152,46 @@ export function Dashboard() {
   const activeMattersCount = dashboardMetrics?.matters?.active !== undefined
     ? dashboardMetrics.matters.active
     : (metricsLoading ? LOADING : matters.filter(m => m.status === 'Active').length);
-  const myTasks = tasks.filter(t => t.assignedToId === currentUser?.id || t.assignedToUserId === currentUser?.id);
+  const scopedMatters = activeMatter ? matters.filter((m) => m.id === activeMatter.id) : matters;
+  const scopedTasks = activeMatter ? tasks.filter((t) => t.matterId === activeMatter.id) : tasks;
+  const scopedTimeEntries = activeMatter ? timeEntries.filter((e) => e.matterId === activeMatter.id) : timeEntries;
+  const scopedEvents = activeMatter ? upcomingEvents.filter((e) => e.matterId === activeMatter.id) : upcomingEvents;
+  const scopedIntakes = activeMatter ? intakes.filter((i) => i.convertedMatterId === activeMatter.id) : intakes;
+  const activeClientsCount = dashboardMetrics?.clients?.active;
+  const totalMattersCount = dashboardMetrics?.matters?.total;
+  const myTasks = scopedTasks.filter(t => t.assignedToId === currentUser?.id || t.assignedToUserId === currentUser?.id);
   const tasksLoading = tasksContextLoading && tasks.length === 0;
   const myPendingTasksCount = tasksLoading ? LOADING : myTasks.filter(t => t.status !== 'Completed').length;
-  const teamTasks = tasks.filter(t => t.status !== 'Completed');
-  const pendingApprovals = timeEntries.filter(t => t.status === 'Submitted');
+  const teamTasks = scopedTasks.filter(t => t.status !== 'Completed');
+  const pendingApprovals = scopedTimeEntries.filter(t => t.status === 'Submitted');
   const pendingApprovalsCount = timeContextLoading && timeEntries.length === 0 ? LOADING : pendingApprovals.length;
 
   // Compute live team workload strictly from actual tasks
   const teamMemberWorkload = React.useMemo(() => {
     const map = {};
-    tasks.forEach(t => {
+    scopedTasks.forEach(t => {
       const name = t.assignedToName || 'Unassigned Staff';
+      const rawRole = t.assignedToRole || t.assignedTo?.role || null;
+      const roleLabel = rawRole
+        ? String(rawRole).replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
+        : '—';
       if (!map[name]) {
-        map[name] = { name, role: 'Staff Member', open: 0, high: 0, id: t.assignedToUserId || t.assignedToId };
+        map[name] = { name, role: roleLabel, open: 0, high: 0, id: t.assignedToUserId || t.assignedToId };
       }
       if (t.status !== 'Completed') {
         map[name].open += 1;
-        if (t.priority === 'Urgent' || t.priority === 'High') {
+        if (isHighPriority(t.priority)) {
           map[name].high += 1;
         }
       }
     });
     return Object.values(map);
-  }, [tasks]);
+  }, [scopedTasks]);
 
   // Compute live firm activity from actual matters and intakes
   const recentActivities = React.useMemo(() => {
     const activities = [];
-    (matters || []).slice(0, 3).forEach(m => {
+    (scopedMatters || []).slice(0, 3).forEach(m => {
       activities.push({
         id: `matter-${m.id}`,
         title: 'Matter Active',
@@ -179,7 +200,7 @@ export function Dashboard() {
         color: 'bg-[#06244B]',
       });
     });
-    (intakes || []).slice(0, 2).forEach(i => {
+    (scopedIntakes || []).slice(0, 2).forEach(i => {
       const intakeClientLabel =
         i.prospectiveClient || i.clientName || i.contactName || 'Prospective Client';
       activities.push({
@@ -191,25 +212,69 @@ export function Dashboard() {
       });
     });
     return activities;
-  }, [matters, intakes]);
+  }, [scopedMatters, scopedIntakes]);
+
+  // Ids of tasks and time entries being saved, so a slow request cannot be sent twice
+  const [savingIds, setSavingIds] = useState(() => new Set());
+
+  // Runs the save, then reports what actually happened. Returns true when it was saved.
+  const saveWithToast = async (id, save, savedMessage, savedType, failedMessage) => {
+    if (savingIds.has(id)) return false;
+    setSavingIds((prev) => new Set(prev).add(id));
+    try {
+      await save();
+      addToast(savedMessage, savedType);
+      return true;
+    } catch (err) {
+      addToast(err?.response?.data?.error?.message || err?.message || failedMessage, 'error');
+      return false;
+    } finally {
+      setSavingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  };
 
   const handleTaskToggle = (task) => {
     const nextStatus = task.status === 'Completed' ? 'In Progress' : 'Completed';
-    updateTaskStatus(task.id, nextStatus);
-    addToast(`Task "${task.title}" marked as ${nextStatus}.`, 'info');
+    return saveWithToast(
+      task.id,
+      () => updateTaskStatus(task.id, nextStatus),
+      `Task "${task.title}" marked as ${nextStatus}.`,
+      'info',
+      'Failed to update task status.'
+    );
   };
 
-  const handleApproveEntry = (id) => {
-    approveTimeEntry(id, `Approved from dashboard review by ${currentUser.name}`);
-    addToast('Time entry approved and added to billable records.', 'success');
-  };
+  const handleApproveEntry = (id) =>
+    saveWithToast(
+      id,
+      () => approveTimeEntry(id, `Approved from dashboard review by ${currentUser.name}`),
+      'Time entry approved and added to billable records.',
+      'success',
+      'Failed to approve time entry.'
+    );
 
   const handleRejectEntry = (id) => {
-    const reason = prompt('Please enter a rejection explanation for counsel:');
-    if (reason !== null) {
-      rejectTimeEntry(id, reason || 'Rejection noted during partner review.');
-      addToast('Time entry rejected.', 'warning');
-    }
+    setRejectTargetId(id);
+    setRejectReason('');
+  };
+
+  const confirmRejectEntry = async () => {
+    if (!rejectTargetId) return;
+    const rejected = await saveWithToast(
+      rejectTargetId,
+      () => rejectTimeEntry(rejectTargetId, rejectReason.trim() || 'Rejection noted during partner review.'),
+      'Time entry rejected.',
+      'warning',
+      'Failed to reject time entry.'
+    );
+    // On failure the dialog stays open with the typed reason
+    if (!rejected) return;
+    setRejectTargetId(null);
+    setRejectReason('');
   };
 
   return (
@@ -273,19 +338,23 @@ export function Dashboard() {
       {/* KPI Cards Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4">
         <StatCard
-          title="Total Clients"
-          value={totalClientsCount}
-          subtitle="Active roster"
+          title={activeMatter ? 'Matter Client' : 'Total Clients'}
+          value={activeMatter ? 1 : totalClientsCount}
+          subtitle={activeMatter
+            ? (activeMatter.clientName || 'Client of this matter')
+            : (activeClientsCount !== undefined ? `${activeClientsCount} active` : 'All clients')}
           icon={Users}
-          onClick={() => navigate('/clients')}
+          onClick={() => navigate(activeMatter?.clientId ? `/clients/${activeMatter.clientId}` : '/clients')}
         />
 
         <StatCard
           title="Active Matters"
-          value={activeMattersCount}
-          subtitle="Pre-trial &amp; litigation"
+          value={activeMatter ? scopedMatters.filter((m) => m.status === 'Active').length : activeMattersCount}
+          subtitle={activeMatter
+            ? `${activeMatter.matterNumber} • ${activeMatter.status}`
+            : (totalMattersCount !== undefined ? `${totalMattersCount} matters in total` : 'Matters in Active status')}
           icon={Briefcase}
-          onClick={() => navigate('/matters')}
+          onClick={() => navigate(activeMatter ? `/matters/${activeMatter.id}` : '/matters')}
         />
 
         <StatCard
@@ -298,8 +367,8 @@ export function Dashboard() {
 
         <StatCard
           title="Upcoming Deadlines"
-          value={eventsLoaded ? upcomingCount : LOADING}
-          subtitle="Court hearings &amp; orders"
+          value={eventsLoaded ? scopedEvents.length : LOADING}
+          subtitle="Hearings, filings &amp; events"
           icon={AlertTriangle}
           onClick={() => navigate('/deadlines')}
         />
@@ -313,7 +382,7 @@ export function Dashboard() {
             icon={Clock}
             onClick={() => navigate('/time/approvals')}
           />
-        ) : (
+        ) : permissions.hasPermission('documents:view') && (
           <StatCard
             title="Recent Filings"
             value={recentDocumentsCount}
@@ -363,6 +432,7 @@ export function Dashboard() {
                         <input
                           type="checkbox"
                           checked={isDone}
+                          disabled={savingIds.has(task.id)}
                           onChange={() => handleTaskToggle(task)}
                           className="mt-1 h-4 w-4 rounded text-[#A4432B] focus:ring-[#A4432B] border-[#D9D6CF] cursor-pointer"
                         />
@@ -506,6 +576,7 @@ export function Dashboard() {
                           variant="outline"
                           size="sm"
                           className="text-[#B42318] hover:bg-red-50"
+                          disabled={savingIds.has(entry.id)}
                           onClick={() => handleRejectEntry(entry.id)}
                         >
                           Reject
@@ -513,6 +584,7 @@ export function Dashboard() {
                         <Button
                           variant="primary"
                           size="sm"
+                          disabled={savingIds.has(entry.id)}
                           onClick={() => handleApproveEntry(entry.id)}
                         >
                           Approve
@@ -546,12 +618,12 @@ export function Dashboard() {
             </div>
 
             <div className="divide-y divide-[#D9D6CF]/50 p-2">
-              {upcomingEvents.length === 0 ? (
+              {scopedEvents.length === 0 ? (
                 <div className="p-6 text-center text-xs text-[#667085]">
                   No upcoming court hearings or calendar events scheduled.
                 </div>
               ) : (
-                upcomingEvents.map((evt) => (
+                scopedEvents.slice(0, 4).map((evt) => (
                   <div
                     key={evt.id}
                     onClick={() => setSelectedEvent(evt)}
@@ -618,7 +690,7 @@ export function Dashboard() {
           {/* Recent Activity Log */}
           <div className="bg-white rounded border border-[#D9D6CF] shadow-subtle p-5">
             <h2 className="font-serif text-base font-bold text-[#06244B] mb-3 border-b border-[#D9D6CF]/60 pb-2">
-              Firm Recent Activity
+              {activeMatter ? 'Matter Recent Activity' : 'Firm Recent Activity'}
             </h2>
             <div className="space-y-3 text-xs">
               {recentActivities.length === 0 ? (
@@ -747,6 +819,49 @@ export function Dashboard() {
           onSuccess={() => setIsTimeModalOpen(false)}
           onCancel={() => setIsTimeModalOpen(false)}
         />
+      </Modal>
+
+      {/* Reject Time Entry Reason Modal */}
+      <Modal
+        isOpen={Boolean(rejectTargetId)}
+        onClose={() => {
+          setRejectTargetId(null);
+          setRejectReason('');
+        }}
+        title="Reject Time Entry"
+        subtitle="Provide a brief explanation for counsel."
+        size="sm"
+      >
+        <div className="space-y-4">
+          <textarea
+            rows={3}
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            placeholder="Reason for rejection..."
+            className="w-full px-3 py-2 text-xs border border-[#D9D6CF] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#06244B]"
+          />
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setRejectTargetId(null);
+                setRejectReason('');
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              className="bg-[#B42318] hover:bg-[#912018]"
+              disabled={savingIds.has(rejectTargetId)}
+              onClick={confirmRejectEntry}
+            >
+              Confirm Reject
+            </Button>
+          </div>
+        </div>
       </Modal>
 
       {/* End-to-End Onboarding Walkthrough Wizard */}

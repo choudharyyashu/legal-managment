@@ -79,6 +79,17 @@ export async function screenedMatterConditions(
   return [nullable ? { OR: [{ [field]: null }, notScreened] } : notScreened];
 }
 
+/**
+ * Prisma `where` hiding clients whose every matter is screened.
+ * Clients with no matters, or with at least one accessible matter, stay visible.
+ */
+export function screenedClientWhere(screenedIds: string[]) {
+  if (screenedIds.length === 0) return {};
+  return {
+    OR: [{ matters: { none: {} } }, { matters: { some: { id: { notIn: screenedIds } } } }],
+  };
+}
+
 function requireUser(req: AuthenticatedRequest): AuthenticatedUser {
   if (!req.user) throw AppError.unauthorized('Authentication required');
   return req.user;
@@ -93,6 +104,35 @@ export async function guardMatterParam(
 ): Promise<void> {
   try {
     await assertMatterAccess(value, requireUser(req));
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+/** For `router.param` on client routes: the parameter is a client id or number. */
+export async function guardClientParam(
+  req: AuthenticatedRequest,
+  _res: Response,
+  next: NextFunction,
+  value: string
+): Promise<void> {
+  try {
+    const screenedIds = await getScreenedMatterIds(requireUser(req));
+    if (screenedIds.length === 0) return next();
+
+    const byKey = { OR: [{ id: value }, { clientNumber: value }] };
+    const client = await prisma.client.findFirst({ where: byKey, select: { id: true } });
+    // An unknown client is left to the route handler, which owns the "not found" response
+    if (client) {
+      const visible = await prisma.client.count({ where: { AND: [{ id: client.id }, screenedClientWhere(screenedIds)] } });
+      if (visible === 0) {
+        throw AppError.forbidden(
+          'Access denied: You are screened from this client under firm ethical boundaries (Utah RPC 1.10).',
+          'ETHICAL_WALL_RESTRICTION'
+        );
+      }
+    }
     next();
   } catch (err) {
     next(err);

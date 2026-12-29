@@ -88,7 +88,8 @@ export class TimeService {
         where,
         skip,
         take: limit,
-        orderBy: { date: 'desc' },
+        // The id breaks ties, so no row is repeated or missed between pages
+        orderBy: [{ date: 'desc' }, { id: 'asc' }],
         include: {
           matter: { select: { id: true, matterNumber: true, title: true } },
           user: { select: { id: true, name: true } },

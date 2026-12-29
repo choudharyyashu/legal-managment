@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { taskService } from '../services/taskService';
+import { fetchAllPages } from '../services/fetchAllPages';
 import { useAuth } from '../hooks/useAuth';
 import { localDay } from '../utils/formatDate';
 
@@ -44,8 +45,7 @@ export function TaskProvider({ children }) {
     setLoading(true);
     setError(null);
     try {
-      const data = await taskService.getTasks({ limit: 100, ...params });
-      const rawTasks = Array.isArray(data?.tasks) ? data.tasks : [];
+      const rawTasks = await fetchAllPages((page) => taskService.getTasks({ ...params, ...page }), 'tasks');
       setTasks(rawTasks.map(normalizeTask));
     } catch (err) {
       console.warn('Failed to load tasks from API:', err?.message);

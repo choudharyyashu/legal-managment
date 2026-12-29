@@ -3,6 +3,9 @@ import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { AppLayout } from '../components/layout/AppLayout';
 import { RoleRoute } from '../components/layout/RoleRoute';
 
+const lazyNamed = (importer, name) =>
+  React.lazy(() => importer().then((m) => ({ default: m[name] })));
+
 // Authentication
 import { Login } from '../features/auth/pages/Login';
 import { AcceptInvitation } from '../features/auth/pages/AcceptInvitation';
@@ -11,98 +14,98 @@ import { ResetPassword } from '../features/auth/pages/ResetPassword';
 // Module 1: Dashboard
 import { Dashboard } from '../features/dashboard/pages/Dashboard';
 
-// Module 2: Clients & Matters
-import { ClientsList } from '../features/clients/pages/ClientsList';
-import { ClientDetails } from '../features/clients/pages/ClientDetails';
-import { MattersList } from '../features/matters/pages/MattersList';
-import { MatterDetails } from '../features/matters/pages/MatterDetails';
-import { IntakeList } from '../features/intake/pages/IntakeList';
-import { DocumentsList } from '../features/documents/pages/DocumentsList';
-import { CommunicationsList } from '../features/communications/pages/CommunicationsList';
-import { ClientPortalPreview } from '../features/clients/pages/ClientPortalPreview';
+// Module 2: Clients & Matters (lazy-loaded)
+const ClientsList = lazyNamed(() => import('../features/clients/pages/ClientsList'), 'ClientsList');
+const ClientDetails = lazyNamed(() => import('../features/clients/pages/ClientDetails'), 'ClientDetails');
+const MattersList = lazyNamed(() => import('../features/matters/pages/MattersList'), 'MattersList');
+const MatterDetails = lazyNamed(() => import('../features/matters/pages/MatterDetails'), 'MatterDetails');
+const IntakeList = lazyNamed(() => import('../features/intake/pages/IntakeList'), 'IntakeList');
+const DocumentsList = lazyNamed(() => import('../features/documents/pages/DocumentsList'), 'DocumentsList');
+const CommunicationsList = lazyNamed(() => import('../features/communications/pages/CommunicationsList'), 'CommunicationsList');
+const ClientPortalPreview = lazyNamed(() => import('../features/clients/pages/ClientPortalPreview'), 'ClientPortalPreview');
 import { ClientLogin } from '../features/portal/ClientLogin';
 import { ClientPortalDashboard } from '../features/portal/ClientPortalDashboard';
 
-// Phase 2 Specialty Practice: Immigration (Docketwise Model)
-import { ImmigrationCasesList } from '../features/immigration/pages/ImmigrationCasesList';
-import { ImmigrationPartiesDirectory } from '../features/immigration/pages/ImmigrationPartiesDirectory';
-import { ImmigrationFormLibrary } from '../features/immigration/pages/ImmigrationFormLibrary';
-import { USCISReceiptTracker } from '../features/immigration/pages/USCISReceiptTracker';
-import { MultilingualQuestionnaires } from '../features/immigration/pages/MultilingualQuestionnaires';
+// Phase 2 Specialty Practice: Immigration (lazy-loaded)
+const ImmigrationCasesList = lazyNamed(() => import('../features/immigration/pages/ImmigrationCasesList'), 'ImmigrationCasesList');
+const ImmigrationPartiesDirectory = lazyNamed(() => import('../features/immigration/pages/ImmigrationPartiesDirectory'), 'ImmigrationPartiesDirectory');
+const ImmigrationFormLibrary = lazyNamed(() => import('../features/immigration/pages/ImmigrationFormLibrary'), 'ImmigrationFormLibrary');
+const USCISReceiptTracker = lazyNamed(() => import('../features/immigration/pages/USCISReceiptTracker'), 'USCISReceiptTracker');
+const MultilingualQuestionnaires = lazyNamed(() => import('../features/immigration/pages/MultilingualQuestionnaires'), 'MultilingualQuestionnaires');
 
-// Phase 2 Specialty Practice: Bankruptcy (Best Case / Clio Model)
-import { BankruptcyCasesList } from '../features/bankruptcy/pages/BankruptcyCasesList';
-import { BankruptcySchedulesLedger } from '../features/bankruptcy/pages/BankruptcySchedulesLedger';
-import { MeansTestCalculator } from '../features/bankruptcy/pages/MeansTestCalculator';
-import { UtahExemptionsTool } from '../features/bankruptcy/pages/UtahExemptionsTool';
-import { Chapter13PlanCalculator } from '../features/bankruptcy/pages/Chapter13PlanCalculator';
-import { CreditorMatrixGenerator } from '../features/bankruptcy/pages/CreditorMatrixGenerator';
+// Phase 2 Specialty Practice: Bankruptcy (lazy-loaded)
+const BankruptcyCasesList = lazyNamed(() => import('../features/bankruptcy/pages/BankruptcyCasesList'), 'BankruptcyCasesList');
+const BankruptcySchedulesLedger = lazyNamed(() => import('../features/bankruptcy/pages/BankruptcySchedulesLedger'), 'BankruptcySchedulesLedger');
+const MeansTestCalculator = lazyNamed(() => import('../features/bankruptcy/pages/MeansTestCalculator'), 'MeansTestCalculator');
+const UtahExemptionsTool = lazyNamed(() => import('../features/bankruptcy/pages/UtahExemptionsTool'), 'UtahExemptionsTool');
+const Chapter13PlanCalculator = lazyNamed(() => import('../features/bankruptcy/pages/Chapter13PlanCalculator'), 'Chapter13PlanCalculator');
+const CreditorMatrixGenerator = lazyNamed(() => import('../features/bankruptcy/pages/CreditorMatrixGenerator'), 'CreditorMatrixGenerator');
 
-// Specialty Practice: Personal Injury & Wrongful Death Workspace
-import { PIDashboard } from '../features/personal-injury/pages/PIDashboard';
-import { IncidentLiability } from '../features/personal-injury/pages/IncidentLiability';
-import { ClientDamages } from '../features/personal-injury/pages/ClientDamages';
-import { InsuranceManagement } from '../features/personal-injury/pages/InsuranceManagement';
-import { MedicalTreatment } from '../features/personal-injury/pages/MedicalTreatment';
-import { VendorAssignments } from '../features/personal-injury/pages/VendorAssignments';
-import { DemandPackages } from '../features/personal-injury/pages/DemandPackages';
-import { LienRegister } from '../features/personal-injury/pages/LienRegister';
-import { SettlementCalculator as PISettlementCalculator } from '../features/personal-injury/pages/SettlementCalculator';
+// Specialty Practice: Personal Injury (lazy-loaded)
+const PIDashboard = lazyNamed(() => import('../features/personal-injury/pages/PIDashboard'), 'PIDashboard');
+const IncidentLiability = lazyNamed(() => import('../features/personal-injury/pages/IncidentLiability'), 'IncidentLiability');
+const ClientDamages = lazyNamed(() => import('../features/personal-injury/pages/ClientDamages'), 'ClientDamages');
+const InsuranceManagement = lazyNamed(() => import('../features/personal-injury/pages/InsuranceManagement'), 'InsuranceManagement');
+const MedicalTreatment = lazyNamed(() => import('../features/personal-injury/pages/MedicalTreatment'), 'MedicalTreatment');
+const VendorAssignments = lazyNamed(() => import('../features/personal-injury/pages/VendorAssignments'), 'VendorAssignments');
+const DemandPackages = lazyNamed(() => import('../features/personal-injury/pages/DemandPackages'), 'DemandPackages');
+const LienRegister = lazyNamed(() => import('../features/personal-injury/pages/LienRegister'), 'LienRegister');
+const PISettlementCalculator = lazyNamed(() => import('../features/personal-injury/pages/SettlementCalculator'), 'SettlementCalculator');
 
-// Specialty Practice: Civil & Commercial Litigation Workspace (Sections 3-8)
-import { LitigationDashboard } from '../features/litigation/pages/LitigationDashboard';
-import { CaseAssessment } from '../features/litigation/pages/CaseAssessment';
-import { PleadingsService } from '../features/litigation/pages/PleadingsService';
-import { CourtScheduling } from '../features/litigation/pages/CourtScheduling';
-import { DiscoveryManagement } from '../features/litigation/pages/DiscoveryManagement';
-import { TrialNotebook } from '../features/litigation/pages/TrialNotebook';
+// Specialty Practice: Civil & Commercial Litigation (lazy-loaded)
+const LitigationDashboard = lazyNamed(() => import('../features/litigation/pages/LitigationDashboard'), 'LitigationDashboard');
+const CaseAssessment = lazyNamed(() => import('../features/litigation/pages/CaseAssessment'), 'CaseAssessment');
+const PleadingsService = lazyNamed(() => import('../features/litigation/pages/PleadingsService'), 'PleadingsService');
+const CourtScheduling = lazyNamed(() => import('../features/litigation/pages/CourtScheduling'), 'CourtScheduling');
+const DiscoveryManagement = lazyNamed(() => import('../features/litigation/pages/DiscoveryManagement'), 'DiscoveryManagement');
+const TrialNotebook = lazyNamed(() => import('../features/litigation/pages/TrialNotebook'), 'TrialNotebook');
 
-// 5 Specialized Practice Workspaces (Sections 20-24)
-import { ProbateWorkspace } from '../features/specialty-practices/probate/pages/ProbateWorkspace';
-import { FamilyLawWorkspace } from '../features/specialty-practices/family-law/pages/FamilyLawWorkspace';
-import { CriminalWorkspace } from '../features/specialty-practices/criminal/pages/CriminalWorkspace';
-import { AppealsWorkspace } from '../features/specialty-practices/appeals/pages/AppealsWorkspace';
-import { EvictionsWorkspace } from '../features/specialty-practices/evictions/pages/EvictionsWorkspace';
+// 5 Specialized Practice Workspaces (lazy-loaded)
+const ProbateWorkspace = lazyNamed(() => import('../features/specialty-practices/probate/pages/ProbateWorkspace'), 'ProbateWorkspace');
+const FamilyLawWorkspace = lazyNamed(() => import('../features/specialty-practices/family-law/pages/FamilyLawWorkspace'), 'FamilyLawWorkspace');
+const CriminalWorkspace = lazyNamed(() => import('../features/specialty-practices/criminal/pages/CriminalWorkspace'), 'CriminalWorkspace');
+const AppealsWorkspace = lazyNamed(() => import('../features/specialty-practices/appeals/pages/AppealsWorkspace'), 'AppealsWorkspace');
+const EvictionsWorkspace = lazyNamed(() => import('../features/specialty-practices/evictions/pages/EvictionsWorkspace'), 'EvictionsWorkspace');
 
-// Module 3: Tasks & Activities
-import { MyTasks } from '../features/tasks/pages/MyTasks';
-import { TeamTasks } from '../features/tasks/pages/TeamTasks';
-import { CalendarPage } from '../features/calendar/pages/CalendarPage';
-import { CourtDeadlines } from '../features/calendar/pages/CourtDeadlines';
-import { TimeTracking } from '../features/time-tracking/pages/TimeTracking';
-import { DailyTimeReview } from '../features/time-tracking/pages/DailyTimeReview';
-import { TimeApprovals } from '../features/time-tracking/pages/TimeApprovals';
-import { SuggestedBilling } from '../features/time-tracking/pages/SuggestedBilling';
-import { WorkflowChecklists } from '../features/tasks/pages/WorkflowChecklists';
+// Module 3: Tasks & Activities (lazy-loaded)
+const MyTasks = lazyNamed(() => import('../features/tasks/pages/MyTasks'), 'MyTasks');
+const TeamTasks = lazyNamed(() => import('../features/tasks/pages/TeamTasks'), 'TeamTasks');
+const CalendarPage = lazyNamed(() => import('../features/calendar/pages/CalendarPage'), 'CalendarPage');
+const CourtDeadlines = lazyNamed(() => import('../features/calendar/pages/CourtDeadlines'), 'CourtDeadlines');
+const TimeTracking = lazyNamed(() => import('../features/time-tracking/pages/TimeTracking'), 'TimeTracking');
+const DailyTimeReview = lazyNamed(() => import('../features/time-tracking/pages/DailyTimeReview'), 'DailyTimeReview');
+const TimeApprovals = lazyNamed(() => import('../features/time-tracking/pages/TimeApprovals'), 'TimeApprovals');
+const SuggestedBilling = lazyNamed(() => import('../features/time-tracking/pages/SuggestedBilling'), 'SuggestedBilling');
+const WorkflowChecklists = lazyNamed(() => import('../features/tasks/pages/WorkflowChecklists'), 'WorkflowChecklists');
 
-// Module 4: Billing & Accounting
-import { BillingOverview } from '../features/billing/pages/BillingOverview';
-import { BillableHours } from '../features/billing/pages/BillableHours';
-import { ExpensesList } from '../features/billing/pages/ExpensesList';
-import { InvoicesList } from '../features/billing/pages/InvoicesList';
-import { PaymentRecords } from '../features/billing/pages/PaymentRecords';
-import { BillingReports } from '../features/billing/pages/BillingReports';
-import { OperatingAccount } from '../features/billing/pages/OperatingAccount';
-import { TrustAccount } from '../features/billing/pages/TrustAccount';
-import { ChartOfAccounts } from '../features/billing/pages/ChartOfAccounts';
-import { GeneralLedgerView } from '../features/billing/pages/GeneralLedgerView';
-import { ThreeWayReconciliation } from '../features/billing/pages/ThreeWayReconciliation';
-import { SettlementCalculator } from '../features/billing/pages/SettlementCalculator';
+// Module 4: Billing & Accounting (lazy-loaded)
+const BillingOverview = lazyNamed(() => import('../features/billing/pages/BillingOverview'), 'BillingOverview');
+const BillableHours = lazyNamed(() => import('../features/billing/pages/BillableHours'), 'BillableHours');
+const ExpensesList = lazyNamed(() => import('../features/billing/pages/ExpensesList'), 'ExpensesList');
+const InvoicesList = lazyNamed(() => import('../features/billing/pages/InvoicesList'), 'InvoicesList');
+const PaymentRecords = lazyNamed(() => import('../features/billing/pages/PaymentRecords'), 'PaymentRecords');
+const BillingReports = lazyNamed(() => import('../features/billing/pages/BillingReports'), 'BillingReports');
+const OperatingAccount = lazyNamed(() => import('../features/billing/pages/OperatingAccount'), 'OperatingAccount');
+const TrustAccount = lazyNamed(() => import('../features/billing/pages/TrustAccount'), 'TrustAccount');
+const ChartOfAccounts = lazyNamed(() => import('../features/billing/pages/ChartOfAccounts'), 'ChartOfAccounts');
+const GeneralLedgerView = lazyNamed(() => import('../features/billing/pages/GeneralLedgerView'), 'GeneralLedgerView');
+const ThreeWayReconciliation = lazyNamed(() => import('../features/billing/pages/ThreeWayReconciliation'), 'ThreeWayReconciliation');
+const SettlementCalculator = lazyNamed(() => import('../features/billing/pages/SettlementCalculator'), 'SettlementCalculator');
 
-// Module 5: Reports & Settings
-import { StaffReports } from '../features/reports/pages/StaffReports';
-import { MatterReports } from '../features/reports/pages/MatterReports';
-import { FinancialReports } from '../features/reports/pages/FinancialReports';
-import { ComplianceMatrix } from '../features/reports/pages/ComplianceMatrix';
-import { UserManagement } from '../features/settings/pages/UserManagement';
-import { RolesPermissions } from '../features/settings/pages/RolesPermissions';
-import { TemplatesSettings } from '../features/settings/pages/TemplatesSettings';
-import { WorkflowManager } from '../features/settings/pages/WorkflowManager';
-import { ExternalIntegrations } from '../features/settings/pages/ExternalIntegrations';
-import { FirmBranding } from '../features/settings/pages/FirmBranding';
-import { NotificationsSettings } from '../features/settings/pages/NotificationsSettings';
-import { AuditLogs } from '../features/settings/pages/AuditLogs';
-import { SecuritySettings } from '../features/settings/pages/SecuritySettings';
+// Module 5: Reports & Settings (lazy-loaded)
+const StaffReports = lazyNamed(() => import('../features/reports/pages/StaffReports'), 'StaffReports');
+const MatterReports = lazyNamed(() => import('../features/reports/pages/MatterReports'), 'MatterReports');
+const FinancialReports = lazyNamed(() => import('../features/reports/pages/FinancialReports'), 'FinancialReports');
+const ComplianceMatrix = lazyNamed(() => import('../features/reports/pages/ComplianceMatrix'), 'ComplianceMatrix');
+const UserManagement = lazyNamed(() => import('../features/settings/pages/UserManagement'), 'UserManagement');
+const RolesPermissions = lazyNamed(() => import('../features/settings/pages/RolesPermissions'), 'RolesPermissions');
+const TemplatesSettings = lazyNamed(() => import('../features/settings/pages/TemplatesSettings'), 'TemplatesSettings');
+const WorkflowManager = lazyNamed(() => import('../features/settings/pages/WorkflowManager'), 'WorkflowManager');
+const ExternalIntegrations = lazyNamed(() => import('../features/settings/pages/ExternalIntegrations'), 'ExternalIntegrations');
+const FirmBranding = lazyNamed(() => import('../features/settings/pages/FirmBranding'), 'FirmBranding');
+const NotificationsSettings = lazyNamed(() => import('../features/settings/pages/NotificationsSettings'), 'NotificationsSettings');
+const AuditLogs = lazyNamed(() => import('../features/settings/pages/AuditLogs'), 'AuditLogs');
+const SecuritySettings = lazyNamed(() => import('../features/settings/pages/SecuritySettings'), 'SecuritySettings');
 import { LandingPage } from '../features/landing/pages/LandingPage';
 
 export const router = createBrowserRouter([

@@ -25,6 +25,11 @@ notificationRouter.post(
 );
 
 notificationRouter.get(
+  '/alerts',
+  NotificationController.getAlerts
+);
+
+notificationRouter.get(
   '/feed-state',
   NotificationController.getFeedReadState
 );

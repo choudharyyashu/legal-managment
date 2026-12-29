@@ -39,6 +39,7 @@ import {
   Calculator,
   Activity
 } from 'lucide-react';
+import { isPracticeAreaPath } from '../../utils/practiceAreaRoutes';
 import { useAuth } from '../../hooks/useAuth';
 import { usePermissions } from '../../hooks/usePermissions';
 import { useTime } from '../../context/TimeContext';
@@ -59,18 +60,18 @@ export function MobileNavigation({
   const { tasks } = useTasks();
 
   const pendingApprovalsCount = timeEntries.filter(t => t.status === 'Submitted').length;
-  const urgentTasksCount = tasks.filter(t => t.priority === 'Urgent' && t.status !== 'Completed').length;
+  const urgentTasksCount = tasks.filter(t => (t.priority === 'Critical' || t.priority === 'Urgent') && t.status !== 'Completed').length;
 
   // Active accordion section management (defaults to the currently visited section)
   const [expandedSections, setExpandedSections] = useState({
-    clients: location.pathname.startsWith('/clients') || location.pathname.startsWith('/matters') || location.pathname.startsWith('/intake') || location.pathname.startsWith('/documents') || location.pathname.startsWith('/communications') || location.pathname.startsWith('/client-portal') || location.pathname.startsWith('/immigration') || location.pathname.startsWith('/bankruptcy') || location.pathname.startsWith('/personal-injury'),
+    clients: location.pathname.startsWith('/clients') || location.pathname.startsWith('/matters') || location.pathname.startsWith('/intake') || location.pathname.startsWith('/documents') || location.pathname.startsWith('/communications') || location.pathname.startsWith('/client-portal') || isPracticeAreaPath(location.pathname),
     tasks: location.pathname.startsWith('/tasks') || location.pathname.startsWith('/calendar') || location.pathname.startsWith('/deadlines') || location.pathname.startsWith('/time') || location.pathname.startsWith('/checklists'),
     billing: location.pathname.startsWith('/billing'),
     settings: location.pathname.startsWith('/reports') || location.pathname.startsWith('/settings'),
   });
 
   useEffect(() => {
-    if (location.pathname.startsWith('/personal-injury') || location.pathname.startsWith('/clients') || location.pathname.startsWith('/matters') || location.pathname.startsWith('/immigration') || location.pathname.startsWith('/bankruptcy')) {
+    if (location.pathname.startsWith('/clients') || location.pathname.startsWith('/matters') || isPracticeAreaPath(location.pathname)) {
       setExpandedSections(prev => ({ ...prev, clients: true }));
     }
   }, [location.pathname]);
@@ -102,6 +103,12 @@ export function MobileNavigation({
         { label: 'Intake & Conflicts', to: '/intake', icon: UserCheck },
         { label: 'Immigration Docket', to: '/immigration/cases', icon: Globe },
         { label: 'Bankruptcy Docket', to: '/bankruptcy/cases', icon: Landmark },
+        { label: 'Civil Litigation Docket', to: '/litigation/dashboard', icon: Briefcase },
+        { label: 'Probate & Estates', to: '/probate', icon: FolderOpen },
+        { label: 'Family Law', to: '/family-law', icon: Users },
+        { label: 'Criminal Defense', to: '/criminal', icon: Shield },
+        { label: 'Appeals', to: '/appeals', icon: FileText },
+        { label: 'Evictions & Landlord-Tenant', to: '/evictions', icon: Building },
         { label: 'PI Dashboard', to: '/personal-injury/dashboard', icon: LayoutDashboard },
         { label: 'Incident & Liability', to: '/personal-injury/incident-liability', icon: ShieldAlert },
         { label: 'Client & Damages', to: '/personal-injury/client-damages', icon: UserCheck },

@@ -38,6 +38,7 @@ import {
   Stethoscope,
   DollarSign
 } from 'lucide-react';
+import { isPracticeAreaPath } from '../../utils/practiceAreaRoutes';
 import { useAuth } from '../../hooks/useAuth';
 import { usePermissions } from '../../hooks/usePermissions';
 import { useTime } from '../../context/TimeContext';
@@ -55,7 +56,7 @@ export function Sidebar({ collapsed, setCollapsed }) {
 
   // Track expanded menu state in sidebar
   const [expandedMenus, setExpandedMenus] = useState({
-    clients: location.pathname.startsWith('/clients') || location.pathname.startsWith('/matters') || location.pathname.startsWith('/intake') || location.pathname.startsWith('/documents') || location.pathname.startsWith('/communications') || location.pathname.startsWith('/client-portal') || location.pathname.startsWith('/immigration') || location.pathname.startsWith('/bankruptcy') || location.pathname.startsWith('/personal-injury'),
+    clients: location.pathname.startsWith('/clients') || location.pathname.startsWith('/matters') || location.pathname.startsWith('/intake') || location.pathname.startsWith('/documents') || location.pathname.startsWith('/communications') || location.pathname.startsWith('/client-portal') || location.pathname.startsWith('/immigration') || location.pathname.startsWith('/bankruptcy') || location.pathname.startsWith('/personal-injury') || location.pathname.startsWith('/litigation') || location.pathname.startsWith('/probate') || location.pathname.startsWith('/family-law') || location.pathname.startsWith('/criminal') || location.pathname.startsWith('/appeals') || location.pathname.startsWith('/evictions'),
     tasks: location.pathname.startsWith('/tasks') || location.pathname.startsWith('/calendar') || location.pathname.startsWith('/deadlines') || location.pathname.startsWith('/time') || location.pathname.startsWith('/checklists'),
     billing: location.pathname.startsWith('/billing'),
     settings: location.pathname.startsWith('/reports') || location.pathname.startsWith('/settings'),
@@ -77,9 +78,18 @@ export function Sidebar({ collapsed, setCollapsed }) {
       location.pathname.startsWith('/client-portal') ||
       location.pathname.startsWith('/personal-injury') ||
       location.pathname.startsWith('/immigration') ||
-      location.pathname.startsWith('/bankruptcy')
+      location.pathname.startsWith('/bankruptcy') ||
+      location.pathname.startsWith('/litigation') ||
+      location.pathname.startsWith('/probate') ||
+      location.pathname.startsWith('/family-law') ||
+      location.pathname.startsWith('/criminal') ||
+      location.pathname.startsWith('/appeals') ||
+      location.pathname.startsWith('/evictions')
     ) {
       setExpandedMenus(prev => ({ ...prev, clients: true }));
+      if (isPracticeAreaPath(location.pathname)) {
+        setExpandedSubgroups(prev => ({ ...prev, practiceAreas: true }));
+      }
     } else if (
       location.pathname.startsWith('/tasks') ||
       location.pathname.startsWith('/calendar') ||

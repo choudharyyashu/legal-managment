@@ -1,5 +1,6 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../auth/auth.types.js';
+import { AlertFeedService } from './alert-feed.service.js';
 import { NotificationService } from './notification.service.js';
 
 export class NotificationController {
@@ -48,6 +49,15 @@ export class NotificationController {
         message: 'Notification preferences reset to defaults.',
         data: result,
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getAlerts(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const alerts = await AlertFeedService.getAlerts(req.user!);
+      res.status(200).json({ success: true, data: { alerts } });
     } catch (err) {
       next(err);
     }

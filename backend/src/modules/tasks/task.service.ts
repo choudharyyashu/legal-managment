@@ -97,7 +97,8 @@ export class TaskService {
         where,
         skip,
         take: limit,
-        orderBy: { [query.sortBy || 'dueDate']: query.sortOrder || 'asc' },
+        // The id breaks ties, so no row is repeated or missed between pages
+        orderBy: [{ [query.sortBy || 'dueDate']: query.sortOrder || 'asc' }, { id: 'asc' }],
         include: {
           matter: { select: { id: true, matterNumber: true, title: true } },
           assignee: { select: { id: true, name: true } },

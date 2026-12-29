@@ -388,7 +388,7 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
         {/* Tab 1: Overview */}
         {activeTab === 'overview' && (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3 p-3 bg-white border border-[#EAECF0] rounded-lg">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-white border border-[#EAECF0] rounded-lg">
               <div>
                 <span className="text-[11px] font-semibold text-slate-400 block uppercase">Template Code</span>
                 <span className="font-mono font-bold text-slate-800 text-xs">{draft.templateCode || draft.template?.templateCode || 'N/A'}</span>

@@ -8,6 +8,17 @@ export interface UserNotificationPreferences {
   clientMessageNotification: boolean;
 }
 
+/** One bell entry built by the server. */
+export interface FeedAlert {
+  id: string;
+  kind: 'conflict' | 'message' | 'upload';
+  title: string;
+  description: string;
+  date: string;
+  urgent: boolean;
+  matterId: string | null;
+}
+
 export interface GatewayStatus {
   emailConfigured: boolean;
   smsConfigured: boolean;

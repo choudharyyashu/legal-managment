@@ -1,8 +1,16 @@
 import { prisma } from '../../config/database.js';
-import { getScreenedMatterIds } from '../../middleware/matterAccess.js';
+import { getScreenedMatterIds, screenedClientWhere } from '../../middleware/matterAccess.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { TRUST_JOURNAL_SOURCE, TRUST_REVERSAL_SOURCE } from '../trust/trust.service.js';
 import { DashboardSummaryResponse, ArAgingResponse } from './report.types.js';
+
+// Permissions of the two pages that show these totals (Billing Reports, Financial Reports)
+const FINANCIAL_PERMISSIONS = ['reports:financial_view', 'billing:reports_view'];
+
+function canViewFinancials(user?: AuthenticatedUser): boolean {
+  if (!user) return false;
+  return user.role === 'super_admin' || FINANCIAL_PERMISSIONS.some((p) => user.permissions?.includes(p));
+}
 
 export class ReportService {
   static async getDashboardSummary(currentUser?: AuthenticatedUser): Promise<DashboardSummaryResponse> {
@@ -10,6 +18,8 @@ export class ReportService {
     const hasScreened = screenedIds.length > 0;
     const matterWhere = hasScreened ? { id: { notIn: screenedIds } } : {};
     const matterLinkedWhere = hasScreened ? { matterId: { notIn: screenedIds } } : {};
+    // Ethical wall: exclude clients whose every matter is screened (clients with zero matters or at least one accessible matter remain visible).
+    const clientWhere = screenedClientWhere(screenedIds);
     const calendarWhere = hasScreened
       ? {
           isCourtAppearance: true,
@@ -38,9 +48,9 @@ export class ReportService {
       practiceAreas,
       trustFees,
     ] = await Promise.all([
-      prisma.client.count(),
-      prisma.client.count({ where: { status: 'Active' } }),
-      prisma.client.count({ where: { status: 'Prospective' } }),
+      prisma.client.count({ where: clientWhere }),
+      prisma.client.count({ where: { ...clientWhere, status: 'Active' } }),
+      prisma.client.count({ where: { ...clientWhere, status: 'Prospective' } }),
       prisma.matter.count({ where: matterWhere }),
       prisma.matter.count({ where: { ...matterWhere, status: 'Active' } }),
       prisma.matter.count({ where: { ...matterWhere, status: 'In Discovery' } }),
@@ -98,7 +108,7 @@ export class ReportService {
       calendar: {
         upcomingCourtAppearancesCount: upcomingHearings,
       },
-      financials: {
+      financials: !canViewFinancials(currentUser) ? null : {
         totalInvoiced: Number(totalInvoiced.toFixed(2)),
         totalCollected: Number(totalCollected.toFixed(2)),
         totalOutstandingAr: Number(totalOutstandingAr.toFixed(2)),
