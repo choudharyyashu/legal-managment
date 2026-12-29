@@ -65,6 +65,7 @@ import portalRouter from './modules/portal/portal.routes.js';
 import { researchRouter, globalSearchRouter } from './modules/research/research.routes.js';
 import { notFoundHandler } from './middleware/notFound.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { AppError } from './errors/AppError.js';
 
 // Global BigInt JSON serialization: preserves exact integer precision without float truncation
 // Values up to MAX_SAFE_INTEGER (9,007,199,254,740,991, ~9PB) serialize to Number for standard JSON consumers;
@@ -106,6 +107,27 @@ app.use(
   })
 );
 app.use(cookieParser());
+// Document uploads may carry a base64 representation of a 25 MiB file (about 34 MiB JSON).
+// Parse only these document upload endpoints with the larger envelope; the document service
+// still enforces the exact decoded file-size limit before storage or database writes.
+const documentBase64UploadParser = express.json({
+  limit: '34mb',
+  verify: (req: any, _res, buf) => {
+    req.rawBody = buf;
+  },
+});
+app.use((req: Request, res: Response, next: NextFunction) => {
+  const isDocumentUpload =
+    req.method === 'POST' && /^\/api\/v1\/documents\/(?:upload|[^/]+\/upload)\/?$/.test(req.path);
+  if (!isDocumentUpload || !req.is('application/json')) return next();
+
+  documentBase64UploadParser(req, res, (err: any) => {
+    if (err?.type === 'entity.too.large') {
+      return next(new AppError('Document exceeds the 25 MiB upload limit.', 413, 'FILE_TOO_LARGE'));
+    }
+    return next(err);
+  });
+});
 app.use(
   express.json({
     limit: '10mb',

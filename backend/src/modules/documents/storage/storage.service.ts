@@ -115,6 +115,28 @@ export class StorageService {
     };
   }
 
+  /** Removes an app-generated storage key after a failed document DB transaction. */
+  static async deleteFile(storageKey: string): Promise<boolean> {
+    if (!storageKey || path.isAbsolute(storageKey)) {
+      throw AppError.badRequest('A relative storage key is required.', 'INVALID_STORAGE_KEY');
+    }
+
+    const storageRoot = path.resolve(this.getStorageRoot());
+    const cleanKey = storageKey.replace(/^[\\/]+/, '').replace(/^storage[\\/]/, '').replace(/\\/g, '/');
+    const absolutePath = path.resolve(storageRoot, cleanKey);
+    if (absolutePath === storageRoot || !absolutePath.startsWith(storageRoot + path.sep)) {
+      throw AppError.badRequest('Invalid storage path traversal detected.', 'INVALID_STORAGE_PATH');
+    }
+
+    try {
+      await fs.unlink(absolutePath);
+      return true;
+    } catch (err: any) {
+      if (err?.code === 'ENOENT') return false;
+      throw err;
+    }
+  }
+
   /**
    * Reads a file buffer from unified storage or legacy vault paths.
    */
