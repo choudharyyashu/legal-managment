@@ -19,7 +19,7 @@ import { DocumentService } from '../document.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { OcrService } from '../ocr/ocr.service.js';
 import { AutomationCatalogService } from '../catalog/automation-catalog.service.js';
-import { CATALOG_CONTENT_VERSION, LEFT_OUT_HELP, specOf, staffLinesNotWritten, wordingLeftOut } from '../catalog/catalog-content.js';
+import { CATALOG_CONTENT_VERSION, carriesAiNote, LEFT_OUT_HELP, specOf, staffLinesNotWritten, wordingLeftOut } from '../catalog/catalog-content.js';
 import { TemplateWordingService, assertNoTags } from '../catalog/wording.service.js';
 import { isGlobalTemplate as isGlobalTemplateRecord } from '../../templates/template-scope.js';
 import {
@@ -189,6 +189,12 @@ export class DraftService {
       );
     }
     return version;
+  }
+
+  /** The filled-in document, with the AI note if it is an information document. */
+  private static fillTemplate(templateFile: Buffer, resolvedData: Record<string, any>, templateCode?: string | null): Buffer {
+    const file = DraftEngine.generateDocx(templateFile, resolvedData);
+    return carriesAiNote(templateCode) ? DraftEngine.addAiNote(file) : file;
   }
 
   /** What a PDF of this draft shows besides its text. Approved: nothing of the software's own. */
@@ -603,7 +609,7 @@ export class DraftService {
     const templateBuffer = await this.readTemplateFile(version, template.templateCode);
 
     // 5. Generate Populated Output DOCX
-    const generatedBuffer = DraftEngine.generateDocx(templateBuffer, resolved.resolvedData);
+    const generatedBuffer = this.fillTemplate(templateBuffer, resolved.resolvedData, template.templateCode);
     const title = input.title || `${template.templateName} - ${matter.title}`;
     const status = input.initialStatus || (resolved.isValid ? 'Draft' : 'Under Review');
     const pdfInfoFor = (draftCode: string) =>
@@ -1064,7 +1070,7 @@ export class DraftService {
       versionOverrides,
       dbDraft.createdAt
     );
-    return DraftEngine.generateDocx(templateBuffer, resolved.resolvedData);
+    return this.fillTemplate(templateBuffer, resolved.resolvedData, templateCode);
   }
 
   static async downloadDraft(
