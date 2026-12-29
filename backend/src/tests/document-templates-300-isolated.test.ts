@@ -59,6 +59,11 @@ async function main() {
     assert.deepEqual(one.sections.map((s: any) => s.key), ['approval_of_the_settlement', 'authorization_to_pay_out_the_funds', 'statement_that_the_client_understands']);
     assert.deepEqual(one.signatures, ['Client']);
     assert.equal(one.attorneyReview.status, 'AWAITING_WORDING');
+    // Seven documents have only text that an attorney writes in each draft: their template has nothing to approve.
+    const perDraft = await get('reviewStatus=PER_DRAFT');
+    assert.deepEqual(perDraft.items.map((i: any) => i.catalogId), ['CAT-087', 'CAT-118', 'CAT-147', 'CAT-181', 'CAT-217', 'CAT-260', 'CAT-290']);
+    assert.equal((await get('reviewStatus=NOT_NEEDED')).filteredCount, 14);
+    assert.equal((await get('reviewStatus=AWAITING_WORDING')).filteredCount, 279);
     assert.equal((await api('GET', '/documents/automations/CAT-999', tokens.paralegal)).status, 404);
     const pack = (await api('GET', '/documents/automations/review-package', tokens.attorney)).data;
     assert.equal(pack.total, 286);

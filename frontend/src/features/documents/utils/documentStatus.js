@@ -39,6 +39,7 @@ export const reviewStateOf = (draft) => draft?.reviewState || FROM_STATUS[draft?
 /** The firm's legal text for a document type, separate from the review of any one document. */
 export const WORDING_STATES = {
   NOT_NEEDED: { label: 'No firm wording needed', tone: 'bg-slate-100 text-slate-700 border-slate-200' },
+  PER_DRAFT: { label: 'Attorney writes it in each draft', tone: 'bg-slate-100 text-slate-700 border-slate-200' },
   AWAITING_WORDING: { label: 'Attorney wording pending', tone: 'bg-amber-100 text-amber-800 border-amber-200' },
   INCOMPLETE: { label: 'Wording incomplete', tone: 'bg-amber-100 text-amber-800 border-amber-200' },
   AWAITING_REVIEW: { label: 'Wording awaiting approval', tone: 'bg-sky-100 text-sky-800 border-sky-200' },
