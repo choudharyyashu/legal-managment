@@ -30,6 +30,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
 import { formatCurrency } from '../../../utils/formatCurrency';
 import { formatDate, localDay } from '../../../utils/formatDate';
+import { escapeHtml } from '../../../utils/printList';
 
 export function ThreeWayReconciliation() {
   const { addToast } = useToast();
@@ -413,8 +414,8 @@ export function ThreeWayReconciliation() {
         </head>
         <body>
           <div class="header">
-            <div class="firm-name">${branding?.firmName || 'Heugly & Bludworth, PLLC'}</div>
-            <div class="firm-sub">${branding?.address || 'Attorneys at Law'}</div>
+            <div class="firm-name">${escapeHtml(branding?.firmName || 'Heugly & Bludworth, PLLC')}</div>
+            <div class="firm-sub">${escapeHtml(branding?.address || 'Attorneys at Law')}</div>
             <div class="cert-title">Three-Way Trust Reconciliation Summary (Draft Review Record)</div>
             <div class="rule-cite">Internal Reconciliation Comparison Worksheet — Subject to Counsel &amp; Trust Accountant Verification</div>
           </div>
@@ -473,10 +474,10 @@ export function ThreeWayReconciliation() {
             <tbody>
               ${clientLedgers.map(l => `
                 <tr>
-                  <td>${l.clientId}</td>
-                  <td class="font-bold">${l.clientName}</td>
-                  <td>${l.matterNumber}</td>
-                  <td>${l.matterTitle}</td>
+                  <td>${escapeHtml(l.clientId)}</td>
+                  <td class="font-bold">${escapeHtml(l.clientName)}</td>
+                  <td>${escapeHtml(l.matterNumber)}</td>
+                  <td>${escapeHtml(l.matterTitle)}</td>
                   <td class="text-right">$${l.balance.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
                 </tr>
               `).join('')}
