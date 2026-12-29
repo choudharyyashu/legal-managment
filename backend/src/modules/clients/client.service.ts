@@ -294,6 +294,23 @@ export class ClientService {
       }
     };
 
+    const normalizedEmail = input.email.trim().toLowerCase();
+    if (normalizedEmail) {
+      const existingByEmail = await db.client.findFirst({
+        where: {
+          email: normalizedEmail,
+          ...(options.promoteClientId ? { id: { not: options.promoteClientId } } : {}),
+        },
+        select: { id: true, clientNumber: true },
+      });
+      if (existingByEmail) {
+        throw AppError.conflict(
+          `A client with email '${normalizedEmail}' already exists (${existingByEmail.clientNumber}).`,
+          'DUPLICATE_CLIENT_EMAIL'
+        );
+      }
+    }
+
     // Generate unique clientNumber with collision retry mechanism
     let attempts = 0;
     let newClient: any = null;
@@ -389,6 +406,38 @@ export class ClientService {
           'Assigned attorney account was not found or is currently inactive.',
           'INVALID_ATTORNEY'
         );
+      }
+    }
+
+    if (input.email !== undefined) {
+      const normalizedEmail = input.email.trim().toLowerCase();
+      if (normalizedEmail) {
+        const existingByEmail = await prisma.client.findFirst({
+          where: { email: normalizedEmail, id: { not: existing.id } },
+          select: { id: true, clientNumber: true },
+        });
+        if (existingByEmail) {
+          throw AppError.conflict(
+            `A client with email '${normalizedEmail}' already exists (${existingByEmail.clientNumber}).`,
+            'DUPLICATE_CLIENT_EMAIL'
+          );
+        }
+      }
+    }
+
+    if (input.email !== undefined) {
+      const normalizedEmail = input.email.trim().toLowerCase();
+      if (normalizedEmail) {
+        const existingByEmail = await prisma.client.findFirst({
+          where: { email: normalizedEmail, id: { not: existing.id } },
+          select: { id: true, clientNumber: true },
+        });
+        if (existingByEmail) {
+          throw AppError.conflict(
+            `A client with email '${normalizedEmail}' already exists (${existingByEmail.clientNumber}).`,
+            'DUPLICATE_CLIENT_EMAIL'
+          );
+        }
       }
     }
 

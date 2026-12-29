@@ -162,11 +162,32 @@ export class IntakeService {
     return this.formatResponse(intake);
   }
 
+  private static async assertUniqueIntakeEmail(email: string | null | undefined, excludeId?: string): Promise<string> {
+    const normalized = String(email || '').trim().toLowerCase();
+    if (normalized) {
+      const duplicate = await prisma.intake.findFirst({
+        where: {
+          email: normalized,
+          ...(excludeId ? { id: { not: excludeId } } : {}),
+        },
+        select: { id: true, intakeNumber: true },
+      });
+      if (duplicate) {
+        throw AppError.conflict(
+          `An intake with email '${normalized}' already exists (${duplicate.intakeNumber}).`,
+          'DUPLICATE_INTAKE_EMAIL'
+        );
+      }
+    }
+    return normalized;
+  }
+
   static async createIntake(
     input: CreateIntakeInput,
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<IntakeResponse> {
     const canonicalPracticeAreaId = normalizePracticeAreaId(input.practiceAreaId);
+    const normalizedEmail = await this.assertUniqueIntakeEmail(input.email);
 
     const created: any = await numberedWrite('intake', async () =>
       prisma.intake.create({
@@ -174,7 +195,7 @@ export class IntakeService {
           intakeNumber: await this.generateIntakeNumber(),
           prospectiveClient: input.prospectiveClient,
           contactPerson: input.contactPerson,
-          email: input.email,
+          email: normalizedEmail,
           phone: input.phone,
           practiceAreaId: canonicalPracticeAreaId,
           adverseParties: input.adverseParties,
@@ -298,12 +319,15 @@ export class IntakeService {
         ? normalizePracticeAreaId(input.practiceAreaId)
         : undefined;
 
+    const normalizedEmail =
+      input.email !== undefined ? await this.assertUniqueIntakeEmail(input.email, existing.id) : undefined;
+
     const updated = await prisma.intake.update({
       where: { id: existing.id },
       data: {
         prospectiveClient: input.prospectiveClient,
         contactPerson: input.contactPerson,
-        email: input.email,
+        ...(normalizedEmail !== undefined ? { email: normalizedEmail } : {}),
         phone: input.phone,
         adverseParties: input.adverseParties,
         matterSummary: input.matterSummary,
