@@ -5,7 +5,7 @@
 
 import crypto from 'crypto';
 import { prisma } from '../../config/database.js';
-import { screenedMatterConditions } from '../../middleware/matterAccess.js';
+import { getScreenedMatterIds, screenedMatterConditions } from '../../middleware/matterAccess.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
@@ -143,8 +143,16 @@ export class CommunicationService {
   }
 
   static async getUnmatchedQueue(currentUser: AuthenticatedUser) {
+    const screenedIds = await getScreenedMatterIds(currentUser);
+    const where: any = { matchingStatus: 'Unmatched' };
+    if (screenedIds.length > 0) {
+      where.OR = [
+        { suggestedMatterId: null },
+        { suggestedMatterId: { notIn: screenedIds } },
+      ];
+    }
     return prisma.unmatchedCommunication.findMany({
-      where: { matchingStatus: 'Unmatched' },
+      where,
       orderBy: { receivedAt: 'desc' },
     });
   }
