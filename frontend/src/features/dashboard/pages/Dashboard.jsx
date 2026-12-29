@@ -382,7 +382,7 @@ export function Dashboard() {
             icon={Clock}
             onClick={() => navigate('/time/approvals')}
           />
-        ) : (
+        ) : permissions.hasPermission('documents:view') && (
           <StatCard
             title="Recent Filings"
             value={recentDocumentsCount}

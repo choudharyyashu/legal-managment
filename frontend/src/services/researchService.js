@@ -21,8 +21,9 @@ export const researchService = {
     return res?.data;
   },
 
-  async globalSearch(q) {
-    const res = await apiClient.get('/search', { q });
+  /** With a matterId, only that matter and its records are searched. */
+  async globalSearch(q, matterId) {
+    const res = await apiClient.get('/search', matterId ? { q, matterId } : { q });
     return res?.data || { clients: [], matters: [], tasks: [], documents: [], communications: [] };
   },
 };

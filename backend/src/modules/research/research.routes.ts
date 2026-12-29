@@ -2,7 +2,13 @@ import { NextFunction, Response, Router } from 'express';
 import { prisma } from '../../config/database.js';
 import { AuthenticatedRequest } from '../auth/auth.types.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
-import { getScreenedMatterIds, guardMatterParam, screenedClientWhere } from '../../middleware/matterAccess.js';
+import {
+  getScreenedMatterIds,
+  guardMatterParam,
+  guardMatterReference,
+  screenedClientWhere,
+  screenedMatterConditions,
+} from '../../middleware/matterAccess.js';
 import { MatterService } from '../matters/matter.service.js';
 import { LegalResearchService } from './legal-research.service.js';
 import { AppError } from '../../errors/AppError.js';
@@ -195,8 +201,9 @@ researchRouter.get(
  * GET /api/v1/search?q=...
  * Cross-module global search across Clients, Matters (including notes/description), Tasks,
  * Documents (including ocrContent), and Communications, strictly respecting Ethical Walls.
+ * With `matterId`, only that matter, its client and its records are searched.
  */
-globalSearchRouter.get('/', async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+globalSearchRouter.get('/', guardMatterReference, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const q = String(req.query.q || '').trim();
     if (q.length < 2) {
@@ -210,7 +217,15 @@ globalSearchRouter.get('/', async (req: AuthenticatedRequest, res: Response, nex
     const user = req.user!;
     const isSuperAdmin = user.role === 'super_admin';
 
-    const screenedIds = await getScreenedMatterIds(user);
+    const matterId = String(req.query.matterId || '').trim();
+    const inMatter = matterId ? { matterId } : {};
+    // Applied in the query, before `take`, so hidden records cannot push visible ones out of the results
+    const [screenedIds, matterWall, recordWall, nullableRecordWall] = await Promise.all([
+      getScreenedMatterIds(user),
+      screenedMatterConditions(user, { field: 'id' }),
+      screenedMatterConditions(user),
+      screenedMatterConditions(user, { nullable: true }),
+    ]);
     // Same scope as the task list: without team access, only tasks assigned to or created by the user
     const hasTeamScope = isSuperAdmin || user.permissions.includes('tasks:view_team');
     const taskScope = hasTeamScope ? {} : { OR: [{ assignedToUserId: user.id }, { createdByUserId: user.id }] };
@@ -223,6 +238,7 @@ globalSearchRouter.get('/', async (req: AuthenticatedRequest, res: Response, nex
         where: {
           AND: [
             screenedClientWhere(screenedIds),
+            matterId ? { matters: { some: { id: matterId } } } : {},
             { OR: [{ name: { contains: q } }, { clientNumber: { contains: q } }, { email: { contains: q } }] },
           ],
         },
@@ -231,6 +247,7 @@ globalSearchRouter.get('/', async (req: AuthenticatedRequest, res: Response, nex
       }),
       !can('matters:view') ? [] : prisma.matter.findMany({
         where: {
+          AND: [...matterWall, matterId ? { id: matterId } : {}],
           OR: [
             { title: { contains: q } },
             { matterNumber: { contains: q } },
@@ -245,12 +262,13 @@ globalSearchRouter.get('/', async (req: AuthenticatedRequest, res: Response, nex
         take: 15,
       }),
       !can('tasks:view_own', 'tasks:view_team') ? [] : prisma.task.findMany({
-        where: { AND: [taskScope, { OR: [{ title: { contains: q } }, { description: { contains: q } }] }] },
+        where: { AND: [...recordWall, inMatter, taskScope, { OR: [{ title: { contains: q } }, { description: { contains: q } }] }] },
         include: { matter: { include: { staffAssignments: { select: { userId: true } } } } },
         take: 15,
       }),
       !can('documents:view') ? [] : prisma.document.findMany({
         where: {
+          AND: [...recordWall, inMatter],
           OR: [{ title: { contains: q } }, { documentCode: { contains: q } }, { category: { contains: q } }, { ocrContent: { contains: q } }],
         },
         include: { matter: { include: { staffAssignments: { select: { userId: true } } } } },
@@ -258,6 +276,7 @@ globalSearchRouter.get('/', async (req: AuthenticatedRequest, res: Response, nex
       }),
       !can('communications:view', 'matters:view') ? [] : prisma.communication.findMany({
         where: {
+          AND: [...nullableRecordWall, inMatter],
           OR: [{ subject: { contains: q } }, { summary: { contains: q } }, { sender: { contains: q } }, { recipient: { contains: q } }],
         },
         include: { matter: { include: { staffAssignments: { select: { userId: true } } } } },

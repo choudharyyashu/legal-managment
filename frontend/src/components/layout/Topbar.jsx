@@ -22,6 +22,7 @@ import { useNotificationPreferences } from '../../context/NotificationContext';
 import { notificationService } from '../../services/notificationService';
 import { timeService } from '../../services/timeService';
 import { researchService } from '../../services/researchService';
+import { formatDate } from '../../utils/formatDate';
 import { isHighPriority } from '../../utils/taskPriority';
 import { PERMISSIONS } from '../../config/permissions';
 import { Button } from '../ui/Button';
@@ -29,6 +30,13 @@ import { Button } from '../ui/Button';
 // Hour in Mountain Time at which each daily time review is due
 const TIME_REVIEW_HOURS = { 'slot-noon': 12, 'slot-4pm': 16, 'slot-6pm': 18, 'slot-9pm': 21 };
 const TIME_REVIEW_CHECK_MS = 5 * 60 * 1000;
+const ALERTS_CHECK_MS = 2 * 60 * 1000;
+
+// Titles of the tasks the client portal creates (portal.service.ts), with the matching alert kind
+const PORTAL_TASK_KINDS = [
+  { prefix: 'Client Portal Message:', kind: 'message' },
+  { prefix: 'Review Client Portal Upload:', kind: 'upload' },
+];
 
 function mountainNow() {
   const parts = Object.fromEntries(
@@ -99,8 +107,10 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
     return isMine || !canViewTeamTasks ? '/tasks/mine' : '/tasks/team';
   };
 
-  const canApproveTime = ['super_admin', 'supervisor', 'billing'].includes(currentUser?.role);
-  const wantsTimeReviews = Boolean(preferences?.timeApprovalAlerts && canApproveTime);
+  const { canApproveTime } = permissions;
+  const isTimeReviewer =
+    ['super_admin', 'supervisor', 'billing'].includes(currentUser?.role) && permissions.canAccessRoute('/time/review');
+  const wantsTimeReviews = Boolean(preferences?.timeApprovalAlerts && isTimeReviewer);
   const [dueReview, setDueReview] = useState(null);
 
   // The latest daily time review that is due and not marked as done
@@ -131,6 +141,31 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
       clearInterval(timer);
     };
   }, [wantsTimeReviews, currentUser?.id]);
+
+  // Conflict check outcomes and client portal activity. The server applies the two preferences.
+  const wantsConflictNotices = Boolean(preferences?.conflictCheckNotices);
+  const wantsClientMessages = Boolean(preferences?.clientMessageNotification);
+  const [serverAlerts, setServerAlerts] = useState([]);
+  useEffect(() => {
+    if (!currentUser?.id || (!wantsConflictNotices && !wantsClientMessages)) {
+      setServerAlerts([]);
+      return undefined;
+    }
+    let mounted = true;
+    const check = () =>
+      notificationService
+        .getAlerts()
+        .then((alerts) => {
+          if (mounted) setServerAlerts(alerts);
+        })
+        .catch(() => {}); // The next check tries again
+    check();
+    const timer = setInterval(check, ALERTS_CHECK_MS);
+    return () => {
+      mounted = false;
+      clearInterval(timer);
+    };
+  }, [currentUser?.id, wantsConflictNotices, wantsClientMessages]);
 
   // Dynamically derive firm notifications respecting user notification preferences
   const notifications = React.useMemo(() => {
@@ -166,7 +201,26 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
       }
     }
 
-    // 2. Active Tasks and Court Appearance Deadlines
+    // 2. Conflict check outcomes, client messages and client uploads
+    serverAlerts.forEach((alert) => {
+      list.push({
+        id: alert.id,
+        title: alert.title,
+        description: alert.description,
+        time: formatDate(alert.date, { short: true }),
+        read: readNotifIds.has(alert.id),
+        type: alert.urgent ? 'warning' : 'info',
+        link: alert.kind === 'conflict' ? '/intake' : `/matters/${alert.matterId}`,
+      });
+    });
+    // Portal activity also creates a task: show it once, and not at all when these alerts are off
+    const isRepeatedPortalTask = (t) => {
+      const kind = PORTAL_TASK_KINDS.find(({ prefix }) => t.title?.startsWith(prefix))?.kind;
+      if (!kind) return false;
+      return !wantsClientMessages || serverAlerts.some((a) => a.kind === kind && a.matterId === t.matterId);
+    };
+
+    // 3. Active Tasks and Court Appearance Deadlines
     if (Array.isArray(tasks) && tasks.length > 0) {
       const activeTasks = tasks.filter((t) => t.status !== 'Completed');
       const priorityOrder = { Critical: 0, Urgent: 0, High: 1, Medium: 2, Low: 3 };
@@ -183,6 +237,7 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
 
       const taskNotifs = activeTasks
         .filter((t) => {
+          if (isRepeatedPortalTask(t)) return false;
           // If court deadline alerts are disabled, suppress court appearance tasks from urgent alerts
           const isCourtRelated = /court|hearing|trial|motion|deposition/i.test(`${t.title} ${t.description || ''}`);
           if (isCourtRelated && !courtAlertsEnabled) return false;
@@ -207,7 +262,7 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
     }
 
     return list;
-  }, [tasks, timeEntries, preferences, canApproveTime, canViewTeamTasks, currentUser?.id, dueReview, readNotifIds]);
+  }, [tasks, timeEntries, preferences, canApproveTime, canViewTeamTasks, currentUser?.id, dueReview, readNotifIds, serverAlerts, wantsClientMessages]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -236,7 +291,7 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
     setRemoteSearchError(false);
     const timer = setTimeout(() => {
       researchService
-        .globalSearch(q)
+        .globalSearch(q, activeMatter?.id)
         .then((res) => {
           if (!cancelled) {
             setRemoteSearch(res || { clients: [], matters: [], tasks: [], documents: [], communications: [] });
@@ -256,7 +311,7 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [searchQuery]);
+  }, [searchQuery, activeMatter?.id]);
 
   const qLower = searchQuery.trim().toLowerCase();
   const useRemote = searchQuery.trim().length >= 2 && remoteSearchLoaded;
@@ -373,7 +428,7 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
                         >
                           <div>
                             <p className="font-semibold text-[#06244B]">{c.name}</p>
-                            <p className="text-[11px] text-[#667085]">{c.id} • {c.assignedAttorneyName}</p>
+                            <p className="text-[11px] text-[#667085]">{[c.clientNumber || c.id, c.assignedAttorneyName].filter(Boolean).join(' • ')}</p>
                           </div>
                           <ExternalLink className="w-3 h-3 text-[#B8C0C4]" />
                         </div>
@@ -399,7 +454,7 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
                         >
                           <div>
                             <p className="font-semibold text-[#06244B]">{m.title}</p>
-                            <p className="text-[11px] text-[#667085]">{m.matterNumber} • {m.practiceAreaName}</p>
+                            <p className="text-[11px] text-[#667085]">{[m.matterNumber, m.practiceAreaName].filter(Boolean).join(' • ')}</p>
                           </div>
                           <ExternalLink className="w-3 h-3 text-[#B8C0C4]" />
                         </div>

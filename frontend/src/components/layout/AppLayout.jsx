@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { Outlet, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ShieldAlert, ArrowRight } from 'lucide-react';
 import { Button } from '../ui/Button';
@@ -147,7 +147,15 @@ export function AppLayout() {
         <PersistentMatterBar />
 
         <main className="flex-1 p-3 sm:p-5 lg:p-6 max-w-7xl w-full mx-auto min-w-0">
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center py-20 text-xs text-[#667085]">
+                Loading module…
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
 
         {/* Global Footer */}
