@@ -97,11 +97,14 @@ export function TimeProvider({ children }) {
 
   const refreshTimeEntries = useCallback(async () => {
     if (!isAuthenticated) return;
+    setLoading(true);
     try {
       const raw = await fetchAllPages((page) => timeService.getTimeEntries(page), 'entries');
       setTimeEntries(raw.map(normalizeTimeEntry));
     } catch (err) {
       console.warn('Failed to load time entries from API:', err?.message);
+    } finally {
+      setLoading(false);
     }
   }, [isAuthenticated]);
 
