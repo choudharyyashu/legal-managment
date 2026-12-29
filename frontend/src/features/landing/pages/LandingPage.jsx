@@ -155,25 +155,15 @@ export function LandingPage() {
                 Go to Dashboard ({currentUser.name.split(',')[0]})
               </Button>
             ) : (
-              <>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => navigate('/portal/login')}
-                  className="font-semibold border-white/25 text-white hover:bg-white/10"
-                >
-                  Client Portal
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  icon={Lock}
-                  onClick={() => navigate('/login')}
-                  className="font-semibold shadow-xs"
-                >
-                  Staff Sign In
-                </Button>
-              </>
+              <Button
+                variant="primary"
+                size="sm"
+                icon={Lock}
+                onClick={() => navigate('/login')}
+                className="font-semibold shadow-xs"
+              >
+                Staff Sign In
+              </Button>
             )}
           </div>
 
