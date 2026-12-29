@@ -1,8 +1,10 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Home } from 'lucide-react';
+import { usePermissions } from '../../hooks/usePermissions';
 
 export function Breadcrumbs({ items = [], className = '' }) {
+  const { canAccessRoute } = usePermissions();
   if (!items || items.length === 0) return null;
 
   return (
@@ -19,8 +21,8 @@ export function Breadcrumbs({ items = [], className = '' }) {
         return (
           <React.Fragment key={index}>
             <ChevronRight className="w-3.5 h-3.5 mx-1.5 text-[#B8C0C4]" />
-            {isLast || !item.to ? (
-              <span className="font-semibold text-[#06244B] truncate max-w-[200px]">
+            {isLast || !item.to || !canAccessRoute(item.to) ? (
+              <span className={`truncate max-w-[200px] ${isLast ? 'font-semibold text-[#06244B]' : ''}`}>
                 {item.label}
               </span>
             ) : (

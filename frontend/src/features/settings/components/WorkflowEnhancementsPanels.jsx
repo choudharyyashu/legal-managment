@@ -24,6 +24,11 @@ const activeColumn = { name: 'isActive', label: 'Status', render: (row) => <Stat
 
 const flatten = ({ config, ...rule }) => ({ ...rule, ...config });
 const stageOptions = (stages) => stages.map((s) => ({ value: s.id, label: s.name }));
+/** Stages a branch from `fromId` may lead to. The server refuses any other. */
+const laterStages = (stages, fromId) => {
+  const from = stages.find((s) => s.id === fromId);
+  return from ? stages.filter((s) => s.stageOrder > from.stageOrder) : stages;
+};
 const stageName = (stages, id) => stages.find((s) => s.id === id)?.name || 'Any stage';
 
 /** One kind of workflow rule of a practice area, saved on the server. */
@@ -62,8 +67,8 @@ export function ConditionalBranchesPanel({ practiceAreaId, stages }) {
       emptyText="No branches. Matters move through every stage in order."
       fields={[
         { name: 'name', label: 'When does it apply?', required: true, wide: true, placeholder: 'For example: Client accepts the settlement offer' },
-        { name: 'stageId', label: 'From stage', type: 'select', required: true, options: stageOptions(stages) },
-        { name: 'targetStageId', label: 'To stage', type: 'select', required: true, options: stageOptions(stages), help: 'Must be a later stage.' },
+        { name: 'stageId', label: 'From stage', type: 'select', required: true, options: stageOptions(stages.filter((s) => laterStages(stages, s.id).length > 0)) },
+        { name: 'targetStageId', label: 'To stage', type: 'select', required: true, options: (values) => stageOptions(laterStages(stages, values.stageId)), help: 'Must be a later stage.' },
         { name: 'action', label: 'What should the team do?', type: 'textarea' },
         active,
       ]}
