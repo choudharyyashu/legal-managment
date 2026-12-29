@@ -19,25 +19,24 @@ export class ClientService {
    * Format: CLI-1001, CLI-1002, etc.
    */
   public static async generateClientNumber(): Promise<string> {
-    // Find highest existing client number starting with CLI-
-    const latestClient = await prisma.client.findFirst({
+    // Find highest numeric CLI-<digits> client number (ignores non-numeric codes like CLI-TEST-001)
+    const existingClients = await prisma.client.findMany({
       where: { clientNumber: { startsWith: 'CLI-' } },
-      orderBy: { clientNumber: 'desc' },
       select: { clientNumber: true },
     });
 
-    let nextNumber = 1001;
-    if (latestClient?.clientNumber) {
-      const match = latestClient.clientNumber.match(/^CLI-(\d+)$/);
+    let maxNumber = 1000;
+    for (const row of existingClients) {
+      const match = row.clientNumber.match(/^CLI-(\d+)$/);
       if (match && match[1]) {
         const parsed = parseInt(match[1], 10);
-        if (!isNaN(parsed)) {
-          nextNumber = parsed + 1;
+        if (!isNaN(parsed) && parsed > maxNumber) {
+          maxNumber = parsed;
         }
       }
     }
 
-    let candidate = `CLI-${nextNumber}`;
+    let candidate = `CLI-${maxNumber + 1}`;
 
     // Collision safety is enforced by the unique constraint plus the retry loop in createClient();
     // a pre-flight existence lookup per candidate would add an extra remote round trip on every create.
