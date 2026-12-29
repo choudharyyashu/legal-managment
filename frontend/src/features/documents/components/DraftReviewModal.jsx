@@ -509,7 +509,7 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
                   className="w-full text-xs p-2 bg-white border border-emerald-300 rounded focus:outline-none"
                   rows={2}
                 />
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   <Button size="sm" variant="outline" onClick={() => setIsApproving(false)}>Cancel</Button>
                   <Button
                     size="sm"
@@ -538,7 +538,7 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
                   className="w-full text-xs p-2 bg-white border border-rose-300 rounded focus:outline-none"
                   rows={2}
                 />
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   <Button size="sm" variant="outline" onClick={() => setIsRejecting(false)}>Cancel</Button>
                   <Button
                     size="sm"
@@ -674,8 +674,8 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
                     <strong>{recordGaps.length} field(s)</strong> are missing in the matter’s records. Complete the record, then make a new version.
                   </span>
                 </div>}
-                {recordGaps.length > 0 && <div className="border border-[#EAECF0] rounded-lg overflow-hidden">
-                  <table className="w-full text-left text-xs">
+                {recordGaps.length > 0 && <div className="border border-[#EAECF0] rounded-lg overflow-x-auto">
+                  <table className="w-full min-w-[460px] text-left text-xs">
                     <thead className="bg-[#F9FAFB] text-slate-500 font-semibold border-b border-[#EAECF0]">
                       <tr>
                         <th className="py-2 px-3">Missing Field</th>
@@ -790,8 +790,8 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
                 </div>
 
                 {candidateResult.comparison?.changedFields?.length > 0 && (
-                  <div className="border border-slate-200 rounded overflow-hidden">
-                    <table className="w-full text-left text-[11px]">
+                  <div className="border border-slate-200 rounded overflow-x-auto">
+                    <table className="w-full min-w-[380px] text-left text-[11px]">
                       <thead className="bg-slate-50 border-b">
                         <tr>
                           <th className="p-2">Field</th>
@@ -812,7 +812,7 @@ export function DraftReviewModal({ isOpen, onClose, draft: listed, onStatusChang
                   </div>
                 )}
 
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   <Button size="xs" variant="outline" onClick={handleRejectCandidate} disabled={regenerating}>
                     Keep Previous Version
                   </Button>

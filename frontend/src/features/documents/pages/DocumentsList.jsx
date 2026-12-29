@@ -581,26 +581,26 @@ export function DocumentsList() {
         <button
           type="button"
           onClick={() => setViewMode('documents')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold transition-all cursor-pointer ${
+          className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg font-semibold transition-all cursor-pointer ${
             viewMode === 'documents'
               ? 'bg-[#06244B] text-white shadow-sm'
               : 'bg-[#F9FAFB] text-[#475467] hover:bg-slate-100 border border-[#D0D5DD]'
           }`}
         >
-          <FileText className="w-4 h-4" />
+          <FileText className="w-4 h-4 shrink-0" />
           <span>Repository Documents ({documents.length})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setViewMode('drafts')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold transition-all cursor-pointer ${
+          className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg font-semibold transition-all cursor-pointer ${
             viewMode === 'drafts'
               ? 'bg-[#06244B] text-white shadow-sm'
               : 'bg-[#F9FAFB] text-[#475467] hover:bg-slate-100 border border-[#D0D5DD]'
           }`}
         >
-          <Sparkles className="w-4 h-4 text-amber-300" />
+          <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
           <span>Workflow Drafts &amp; Approvals ({drafts.length})</span>
           {pendingDraftCount > 0 && (
             <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-[#A4432B] text-white">
@@ -612,13 +612,13 @@ export function DocumentsList() {
         <button
           type="button"
           onClick={() => setViewMode('automations')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold transition-all cursor-pointer ${
+          className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg font-semibold transition-all cursor-pointer ${
             viewMode === 'automations'
               ? 'bg-[#06244B] text-white shadow-sm'
               : 'bg-[#F9FAFB] text-[#475467] hover:bg-slate-100 border border-[#D0D5DD]'
           }`}
         >
-          <Zap className="w-4 h-4 text-amber-400" />
+          <Zap className="w-4 h-4 text-amber-400 shrink-0" />
           <span>300 Document Automations ({automationSummary?.totalAutomations || 300})</span>
         </button>
       </div>
