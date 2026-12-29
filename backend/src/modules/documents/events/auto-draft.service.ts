@@ -2190,10 +2190,12 @@ export class AutoDraftService {
           });
           if (converted?.convertedMatter) return converted.convertedMatter;
         }
-        // Check if an intake-phase matter already exists for this intakeNumber
-        const intakeMatterNumber = `INTAKE-${intake.intakeNumber}`;
+        // Check if an intake-phase matter already exists for this intakeNumber (clean or legacy double-prefix)
+        const intakeSuffix = String(intake.intakeNumber || '').replace(/^INT-/i, '');
+        const intakeMatterNumber = `INTAKE-${intakeSuffix}`;
+        const legacyIntakeMatterNumber = `INTAKE-${intake.intakeNumber}`;
         const existingIntakeMatter = await tx.matter.findFirst({
-          where: { matterNumber: intakeMatterNumber },
+          where: { matterNumber: { in: [intakeMatterNumber, legacyIntakeMatterNumber] } },
           include: { client: true, responsibleAttorney: true },
         });
         if (existingIntakeMatter) return existingIntakeMatter;
@@ -2201,8 +2203,24 @@ export class AutoDraftService {
         // Provision lightweight client & matter for pre-conversion intake drafts
         let client = intake.convertedClient;
         if (!client) {
-          const clientNumber = `CLT-INT-${intake.intakeNumber}`;
-          client = await tx.client.findFirst({ where: { clientNumber } });
+          const normalizedEmail = String(intake.email || '').trim().toLowerCase();
+          if (normalizedEmail) {
+            client = await tx.client.findFirst({
+              where: {
+                email: normalizedEmail,
+                status: 'Active',
+                NOT: { clientNumber: { startsWith: 'CLT-INT-' } },
+              },
+              orderBy: { createdAt: 'asc' },
+            });
+          }
+        }
+        if (!client) {
+          const clientNumber = `CLT-INT-${intakeSuffix}`;
+          const legacyClientNumber = `CLT-INT-${intake.intakeNumber}`;
+          client = await tx.client.findFirst({
+            where: { clientNumber: { in: [clientNumber, legacyClientNumber] } },
+          });
           if (!client) {
             client = await tx.client.create({
               data: {

@@ -70,9 +70,12 @@ export const clientVisibilitySchema = z.object({ visible: z.boolean() });
 export const uploadVersionSchema = z.object({
   fileName: z.string().min(1).max(255),
   fileType: z.string().min(1).max(120),
-  fileSizeBytes: z.union([z.number().nonnegative(), z.string().regex(/^\d+$/)]).optional(),
-  fileContentBase64: z.string().optional(),
+  fileSizeBytes: z.union([z.number().int().nonnegative(), z.string().regex(/^\d+$/)]).optional(),
+  fileContentBase64: z.string().min(1).optional(),
   revisionNotes: z.string().max(2000).optional(),
+}).refine((data) => Boolean(data.fileContentBase64), {
+  message: 'A base64 file payload is required when no multipart file is attached.',
+  path: ['fileContentBase64'],
 });
 
 export const documentQuerySchema = z.object({

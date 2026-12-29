@@ -821,6 +821,28 @@ export class ReconciliationService {
       );
     }
 
+    // DEF-D5-006: Ensure opening balance ties to the immediately preceding certified period's closing balance
+    const prevRecon = await prisma.operatingBankReconciliation.findFirst({
+      where: {
+        accountNumber: 1010,
+        statementDate: { lt: statementDate },
+        status: 'Certified',
+      },
+      orderBy: { statementDate: 'desc' },
+      select: { statementDate: true, statementEndingBalance: true },
+    });
+    if (
+      prevRecon &&
+      prevRecon.statementEndingBalance !== null &&
+      Math.abs(Number(liveStatus.statementOpeningBalance) - Number(prevRecon.statementEndingBalance)) >= 0.01
+    ) {
+      const prevLabel = prevRecon.statementDate.toISOString().slice(0, 7);
+      throw AppError.badRequest(
+        `Opening balance $${Number(liveStatus.statementOpeningBalance).toFixed(2)} does not match ${prevLabel} certified closing balance $${Number(prevRecon.statementEndingBalance).toFixed(2)}.`,
+        'OPENING_BALANCE_MISMATCH'
+      );
+    }
+
     if (!liveStatus.isBalanced || Math.abs(liveStatus.reconciliationVariance || 0) >= 0.01) {
       throw AppError.badRequest(
         `Cannot certify operating reconciliation: An unresolved variance of $${(liveStatus.reconciliationVariance || 0).toFixed(2)} remains. Variance must be $0.00 to certify under Utah RPC 1.15.`,
@@ -1048,6 +1070,7 @@ export class ReconciliationService {
     };
 
     const parsedRows: ParsedRow[] = [];
+    const occurrenceCounts = new Map<string, number>();
     for (let r = 1; r < rawLines.length; r++) {
       const cols = this.parseCsvLine(rawLines[r]);
       const rawDate = cols[idxDate];
@@ -1071,7 +1094,7 @@ export class ReconciliationService {
       const description = (idxDesc >= 0 ? cols[idxDesc] : '') || 'Bank statement entry';
       const referenceNumber = idxRef >= 0 && cols[idxRef] ? cols[idxRef].slice(0, 100) : null;
 
-      const hashPayload = [
+      const basePayload = [
         input.accountScope,
         input.trustBankAccountId || 'DEFAULT',
         isoDate,
@@ -1080,6 +1103,9 @@ export class ReconciliationService {
         description.toLowerCase(),
         (referenceNumber || '').toLowerCase(),
       ].join('|');
+      const seenCount = (occurrenceCounts.get(basePayload) || 0) + 1;
+      occurrenceCounts.set(basePayload, seenCount);
+      const hashPayload = `${basePayload}|#${seenCount}`;
       const rowHash = crypto.createHash('sha256').update(hashPayload).digest('hex');
 
       parsedRows.push({ transactionDate: new Date(isoDate), isoDate, description, referenceNumber, amount, lineType, rowHash });

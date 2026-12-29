@@ -20,12 +20,13 @@ import {
 type Context = { ipAddress?: string; userAgent?: string };
 
 /**
- * NOT_NEEDED: the document needs no firm wording. AWAITING_WORDING: nothing supplied yet. INCOMPLETE: some sections
+ * NOT_NEEDED: the document needs no firm wording. PER_DRAFT: all of its wording depends on the matter, so an attorney
+ * writes it in each draft and the template has nothing to approve. AWAITING_WORDING: nothing supplied yet. INCOMPLETE: some sections
  * supplied. AWAITING_REVIEW, APPROVED, REJECTED: the attorney's decision on a complete version. NO_APPROVAL_RECORD: a
  * firm-made version is in use, but the software holds no attorney decision about it.
  */
 export type AttorneyReviewStatus =
-  | 'NOT_NEEDED' | 'AWAITING_WORDING' | 'INCOMPLETE' | 'AWAITING_REVIEW' | 'APPROVED' | 'REJECTED' | 'NO_APPROVAL_RECORD';
+  | 'NOT_NEEDED' | 'PER_DRAFT' | 'AWAITING_WORDING' | 'INCOMPLETE' | 'AWAITING_REVIEW' | 'APPROVED' | 'REJECTED' | 'NO_APPROVAL_RECORD';
 
 export interface AttorneyReview {
   status: AttorneyReviewStatus;
@@ -103,7 +104,8 @@ export class TemplateWordingService {
       // The version in use decides; a newer proposal is shown only while nothing is approved.
       const shown = own.find((v) => v.status === 'Published') || own[0];
       const record = shown ? approvalOf.get(shown.id) : undefined;
-      let status: AttorneyReviewStatus = requiredWording(item) ? 'AWAITING_WORDING' : 'NOT_NEEDED';
+      const sections = sectionsOf(item);
+      let status: AttorneyReviewStatus = !sections.length ? 'NOT_NEEDED' : sections.every((x) => x.perMatter) ? 'PER_DRAFT' : 'AWAITING_WORDING';
       if (shown?.status === 'Published') status = record ? 'APPROVED' : 'NO_APPROVAL_RECORD';
       else if (shown?.status === 'Under Review') status = 'AWAITING_REVIEW';
       else if (shown?.status === 'Rejected') status = 'REJECTED';

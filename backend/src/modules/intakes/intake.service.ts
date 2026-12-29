@@ -418,18 +418,21 @@ export class IntakeService {
 
   /** The stand-in client and matter that intake drafts are attached to before conversion. */
   private static async findPlaceholders(db: any, intakeNumber: string): Promise<{ client: any; matter: any }> {
+    const intakeSuffix = String(intakeNumber || '').replace(/^INT-/i, '');
+    const clientNumbers = [`CLT-INT-${intakeSuffix}`, `CLT-INT-${intakeNumber}`];
+    const matterNumbers = [`INTAKE-${intakeSuffix}`, `INTAKE-${intakeNumber}`];
     const read = () =>
       Promise.all([
-        db.client.findFirst({ where: { clientNumber: `CLT-INT-${intakeNumber}` } }),
-        db.matter.findFirst({ where: { matterNumber: `INTAKE-${intakeNumber}` } }),
+        db.client.findFirst({ where: { clientNumber: { in: clientNumbers } } }),
+        db.matter.findFirst({ where: { matterNumber: { in: matterNumbers } } }),
       ]);
     let [client, matter] = await read();
     // Both are saved in one transaction. Seeing only one means they were saved between the two reads: read again,
     // or the intake would be reported as a conflict with its own stand-in.
     if (Boolean(client) !== Boolean(matter)) [client, matter] = await read();
     return {
-      client: client?.clientNumber === `CLT-INT-${intakeNumber}` ? client : null,
-      matter: matter?.matterNumber === `INTAKE-${intakeNumber}` ? matter : null,
+      client: client && clientNumbers.includes(client.clientNumber) ? client : null,
+      matter: matter && matterNumbers.includes(matter.matterNumber) ? matter : null,
     };
   }
 
@@ -810,21 +813,39 @@ export class IntakeService {
 
     const placeholder = (await this.findPlaceholders(tx, intake.intakeNumber)).client;
 
-    // Same name, email and phone is the same person coming back. A partial match is reported, never merged.
+    // Reuse an existing active non-placeholder client matching by normalized email (case-insensitive)
+    // to prevent duplicate client creation during intake conversion. Prefer exact name+phone match first.
     const digits = (v: unknown) => String(v || '').replace(/\D+/g, '').slice(-10);
-    const sameEmail = (
-      await tx.client.findMany({
-        where: { email: intake.email.trim().toLowerCase(), status: 'Active' },
-        select: { id: true, clientNumber: true, name: true, email: true, phone: true },
-        orderBy: { createdAt: 'asc' },
-      })
-    ).filter((c: any) => c.id !== placeholder?.id && !String(c.clientNumber).startsWith('CLT-INT-'));
-    const same = sameEmail.find(
+    const normalizedEmail = String(intake.email || '').trim().toLowerCase();
+    const sameEmail = normalizedEmail
+      ? (
+          await tx.client.findMany({
+            where: { email: normalizedEmail, status: 'Active' },
+            select: { id: true, clientNumber: true, name: true, email: true, phone: true },
+            orderBy: { createdAt: 'asc' },
+          })
+        ).filter(
+          (c: any) =>
+            c.id !== placeholder?.id &&
+            !String(c.clientNumber).startsWith('CLT-INT-') &&
+            String(c.email || '').trim().toLowerCase() === normalizedEmail
+        )
+      : [];
+    const exactMatch = sameEmail.find(
       (c: any) =>
         c.name.trim().toLowerCase() === intake.prospectiveClient.trim().toLowerCase() &&
         digits(c.phone) === digits(intake.phone)
     );
-    if (same) return { client: same, reusedExistingClient: true, possibleDuplicates: [] };
+    const existingByEmail = exactMatch || sameEmail[0];
+    if (existingByEmail) {
+      return {
+        client: existingByEmail,
+        reusedExistingClient: true,
+        possibleDuplicates: exactMatch
+          ? []
+          : [{ id: existingByEmail.id, clientNumber: existingByEmail.clientNumber, name: existingByEmail.name, matchedOn: 'email' }],
+      };
+    }
 
     const actor = await tx.user.findUnique({ where: { id: context.userId }, select: { role: true } });
     const client = await ClientService.createClient(

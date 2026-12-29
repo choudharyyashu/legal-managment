@@ -88,14 +88,14 @@ export function MobileNavigation({
   const rawMobileMenus = [
     {
       id: 'dashboard',
-      label: '1. Dashboard',
+      label: 'Dashboard',
       to: '/dashboard',
       icon: LayoutDashboard,
       badge: null
     },
     {
       id: 'clients',
-      label: '2. Clients & Matters',
+      label: 'Clients & Matters',
       icon: Briefcase,
       sub: [
         { label: 'All Clients', to: '/clients', icon: Users },
@@ -125,7 +125,7 @@ export function MobileNavigation({
     },
     {
       id: 'tasks',
-      label: '3. Tasks & Activities',
+      label: 'Tasks & Activities',
       icon: CalendarCheck,
       badge: urgentTasksCount > 0 ? urgentTasksCount : null,
       sub: [
@@ -147,7 +147,7 @@ export function MobileNavigation({
     },
     {
       id: 'billing',
-      label: '4. Billing & Accounting',
+      label: 'Billing & Accounting',
       icon: CreditCard,
       sub: [
         { label: 'Billing Overview', to: '/billing', icon: CreditCard },
@@ -165,7 +165,7 @@ export function MobileNavigation({
     },
     {
       id: 'settings',
-      label: '5. Reports & Settings',
+      label: 'Reports & Settings',
       icon: Settings,
       sub: [
         { label: 'Attorney Reports', to: '/reports/staff', icon: FileSpreadsheet },
@@ -201,7 +201,10 @@ export function MobileNavigation({
       return false;
     }
     return true;
-  });
+  }).map((menu, index) => ({
+    ...menu,
+    label: `${index + 1}. ${menu.label}`,
+  }));
 
   const handleSignOut = () => {
     logout();

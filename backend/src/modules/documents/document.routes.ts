@@ -11,6 +11,7 @@ import { validateRequest } from '../../middleware/validate.js';
 import { assertMatterAccess } from '../../middleware/matterAccess.js';
 import { AuthenticatedRequest } from '../auth/auth.types.js';
 import { prisma } from '../../config/database.js';
+import { AppError } from '../../errors/AppError.js';
 import {
   createDocumentSchema,
   updateDocumentSchema,
@@ -27,7 +28,16 @@ const upload = multer({
 const optionalMultipartOrJson = (req: Request, res: Response, next: NextFunction) => {
   const contentType = req.headers['content-type'] || '';
   if (contentType.includes('multipart/form-data')) {
-    upload.single('file')(req, res, next);
+    upload.single('file')(req, res, (err: any) => {
+      if (!err) return next();
+      if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+        return next(new AppError('Document exceeds the 25 MiB upload limit.', 413, 'FILE_TOO_LARGE'));
+      }
+      if (err instanceof multer.MulterError) {
+        return next(AppError.badRequest('Multipart document upload is invalid.', 'INVALID_MULTIPART_UPLOAD'));
+      }
+      return next(err);
+    });
   } else {
     next();
   }
