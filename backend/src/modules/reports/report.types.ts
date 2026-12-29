@@ -19,6 +19,7 @@ export interface DashboardSummaryResponse {
   calendar: {
     upcomingCourtAppearancesCount: number;
   };
+  /** Null for users without a financial reporting permission. */
   financials: {
     totalInvoiced: number;
     totalCollected: number;
@@ -26,7 +27,7 @@ export interface DashboardSummaryResponse {
     totalTrustBalance: number;
     /** Fees moved from trust to operating without an invoice, such as a settlement's contingency fee. */
     uninvoicedTrustFees: number;
-  };
+  } | null;
   practiceAreas: Array<{
     name: string;
     code: string;

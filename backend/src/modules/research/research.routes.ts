@@ -2,7 +2,7 @@ import { NextFunction, Response, Router } from 'express';
 import { prisma } from '../../config/database.js';
 import { AuthenticatedRequest } from '../auth/auth.types.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
-import { guardMatterParam } from '../../middleware/matterAccess.js';
+import { getScreenedMatterIds, guardMatterParam, screenedClientWhere } from '../../middleware/matterAccess.js';
 import { MatterService } from '../matters/matter.service.js';
 import { LegalResearchService } from './legal-research.service.js';
 import { AppError } from '../../errors/AppError.js';
@@ -210,13 +210,26 @@ globalSearchRouter.get('/', async (req: AuthenticatedRequest, res: Response, nex
     const user = req.user!;
     const isSuperAdmin = user.role === 'super_admin';
 
+    const screenedIds = await getScreenedMatterIds(user);
+    // Same scope as the task list: without team access, only tasks assigned to or created by the user
+    const hasTeamScope = isSuperAdmin || user.permissions.includes('tasks:view_team');
+    const taskScope = hasTeamScope ? {} : { OR: [{ assignedToUserId: user.id }, { createdByUserId: user.id }] };
+
+    // A kind of record is searched only for users who may open its own list
+    const can = (...keys: string[]) => isSuperAdmin || keys.some((key) => user.permissions.includes(key));
+
     const [clients, rawMatters, rawTasks, rawDocs, rawComms] = await Promise.all([
-      prisma.client.findMany({
-        where: { OR: [{ name: { contains: q } }, { clientNumber: { contains: q } }, { email: { contains: q } }] },
+      !can('clients:view') ? [] : prisma.client.findMany({
+        where: {
+          AND: [
+            screenedClientWhere(screenedIds),
+            { OR: [{ name: { contains: q } }, { clientNumber: { contains: q } }, { email: { contains: q } }] },
+          ],
+        },
         select: { id: true, clientNumber: true, name: true, status: true },
         take: 6,
       }),
-      prisma.matter.findMany({
+      !can('matters:view') ? [] : prisma.matter.findMany({
         where: {
           OR: [
             { title: { contains: q } },
@@ -231,19 +244,19 @@ globalSearchRouter.get('/', async (req: AuthenticatedRequest, res: Response, nex
         },
         take: 15,
       }),
-      prisma.task.findMany({
-        where: { OR: [{ title: { contains: q } }, { description: { contains: q } }] },
+      !can('tasks:view_own', 'tasks:view_team') ? [] : prisma.task.findMany({
+        where: { AND: [taskScope, { OR: [{ title: { contains: q } }, { description: { contains: q } }] }] },
         include: { matter: { include: { staffAssignments: { select: { userId: true } } } } },
         take: 15,
       }),
-      prisma.document.findMany({
+      !can('documents:view') ? [] : prisma.document.findMany({
         where: {
           OR: [{ title: { contains: q } }, { documentCode: { contains: q } }, { category: { contains: q } }, { ocrContent: { contains: q } }],
         },
         include: { matter: { include: { staffAssignments: { select: { userId: true } } } } },
         take: 15,
       }),
-      prisma.communication.findMany({
+      !can('communications:view', 'matters:view') ? [] : prisma.communication.findMany({
         where: {
           OR: [{ subject: { contains: q } }, { summary: { contains: q } }, { sender: { contains: q } }, { recipient: { contains: q } }],
         },
@@ -272,6 +285,9 @@ globalSearchRouter.get('/', async (req: AuthenticatedRequest, res: Response, nex
           id: t.id,
           title: t.title,
           status: t.status,
+          priority: t.priority,
+          dueDate: t.dueDate ? t.dueDate.toISOString().split('T')[0] : null,
+          assignedToUserId: t.assignedToUserId,
           matterId: t.matterId,
           matterNumber: t.matter?.matterNumber || null,
         })),

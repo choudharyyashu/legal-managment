@@ -22,6 +22,8 @@ import { useNotificationPreferences } from '../../context/NotificationContext';
 import { notificationService } from '../../services/notificationService';
 import { timeService } from '../../services/timeService';
 import { researchService } from '../../services/researchService';
+import { isHighPriority } from '../../utils/taskPriority';
+import { PERMISSIONS } from '../../config/permissions';
 import { Button } from '../ui/Button';
 
 // Hour in Mountain Time at which each daily time review is due
@@ -42,7 +44,7 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
   const { currentUser, logout } = useAuth();
   const permissions = usePermissions();
   const { clients } = useClients();
-  const { matters, setActiveMatter } = useMatters();
+  const { matters, activeMatter, setActiveMatter } = useMatters();
   const { tasks } = useTasks();
   const { timeEntries } = useTime();
   const { preferences } = useNotificationPreferences();
@@ -89,6 +91,13 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
       mounted = false;
     };
   }, [currentUser?.id]);
+
+  // Team Tasks is closed to users without team access, so their task links always open My Tasks
+  const canViewTeamTasks = permissions.hasPermission(PERMISSIONS.TASKS_VIEW_TEAM);
+  const taskLink = (task) => {
+    const isMine = [task.assignedToId, task.assignedToUserId].includes(currentUser?.id);
+    return isMine || !canViewTeamTasks ? '/tasks/mine' : '/tasks/team';
+  };
 
   const canApproveTime = ['super_admin', 'supervisor', 'billing'].includes(currentUser?.role);
   const wantsTimeReviews = Boolean(preferences?.timeApprovalAlerts && canApproveTime);
@@ -152,7 +161,7 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
           time: 'Needs Review',
           read: readNotifIds.has(notifId),
           type: 'warning',
-          link: '/tasks',
+          link: '/time/approvals',
         });
       }
     }
@@ -160,7 +169,7 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
     // 2. Active Tasks and Court Appearance Deadlines
     if (Array.isArray(tasks) && tasks.length > 0) {
       const activeTasks = tasks.filter((t) => t.status !== 'Completed');
-      const priorityOrder = { Critical: 0, High: 1, Medium: 2, Low: 3 };
+      const priorityOrder = { Critical: 0, Urgent: 0, High: 1, Medium: 2, Low: 3 };
       activeTasks.sort((a, b) => {
         const prioDiff = (priorityOrder[a.priority] ?? 2) - (priorityOrder[b.priority] ?? 2);
         if (prioDiff !== 0) return prioDiff;
@@ -182,7 +191,7 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
         .slice(0, 5)
         .map((t) => {
           const notifId = `notif-task-${t.id}`;
-          const isUrgent = t.priority === 'Critical' || t.priority === 'High';
+          const isUrgent = isHighPriority(t.priority);
           return {
             id: notifId,
             title: isUrgent ? `Urgent Task: ${t.title}` : t.title,
@@ -190,7 +199,7 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
             time: t.dueDate ? `Due ${t.dueDate}` : 'Pending',
             read: readNotifIds.has(notifId),
             type: isUrgent ? 'warning' : 'info',
-            link: '/tasks',
+            link: taskLink(t),
           };
         });
 
@@ -198,7 +207,7 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
     }
 
     return list;
-  }, [tasks, timeEntries, preferences, canApproveTime, dueReview, readNotifIds]);
+  }, [tasks, timeEntries, preferences, canApproveTime, canViewTeamTasks, currentUser?.id, dueReview, readNotifIds]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -210,22 +219,38 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
     }
   };
 
-  // Global search filtering (live cross-module backend search + local instant results)
+  // Global search filtering (authoritative cross-module backend search, scoped to activeMatter when locked)
   const [remoteSearch, setRemoteSearch] = useState({ clients: [], matters: [], tasks: [], documents: [], communications: [] });
+  const [remoteSearchLoaded, setRemoteSearchLoaded] = useState(false);
+  const [remoteSearchError, setRemoteSearchError] = useState(false);
   useEffect(() => {
     const q = searchQuery.trim();
     if (q.length < 2) {
       setRemoteSearch({ clients: [], matters: [], tasks: [], documents: [], communications: [] });
+      setRemoteSearchLoaded(false);
+      setRemoteSearchError(false);
       return;
     }
     let cancelled = false;
+    setRemoteSearchLoaded(false);
+    setRemoteSearchError(false);
     const timer = setTimeout(() => {
       researchService
         .globalSearch(q)
         .then((res) => {
-          if (!cancelled && res) setRemoteSearch(res);
+          if (!cancelled) {
+            setRemoteSearch(res || { clients: [], matters: [], tasks: [], documents: [], communications: [] });
+            setRemoteSearchLoaded(true);
+          }
         })
-        .catch(() => {});
+        .catch((err) => {
+          console.warn('Global search request failed:', err?.message);
+          if (!cancelled) {
+            setRemoteSearch({ clients: [], matters: [], tasks: [], documents: [], communications: [] });
+            setRemoteSearchLoaded(true);
+            setRemoteSearchError(true);
+          }
+        });
     }, 220);
     return () => {
       cancelled = true;
@@ -233,17 +258,32 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
     };
   }, [searchQuery]);
 
-  const filteredClients = searchQuery.trim()
-    ? (remoteSearch.clients?.length ? remoteSearch.clients : clients.filter(c => c.name.toLowerCase().includes(searchQuery.toLowerCase()))).slice(0, 4)
+  const qLower = searchQuery.trim().toLowerCase();
+  const useRemote = searchQuery.trim().length >= 2 && remoteSearchLoaded;
+  const rawClients = qLower
+    ? (useRemote
+        ? (remoteSearch.clients || [])
+        : clients.filter((c) => c.name?.toLowerCase().includes(qLower)))
     : [];
-  const filteredMatters = searchQuery.trim()
-    ? (remoteSearch.matters?.length ? remoteSearch.matters : matters.filter(m => m.title.toLowerCase().includes(searchQuery.toLowerCase()) || m.matterNumber.toLowerCase().includes(searchQuery.toLowerCase()))).slice(0, 4)
+  const rawMatters = qLower
+    ? (useRemote
+        ? (remoteSearch.matters || [])
+        : matters.filter((m) => m.title?.toLowerCase().includes(qLower) || m.matterNumber?.toLowerCase().includes(qLower)))
     : [];
-  const filteredTasks = searchQuery.trim()
-    ? (remoteSearch.tasks?.length ? remoteSearch.tasks : tasks.filter(t => t.title.toLowerCase().includes(searchQuery.toLowerCase()))).slice(0, 4)
+  const rawTasks = qLower
+    ? (useRemote
+        ? (remoteSearch.tasks || [])
+        : tasks.filter((t) => t.title?.toLowerCase().includes(qLower)))
     : [];
-  const filteredDocs = searchQuery.trim() ? (remoteSearch.documents || []).slice(0, 4) : [];
-  const filteredComms = searchQuery.trim() ? (remoteSearch.communications || []).slice(0, 4) : [];
+  const rawDocs = qLower ? (remoteSearch.documents || []) : [];
+  const rawComms = qLower ? (remoteSearch.communications || []) : [];
+
+  // Scope displayed search results to activeMatter when Single-Matter Active Context Mode is enabled
+  const filteredClients = (activeMatter ? rawClients.filter((c) => c.id === activeMatter.clientId) : rawClients).slice(0, 4);
+  const filteredMatters = (activeMatter ? rawMatters.filter((m) => m.id === activeMatter.id) : rawMatters).slice(0, 4);
+  const filteredTasks = (activeMatter ? rawTasks.filter((t) => t.matterId === activeMatter.id) : rawTasks).slice(0, 4);
+  const filteredDocs = (activeMatter ? rawDocs.filter((d) => d.matterId === activeMatter.id) : rawDocs).slice(0, 4);
+  const filteredComms = (activeMatter ? rawComms.filter((c) => c.matterId === activeMatter.id) : rawComms).slice(0, 4);
 
   const hasSearchResults =
     filteredClients.length > 0 ||
@@ -281,6 +321,9 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
                 setIsSearchOpen(true);
               }}
               onFocus={() => setIsSearchOpen(true)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setIsSearchOpen(false);
+              }}
               placeholder="Search clients, matters, court filings, tasks..."
               className="w-full pl-9 pr-8 py-1.5 text-xs sm:text-sm bg-[#F5F0E5]/60 border border-[#D9D6CF] rounded text-[#202A35] placeholder-[#667085]/70 focus:outline-none focus:bg-white focus:border-[#06244B] focus:ring-1 focus:ring-[#06244B] transition-colors"
             />
@@ -307,7 +350,9 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
 
               {!hasSearchResults ? (
                 <div className="px-4 py-4 text-xs text-center text-[#667085]">
-                  No matching records for "{searchQuery}"
+                  {remoteSearchError
+                    ? 'Search service is temporarily unavailable. Please try again.'
+                    : `No matching records for "${searchQuery}"`}
                 </div>
               ) : (
                 <div className="divide-y divide-[#D9D6CF]/40">
@@ -371,7 +416,7 @@ export function Topbar({ onMenuToggle, onOpenLogTime, onOpenAddClient, onOpenNew
                         <div
                           key={t.id}
                           onClick={() => {
-                            navigate('/tasks/mine');
+                            navigate(taskLink(t));
                             setIsSearchOpen(false);
                             setSearchQuery('');
                           }}

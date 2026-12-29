@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { fetchAllPages } from '../services/fetchAllPages';
 import { timeService } from '../services/timeService';
 import { expenseService } from '../services/expenseService';
 import { billingService } from '../services/billingService';
@@ -97,8 +98,7 @@ export function TimeProvider({ children }) {
   const refreshTimeEntries = useCallback(async () => {
     if (!isAuthenticated) return;
     try {
-      const data = await timeService.getTimeEntries({ limit: 100 });
-      const raw = Array.isArray(data?.entries) ? data.entries : [];
+      const raw = await fetchAllPages((page) => timeService.getTimeEntries(page), 'entries');
       setTimeEntries(raw.map(normalizeTimeEntry));
     } catch (err) {
       console.warn('Failed to load time entries from API:', err?.message);

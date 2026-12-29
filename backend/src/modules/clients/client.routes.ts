@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { ClientController } from './client.controller.js';
 import { relatedPartyRouter } from '../related-parties/related-party.routes.js';
 import { requireAuth, requirePermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
+import { guardClientParam } from '../../middleware/matterAccess.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createClientSchema,
@@ -14,6 +15,8 @@ export const clientRouter = Router();
 
 // Apply requireAuth and demo firm-data isolation globally across all client endpoints
 clientRouter.use(requireAuth, blockDemoFirmDataAccess);
+clientRouter.param('id', guardClientParam);
+clientRouter.param('clientId', guardClientParam);
 
 clientRouter.get(
   '/',
