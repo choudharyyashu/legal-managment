@@ -24,7 +24,7 @@ const DEFAULT_PRACTICE_GROUPS = [
 
 export function BillingReports() {
   const { addToast } = useToast();
-  const { timeEntries } = useTime();
+  const { timeEntries, payments = [], invoices = [] } = useTime();
   const { matters } = useMatters();
   const [loading, setLoading] = useState(false);
   const [financials, setFinancials] = useState({
@@ -51,11 +51,16 @@ export function BillingReports() {
     loadFinancials();
   }, []);
 
-  // Dynamically compute practice area breakdown from live time entries and matters
+  // Dynamically compute practice area breakdown from live time entries, matters, and actual payment records
   const reportRows = useMemo(() => {
     const matterMap = new Map();
     matters.forEach((m) => {
       matterMap.set(m.id, m.practiceAreaName || m.practiceArea || 'Civil Litigation & Dispute Resolution');
+    });
+
+    const invoiceMatterMap = new Map();
+    (invoices || []).forEach((inv) => {
+      if (inv?.id && inv?.matterId) invoiceMatterMap.set(inv.id, inv.matterId);
     });
 
     const groupMap = new Map();
@@ -72,9 +77,15 @@ export function BillingReports() {
 
       existing.hoursBilled += hours;
       existing.totalFees += amount;
-      if (entry.status === 'Approved' || entry.isBilled) {
-        existing.collected += amount;
-      }
+      groupMap.set(practiceArea, existing);
+    });
+
+    // DEF-D5-012: Attribute Cash Collections strictly from actual PaymentRecords
+    (payments || []).forEach((pmt) => {
+      const matterId = pmt.matterId || invoiceMatterMap.get(pmt.invoiceId);
+      const practiceArea = matterMap.get(matterId) || 'Civil Litigation & Dispute Resolution';
+      const existing = groupMap.get(practiceArea) || { hoursBilled: 0, totalFees: 0, collected: 0 };
+      existing.collected += Number(pmt.amount) || 0;
       groupMap.set(practiceArea, existing);
     });
 
@@ -90,7 +101,7 @@ export function BillingReports() {
         realizationRate: realization,
       };
     });
-  }, [timeEntries, matters]);
+  }, [timeEntries, payments, invoices, matters]);
 
   // A settlement fee is taken from trust without an invoice: it is earned and collected at the same time
   const trustFees = Number(financials.uninvoicedTrustFees) || 0;
