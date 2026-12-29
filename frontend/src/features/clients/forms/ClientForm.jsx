@@ -42,7 +42,9 @@ export function ClientForm({ initialData = null, onSuccess, onCancel }) {
     } else if (!/\S+@\S+\.\S+/.test(formData.email)) {
       newErrors.email = 'Please enter a valid email address';
     }
+    const phoneDigits = formData.phone.replace(/\D/g, '');
     if (!formData.phone.trim()) newErrors.phone = 'Phone number is required';
+    else if (phoneDigits.length < 10 || phoneDigits.length > 15) newErrors.phone = 'Enter a valid phone number (10-15 digits)';
     if (!formData.assignedAttorneyId) newErrors.assignedAttorneyId = 'Please assign an attorney';
     
     setErrors(newErrors);
@@ -162,9 +164,11 @@ export function ClientForm({ initialData = null, onSuccess, onCancel }) {
         <div>
           <Input
             label="Phone Number"
+            type="tel"
+            inputMode="tel"
             required
             value={formData.phone}
-            onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+            onChange={(e) => setFormData({ ...formData, phone: e.target.value.replace(/[^+\d\s().-]/g, '') })}
             placeholder="(801) 555-0192"
             error={errors.phone}
           />
