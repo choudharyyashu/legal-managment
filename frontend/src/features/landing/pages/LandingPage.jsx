@@ -328,7 +328,7 @@ export function LandingPage() {
                 </div>
 
                 {/* KPI Preview Mini-Cards */}
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="p-3 rounded bg-white/5 border border-white/10">
                     <span className="text-[10px] text-[#B8C0C4] block uppercase">Active Matters</span>
                     <span className="font-serif text-xl font-bold text-[#F5F0E5]">7 Cases</span>

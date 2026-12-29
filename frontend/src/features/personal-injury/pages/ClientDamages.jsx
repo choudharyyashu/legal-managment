@@ -315,7 +315,7 @@ export function ClientDamages() {
               placeholder="Search by injury, employer, or matter..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="text-xs pl-9 pr-3 py-2 rounded-lg border border-[#D0D5DD] focus:outline-none focus:ring-2 focus:ring-[#06244B] w-64 sm:w-80 bg-[#F9FAFB] text-[#1D2939]"
+              className="text-xs pl-9 pr-3 py-2 rounded-lg border border-[#D0D5DD] focus:outline-none focus:ring-2 focus:ring-[#06244B] w-full sm:w-80 bg-[#F9FAFB] text-[#1D2939]"
             />
           </div>
         </div>
