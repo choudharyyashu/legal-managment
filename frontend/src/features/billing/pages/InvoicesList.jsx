@@ -85,11 +85,11 @@ export function InvoicesList() {
   const [newLineItems, setNewLineItems] = useState([]);
   const [isSubmittingInvoice, setIsSubmittingInvoice] = useState(false);
 
-  // Unbilled activities available for currently selected matter
+  // Unbilled approved activities available for currently selected matter
   const unbilledTimeForMatter = useMemo(() => {
     if (!newMatterId) return [];
     return (timeEntries || []).filter(
-      (t) => t.matterId === newMatterId && t.status !== 'Billed' && t.status !== 'Invoiced' && t.isBillable !== false
+      (t) => t.matterId === newMatterId && t.status === 'Approved' && t.isBillable !== false
     );
   }, [timeEntries, newMatterId]);
 
@@ -147,7 +147,7 @@ export function InvoicesList() {
         timeEntryId: t.id,
         description: t.description?.trim() || `${t.activityType || 'Legal Services'} (${t.userName || 'Staff'})`,
         quantity: Number(t.hours) || 1,
-        unitRate: Number(t.rate) || 350,
+        unitRate: Number.isFinite(Number(t.rate)) ? Number(t.rate) : 0,
       });
     });
     unbilledExpensesForMatter.forEach((e, idx) => {
