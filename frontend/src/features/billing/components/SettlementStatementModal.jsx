@@ -7,6 +7,7 @@ import { useToast } from '../../../components/ui/Toast';
 import { calculateSettlement, formatFeeRateDisplay, mapMatterExpensesForSettlement, mapMatterLiensForSettlement } from '../../../utils/settlementCalculations';
 import { loadSettlementFigures } from '../../../services/settlementFigures';
 import { localDay } from '../../../utils/formatDate';
+import { escapeHtml } from '../../../utils/printList';
 
 export function SettlementStatementModal({
   isOpen,
@@ -156,7 +157,7 @@ export function SettlementStatementModal({
         : costs
             .map(
               (c) =>
-                `<tr><td class="sub-item">• ${c.label || c.description || 'Case Expense'}</td><td class="sub-item">Itemized Litigation Cost</td><td class="text-right text-red">-${formatCurrency(
+                `<tr><td class="sub-item">• ${escapeHtml(c.label || c.description || 'Case Expense')}</td><td class="sub-item">Itemized Litigation Cost</td><td class="text-right text-red">-${formatCurrency(
                   c.amount
                 )}</td></tr>`
             )
@@ -168,7 +169,7 @@ export function SettlementStatementModal({
         : liens
             .map(
               (l) =>
-                `<tr><td class="sub-item">• ${l.holder || l.providerName || 'Healthcare Lien'}</td><td class="sub-item">Statutory Medical Lien</td><td class="text-right text-red">-${formatCurrency(
+                `<tr><td class="sub-item">• ${escapeHtml(l.holder || l.providerName || 'Healthcare Lien')}</td><td class="sub-item">Statutory Medical Lien</td><td class="text-right text-red">-${formatCurrency(
                   l.negotiatedAmount ?? l.amount ?? 0
                 )}</td></tr>`
             )
@@ -178,7 +179,7 @@ export function SettlementStatementModal({
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Contingency Settlement Statement - ${effectiveMatterTitle}</title>
+          <title>Contingency Settlement Statement - ${escapeHtml(effectiveMatterTitle)}</title>
           <style>
             @page { size: letter portrait; margin: 15mm 20mm; }
             body { font-family: "Georgia", "Times New Roman", serif; color: #1a1a1a; margin: 0; padding: 20px; font-size: 11pt; line-height: 1.45; }
@@ -214,7 +215,7 @@ export function SettlementStatementModal({
 
           <div class="meta-grid">
             <div>
-              <strong>Matter Caption:</strong> ${effectiveMatterTitle}<br>
+              <strong>Matter Caption:</strong> ${escapeHtml(effectiveMatterTitle)}<br>
               <strong>Governing Rule:</strong> Utah RPC 1.5(c) (Contingency Settlement Accounting)
             </div>
             <div style="text-align: right;">
@@ -239,7 +240,7 @@ export function SettlementStatementModal({
               </tr>
               <tr>
                 <td><strong>2. Attorney Contingency Fee</strong></td>
-                <td>Pursuant to signed retainer agreement (${feeRateDisplay})</td>
+                <td>Pursuant to signed retainer agreement (${escapeHtml(feeRateDisplay)})</td>
                 <td class="text-right text-red">-${formatCurrency(attorneyFee)}</td>
               </tr>
               <tr style="background:#f1f5f9;">

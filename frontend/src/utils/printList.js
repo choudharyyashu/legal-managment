@@ -1,4 +1,5 @@
-const escapeHtml = (value) =>
+/** Makes a value safe to place in a print window's HTML: it shows as text and can never run. */
+export const escapeHtml = (value) =>
   String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 /**

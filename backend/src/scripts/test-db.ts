@@ -1,5 +1,5 @@
-import { testDirectMySqlConnection, testPrismaConnection, disconnectDatabase } from './config/database.js';
-import { config } from './config/env.js';
+import { testDirectMySqlConnection, testPrismaConnection, disconnectDatabase } from '../config/database.js';
+import { config } from '../config/env.js';
 
 async function runDatabaseCheck() {
   console.log('================================================================');

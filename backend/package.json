@@ -12,7 +12,7 @@
     "prisma:push": "prisma db push",
     "prisma:studio": "prisma studio",
     "prisma:seed": "prisma db seed",
-    "db:test": "tsx src/test-db.ts",
+    "db:test": "tsx src/scripts/test-db.ts",
     "db:backup": "tsx src/scripts/backup-db.ts",
     "db:restore": "tsx src/scripts/restore-backup.ts",
     "db:verify-dump": "tsx src/scripts/verify-sql-dump.ts",
