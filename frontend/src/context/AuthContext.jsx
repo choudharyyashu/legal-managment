@@ -10,6 +10,8 @@ export function AuthProvider({ children }) {
   const [isAuthenticated, setIsAuthenticated] = useState(() => authService.hasToken());
   const [loading, setLoading] = useState(true);
   const [allUsers, setAllUsers] = useState([]);
+  // False until the first roster request ends, so pages can tell "still loading" from "no users"
+  const [usersLoaded, setUsersLoaded] = useState(false);
   const [rolePermissions, setRolePermissions] = useState(DEFAULT_ROLE_PERMISSIONS);
 
   // Load real firm staff from backend (/users for super_admin, /users/directory for all authenticated staff)
@@ -29,6 +31,8 @@ export function AuthProvider({ children }) {
       }
     } catch (err) {
       console.warn('Could not fetch remote users list:', err?.message);
+    } finally {
+      setUsersLoaded(true);
     }
   }, []);
 
@@ -83,6 +87,7 @@ export function AuthProvider({ children }) {
         console.warn('Session verification error:', err?.message);
         if (isMounted) {
           setIsAuthenticated(false);
+          setUsersLoaded(true);
         }
       } finally {
         if (isMounted) setLoading(false);
@@ -97,6 +102,7 @@ export function AuthProvider({ children }) {
         setIsAuthenticated(false);
         setCurrentUser(null);
         setAllUsers([]);
+        setUsersLoaded(false);
       }
       if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
         window.location.replace('/login');
@@ -350,6 +356,7 @@ export function AuthProvider({ children }) {
         submitMfaCode,
         logout,
         allUsers,
+        usersLoaded,
         addUser,
         updateUser,
         toggleUserStatus,

@@ -555,9 +555,12 @@ export function CommunicationsList() {
                 onChange={(e) => setNewType(e.target.value)}
                 options={[
                   { value: 'Email', label: 'Email' },
-                  { value: 'Telephone Call', label: 'Telephone Call' },
-                  { value: 'Written Notice', label: 'Written Notice' },
-                  { value: 'In-Person Conference', label: 'In-Person Conference' },
+                  { value: 'Phone', label: 'Telephone Call' },
+                  { value: 'SMS', label: 'Text Message (SMS)' },
+                  { value: 'Voicemail', label: 'Voicemail' },
+                  { value: 'Letter', label: 'Written Notice / Letter' },
+                  { value: 'In-Person', label: 'In-Person Conference' },
+                  { value: 'Portal', label: 'Client Portal' },
                 ]}
               />
             </div>

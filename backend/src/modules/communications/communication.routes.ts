@@ -4,7 +4,7 @@
  */
 
 import { Router } from 'express';
-import { requireAuth, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
+import { requireAuth, requirePermission, requireAnyPermission, blockDemoFirmDataAccess } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import { guardMatterReference, guardRecord } from '../../middleware/matterAccess.js';
 import { prisma } from '../../config/database.js';
@@ -37,7 +37,7 @@ communicationRouter.post(
 // 2. Unmatched queues & manual matter matching
 communicationRouter.get(
   '/unmatched',
-  requireAnyPermission(['communications:view', 'matters:view']),
+  requirePermission('communications:view'),
   CommunicationController.getUnmatchedQueue
 );
 communicationRouter.post(

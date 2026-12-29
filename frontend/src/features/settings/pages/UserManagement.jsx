@@ -45,6 +45,7 @@ import { userService } from '../../../services/userService';
 export function UserManagement() {
   const {
     allUsers,
+    usersLoaded,
     currentUser,
     addUser,
     updateUser,
@@ -55,6 +56,7 @@ export function UserManagement() {
     refreshUsers,
   } = useAuth();
   const permissions = usePermissions();
+  const usersLoading = !usersLoaded && allUsers.length === 0;
   const { addToast } = useToast();
 
   // Search and Filter State
@@ -497,12 +499,12 @@ export function UserManagement() {
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-1.5 mt-0.5">
-                <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase ${roleDef.badgeStyle}`}>
+              <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase whitespace-nowrap shrink-0 leading-none ${roleDef.badgeStyle}`}>
                   {roleDef.name}
                 </span>
-                <span className="text-gray-300">•</span>
-                <span className="text-[11px] text-[#667085]">{row.title}</span>
+                <span className="text-gray-300 hidden xl:inline">•</span>
+                <span className="text-[11px] text-[#667085] whitespace-nowrap">{row.title}</span>
               </div>
             </div>
           </div>
@@ -513,9 +515,9 @@ export function UserManagement() {
       key: 'email',
       label: 'Email & Phone',
       render: (val, row) => (
-        <div className="text-xs">
-          <span className="text-[#202A35] font-medium block">{val}</span>
-          <span className="text-[11px] text-[#667085]">{row.phone || 'No phone'}</span>
+        <div className="text-xs max-w-[180px]">
+          <span className="text-[#202A35] font-medium block truncate" title={val}>{val}</span>
+          <span className="text-[11px] text-[#667085] whitespace-nowrap">{row.phone || 'No phone'}</span>
         </div>
       ),
     },
@@ -561,24 +563,24 @@ export function UserManagement() {
       label: 'Actions',
       align: 'right',
       render: (val, row) => (
-        <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-end gap-0.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
           {/* View Details */}
           <button
             onClick={() => setViewingUser(row)}
-            className="p-1.5 rounded text-[#06244B] hover:bg-[#F5F0E5] transition-colors"
+            className="p-1 rounded text-[#06244B] hover:bg-[#F5F0E5] transition-colors"
             title="View User Permissions & Profile"
           >
-            <Eye className="w-4 h-4" />
+            <Eye className="w-3.5 h-3.5" />
           </button>
 
           {/* Edit User (Super Admin only) */}
           {permissions.canManageUsers && (
             <button
               onClick={() => handleOpenEditModal(row)}
-              className="p-1.5 rounded text-[#06244B] hover:bg-[#F5F0E5] transition-colors"
+              className="p-1 rounded text-[#06244B] hover:bg-[#F5F0E5] transition-colors"
               title="Edit User Profile & Role"
             >
-              <Edit className="w-4 h-4" />
+              <Edit className="w-3.5 h-3.5" />
             </button>
           )}
 
@@ -586,10 +588,10 @@ export function UserManagement() {
           {currentUser?.role === 'super_admin' && row.status === 'Active' && (
             <button
               onClick={() => openInviteModal(row)}
-              className="p-1.5 rounded text-[#667085] hover:text-[#06244B] hover:bg-[#F5F0E5] transition-colors"
+              className="p-1 rounded text-[#667085] hover:text-[#06244B] hover:bg-[#F5F0E5] transition-colors"
               title="Send Single-Use Password Invitation"
             >
-              <Mail className="w-4 h-4" />
+              <Mail className="w-3.5 h-3.5" />
             </button>
           )}
 
@@ -610,20 +612,20 @@ export function UserManagement() {
                   setAdminPwTarget(row);
                 }
               }}
-              className="p-1.5 rounded text-[#667085] hover:text-[#06244B] hover:bg-[#F5F0E5] transition-colors"
+              className="p-1 rounded text-[#667085] hover:text-[#06244B] hover:bg-[#F5F0E5] transition-colors"
               title={row.id === currentUser?.id ? 'Change My Password' : 'Reset User Password (Super Admin Override)'}
             >
-              <Key className="w-4 h-4" />
+              <Key className="w-3.5 h-3.5" />
             </button>
           )}
 
           {currentUser?.role === 'super_admin' && row.id !== currentUser.id && row.mfaEnabled && (
             <button
               onClick={() => handleResetMfaPrompt(row)}
-              className="p-1.5 rounded text-[#667085] hover:text-[#06244B] hover:bg-[#F5F0E5] transition-colors"
+              className="p-1 rounded text-[#667085] hover:text-[#06244B] hover:bg-[#F5F0E5] transition-colors"
               title="Reset Authenticator (Lost Phone)"
             >
-              <Smartphone className="w-4 h-4" />
+              <Smartphone className="w-3.5 h-3.5" />
             </button>
           )}
 
@@ -631,12 +633,12 @@ export function UserManagement() {
           {permissions.canManageUsers && row.id !== currentUser.id && (
             <button
               onClick={() => handleToggleStatusPrompt(row)}
-              className={`p-1.5 rounded transition-colors ${
+              className={`p-1 rounded transition-colors ${
                 row.status === 'Active' ? 'text-amber-700 hover:bg-amber-50' : 'text-emerald-700 hover:bg-emerald-50'
               }`}
               title={row.status === 'Active' ? 'Deactivate User Account' : 'Activate User Account'}
             >
-              <UserCheck className="w-4 h-4" />
+              <UserCheck className="w-3.5 h-3.5" />
             </button>
           )}
 
@@ -644,10 +646,10 @@ export function UserManagement() {
           {permissions.canManageUsers && row.id !== currentUser.id && (
             <button
               onClick={() => handleDeleteUserPrompt(row)}
-              className="p-1.5 rounded text-gray-400 hover:text-red-700 hover:bg-red-50 transition-colors"
+              className="p-1 rounded text-gray-400 hover:text-red-700 hover:bg-red-50 transition-colors"
               title="Deactivate User Account"
             >
-              <Trash2 className="w-4 h-4" />
+              <Trash2 className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
@@ -754,18 +756,18 @@ export function UserManagement() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white p-3.5 sm:p-4 rounded border border-[#D9D6CF] shadow-subtle">
           <span className="text-[10px] sm:text-[11px] font-semibold uppercase text-[#667085]">Total Accounts</span>
-          <p className="text-xl sm:text-2xl font-serif font-bold text-[#06244B] mt-1">{allUsers.length}</p>
+          <p className="text-xl sm:text-2xl font-serif font-bold text-[#06244B] mt-1">{usersLoading ? '…' : allUsers.length}</p>
         </div>
         <div className="bg-white p-3.5 sm:p-4 rounded border border-[#D9D6CF] shadow-subtle">
           <span className="text-[10px] sm:text-[11px] font-semibold uppercase text-[#667085]">Active Personnel</span>
           <p className="text-xl sm:text-2xl font-serif font-bold text-[#287A55] mt-1">
-            {allUsers.filter(u => u.status === 'Active').length}
+            {usersLoading ? '…' : allUsers.filter(u => u.status === 'Active').length}
           </p>
         </div>
         <div className="bg-white p-3.5 sm:p-4 rounded border border-[#D9D6CF] shadow-subtle">
           <span className="text-[10px] sm:text-[11px] font-semibold uppercase text-[#667085]">Practicing Attorneys</span>
           <p className="text-xl sm:text-2xl font-serif font-bold text-[#06244B] mt-1">
-            {allUsers.filter(u => u.role === 'attorney' || u.role === 'super_admin' || u.role === 'supervisor').length}
+            {usersLoading ? '…' : allUsers.filter(u => u.status === 'Active' && u.role === 'attorney').length}
           </p>
         </div>
         <div className="bg-white p-3.5 sm:p-4 rounded border border-[#D9D6CF] shadow-subtle">
@@ -821,6 +823,7 @@ export function UserManagement() {
         columns={columns}
         data={filteredUsers}
         pageSize={8}
+        emptyMessage={usersLoading ? 'Loading…' : undefined}
       />
 
       {/* ADD NEW USER MODAL */}
@@ -1102,7 +1105,7 @@ export function UserManagement() {
                     <h4 className="font-serif font-bold text-base text-[#06244B]">{viewingUser.name}</h4>
                     <p className="text-[#667085]">{viewingUser.email} • {viewingUser.phone || 'No phone'}</p>
                     <div className="flex items-center gap-2 mt-1">
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase ${roleDef.badgeStyle}`}>
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase whitespace-nowrap shrink-0 leading-none ${roleDef.badgeStyle}`}>
                         {roleDef.name}
                       </span>
                       <span className="text-gray-300">•</span>

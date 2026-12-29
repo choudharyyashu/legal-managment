@@ -25,7 +25,8 @@ export function formatFeeRateDisplay(feeRate, feeRateOption = 'standard') {
   return `${numericRate.toFixed(2)}%`;
 }
 
-const INELIGIBLE_EXPENSE_STATUSES = new Set(['DRAFT', 'VOID', 'VOIDED', 'REJECTED', 'DELETED', 'REIMBURSED']);
+// Same list as the backend (settlement-calculator.util.ts). A billed expense is already charged through an invoice.
+const INELIGIBLE_EXPENSE_STATUSES = new Set(['DRAFT', 'VOID', 'VOIDED', 'REJECTED', 'DELETED', 'REIMBURSED', 'BILLED', 'INVOICED']);
 const INELIGIBLE_LIEN_STATUSES = new Set(['WAIVED', 'REJECTED', 'DISPUTED', 'VOID', 'UNAPPROVED', 'EXCLUDED', 'PAID', 'PAID & SATISFACTION RELEASED']);
 
 /**
@@ -80,7 +81,7 @@ export function resolveEligibleExpenseCents(expense) {
   // Status check if present
   if (expense.status) {
     const s = String(expense.status).toUpperCase();
-    if (s === 'DRAFT' || s === 'VOID' || s === 'VOIDED' || s === 'REJECTED' || s === 'DELETED' || s === 'REIMBURSED') {
+    if (INELIGIBLE_EXPENSE_STATUSES.has(s)) {
       return 0;
     }
   }

@@ -773,16 +773,26 @@ export class BillingService {
       }
 
       // Exclusive row lock on client trust sub-ledger to prevent overdraft race conditions
-      const lockedRows = await tx.$queryRaw<{ id: string; balance: any }[]>`
-        SELECT id, balance FROM trust_sub_ledgers WHERE id = ${subLedger.id} FOR UPDATE
+      const lockedRows = await tx.$queryRaw<{ id: string; balance: any; pending_balance?: any }[]>`
+        SELECT id, balance, pending_balance FROM trust_sub_ledgers WHERE id = ${subLedger.id} FOR UPDATE
       `;
       const currentTrustBal = new Prisma.Decimal(lockedRows[0]?.balance ?? subLedger.balance);
+      const currentPending = new Prisma.Decimal(lockedRows[0]?.pending_balance ?? subLedger.pendingBalance ?? 0);
+      const availableFunds = currentTrustBal.minus(currentPending);
 
       // Requirement 7: Prevent negative trust balances
       if (currentTrustBal.lessThan(paymentAmount)) {
         throw AppError.badRequest(
-          `Insufficient trust funds: Available trust balance is $${currentTrustBal.toFixed(2)}, cannot disburse $${paymentAmount.toFixed(2)} to satisfy invoice. Utah RPC 1.15 strictly prohibits negative client trust balances.`,
+          `Insufficient trust funds: Trust ledger balance is $${currentTrustBal.toFixed(2)}, cannot disburse $${paymentAmount.toFixed(2)} to satisfy invoice. Utah RPC 1.15 strictly prohibits negative client trust balances.`,
           'INSUFFICIENT_TRUST_FUNDS'
+        );
+      }
+
+      // Same collected-funds rule as a trust disbursement: a deposit that has not cleared cannot be spent
+      if (availableFunds.lessThan(paymentAmount)) {
+        throw AppError.badRequest(
+          `Insufficient collected trust funds: Ledger holds $${currentTrustBal.toFixed(2)} total ($${currentPending.toFixed(2)} pending clearance, $${availableFunds.toFixed(2)} available). Cannot pay $${paymentAmount.toFixed(2)} from uncollected funds.`,
+          'INSUFFICIENT_CLEARED_TRUST_FUNDS'
         );
       }
 
@@ -793,6 +803,7 @@ export class BillingService {
         where: { id: subLedger.id },
         data: {
           balance: newTrustBal.toNumber(),
+          availableBalance: newTrustBal.minus(currentPending).toNumber(),
           lastAuditDate: firmDate(),
         },
       });
