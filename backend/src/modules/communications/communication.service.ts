@@ -5,7 +5,7 @@
 
 import crypto from 'crypto';
 import { prisma } from '../../config/database.js';
-import { screenedMatterConditions } from '../../middleware/matterAccess.js';
+import { getScreenedMatterIds, screenedMatterConditions } from '../../middleware/matterAccess.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
@@ -71,14 +71,32 @@ export class CommunicationService {
 
     let validClientId: string | null = null;
     if (input.clientId) {
-      const clientExists = await prisma.client.findUnique({ where: { id: input.clientId } });
-      if (clientExists) validClientId = clientExists.id;
+      const clientExists = await prisma.client.findUnique({ where: { id: input.clientId }, select: { id: true } });
+      if (!clientExists) {
+        throw AppError.badRequest('Selected client does not exist.', 'CLIENT_NOT_FOUND');
+      }
+      validClientId = clientExists.id;
     }
 
     let validMatterId: string | null = null;
     if (input.matterId) {
-      const matterExists = await prisma.matter.findUnique({ where: { id: input.matterId } });
-      if (matterExists) validMatterId = matterExists.id;
+      const matterExists = await prisma.matter.findUnique({
+        where: { id: input.matterId },
+        select: { id: true, clientId: true },
+      });
+      if (!matterExists) {
+        throw AppError.badRequest('Selected matter does not exist.', 'MATTER_NOT_FOUND');
+      }
+      if (validClientId && matterExists.clientId !== validClientId) {
+        throw AppError.badRequest(
+          'Selected matter does not belong to the selected client.',
+          'CLIENT_MATTER_MISMATCH'
+        );
+      }
+      validMatterId = matterExists.id;
+      if (!validClientId && matterExists.clientId) {
+        validClientId = matterExists.clientId;
+      }
     }
 
     const record = await prisma.communication.create({
@@ -125,8 +143,16 @@ export class CommunicationService {
   }
 
   static async getUnmatchedQueue(currentUser: AuthenticatedUser) {
+    const screenedIds = await getScreenedMatterIds(currentUser);
+    const where: any = { matchingStatus: 'Unmatched' };
+    if (screenedIds.length > 0) {
+      where.OR = [
+        { suggestedMatterId: null },
+        { suggestedMatterId: { notIn: screenedIds } },
+      ];
+    }
     return prisma.unmatchedCommunication.findMany({
-      where: { matchingStatus: 'Unmatched' },
+      where,
       orderBy: { receivedAt: 'desc' },
     });
   }

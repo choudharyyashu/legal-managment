@@ -6,7 +6,7 @@ export const createTaskSchema = z.object({
   description: z.string().max(2000).optional(),
   assignedToUserId: z.string().min(1, 'assignedToUserId is required'),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'dueDate must be in YYYY-MM-DD format'),
-  priority: z.enum(['Low', 'Medium', 'High', 'Critical']).default('Medium'),
+  priority: z.enum(['Low', 'Medium', 'High', 'Urgent', 'Critical']).default('Medium'),
   reminderSetting: z.string().max(50).optional().default('1 day prior'),
   urcpRuleReference: z.string().max(50).optional(),
 });
@@ -16,7 +16,7 @@ export const updateTaskSchema = z.object({
   description: z.string().max(2000).optional(),
   assignedToUserId: z.string().min(1).optional(),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'dueDate must be in YYYY-MM-DD format').optional(),
-  priority: z.enum(['Low', 'Medium', 'High', 'Critical']).optional(),
+  priority: z.enum(['Low', 'Medium', 'High', 'Urgent', 'Critical']).optional(),
   status: z.enum(['Not Started', 'In Progress', 'Waiting on Client', 'Completed', 'Deferred']).optional(),
   reminderSetting: z.string().max(50).optional(),
   urcpRuleReference: z.string().max(50).optional(),

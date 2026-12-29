@@ -92,12 +92,8 @@ export class TrustService {
   private static formatResponse(ledger: any): TrustSubLedgerResponse {
     const totalBalance = Number(ledger.balance || 0);
     const pendingBalance = Number(ledger.pendingBalance || 0);
-    const availableBalance =
-      ledger.availableBalance !== undefined &&
-      ledger.availableBalance !== null &&
-      !(Number(ledger.availableBalance) === 0 && totalBalance > 0 && pendingBalance === 0)
-        ? Number(ledger.availableBalance)
-        : Number((totalBalance - pendingBalance).toFixed(2));
+    // Worked out, not read: the stored column is out of date on ledgers changed before every write kept it in step
+    const availableBalance = Number((totalBalance - pendingBalance).toFixed(2));
 
     return {
       id: ledger.id,
@@ -891,8 +887,8 @@ export class TrustService {
     }
 
     const { txRecord, ledgerRecord, journalNumber } = await prisma.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<{ id: string; balance: any }[]>`
-        SELECT id, balance FROM trust_sub_ledgers WHERE id = ${original.trustSubLedgerId} FOR UPDATE
+      const locked = await tx.$queryRaw<{ id: string; balance: any; pending_balance: any }[]>`
+        SELECT id, balance, pending_balance FROM trust_sub_ledgers WHERE id = ${original.trustSubLedgerId} FOR UPDATE
       `;
       const already = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM general_ledger_journals
@@ -914,6 +910,27 @@ export class TrustService {
         );
       }
 
+      // Read under the lock: the deposit may have cleared since it was loaded above
+      const [current] = await tx.$queryRaw<{ clearance_status: string | null }[]>`
+        SELECT clearance_status FROM trust_transactions WHERE id = ${original.id} FOR UPDATE
+      `;
+      const releasesHold = wasDeposit && current?.clearance_status === 'PENDING';
+      const pending = new Prisma.Decimal(locked[0].pending_balance ?? 0);
+      if (releasesHold && pending.lessThan(amount)) {
+        throw AppError.conflict(
+          `This deposit is pending, but the ledger holds only $${pending.toFixed(2)} as pending instead of $${amount.toFixed(2)}. Correct the ledger before reversing it.`,
+          'PENDING_BALANCE_MISMATCH'
+        );
+      }
+      const newPending = releasesHold ? pending.minus(amount) : pending;
+      const newAvailable = newBalance.minus(newPending);
+      if (wasDeposit && !releasesHold && newAvailable.lessThan(0)) {
+        throw AppError.badRequest(
+          `Cannot reverse this deposit: only $${balance.minus(pending).toFixed(2)} of cleared funds is left on the ledger. The rest is still pending clearance.`,
+          'INSUFFICIENT_CLEARED_TRUST_FUNDS'
+        );
+      }
+
       const created = await tx.trustTransaction.create({
         data: {
           trustSubLedgerId: original.trustSubLedgerId,
@@ -928,7 +945,7 @@ export class TrustService {
       });
       const updated = await tx.trustSubLedger.update({
         where: { id: original.trustSubLedgerId },
-        data: { balance: newBalance, lastAuditDate: firmDate() },
+        data: { balance: newBalance, pendingBalance: newPending, availableBalance: newAvailable, lastAuditDate: firmDate() },
         include: {
           client: { select: { id: true, clientNumber: true, name: true } },
           matter: { select: { id: true, matterNumber: true, title: true } },
@@ -965,6 +982,7 @@ export class TrustService {
         reversedJournal: journalNumber,
         amount: Number(original.amount),
         newBalance: Number(ledgerRecord.balance),
+        newPendingBalance: Number(ledgerRecord.pendingBalance),
         reason: input.reason,
       },
       ipAddress: meta.ipAddress,
@@ -1165,6 +1183,14 @@ export class TrustService {
       const locked = await tx.$queryRaw<{ id: string; balance: any }[]>`
         SELECT id, balance FROM trust_sub_ledgers WHERE id = ${original.trustSubLedgerId} FOR UPDATE
       `;
+      // A reversed deposit has already released its hold: clearing it would release another deposit's hold
+      const reversed = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM general_ledger_journals
+        WHERE source_type = ${TRUST_REVERSAL_SOURCE} AND source_id = ${original.id} FOR UPDATE
+      `;
+      if (reversed.length > 0) {
+        throw AppError.conflict('This deposit has already been reversed or returned.', 'ALREADY_REVERSED');
+      }
       const sl: any = await tx.trustSubLedger.findUnique({ where: { id: original.trustSubLedgerId } });
       const currentBal = new Prisma.Decimal(locked[0]?.balance ?? sl.balance);
       const currentPending = new Prisma.Decimal(sl.pendingBalance ?? 0);
@@ -1324,7 +1350,7 @@ export class TrustService {
     const accounts = await model.findMany({
       orderBy: [{ isPrimary: 'desc' }, { accountName: 'asc' }],
       include: {
-        subLedgers: { select: { id: true, balance: true, pendingBalance: true, availableBalance: true } },
+        subLedgers: { select: { id: true, balance: true, pendingBalance: true } },
       },
     });
     return accounts.map((a: any) => ({
@@ -1340,7 +1366,7 @@ export class TrustService {
       ledgerCount: a.subLedgers?.length || 0,
       totalBalance: Number((a.subLedgers || []).reduce((s: number, l: any) => s + Number(l.balance || 0), 0).toFixed(2)),
       pendingBalance: Number((a.subLedgers || []).reduce((s: number, l: any) => s + Number(l.pendingBalance || 0), 0).toFixed(2)),
-      availableBalance: Number((a.subLedgers || []).reduce((s: number, l: any) => s + Number(l.availableBalance || 0), 0).toFixed(2)),
+      availableBalance: Number((a.subLedgers || []).reduce((s: number, l: any) => s + Number(l.balance || 0) - Number(l.pendingBalance || 0), 0).toFixed(2)),
       createdAt: a.createdAt.toISOString(),
     }));
   }

@@ -49,7 +49,7 @@ export function Dashboard() {
   const { currentUser } = useAuth();
   const permissions = usePermissions();
   const { clients, intakes } = useClients();
-  const { matters, activeMatter } = useMatters();
+  const { matters, activeMatter, loading: mattersContextLoading } = useMatters();
   const { tasks, updateTaskStatus, loading: tasksContextLoading } = useTasks();
   const { timeEntries, approveTimeEntry, rejectTimeEntry, loading: timeContextLoading } = useTime();
   const { addToast } = useToast();
@@ -60,6 +60,7 @@ export function Dashboard() {
   const [eventsLoaded, setEventsLoaded] = useState(false);
   const [upcomingEvents, setUpcomingEvents] = useState([]);
   const [recentMessages, setRecentMessages] = useState([]);
+  const [messagesLoaded, setMessagesLoaded] = useState(false);
   const [recentDocumentsCount, setRecentDocumentsCount] = useState(0);
 
   // Local modal states for quick actions
@@ -116,6 +117,7 @@ export function Dashboard() {
     let isMounted = true;
     const scope = activeMatterId ? { matterId: activeMatterId } : {};
     setRecentMessages([]);
+    setMessagesLoaded(false);
 
     communicationService.getCommunications({ limit: 4, ...scope })
       .then((data) => {
@@ -126,6 +128,9 @@ export function Dashboard() {
       })
       .catch((err) => {
         console.warn('Could not fetch communications for dashboard:', err?.message);
+      })
+      .finally(() => {
+        if (isMounted) setMessagesLoaded(true);
       });
 
     // Roles without documents:view (e.g. billing) get a 403 from this API, so skip the call for them
@@ -164,7 +169,9 @@ export function Dashboard() {
   const myPendingTasksCount = tasksLoading ? LOADING : myTasks.filter(t => t.status !== 'Completed').length;
   const teamTasks = scopedTasks.filter(t => t.status !== 'Completed');
   const pendingApprovals = scopedTimeEntries.filter(t => t.status === 'Submitted');
-  const pendingApprovalsCount = timeContextLoading && timeEntries.length === 0 ? LOADING : pendingApprovals.length;
+  const timeLoading = timeContextLoading && timeEntries.length === 0;
+  const pendingApprovalsCount = timeLoading ? LOADING : pendingApprovals.length;
+  const activityLoading = mattersContextLoading && matters.length === 0;
 
   // Compute live team workload strictly from actual tasks
   const teamMemberWorkload = React.useMemo(() => {
@@ -418,7 +425,7 @@ export function Dashboard() {
             <div className="divide-y divide-[#D9D6CF]/50">
               {myTasks.length === 0 ? (
                 <div className="p-6 text-center text-xs text-[#667085]">
-                  You have no pending tasks assigned.
+                  {tasksLoading ? 'Loading…' : 'You have no pending tasks assigned.'}
                 </div>
               ) : (
                 myTasks.slice(0, 4).map((task) => {
@@ -501,7 +508,7 @@ export function Dashboard() {
                     {teamMemberWorkload.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="py-4 text-center text-xs text-[#667085]">
-                          No active team task assignments.
+                          {tasksLoading ? 'Loading…' : 'No active team task assignments.'}
                         </td>
                       </tr>
                     ) : (
@@ -554,7 +561,7 @@ export function Dashboard() {
               <div className="divide-y divide-[#D9D6CF]/50">
                 {pendingApprovals.length === 0 ? (
                   <div className="p-6 text-center text-xs text-[#667085]">
-                    All submitted time entries have been approved.
+                    {timeLoading ? 'Loading…' : 'All submitted time entries have been approved.'}
                   </div>
                 ) : (
                   pendingApprovals.slice(0, 3).map((entry) => (
@@ -620,7 +627,7 @@ export function Dashboard() {
             <div className="divide-y divide-[#D9D6CF]/50 p-2">
               {scopedEvents.length === 0 ? (
                 <div className="p-6 text-center text-xs text-[#667085]">
-                  No upcoming court hearings or calendar events scheduled.
+                  {!eventsLoaded ? 'Loading…' : 'No upcoming court hearings or calendar events scheduled.'}
                 </div>
               ) : (
                 scopedEvents.slice(0, 4).map((evt) => (
@@ -669,7 +676,7 @@ export function Dashboard() {
 
             {recentMessages.length === 0 ? (
               <div className="p-4 text-center text-xs text-[#667085]">
-                No logged client communications yet.
+                {!messagesLoaded ? 'Loading…' : 'No logged client communications yet.'}
               </div>
             ) : (
               <div className="divide-y divide-[#D9D6CF]/50 text-xs">
@@ -695,7 +702,7 @@ export function Dashboard() {
             <div className="space-y-3 text-xs">
               {recentActivities.length === 0 ? (
                 <div className="py-4 text-center text-xs text-[#667085]">
-                  No recent firm activities logged.
+                  {activityLoading ? 'Loading…' : 'No recent firm activities logged.'}
                 </div>
               ) : (
                 recentActivities.map((act) => (

@@ -25,11 +25,26 @@ export function formatFeeRateDisplay(feeRate: number | string, feeRateOption: st
   return `${numericRate.toFixed(2)}%`;
 }
 
+/**
+ * Statuses for which a settlement reimburses nothing. A billed expense is already charged through an invoice.
+ * The settlement screens keep the same list in frontend/src/utils/settlementCalculations.js.
+ */
+export const NON_REIMBURSABLE_EXPENSE_STATUSES = [
+  'DRAFT',
+  'VOID',
+  'VOIDED',
+  'REJECTED',
+  'DELETED',
+  'REIMBURSED',
+  'BILLED',
+  'INVOICED',
+];
+
 export function resolveEligibleExpenseCents(expense: any): number {
   if (!expense) return 0;
   if (expense.status) {
     const s = String(expense.status).toUpperCase();
-    if (s === 'DRAFT' || s === 'VOID' || s === 'VOIDED' || s === 'REJECTED' || s === 'DELETED' || s === 'REIMBURSED') {
+    if (NON_REIMBURSABLE_EXPENSE_STATUSES.includes(s)) {
       return 0;
     }
   }

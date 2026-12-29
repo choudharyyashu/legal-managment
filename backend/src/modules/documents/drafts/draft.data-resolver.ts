@@ -1,3 +1,4 @@
+import { NON_REIMBURSABLE_EXPENSE_STATUSES } from '../../personal-injury/settlement-calculator.util.js';
 import { MissingFieldFlag } from './draft.types.js';
 import { describeConflict, findWordingConflicts, matterFacts, typedIncidentDateConflict, typedFactConflicts, typedTexts } from './wording-consistency.js';
 import { LEFT_OUT_HELP, staffWrittenInput, wordingLeftOut } from '../catalog/catalog-content.js';
@@ -599,7 +600,8 @@ export class DraftDataResolver {
         Number(settlementParent?.currentVersionNumber) === Number(settlementVersion?.versionNumber));
     const eligibleExpenses = (matter.expenses || []).filter((e: any) => {
       const s = String(e?.status || '').toUpperCase();
-      return !['DRAFT', 'VOID', 'VOIDED', 'REJECTED', 'DELETED', ...(isExecuted ? [] : ['REIMBURSED'])].includes(s);
+      if (isExecuted && s === 'REIMBURSED') return true;
+      return !NON_REIMBURSABLE_EXPENSE_STATUSES.includes(s);
     });
     const settlementExpenses = eligibleExpenses.map((e: any) => ({
       expenseCode: e.expenseCode || '',

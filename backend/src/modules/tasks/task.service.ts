@@ -275,21 +275,26 @@ export class TaskService {
             { email: input.assignedToUserId },
           ],
         },
+        select: { id: true, status: true },
       });
       if (!assignee) {
         assignee = await prisma.user.findFirst({
           where: {
             userCode: input.assignedToUserId.replace('usr-', 'usr-demo-'),
           },
+          select: { id: true, status: true },
         });
       }
-      if (assignee) {
-        data.assignedToUserId = assignee.id;
+      if (!assignee || assignee.status !== 'Active') {
+        throw AppError.badRequest('Assigned staff member is invalid or inactive.', 'INVALID_ASSIGNEE');
       }
+      data.assignedToUserId = assignee.id;
     }
     if (input.dueDate) data.dueDate = new Date(input.dueDate);
     if (input.status === 'Completed' && existing.status !== 'Completed') {
       data.completedAt = new Date();
+    } else if (input.status && input.status !== 'Completed' && existing.status === 'Completed') {
+      data.completedAt = null;
     }
 
     const updated = await prisma.task.update({
@@ -308,7 +313,17 @@ export class TaskService {
       action: 'TASK_UPDATED',
       resourceType: 'TASK',
       resourceId: updated.id,
-      details: { taskCode: updated.taskCode, title: updated.title },
+      details: {
+        taskCode: updated.taskCode,
+        title: updated.title,
+        changedFields: Object.keys(data),
+        ...(existing.status !== updated.status
+          ? { previousStatus: existing.status, newStatus: updated.status }
+          : {}),
+        ...(existing.assignedToUserId !== updated.assignedToUserId
+          ? { previousAssigneeId: existing.assignedToUserId, newAssigneeId: updated.assignedToUserId }
+          : {}),
+      },
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
     });

@@ -18,7 +18,15 @@ export const formatDay = (value) => {
   return `${m}/${d}/${y}`;
 };
 
-const optionsOf = (field) => (field.options || []).map((o) => (typeof o === 'string' ? { value: o, label: o } : o));
+/** `options` is a list, or a function of the form values when the choices depend on another field. */
+const optionsOf = (field, values = {}) =>
+  ((typeof field.options === 'function' ? field.options(values) : field.options) || []).map((o) => (typeof o === 'string' ? { value: o, label: o } : o));
+
+/** Empties a choice that the other fields no longer allow. */
+const dropInvalidChoices = (fields, values) =>
+  fields
+    .filter((f) => typeof f.options === 'function' && values[f.name] && !optionsOf(f, values).some((o) => o.value === values[f.name]))
+    .reduce((next, f) => ({ ...next, [f.name]: '' }), values);
 
 const toInput = (field, value) => {
   if (field.type === 'checkbox') return Boolean(value);
@@ -68,7 +76,7 @@ export function RecordFields({ fields, values, errors = {}, onChange }) {
                 ) : field.type === 'select' ? (
                   <select {...common}>
                     {!(field.required && field.default) && <option value="">{field.required ? 'Choose…' : 'Not set'}</option>}
-                    {optionsOf(field).map((o) => (
+                    {optionsOf(field, values).map((o) => (
                       <option key={o.value} value={o.value}>{o.label}</option>
                     ))}
                   </select>
@@ -178,7 +186,7 @@ export function RecordPanel({
   const open = (record) => {
     setErrors({});
     setFormError('');
-    setValues(record ? recordValues(fields, record) : emptyValues(fields));
+    setValues(dropInvalidChoices(fields, record ? recordValues(fields, record) : emptyValues(fields)));
     setEditing(record || {});
   };
 
@@ -295,7 +303,7 @@ export function RecordPanel({
       <Modal isOpen={Boolean(editing)} onClose={() => setEditing(null)} title={editing?.id ? 'Edit' : addLabel} subtitle={title}>
         <form onSubmit={save} className="space-y-4" noValidate>
           {formError && <p className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-red-800" role="alert">{formError}</p>}
-          <RecordFields fields={fields} values={values} errors={errors} onChange={(name, value) => setValues((v) => ({ ...v, [name]: value }))} />
+          <RecordFields fields={fields} values={values} errors={errors} onChange={(name, value) => setValues((v) => dropInvalidChoices(fields, { ...v, [name]: value }))} />
           <div className="flex justify-end gap-2 pt-3 border-t border-[#D9D6CF]">
             <Button size="sm" variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
             <Button size="sm" type="submit" loading={saving}>Save</Button>
