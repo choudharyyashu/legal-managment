@@ -1,0 +1,1892 @@
+[
+ {
+  "cat": "CAT-159",
+  "key": "b101",
+  "matter": "27-BK-0101",
+  "which": "ch7",
+  "what": "Street address of the debtor: 140 Example Lane to 142 Example Lane",
+  "filled": 49,
+  "changed": 1,
+  "gone": [
+   "140"
+  ],
+  "now": [
+   "142"
+  ],
+  "open": [
+   "Not answered (16): Court case: part of the state, for example Northern; Court case: number; Debtor: middle name; Debtor: county; Attorney: bar number; Attorney: state of the bar number; Debtor 1: suffix (Sr., Jr., II, III); Debtor 1: other first name used in the last 8 years; Debtor 1: other middle name used in the last 8 years; Debtor 1: other last name used in the last 8 years; Debtor 1: business name used in the last 8 years; Mailing address, if different: street; Mailing address, if different: P.O. box; Mailing address, if different: city; Mailing address, if different: state; Mailing address, if different: ZIP code"
+  ],
+  "stored": {
+   "document": "DOC-27-0001",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "164cfe979d0c9aaa32728ef23346630a6314d157050443614621e398c69e8f16"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "772b3054540f47acdfb3f4e616b322ca656b8524d32d42b50f777e0a47a1acce"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 UNKNOWN_FORM_FACT); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/ch7_1_first/Forms/B101_27-BK-0101.pdf",
+   "official-forms/ch7_2_after_change/Forms/B101_27-BK-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-160",
+  "key": "b106ab",
+  "matter": "27-BK-0101",
+  "which": "ch7",
+  "what": "Value of the electronics: $650 to $725",
+  "filled": 88,
+  "changed": 5,
+  "gone": [
+   "650.00",
+   "2350.00",
+   "2350.00",
+   "17785.20",
+   "17785.20"
+  ],
+  "now": [
+   "725.00",
+   "2425.00",
+   "2425.00",
+   "17860.20",
+   "17860.20"
+  ],
+  "open": [
+   "Not answered (1): Court case: number"
+  ],
+  "stored": {
+   "document": "DOC-27-0003",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "54efff54f200fb5e26b06649d136192a263e220c3c546ded0c576209c257643f"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "fea2a02ffcb660cdace6ef8fbff82c368cad058c07303ba1736d1dc3e0a25575"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 UNKNOWN_FORM_FACT); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/ch7_1_first/Forms/B106AB_27-BK-0101.pdf",
+   "official-forms/ch7_2_after_change/Forms/B106AB_27-BK-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-161",
+  "key": "b106c",
+  "matter": "27-BK-0101",
+  "which": "ch7",
+  "what": "Exemption claimed on clothing: $300 to $275",
+  "filled": 30,
+  "changed": 2,
+  "gone": [
+   "10500.00",
+   "300.00"
+  ],
+  "now": [
+   "10475.00",
+   "275.00"
+  ],
+  "open": [
+   "Not answered (2): Court case: number; Court case: part of the state, for example Northern"
+  ],
+  "stored": {
+   "document": "DOC-27-0004",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "8caa44874e20a72c9e39ca1d79579fd896225419043c7c298857bfacde9cd8c2"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "b7e002ca4906476b6dcdfd02f5a48bcb6909ba98f43dafdf854c1cc4a09ea154"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 UNKNOWN_FORM_FACT); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/ch7_1_first/Forms/B106C_27-BK-0101.pdf",
+   "official-forms/ch7_2_after_change/Forms/B106C_27-BK-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-162",
+  "key": "b106d",
+  "matter": "27-BK-0101",
+  "which": "ch7",
+  "what": "Claim of Example Auto Finance: $5,200 to $5,350",
+  "filled": 17,
+  "changed": 2,
+  "gone": [
+   "5200.00",
+   "5200.00"
+  ],
+  "now": [
+   "5350.00",
+   "5350.00"
+  ],
+  "open": [
+   "Not answered (1): Court case: number"
+  ],
+  "stored": {
+   "document": "DOC-27-0005",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "7fe43beabc4710582cd8efda4c5108f5217353f46a41d73e39aba8716ec41c59"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "fa3b822d0a59d4c17abb2f06dae153a80df30d67c3f2ba7017056c58aa353dde"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 UNKNOWN_FORM_FACT); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/ch7_1_first/Forms/B106D_27-BK-0101.pdf",
+   "official-forms/ch7_2_after_change/Forms/B106D_27-BK-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-163",
+  "key": "b106ef",
+  "matter": "27-BK-0101",
+  "which": "ch7",
+  "what": "Claim of Sample Bank Card Services: $8,640.25 to $8,790.25",
+  "filled": 71,
+  "changed": 3,
+  "gone": [
+   "8640.25",
+   "17076.05",
+   "28526.05"
+  ],
+  "now": [
+   "8790.25",
+   "17226.05",
+   "28676.05"
+  ],
+  "open": [
+   "Not answered (1): Court case: number"
+  ],
+  "stored": {
+   "document": "DOC-27-0006",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "2c6bb0ab8db706185334b1ac516a8c7a4495005be169a6e7e6a6d36b54fb9dc4"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "9e1fa058193e427da43e5704e75c2ad106e3f51e2008eb98e20186103b9976ea"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 UNKNOWN_FORM_FACT); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/ch7_1_first/Forms/B106EF_27-BK-0101.pdf",
+   "official-forms/ch7_2_after_change/Forms/B106EF_27-BK-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-164",
+  "key": "b106g",
+  "matter": "27-BK-0101",
+  "which": "ch7",
+  "what": "Address of the landlord: 12 Landlord Way to 14 Landlord Way",
+  "filled": 10,
+  "changed": 1,
+  "gone": [
+   "12 Landlord Way"
+  ],
+  "now": [
+   "14 Landlord Way"
+  ],
+  "open": [
+   "Not answered (1): Court case: number"
+  ],
+  "stored": {
+   "document": "DOC-27-0007",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "f6ad62939292102a456025fecd5a8588ed91dc530cc1f0f0a4f6b7abee778e19"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "8e2819bbb7249e75f0eae70a044ca3809ad068324fa498b8e1856effbcc32a56"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 UNKNOWN_FORM_FACT); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/ch7_1_first/Forms/B106G_27-BK-0101.pdf",
+   "official-forms/ch7_2_after_change/Forms/B106G_27-BK-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-165",
+  "key": "b106h",
+  "matter": "27-BK-0101",
+  "which": "ch7",
+  "what": "Address of the codebtor: 4 Codebtor Street to 6 Codebtor Street",
+  "filled": 11,
+  "changed": 1,
+  "gone": [
+   "4 Codebtor Street"
+  ],
+  "now": [
+   "6 Codebtor Street"
+  ],
+  "open": [
+   "Not answered (1): Court case: number"
+  ],
+  "stored": {
+   "document": "DOC-27-0008",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "c116898e053d0d2af93e074e570e2326584cf4b0dc84a6ff8f371d653b126576"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "3113381e525a4ce15268ef2f41ba9766684b86f8def0f0ef7a3885f4e829943b"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 UNKNOWN_FORM_FACT); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/ch7_1_first/Forms/B106H_27-BK-0101.pdf",
+   "official-forms/ch7_2_after_change/Forms/B106H_27-BK-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-166",
+  "key": "b106i",
+  "matter": "27-BK-0101",
+  "which": "ch7",
+  "what": "Monthly pay: $3,900 to $4,000",
+  "filled": 37,
+  "changed": 7,
+  "gone": [
+   "3900.00",
+   "3900.00",
+   "3900.00",
+   "2880.00",
+   "2880.00",
+   "2880.00",
+   "2880.00"
+  ],
+  "now": [
+   "4000.00",
+   "4000.00",
+   "4000.00",
+   "2980.00",
+   "2980.00",
+   "2980.00",
+   "2980.00"
+  ],
+  "open": [
+   "Not answered (1): Court case: number",
+   "“How long employed there?”: type it by hand; the PDF uses one field for both debtors"
+  ],
+  "stored": {
+   "document": "DOC-27-0009",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "8fe0be0894ce8f377aa3b378376c542c3caf677cef651d506516cf97e863422c"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "349a68cfbdd355ba9eadd7543c9e62e5062ef7a478bf7e32d087a9e490a0902a"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 UNKNOWN_FORM_FACT); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/ch7_1_first/Forms/B106I_27-BK-0101.pdf",
+   "official-forms/ch7_2_after_change/Forms/B106I_27-BK-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-167",
+  "key": "b106j",
+  "matter": "27-BK-0101",
+  "which": "ch7",
+  "what": "Food and supplies: $480 to $510",
+  "filled": 46,
+  "changed": 6,
+  "gone": [
+   "480.00",
+   "2733.00",
+   "2733.00",
+   "2880.00",
+   "2733.00",
+   "147.00"
+  ],
+  "now": [
+   "510.00",
+   "2763.00",
+   "2763.00",
+   "2980.00",
+   "2763.00",
+   "217.00"
+  ],
+  "open": [
+   "Not answered (1): Court case: number"
+  ],
+  "stored": {
+   "document": "DOC-27-0010",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "a8ca41fa9efcf4a10c78ec02d70cad142f64e16632d9e4ab44e242e0f6ac95f2"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "069a9b9e9372807ce726aabf7f047210fa047ca2da400ffabe841744a95b59b4"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 UNKNOWN_FORM_FACT); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/ch7_1_first/Forms/B106J_27-BK-0101.pdf",
+   "official-forms/ch7_2_after_change/Forms/B106J_27-BK-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-168",
+  "key": "b107",
+  "matter": "27-BK-0101",
+  "which": "ch7",
+  "what": "Income of this year: $3,600 to $3,700",
+  "filled": 48,
+  "changed": 1,
+  "gone": [
+   "3600"
+  ],
+  "now": [
+   "3700"
+  ],
+  "open": [
+   "Not answered (1): Court case: number"
+  ],
+  "stored": {
+   "document": "DOC-27-0012",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "597d8619f18f1859e4963867892d12a69ac95bfd2b017e5f376ece4c8174aae8"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "6f3c27cdbd690f4744a843b1ccffba297adfdc2ae19ba8b01be81aff553308d2"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 UNKNOWN_FORM_FACT); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/ch7_1_first/Forms/B107_27-BK-0101.pdf",
+   "official-forms/ch7_2_after_change/Forms/B107_27-BK-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-169",
+  "key": "b108",
+  "matter": "27-BK-0101",
+  "which": "ch7",
+  "what": "Intention for the car: reaffirm to surrender",
+  "filled": 6,
+  "changed": 1,
+  "gone": [
+   "ticked box 3"
+  ],
+  "now": [
+   "ticked box 1"
+  ],
+  "open": [
+   "Not answered (1): Court case: number"
+  ],
+  "stored": {
+   "document": "DOC-27-0013",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "92eb7444f34ca16700120c52ca9e8094a3d63ae78fecff75246608d4c1225dab"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "f5bfe0d304b07903e42c03636b20e5b94256c4e343c42fed8e99c5e72eef5d6f"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 UNKNOWN_FORM_FACT); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/ch7_1_first/Forms/B108_27-BK-0101.pdf",
+   "official-forms/ch7_2_after_change/Forms/B108_27-BK-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-170",
+  "key": "b122a-1",
+  "matter": "27-BK-0101",
+  "which": "ch7",
+  "what": "Wages of each of the six months: $3,900 to $4,000",
+  "filled": 20,
+  "changed": 4,
+  "gone": [
+   "3900.00",
+   "3900.00",
+   "3900.00",
+   "46800.00"
+  ],
+  "now": [
+   "4000.00",
+   "4000.00",
+   "4000.00",
+   "48000.00"
+  ],
+  "open": [
+   "Not answered (2): Court case: number; Source of the other income",
+   "The case shows $3900.00 of monthly gross income, these lines add up to $4000.00. Check which is right"
+  ],
+  "stored": {
+   "document": "DOC-27-0014",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "ce2c13f807167d3c5d7535f5bcd464e93b6e54de9aa61eb54bd3f8d9256528a0"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "7b9f118b29616c97c4f6ae9ea9f536824dc89127ed8dc637713d7c44aa15a3ef"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 UNKNOWN_FORM_FACT); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/ch7_1_first/Forms/B122A-1_27-BK-0101.pdf",
+   "official-forms/ch7_2_after_change/Forms/B122A-1_27-BK-0101.pdf"
+  ],
+  "extra": "$120 a month = $1,440 a year, below $85,650; $7,200 a month = $86,400 a year, above it, and Form 122A-2 joins the package; with the income missing no comparison is made"
+ },
+ {
+  "cat": "CAT-171",
+  "key": "b113",
+  "matter": "27-BK-0102",
+  "which": "ch13",
+  "what": "Claim of Mock Auto Credit: $14,500 to $14,900",
+  "filled": 77,
+  "changed": 1,
+  "gone": [
+   "14500.00"
+  ],
+  "now": [
+   "14900.00"
+  ],
+  "open": [
+   "Case number",
+   "Unsecured claims of § 5.1: $19900.00 by the saved claims, $19500.00 in the saved plan",
+   "Serve the plan on each creditor of §§ 3.2, 3.4 and 4.5 and file a separate certificate of service (Utah Local Rule 2083-2)",
+   "The attorney signs and dates Part 9"
+  ],
+  "stored": {
+   "document": "DOC-27-0030",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "073ce3a74897d1af1c9456ff69ba05ee3ac8d3d505bca6e0be9eac5718ab9590"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "caead5f2edc6286a9a80a89b0bd31e86d578800b07ca042de518d724e600e8cc"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 UNKNOWN_FORM_FACT); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/ch13_1_first/Forms/B113_27-BK-0102.pdf",
+   "official-forms/ch13_2_after_change/Forms/B113_27-BK-0102.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-158",
+  "matter": "27-BK-0101",
+  "listed": 7,
+  "problems": [
+   "No Address Lender: the address is not complete, so the creditor is not in the mailing list"
+  ]
+ },
+ {
+  "cat": "CAT-194",
+  "key": "g-28",
+  "matter": "27-IMM-0101",
+  "what": "Address of the beneficiary: 5 Elm St, Ogden to 900 New Lane, Layton",
+  "filled": 40,
+  "changed": 3,
+  "gone": [
+   "5 Elm St",
+   "Ogden",
+   "84401"
+  ],
+  "now": [
+   "900 New Lane",
+   "Layton",
+   "84040"
+  ],
+  "roles": [
+   "Sampleton",
+   "Núñez de la Peña"
+  ],
+  "open": {
+   "unanswered": 19,
+   "unknown": 0,
+   "notApplicable": 0
+  },
+  "preview": {
+   "key": "g-28",
+   "catalogId": "CAT-194",
+   "number": "G-28",
+   "title": "Notice of Entry of Appearance as Attorney or Accredited Representative",
+   "edition": "09/14/26",
+   "page": "https://www.uscis.gov/g-28",
+   "note": "USCIS accepts only the 09/14/26 edition from January 7, 2027. The client fields use the matter client.",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 0,
+   "facts": 65,
+   "states": true,
+   "signatures": 6,
+   "entries": 0,
+   "toPlace": 0,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0038",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "66e1fa36a944dcbc9a9c74054c545f8f260ce2eca6fed915aa1db1533c914b9f"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "1d9a57fc8026f5de85a7ee8800c4e81ab3df57233d0019238aef6f7824be7985"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "6a0eaa59c7aefac1f1a11e74bb2d96ebc99da1b5fdc99d42796e3140feb20bfb"
+    },
+    {
+     "label": "v4.0",
+     "sha256": "bad8c5fb71a08dd91e245a93cb29b810ef4e99221cc120bb50d89df90d0c8986"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/family_1_first/Forms/G-28_27-IMM-0101.pdf",
+   "official-forms/family_2_new_address/Forms/G-28_27-IMM-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-195",
+  "key": "i-130",
+  "matter": "27-IMM-0101",
+  "what": "Address of the beneficiary: 5 Elm St, Ogden to 900 New Lane, Layton",
+  "filled": 196,
+  "changed": 3,
+  "gone": [
+   "5 Elm St",
+   "Ogden",
+   "84401"
+  ],
+  "now": [
+   "900 New Lane",
+   "Layton",
+   "84040"
+  ],
+  "roles": [
+   "Petition",
+   "Núñez de la Peña"
+  ],
+  "open": {
+   "unanswered": 76,
+   "unknown": 0,
+   "notApplicable": 0
+  },
+  "preview": {
+   "key": "i-130",
+   "catalogId": "CAT-195",
+   "number": "I-130",
+   "title": "Petition for Alien Relative",
+   "edition": "04/01/24",
+   "page": "https://www.uscis.gov/i-130",
+   "note": "",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 2,
+   "facts": 344,
+   "states": true,
+   "signatures": 6,
+   "entries": 0,
+   "toPlace": 0,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0035",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "b4d6f9260a78ea34622464f6ca7459961158678a994daa9d04f3cf60e705dcca"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "b619a07a1bfe6faa0a7ce81670b7ab9bce4325f271d558b43b5bcf2964174784"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "6f32c768f18246d48fc38df424a552c94233d89b023097d8bc4875b25d9b3596"
+    },
+    {
+     "label": "v4.0",
+     "sha256": "f035f2e3b7e98f45563ad374f3046f0a294a70b48a196a4cd31770135c741038"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/family_1_first/Forms/I-130_27-IMM-0101.pdf",
+   "official-forms/family_2_new_address/Forms/I-130_27-IMM-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-196",
+  "key": "i-130a",
+  "matter": "27-IMM-0101",
+  "what": "Address of the beneficiary: 5 Elm St, Ogden to 900 New Lane, Layton",
+  "filled": 98,
+  "changed": 3,
+  "gone": [
+   "5 Elm St",
+   "Ogden",
+   "84401"
+  ],
+  "now": [
+   "900 New Lane",
+   "Layton",
+   "84040"
+  ],
+  "roles": [
+   "Núñez de la Peña"
+  ],
+  "open": {
+   "unanswered": 3,
+   "unknown": 0,
+   "notApplicable": 0
+  },
+  "preview": {
+   "key": "i-130a",
+   "catalogId": "CAT-196",
+   "number": "I-130A",
+   "title": "Supplemental Information for Spouse Beneficiary",
+   "edition": "04/01/24",
+   "page": "https://www.uscis.gov/i-130a",
+   "note": "Use this form only when the beneficiary is the spouse of the petitioner.",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 1,
+   "facts": 156,
+   "states": true,
+   "signatures": 6,
+   "entries": 0,
+   "toPlace": 0,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0036",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "e9562047ee478bc464df69c8ef401a457d721e5611e7bbddb338c26a12858d2f"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "1a8e18b3dc49e57e9943e8971c1d3901346971af9c1dccaf706712b4a7ff2a4a"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "d12a72119f6f3c5c5e9ccface6064c23ec39dea06a63a7cde76bc7f0c44bf793"
+    },
+    {
+     "label": "v4.0",
+     "sha256": "0fb12ad4755bba8599a3d91c4b67bc4725601ea7bf12ad498bd4af668aca3fe8"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/family_1_first/Forms/I-130A_27-IMM-0101.pdf",
+   "official-forms/family_2_new_address/Forms/I-130A_27-IMM-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-197",
+  "key": "i-485",
+  "matter": "27-IMM-0101",
+  "what": "Address of the beneficiary: 5 Elm St, Ogden to 900 New Lane, Layton",
+  "filled": 294,
+  "changed": 3,
+  "gone": [
+   "Ogden",
+   "84401",
+   "5 Elm St"
+  ],
+  "now": [
+   "Layton",
+   "84040",
+   "900 New Lane"
+  ],
+  "roles": [
+   "Núñez de la Peña"
+  ],
+  "open": {
+   "unanswered": 108,
+   "unknown": 0,
+   "notApplicable": 0
+  },
+  "preview": {
+   "key": "i-485",
+   "catalogId": "CAT-197",
+   "number": "I-485",
+   "title": "Application to Register Permanent Residence or Adjust Status",
+   "edition": "09/18/26",
+   "page": "https://www.uscis.gov/i-485",
+   "note": "",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 2,
+   "facts": 425,
+   "states": true,
+   "signatures": 9,
+   "entries": 0,
+   "toPlace": 0,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0034",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "a507b7a359304b36fa6fc9287f7bf0a494fe95b5d7b66b6f1cbe6a6ded0eaf8c"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "8dbb0869c9c867f8054c570ce29163306290f66b1ee0775ef8f3e3d5b7412dec"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "f8b056205d765fa263ce9f415ecf3cd28bda0ca7cba6ec66ce41968d414782f4"
+    },
+    {
+     "label": "v4.0",
+     "sha256": "7301eb2365f7b29a7480a069a59592fdcf65358f5232a39f0b9cc17f7a6211fc"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/family_1_first/Forms/I-485_27-IMM-0101.pdf",
+   "official-forms/family_2_new_address/Forms/I-485_27-IMM-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-198",
+  "key": "i-765",
+  "matter": "27-IMM-0101",
+  "what": "Address of the beneficiary: 5 Elm St, Ogden to 900 New Lane, Layton",
+  "filled": 82,
+  "changed": 3,
+  "gone": [
+   "Ogden",
+   "84401",
+   "5 Elm St"
+  ],
+  "now": [
+   "Layton",
+   "84040",
+   "900 New Lane"
+  ],
+  "roles": [
+   "Núñez de la Peña"
+  ],
+  "open": {
+   "unanswered": 10,
+   "unknown": 0,
+   "notApplicable": 0
+  },
+  "preview": {
+   "key": "i-765",
+   "catalogId": "CAT-198",
+   "number": "I-765",
+   "title": "Application for Employment Authorization",
+   "edition": "08/21/25",
+   "page": "https://www.uscis.gov/i-765",
+   "note": "",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 1,
+   "facts": 129,
+   "states": true,
+   "signatures": 6,
+   "entries": 0,
+   "toPlace": 0,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0037",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "63822466c705d6b4fa61b7eeb8b725f288d68c12ee00709f909f992711eb30a7"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "d9683edee7e3eb04c6108f228cdf4cd3b0905179e3cf76dc890412a0b36740dd"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "e224949498b876e43597346bd82f6cb65dd833c006351c2346a76d06bc7143be"
+    },
+    {
+     "label": "v4.0",
+     "sha256": "2d559d6050e179e55cd05b808eae3b0a5c641fb8a1103e7c1bdddac5972eacb9"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/family_1_first/Forms/I-765_27-IMM-0101.pdf",
+   "official-forms/family_2_new_address/Forms/I-765_27-IMM-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-199",
+  "key": "i-131",
+  "matter": "27-IMM-0101",
+  "what": "Address of the beneficiary: 5 Elm St, Ogden to 900 New Lane, Layton",
+  "filled": 77,
+  "changed": 3,
+  "gone": [
+   "Ogden",
+   "84401",
+   "5 Elm St"
+  ],
+  "now": [
+   "Layton",
+   "84040",
+   "900 New Lane"
+  ],
+  "roles": [
+   "Núñez de la Peña"
+  ],
+  "open": {
+   "unanswered": 138,
+   "unknown": 0,
+   "notApplicable": 0
+  },
+  "preview": {
+   "key": "i-131",
+   "catalogId": "CAT-199",
+   "number": "I-131",
+   "title": "Application for Travel Documents, Parole Documents, and Arrival/Departure Records",
+   "edition": "04/22/26",
+   "page": "https://www.uscis.gov/i-131",
+   "note": "",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 1,
+   "facts": 243,
+   "states": true,
+   "signatures": 4,
+   "entries": 0,
+   "toPlace": 0,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0039",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "8137392ffb5a7e389efc69d75bf6f13097e9bbd6793f744706665988c9ca05d6"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "bdf8ef6e7af6e3248081f1aa4befb70597027fcfaada54c7dd7b89c342183c0d"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "0ea3b1768c122dc2782c0b337b68cd7d7c2150d4eed7ab0e9c71294df1c8b5c7"
+    },
+    {
+     "label": "v4.0",
+     "sha256": "cf911581d050fa4cfb456ea3e64936face5cf49672b9dded5372d984d4a3eb2c"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/family_1_first/Forms/I-131_27-IMM-0101.pdf",
+   "official-forms/family_2_new_address/Forms/I-131_27-IMM-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-200",
+  "key": "i-864",
+  "matter": "27-IMM-0101",
+  "what": "Address of the beneficiary: 5 Elm St, Ogden to 900 New Lane, Layton",
+  "filled": 88,
+  "changed": 3,
+  "gone": [
+   "5 Elm St",
+   "Ogden",
+   "84401"
+  ],
+  "now": [
+   "900 New Lane",
+   "Layton",
+   "84040"
+  ],
+  "roles": [
+   "Sponsor",
+   "Joan",
+   "Núñez de la Peña"
+  ],
+  "open": {
+   "unanswered": 30,
+   "unknown": 0,
+   "notApplicable": 0
+  },
+  "preview": {
+   "key": "i-864",
+   "catalogId": "CAT-200",
+   "number": "I-864",
+   "title": "Affidavit of Support Under Section 213A of the INA",
+   "edition": "08/24/26",
+   "page": "https://www.uscis.gov/i-864",
+   "note": "",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 3,
+   "facts": 180,
+   "states": true,
+   "signatures": 6,
+   "entries": 0,
+   "toPlace": 0,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0040",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "a23e50d76488516e76608a6b65a5b3dc5c12a93a6b822623fb196fbfbc7652ce"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "0cf26352d51904a2f478d4f717c4e59bd87b4d34d0c2c0c4c492c961b0f434c3"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "b361deaafd778580176b0e923e9101476e6491eead3f23cab4551743c94dda91"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/family_1_first/Forms/I-864_27-IMM-0101.pdf",
+   "official-forms/family_2_new_address/Forms/I-864_27-IMM-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-201",
+  "key": "i-864a",
+  "matter": "27-IMM-0101",
+  "what": "Income of the household member: $30,000 to $31,500",
+  "filled": 64,
+  "changed": 1,
+  "gone": [
+   "30000"
+  ],
+  "now": [
+   "31500"
+  ],
+  "roles": [
+   "Peter",
+   "Joan"
+  ],
+  "open": {
+   "unanswered": 9,
+   "unknown": 0,
+   "notApplicable": 0
+  },
+  "preview": {
+   "key": "i-864a",
+   "catalogId": "CAT-201",
+   "number": "I-864A",
+   "title": "Contract Between Sponsor and Household Member",
+   "edition": "08/24/26",
+   "page": "https://www.uscis.gov/i-864a",
+   "note": "",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 3,
+   "facts": 141,
+   "states": true,
+   "signatures": 8,
+   "entries": 0,
+   "toPlace": 0,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0041",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "25e1199b9e7af00bfc81748c828bf05bd8bd89cce84e654a57f03cf7ce3c1670"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "b1cdb75db558b8d53f600c1592aadc6eb6cb03230b9e3f1a66acf888ee3fb993"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "d338aa5f4635dfce596586c2eb603fc85f614d6fbd0f6e69fe992daf544d3d4c"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/family_2_new_address/Forms/I-864A_27-IMM-0101.pdf",
+   "official-forms/family_3_new_income/Forms/I-864A_27-IMM-0101.pdf"
+  ]
+ },
+ {
+  "cat": "CAT-202",
+  "key": "i-129",
+  "matter": "27-IMM-0102",
+  "what": "Address of the applicant or beneficiary: 5 Elm St to 901 Changed Road",
+  "filled": 176,
+  "changed": 1,
+  "gone": [
+   "5 Elm St"
+  ],
+  "now": [
+   "901 Changed Road"
+  ],
+  "roles": [
+   "Arroyo"
+  ],
+  "open": {
+   "unanswered": 11,
+   "unknown": 0,
+   "notApplicable": 596
+  },
+  "preview": {
+   "key": "i-129",
+   "catalogId": "CAT-202",
+   "number": "I-129",
+   "title": "Petition for a Nonimmigrant Worker",
+   "edition": "09/09/26",
+   "page": "https://www.uscis.gov/i-129",
+   "note": "",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 2,
+   "facts": 793,
+   "states": true,
+   "signatures": 22,
+   "entries": 0,
+   "toPlace": 0,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0047",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "6486b55621ebdba9d90973f50099e48b66ea27ce6b86a6778b8238793744e8af"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "a3ad975cbaa5d75a440dcdb4beef47df5728d6abba5033c3e4caffc96b445b33"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "25ac8eca37745abd0d72c448d8073dad0f0a515126a60241758b976b5f987e71"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/CAT-202_I-129/I-129_27-IMM-0102_1_first.pdf",
+   "official-forms/CAT-202_I-129/I-129_27-IMM-0102_2_after_address_change.pdf",
+   "official-forms/CAT-202_I-129/I-129_27-IMM-0102_3_after_answer_change.pdf"
+  ],
+  "caseType": "H-1B",
+  "questions": 700,
+  "answered": 96,
+  "notApplicable": 598,
+  "leftForSigning": [
+   "Sect1_DateSignedByPetitioner[0]",
+   "Sect1_DateSignedByDODPM[0]",
+   "Sect1_DateSignedByAuthorizedOfficial[0]",
+   "Sect3_PartA_DateSignedByPetitioner[0]",
+   "Date[0]",
+   "Sect3_PartC_DateSigned1[0]"
+  ],
+  "filledLast": 176,
+  "ownChange": {
+   "question": "Attach the Form I-1 29 supplement relevant to the classification of the worker or workers you are requesting. 9. Wages. Enter Dollar Amount and specify per hour, week, month or year in the next field.",
+   "now": "99500"
+  },
+  "missing": [
+   "Petitioner, numbers: U.S. Social Security number (printed, never saved)",
+   "Beneficiary or applicant, numbers: U.S. Social Security number (printed, never saved)",
+   "Part 5. Applicant's Statement, Contact Information, Acknowledgement of Appointment at USCIS Application Support Center,, page 14: 6. Enter Date of Signature as 2-digit Month, 2-digit Day, and 4-digit Year.",
+   "Part 5. Applicant's Statement, Contact Information, Acknowledgement of Appointment at USCIS Application Support Center,, page 15: 6. S. Department of Defense (D O D). Enter Date of Signature as 2-digit Month, 2-digit Day, and 4-digit Year.",
+   "Part 5. Applicant's Statement, Contact Information, Acknowledgement of Appointment at USCIS Application Support Center,, page 15: 7.A. Enter Date of Signature as 2-digit Month, 2-digit Day, and 4-digit Year.",
+   "Part 5. Applicant's Statement, Contact Information, Acknowledgement of Appointment at USCIS Application Support Center,, page 18: 18. For H-2 A petitioners: I also agree to the liquidated damages requirements defined in 8 Code of Federal Regulations 2 14.2(h)(5)(vi)(B)(3). Enter Date of Signature as 2-digit Month, 2-digit Day, and 4-digit Year.",
+   "Part 5. Applicant's Statement, Contact Information, Acknowledgement of Appointment at USCIS Application Support Center,, page 18: 18. I assume full responsibility for all representations made by this agent on my behalf and agree to the conditions of H-2 A/H-2 B eligibility. Enter Date of Signature as 2-digit Month, 2-digit Day, and 4-digit Year.",
+   "Part 5. Applicant's Statement, Contact Information, Acknowledgement of Appointment at USCIS Application Support Center,, page 19: H Classification Supplement to Form I-1 29. Section 2. Complete This Section If Filing for H-2 A or H-2 B Classification. Joint Employer's Certification. 28. Enter Date of Signature as 2-digit Month, 2-digit Day, and 4-digit Year.",
+   "Part 5. Applicant's Statement, Contact Information, Acknowledgement of Appointment at USCIS Application Support Center,, page 19: H Classification Supplement to Form I-1 29. Section 2. Complete This Section If Filing for H-2 A or H-2 B Classification. Taxpayer Identification Numbers. 25. Provide the following information, as applicable. Enter U.S. Social Security Number (SSN).",
+   "Part 5. Applicant's Statement, Contact Information, Acknowledgement of Appointment at USCIS Application Support Center,, page 37: 12. Attachment-1. Attach to Form I-1 29 when more than one person is included in the petition. (List each person separately. Do not include the person you named on the Form I-1 29.) Enter U. S. Social Security Number, if any.",
+   "Part 5. Applicant's Statement, Contact Information, Acknowledgement of Appointment at USCIS Application Support Center,, page 38: 12. Attachment-1. Attach to Form I-1 29 when more than one person is included in the petition. (List each person separately. Do not include the person you named on the Form I-1 29.) Enter U. S. Social Security Number, if any."
+  ],
+  "notPrinted": []
+ },
+ {
+  "cat": "CAT-203",
+  "key": "i-140",
+  "matter": "27-IMM-0103",
+  "what": "Address of the applicant or beneficiary: 5 Elm St to 901 Changed Road",
+  "filled": 129,
+  "changed": 1,
+  "gone": [
+   "5 Elm St"
+  ],
+  "now": [
+   "901 Changed Road"
+  ],
+  "roles": [
+   "Baranda"
+  ],
+  "open": {
+   "unanswered": 5,
+   "unknown": 0,
+   "notApplicable": 38
+  },
+  "preview": {
+   "key": "i-140",
+   "catalogId": "CAT-203",
+   "number": "I-140",
+   "title": "Immigrant Petition for Alien Workers",
+   "edition": "06/07/24",
+   "page": "https://www.uscis.gov/i-140",
+   "note": "",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 2,
+   "facts": 225,
+   "states": true,
+   "signatures": 3,
+   "entries": 0,
+   "toPlace": 2,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0048",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "ffd98bcfefa1b2bc090824c9c049bc95e4cbd37464460b079a0200751821bec2"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "3953f727e4c02b1c9c94108227ee777794875c1999e70a75cb36ee20c2c70129"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "cda0aae5249e1f5d2547432711e93d3de53a517b58435f2c259a59d1d2973436"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/CAT-203_I-140/I-140_27-IMM-0103_1_first.pdf",
+   "official-forms/CAT-203_I-140/I-140_27-IMM-0103_2_after_address_change.pdf",
+   "official-forms/CAT-203_I-140/I-140_27-IMM-0103_3_after_answer_change.pdf"
+  ],
+  "caseType": "EB-2",
+  "questions": 84,
+  "answered": 44,
+  "notApplicable": 37,
+  "leftForSigning": [
+   "Part7_Item8b_Date[0]",
+   "Part8_Item7b_Date[0]",
+   "Part10_Item6__Date[0]"
+  ],
+  "filledLast": 129,
+  "ownChange": {
+   "question": "8. Enter Wages.",
+   "now": "128000"
+  },
+  "missing": [
+   "Petitioner, numbers: U.S. Social Security number (printed, never saved)",
+   "Beneficiary or applicant, numbers: U.S. Social Security number (printed, never saved)",
+   "Part 8. Statement, Contact Information, Declaration, Certification, and Signature of the Petitioner or Authorized Signa, page 6: Petitioner's or Authorized Signatory's Signature. 8. B. Enter Date of Signature.",
+   "Part 9. Interpreter's Contact Information, Certification, and Signature, page 6: Interpreter's Signature. 7. B. Enter Date of Signature.",
+   "Part 10. Contact Information, Certification, and Signature of the Person Preparing this Petition, if Other Than the Peti, page 7: Part 10. Contact Information, Certification, and Signature of the Person Preparing this Petition, if Other Than the Petitioner or Authorized Signatory. Preparer's Certification and Signature. 6. Enter Date of Signature."
+  ],
+  "notPrinted": []
+ },
+ {
+  "cat": "CAT-204",
+  "key": "i-539",
+  "matter": "27-IMM-0104",
+  "what": "Address of the applicant or beneficiary: 5 Elm St to 901 Changed Road",
+  "filled": 79,
+  "changed": 1,
+  "gone": [
+   "5 Elm St"
+  ],
+  "now": [
+   "901 Changed Road"
+  ],
+  "roles": [
+   "Castell"
+  ],
+  "open": {
+   "unanswered": 1,
+   "unknown": 0,
+   "notApplicable": 10
+  },
+  "preview": {
+   "key": "i-539",
+   "catalogId": "CAT-204",
+   "number": "I-539",
+   "title": "Application to Extend/Change Nonimmigrant Status",
+   "edition": "08/28/24",
+   "page": "https://www.uscis.gov/i-539",
+   "note": "",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 1,
+   "facts": 116,
+   "states": true,
+   "signatures": 6,
+   "entries": 0,
+   "toPlace": 0,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0049",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "211675d63fe393853bc9c9b5d6262f3495c6946e34776c44fd742b7e5a94574a"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "facb4331ae29fc09e013e4a7d1269010a55a3536140bf231f2986ce91528f6c8"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "dce6bf2a2b23254e1e0f9c1dc1c8880a21d1d2af9e53b1d68ff3e59530ea0933"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/CAT-204_I-539/I-539_27-IMM-0104_1_first.pdf",
+   "official-forms/CAT-204_I-539/I-539_27-IMM-0104_2_after_address_change.pdf",
+   "official-forms/CAT-204_I-539/I-539_27-IMM-0104_3_after_answer_change.pdf"
+  ],
+  "caseType": "B-2 extension",
+  "questions": 33,
+  "answered": 23,
+  "notApplicable": 10,
+  "leftForSigning": [],
+  "filledLast": 79,
+  "ownChange": {
+   "question": "1. I / We request that my / our current or requested status be extended until. Enter Date.",
+   "now": "07/31/2027"
+  },
+  "missing": [
+   "Beneficiary or applicant, numbers: U.S. Social Security number (printed, never saved)"
+  ],
+  "notPrinted": []
+ },
+ {
+  "cat": "CAT-205",
+  "key": "i-751",
+  "matter": "27-IMM-0105",
+  "what": "Address of the applicant or beneficiary: 5 Elm St to 901 Changed Road",
+  "filled": 134,
+  "changed": 2,
+  "gone": [
+   "5 Elm St",
+   "5 Elm St"
+  ],
+  "now": [
+   "901 Changed Road",
+   "901 Changed Road"
+  ],
+  "roles": [
+   "Duarte"
+  ],
+  "open": {
+   "unanswered": 2,
+   "unknown": 0,
+   "notApplicable": 58
+  },
+  "preview": {
+   "key": "i-751",
+   "catalogId": "CAT-205",
+   "number": "I-751",
+   "title": "Petition to Remove Conditions on Residence",
+   "edition": "04/01/24",
+   "page": "https://www.uscis.gov/i-751",
+   "note": "",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 1,
+   "facts": 254,
+   "states": true,
+   "signatures": 8,
+   "entries": 0,
+   "toPlace": 1,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0050",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "95654f93ffd78dea707af9455fb7e217fd9fe11d395dbf941b3ab642ce9211ec"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "eb7ed3f2e0871aec0cf78f7185cdd64203880ff5cf122931b7338ddc6bfd92fb"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "226c46eb0e396e7f204f75e461358ed207b27332c8ebeae4f7ca5a94877dc04f"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/CAT-205_I-751/I-751_27-IMM-0105_1_first.pdf",
+   "official-forms/CAT-205_I-751/I-751_27-IMM-0105_2_after_address_change.pdf",
+   "official-forms/CAT-205_I-751/I-751_27-IMM-0105_3_after_answer_change.pdf"
+  ],
+  "caseType": "Conditional residence",
+  "questions": 103,
+  "answered": 44,
+  "notApplicable": 59,
+  "leftForSigning": [],
+  "filledLast": 134,
+  "ownChange": {
+   "question": "Marital Status. 14. Enter Date Conditional Residence Expires On.",
+   "now": "03/16/2027"
+  },
+  "missing": [
+   "Beneficiary or applicant, numbers: U.S. Social Security number (printed, never saved)",
+   "Part 4. Information About the U, page 3: S. Citizen or Lawful Permanent Resident Spouse. If Filing as a Child Separately, Information About the U.S. Citizen or Lawful Permanent Resident Stepparent Through Whom You Gained Your Conditional Residence. Other Information. 4. Enter U.S. Social Security Number, if any."
+  ],
+  "notPrinted": []
+ },
+ {
+  "cat": "CAT-206",
+  "key": "n-400",
+  "matter": "27-IMM-0106",
+  "what": "Address of the applicant or beneficiary: 5 Elm St to 901 Changed Road",
+  "filled": 279,
+  "changed": 1,
+  "gone": [
+   "5 Elm St"
+  ],
+  "now": [
+   "901 Changed Road"
+  ],
+  "roles": [
+   "Escala"
+  ],
+  "open": {
+   "unanswered": 8,
+   "unknown": 0,
+   "notApplicable": 406
+  },
+  "preview": {
+   "key": "n-400",
+   "catalogId": "CAT-206",
+   "number": "N-400",
+   "title": "Application for Naturalization",
+   "edition": "01/30/26",
+   "page": "https://www.uscis.gov/n-400",
+   "note": "USCIS accepts only the 01/30/26 edition from January 19, 2027.",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 2,
+   "facts": 725,
+   "states": true,
+   "signatures": 11,
+   "entries": 0,
+   "toPlace": 0,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0051",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "ab5f92f4e337ceb44929821d2e5097116b9baaa1b0ce138d689947de8501a9b5"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "339b9acb4c6e8b54f8ef8564673815ec0a7387683c52d6a5af7f387a23ec3941"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "17091082cc230c8cb33c425cb91da500e9603a45af3a77f470d1578dbe7d462a"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/CAT-206_N-400/N-400_27-IMM-0106_1_first.pdf",
+   "official-forms/CAT-206_N-400/N-400_27-IMM-0106_2_after_address_change.pdf",
+   "official-forms/CAT-206_N-400/N-400_27-IMM-0106_3_after_answer_change.pdf"
+  ],
+  "caseType": "Naturalization",
+  "questions": 555,
+  "answered": 143,
+  "notApplicable": 412,
+  "leftForSigning": [],
+  "filledLast": 279,
+  "ownChange": {
+   "question": "4. If you need extra space to complete this section, use the space provided in Part 16. Additional Information. Trip One. Enter Date You Returned to the United States.",
+   "now": "01/06/2025"
+  },
+  "missing": [
+   "Beneficiary or applicant, numbers: U.S. Social Security number (printed, never saved)",
+   "Part 5. Information About Your Marital History, page 7: Your Current Marriage. If you are currently married, including if you are legally separated, provide the following information about your current spouse. 4. C. Enter your Current Spouse's Social Security Number (S S N) (if any). Enter 9 digit number.",
+   "Part 6. Information About Your Children, page 8: Child 1. 5.Child 1’s U.S. Social Security Number (if any). Enter your Child 1’s Social Security Number (S S N) (if any). Enter 9 digit number.",
+   "Part 6. Information About Your Children, page 9: Child 2. 11.Child 1’s U.S. Social Security Number (if any). Enter your Child 2’s Social Security Number (S S N) (if any). Enter 9 digit number.",
+   "Part 7. Information About Your Parents, page 10: Provide the information about your parents, even if deceased. Information About Your Parent 1. 3. Provide Parent 1's Social Security Number (S S N) (if any). Enter 9 digit number.",
+   "Part 7. Information About Your Parents, page 11: Information About Your Parent 2. 9. Provide Parent 2's Social Security Number (S S N) (if any). Enter 9 digit number. Provide your Social Security Number (S S N) (if any). Enter 9 digit number.",
+   "Part 8. Information About Your Siblings, page 12: Sibling 1. 3.Sibling 1's U.S. Social Security Number (S S N) (if any). Provide Sibling 1's Social Security Number (S S N) (if any). Enter 9 digit number.",
+   "Part 8. Information About Your Siblings, page 13: Sibling 2. 8.Sibling 2's U.S. Social Security Number (S S N) (if any). Provide Sibling 2's Social Security Number (S S N) (if any). Enter 9 digit number."
+  ],
+  "notPrinted": []
+ },
+ {
+  "cat": "CAT-207",
+  "key": "i-589",
+  "matter": "27-IMM-0107",
+  "what": "Address of the applicant or beneficiary: 5 Elm St to 901 Changed Road",
+  "filled": 162,
+  "changed": 2,
+  "gone": [
+   "5 Elm St",
+   "5 Elm St"
+  ],
+  "now": [
+   "901 Changed Road",
+   "901 Changed Road"
+  ],
+  "roles": [
+   "Ferrer"
+  ],
+  "open": {
+   "unanswered": 11,
+   "unknown": 0,
+   "notApplicable": 148
+  },
+  "preview": {
+   "key": "i-589",
+   "catalogId": "CAT-207",
+   "number": "I-589",
+   "title": "Application for Asylum and for Withholding of Removal",
+   "edition": "07/28/26",
+   "page": "https://www.uscis.gov/i-589",
+   "note": "",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 1,
+   "facts": 385,
+   "states": true,
+   "signatures": 1,
+   "entries": 0,
+   "toPlace": 0,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0052",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "c3e11bb489321b171de5d10738e33f52911394709a03986ea22bd9072f8b4845"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "1614a7b7c5ffcb7e0497a530aa0e512245dd618c631c811ad75c5d548aec69ab"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "c439d9483e1c3a947c673708eb77c1a227436c17a3a9920c42856dda0dbe56e8"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/CAT-207_I-589/I-589_27-IMM-0107_1_first.pdf",
+   "official-forms/CAT-207_I-589/I-589_27-IMM-0107_2_after_address_change.pdf",
+   "official-forms/CAT-207_I-589/I-589_27-IMM-0107_3_after_answer_change.pdf"
+  ],
+  "caseType": "Asylum",
+  "questions": 231,
+  "answered": 73,
+  "notApplicable": 155,
+  "leftForSigning": [
+   "DateTimeField48[0]",
+   "DateTimeField57[0]",
+   "DateTimeField58[0]"
+  ],
+  "filledLast": 162,
+  "ownChange": {
+   "question": "Part. A. 3. Information About Your Background. 3. Provide the following information about your education, beginning with the most recent. (NOTE: Use Form I-5 89 Supplement B, or additional sheets of paper, if necessary.) Enter Name of School. Line 1 of 4.",
+   "now": "Instituto Ejemplo Norte"
+  },
+  "missing": [
+   "Beneficiary or applicant, numbers: U.S. Social Security number (printed, never saved)",
+   "Page 2, page 2: Part. A. 2. Information About Your Spouse and Children. Your Spouse. 4. Enter U. S. Social Security Number, if any.",
+   "Page 2, page 2: Part. A. 2. Information About Your Spouse and Children. Your Children. 4. Child 1. Enter U. S. Social Security Number, if any.",
+   "Page 3, page 3: Part. A. 2. Information About Your Spouse and Children. Your Children. 4. Child 2. Enter U. S. Social Security Number, if any.",
+   "Page 3, page 3: Part. A. 2. Information About Your Spouse and Children. Your Children. 4. Child 3. Enter U. S. Social Security Number, if any.",
+   "Page 3, page 3: Part. A. 2. Information About Your Spouse and Children. Your Children. 4. Child 4. Enter U. S. Social Security Number, if any.",
+   "Page 9, page 9: 1. Part D. Your Signature. Enter Date of Signature as 2-digit Month, 2-digit Day and 4-digit Year.",
+   "Page 11, page 11: 1. Supplement. A. Enter Date.",
+   "Page 11, page 11: Supplement. A. List All of Your Children, Regardless of Age or Marital Status. 4. Additional Child 1. Enter U. S. Social Security Number, if any.",
+   "Page 11, page 11: Supplement. A. List All of Your Children, Regardless of Age or Marital Status. 4. Additional Child 2. Enter U. S. Social Security Number, if any.",
+   "Page 12, page 12: 13. Supplement B. Additional Information About Your Claim to Asylum. Enter Date."
+  ],
+  "notPrinted": []
+ },
+ {
+  "cat": "CAT-208",
+  "key": "i-918",
+  "matter": "27-IMM-0108",
+  "what": "Address of the applicant or beneficiary: 5 Elm St to 901 Changed Road",
+  "filled": 172,
+  "changed": 1,
+  "gone": [
+   "5 Elm St"
+  ],
+  "now": [
+   "901 Changed Road"
+  ],
+  "roles": [
+   "Galán"
+  ],
+  "open": {
+   "unanswered": 2,
+   "unknown": 0,
+   "notApplicable": 42
+  },
+  "preview": {
+   "key": "i-918",
+   "catalogId": "CAT-208",
+   "number": "I-918",
+   "title": "Petition for U Nonimmigrant Status",
+   "edition": "01/20/25",
+   "page": "https://www.uscis.gov/i-918",
+   "note": "USCIS has said that a new edition is coming soon.",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 1,
+   "facts": 268,
+   "states": true,
+   "signatures": 5,
+   "entries": 0,
+   "toPlace": 0,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0053",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "da46bdec975e4661f0d26856c896f96b5811d0d3931a57508f04923dce583b25"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "e99ded23157cde3d3373a6585c0d7ac7fd2b0f58cb523997f515513a18df3d2a"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "d77b9d86e575dbee979245da42d8cfb575c43672426c5211edc9af6eb90c42e4"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/CAT-208_I-918/I-918_27-IMM-0108_1_first.pdf",
+   "official-forms/CAT-208_I-918/I-918_27-IMM-0108_2_after_address_change.pdf",
+   "official-forms/CAT-208_I-918/I-918_27-IMM-0108_3_after_answer_change.pdf"
+  ],
+  "caseType": "U visa",
+  "questions": 125,
+  "answered": 82,
+  "notApplicable": 42,
+  "leftForSigning": [
+   "P5_Line7b_Date[0]"
+  ],
+  "filledLast": 172,
+  "ownChange": {
+   "question": "Provide the date of entry, place of entry, and status under which you entered the United States for each entry during the five years preceding the filing of this petition. First Entry. 8. B. Enter City or Town.",
+   "now": "Denver"
+  },
+  "missing": [
+   "Beneficiary or applicant, numbers: U.S. Social Security number (printed, never saved)",
+   "Part 5. Petitioner's Statement, Contact Information, Declaration, and Signature, page 8: 1.B. If you do not completely fill out this petition or fail to submit required documents listed in the Instructions, U S C I S may deny your petition. NOTE: A parent or legal guardian may sign for a person who is less than 14 years of age. A legal guardian may sign for a mentally incompetent person."
+  ],
+  "notPrinted": []
+ },
+ {
+  "cat": "CAT-209",
+  "key": "i-360",
+  "matter": "27-IMM-0109",
+  "what": "Address of the applicant or beneficiary: 5 Elm St to 901 Changed Road",
+  "filled": 119,
+  "changed": 1,
+  "gone": [
+   "5 Elm St"
+  ],
+  "now": [
+   "901 Changed Road"
+  ],
+  "roles": [
+   "Huertas"
+  ],
+  "open": {
+   "unanswered": 2,
+   "unknown": 0,
+   "notApplicable": 190
+  },
+  "preview": {
+   "key": "i-360",
+   "catalogId": "CAT-209",
+   "number": "I-360",
+   "title": "Petition for Amerasian, Widow(er), or Special Immigrant",
+   "edition": "01/20/25",
+   "page": "https://www.uscis.gov/i-360",
+   "note": "Part 1 stays empty when the matter has no separate petitioner. Some self-petitioners must leave it empty or use a safe address.",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 2,
+   "facts": 370,
+   "states": true,
+   "signatures": 12,
+   "entries": 0,
+   "toPlace": 0,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0054",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "4ab326507df5956cad7be4c4b509487e8e794ae565bafd2643f1b83eefa7532e"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "b77d838ad4425978fb0cd7728f0ec272f8a5674cbb39f838c90a2a0931321426"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "b339cee659e7407b6fe035034873f2c0b243fa23f8f3245482af4e1f7c0e5c81"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/CAT-209_I-360/I-360_27-IMM-0109_1_first.pdf",
+   "official-forms/CAT-209_I-360/I-360_27-IMM-0109_2_after_address_change.pdf",
+   "official-forms/CAT-209_I-360/I-360_27-IMM-0109_3_after_answer_change.pdf"
+  ],
+  "caseType": "Special immigrant",
+  "questions": 215,
+  "answered": 25,
+  "notApplicable": 190,
+  "leftForSigning": [],
+  "filledLast": 119,
+  "ownChange": {
+   "question": "4. Enter Date of Death.",
+   "now": "02/12/2026"
+  },
+  "missing": [
+   "Petitioner, numbers: U.S. Social Security number (printed, never saved)",
+   "Beneficiary or applicant, numbers: U.S. Social Security number (printed, never saved)"
+  ],
+  "notPrinted": []
+ },
+ {
+  "cat": "CAT-210",
+  "key": "i-601",
+  "matter": "27-IMM-0110",
+  "what": "Address of the applicant or beneficiary: 5 Elm St to 901 Changed Road",
+  "filled": 90,
+  "changed": 1,
+  "gone": [
+   "5 Elm St"
+  ],
+  "now": [
+   "901 Changed Road"
+  ],
+  "roles": [
+   "Iborra"
+  ],
+  "open": {
+   "unanswered": 1,
+   "unknown": 0,
+   "notApplicable": 96
+  },
+  "preview": {
+   "key": "i-601",
+   "catalogId": "CAT-210",
+   "number": "I-601",
+   "title": "Application for Waiver of Grounds of Inadmissibility",
+   "edition": "01/20/25",
+   "page": "https://www.uscis.gov/i-601",
+   "note": "",
+   "confidential": false,
+   "blocked": "",
+   "warning": "",
+   "checkedOn": "2027-01-02",
+   "people": 1,
+   "facts": 218,
+   "states": true,
+   "signatures": 12,
+   "entries": 0,
+   "toPlace": 0,
+   "notes": 0
+  },
+  "stored": {
+   "document": "DOC-27-0055",
+   "versions": [
+    {
+     "label": "v1.0",
+     "sha256": "2d81adc61b5b6d27a207683992fbeb1452ceb9f557746d23c67b57574948220f"
+    },
+    {
+     "label": "v2.0",
+     "sha256": "daa3bd6b0f96e87907fbce09532d002a15e289f7d5d52eea6adf7bd84cf9e49e"
+    },
+    {
+     "label": "v3.0",
+     "sha256": "87ac431e1550a7723f89c641a1be7f2a054a4e8d3e1bb9aa92d561f578d3ac93"
+    }
+   ]
+  },
+  "refused": "Unknown answer refused (400 FORM_ANSWER_REFUSED); form of another practice area refused (404 OFFICIAL_FORM_NOT_FOUND); nothing stored",
+  "files": [
+   "official-forms/CAT-210_I-601/I-601_27-IMM-0110_1_first.pdf",
+   "official-forms/CAT-210_I-601/I-601_27-IMM-0110_2_after_address_change.pdf",
+   "official-forms/CAT-210_I-601/I-601_27-IMM-0110_3_after_answer_change.pdf"
+  ],
+  "caseType": "Waiver",
+  "questions": 129,
+  "answered": 34,
+  "notApplicable": 95,
+  "leftForSigning": [],
+  "filledLast": 90,
+  "ownChange": {
+   "question": "Additional Information or attach a separate letter. Indicate in Item Number 9. if you are attaching a separate letter. The letter must be submitted at the same time as your Form I-6 0 1 application. 9. Enter Statement.",
+   "now": "My mother-in-law lives alone and I drive her to her doctors each week."
+  },
+  "missing": [
+   "Beneficiary or applicant, numbers: U.S. Social Security number (printed, never saved)"
+  ],
+  "notPrinted": []
+ },
+ {
+  "cat": "CAT-096",
+  "matter": "27-PI-0101",
+  "refusal": "422 MISSING_REQUIRED_LEGAL_DATA: Cannot approve draft 'DFT-27-0002' while 1 required field(s) or validation flag(s) remain unresolved. Complete the missing data and regenerate before approval."
+ },
+ {
+  "cat": "CAT-143",
+  "matter": "27-PI-0102",
+  "steps": [
+   {
+    "version": 1,
+    "what": "lien $7,000, expenses $3,000",
+    "net": 60000,
+    "draft": "DFT-27-0004"
+   },
+   {
+    "version": 2,
+    "what": "lien $6,500",
+    "net": 60500,
+    "draft": "DFT-27-0005"
+   },
+   {
+    "version": 3,
+    "what": "one more expense of $125",
+    "net": 60375,
+    "draft": "DFT-27-0006"
+   }
+  ]
+ }
+]

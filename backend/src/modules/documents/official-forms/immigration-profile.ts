@@ -205,7 +205,7 @@ const abroad: Section = { key: 'abroad', optional: true, en: 'Last address outsi
 const work: Section = { key: 'work', from: 1, to: 8, optional: true, en: 'Employment', es: 'Empleo', parts: WORK };
 const workAbroad: Section = { key: 'workAbroad', optional: true, en: 'Last employment outside the U.S.', es: 'Último empleo fuera de EE. UU.', parts: WORK };
 const marriage: Section = { en: 'Marriage', es: 'Matrimonio', parts: MARRIAGE };
-const spouse: Section = { key: 'spouse', optional: true, en: 'Current spouse', es: 'Cónyuge actual', parts: SPOUSE };
+const spouse: Section = { key: 'spouse', optional: true, en: 'Current spouse', es: 'Cónyuge actual', parts: [...SPOUSE, ['together', 'Lives at the same physical address as this person', 'Vive en la misma dirección física que esta persona', 'choice', YES_NO], ...plain] };
 const prior: Section = { key: 'prior', from: 1, to: 4, optional: true, en: 'Prior spouse', es: 'Cónyuge anterior', parts: PRIOR_SPOUSE };
 const parents: Section = { key: 'parent', from: 1, to: 2, en: 'Parent', es: 'Padre o madre', parts: PARENT };
 const children: Section = { key: 'child', from: 1, to: 10, optional: true, en: 'Child', es: 'Hijo/a', parts: CHILD };
@@ -240,7 +240,7 @@ export const ROLES: Record<string, { en: string; es: string; sections: Section[]
       mailing, home, earlier, { en: 'U.S. status', es: 'Estatus en EE. UU.', parts: US_STATUS }, marriage, spouse, prior, parents, work, biographic, contact,
     ],
   },
-  beneficiary: { en: 'Beneficiary or applicant', es: 'Beneficiario o solicitante', sections: [identity, others, numbers, mailing, home, earlier, abroad, { en: 'Arrival, status and passport', es: 'Llegada, estatus y pasaporte', parts: ENTRY }, marriage, spouse, prior, parents, children, work, workAbroad, biographic, contact] },
+  beneficiary: { en: 'Beneficiary or applicant', es: 'Beneficiario o solicitante', sections: [identity, others, numbers, mailing, home, earlier, abroad, { en: 'Arrival, status and passport', es: 'Llegada, estatus y pasaporte', parts: [...ENTRY, ['lprDate', 'If a permanent resident: date this status began', 'Si es residente permanente: fecha en que comenzó ese estatus', 'date']] }, marriage, spouse, prior, parents, { en: 'Number of children', es: 'Número de hijos', parts: [['children', 'Number of children, of any age and wherever they live (0 if none)', 'Número de hijos, de cualquier edad y dondequiera que vivan (0 si no tiene)', 'number']] }, children, work, workAbroad, biographic, contact] },
   sponsor: {
     en: 'Sponsor (Form I-864)', es: 'Patrocinador (formulario I-864)',
     sections: [
@@ -429,7 +429,8 @@ export function derive(given: Facts): Facts {
     const mates = [...(['married', 'separated'].includes(f[`${r}.marital`]) && f[`${r}.spouse.family`] ? [`${r}.spouse`] : []), ...[1, 2, 3, 4].map((n) => `${r}.prior${n}`).filter((e) => f[`${e}.family`])];
     mates.forEach((e, i) => copy(f, e, `${r}.mate${i + 1}`, ['family', 'given', 'middle', 'ended']));
     const young = Array.from({ length: 10 }, (_, i) => `${r}.child${i + 1}`).filter((e) => f[`${e}.family`] || f[`${e}.given`]);
-    if (young.length) f[`${r}.children`] = String(young.length);
+    // The number stands as it was given, unless more children are listed than that.
+    if (young.length > Number(f[`${r}.children`] || 0)) f[`${r}.children`] = String(young.length);
     const kin = [...(mates[0] === `${r}.spouse` ? mates.slice(0, 1) : []), ...young];
     kin.forEach((e, i) => {
       copy(f, e, `${r}.kin${i + 1}`, ['family', 'given', 'middle', 'birthDate', 'birthCountry', 'alienNumber', 'uscisAccount', 'relationship']);
@@ -448,6 +449,12 @@ export function derive(given: Facts): Facts {
     if (f['petitioner.usStatus'] === 'citizen') f['filing.adjustCategory'] = 'spouse';
     const [mine, other] = ['beneficiary.at', 'petitioner.at'].map((e) => (f[`${e}.street`] ? ['street', 'unit', 'city', 'state', 'zip', 'postal'].map((p) => (f[`${e}.${p}`] || '').toLowerCase()).join('|') : ''));
     if (mine && other) f['beneficiary.spouseSame'] = mine === other ? 'yes' : 'no';
+  } else for (const r of ['petitioner', 'beneficiary']) {
+    // Forms filed by one person alone: the address of the spouse is asked with the spouse.
+    const together = f[`${r}.spouse.together`];
+    if (!together || !['married', 'separated'].includes(f[`${r}.marital`])) continue;
+    copy(f, together === 'yes' ? `${r}.at` : `${r}.spouse`, `${r}.spouseAt`, ADDRESS_PARTS);
+    f[`${r}.spouseSame`] = together;
   }
   // A two-letter state with a ZIP code is an address in the United States.
   for (const k of Object.keys(f)) {
@@ -515,7 +522,13 @@ export function askedFor(fact: string): string[] {
   if (part === 'language') return [`${role}.reads`, 'interpreter.language'];
   if (role === 'filer') return [`petitioner.${part}`, `beneficiary.${part}`];
   if (fact === 'filing.immigrants') return ['sponsor.principal'];
-  if (part === 'spouseSame') return ['petitioner', 'beneficiary'].flatMap((r) => [`${r}.homeSame`, `${r}.street`]);
+  if (part === 'spouseSame') return [...['petitioner', 'beneficiary'].flatMap((r) => [`${r}.homeSame`, `${r}.street`]), `${role}.spouse.together`];
+  if (rest[0] === 'spouseAt') return [`${role}.spouse.together`, `${role}.spouse.${rest[1]}`];
+  if (part === 'hasChildren') return [`${role}.children`];
+  if (part === 'spouse.relationship') return [`${role}.spouse.family`];
+  if (part === 'otherNames') return [1, 2, 3, 4, 5].flatMap((n) => ['family', 'given', 'middle'].map((p) => `${role}.other${n}.${p}`));
+  if (part === 'printed') return ['family', 'given', 'middle'].map((p) => `${role}.${p}`);
+  if (fact === 'filing.hasAlong') return ['beneficiary.child1.applying'];
   if (part === 'work1.until') return [`${role}.work1.to`];
   if (fact === 'filing.adjustCategory') return ['filing.relationship', 'petitioner.usStatus'];
   if (fact === 'sponsor.size') return ['countSpouse', 'dependents', 'otherDependents', 'sponsored', 'householdIncome'].map((p) => `sponsor.${p}`);

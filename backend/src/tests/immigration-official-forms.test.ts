@@ -288,6 +288,40 @@ async function main() {
     assert.deepEqual(pairs.filter((q) => /^n/i.test(fields.get(q.fields.yes)!.box.trim()) || /^y/i.test(fields.get(q.fields.no)!.box.trim())).map((q) => q.fact), []);
   });
 
+  await test('on Form I-129 the Yes and No of the training and new-office questions are the boxes printed beside them', async () => {
+    const { questions } = await sheetOf('i-129');
+    const boxes = (fact: string) => { const q = questions.find((x) => x.fact === `i-129/${fact}`)!; return [q.fields.yes, q.fields.no].map((f) => f.split('.').pop()); };
+    assert.deepEqual(boxes('HSec3Line1b'), ['HSec3Line1b_Yes[0]', 'HSec3Line1b_No[0]']);
+    assert.deepEqual(boxes('LSec1Line12'), ['LSec1Line12_Yes[0]', 'LSec1Line12_No[0]']);
+    assert.deepEqual(boxes('LSec1Line13a'), ['LSec1Line12[1]', 'LSec1Line12[0]']);
+    for (const key of ['i-129', 'i-140', 'n-400', 'i-589']) {
+      const asked = (await sheetOf(key)).questions.map((q) => q.fact);
+      assert.deepEqual(asked.filter((f) => /Button1|USCISOfficer/.test(f)), [], `${key} asks for a button or for the officer`);
+    }
+  });
+
+  await test('an applicant alone: the spouse and the address, the number of children and the day of permanent residence are asked and printed', async () => {
+    const sheet = await sheetOf('n-400');
+    const open = (facts: Record<string, string>) => missingOf(sheet, facts).unanswered.filter((l) => /^Beneficiary or applicant, (current spouse|number of children|arrival).*/.test(l) && /spouse|children|status began/.test(l)).map((l) => l.split(': ').pop());
+    assert.ok(open({ 'beneficiary.marital': 'married' }).includes('Family name (last name)'), 'a married applicant without a spouse is named as open');
+    assert.ok(open({}).some((l) => /date this status began/.test(l!)) && open({}).some((l) => /Number of children/.test(l!)));
+    const facts: Record<string, string> = {
+      'beneficiary.marital': 'married', 'beneficiary.street': '5 Elm St', 'beneficiary.city': 'Ogden', 'beneficiary.state': 'UT', 'beneficiary.zip': '84401', 'beneficiary.homeSame': 'yes', 'beneficiary.children': '0', 'beneficiary.lprDate': '03/15/2021',
+      'beneficiary.spouse.family': 'Placeholder', 'beneficiary.spouse.given': 'Pat', 'beneficiary.spouse.birthDate': '04/05/1985', 'beneficiary.spouse.birthCountry': 'Canada', 'beneficiary.spouse.together': 'yes',
+    };
+    assert.deepEqual(open(facts), []);
+    const typed = async (key: string, f: Record<string, string>) => Object.fromEntries([...immigrationValues(await sheetOf(key), f).values].map(([k, v]) => [k.split('.').pop()!, v]));
+    const n400 = await typed('n-400', facts);
+    assert.deepEqual([n400['P2_Line6_DateBecamePermanentResident[0]'], n400['P6_Line1_TotalChildren[0]'], n400['P5_Line4a_FamilyName[0]']], ['03/15/2021', '0', 'Placeholder']);
+    assert.equal((await typed('i-751', facts))['Pt4Line6_StreetNumberName[0]'], '5 Elm St');
+    const apart = { ...facts, 'beneficiary.spouse.together': 'no' };
+    const asked = missingOf(await sheetOf('i-751'), apart).unanswered;
+    assert.ok(asked.some((l) => /^Beneficiary or applicant, current spouse: Street/.test(l)), 'an address of their own is asked for');
+    assert.equal((await typed('i-751', { ...apart, 'beneficiary.spouse.street': '9 Oak Ave' }))['Pt4Line6_StreetNumberName[0]'], '9 Oak Ave');
+    const i589 = await typed('i-589', facts);
+    assert.equal(i589['ChildrenCheckbox[1]'], true, 'no children');
+  });
+
   console.log(failed ? `${failed} FAILED` : 'ALL PASS');
   process.exit(failed ? 1 : 0);
 }

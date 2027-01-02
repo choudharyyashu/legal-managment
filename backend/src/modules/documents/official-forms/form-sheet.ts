@@ -175,12 +175,83 @@ export class FieldMap {
   }
 }
 
-/** Boxes the PDF describes with the words of another question. The words printed beside them, in the order of the boxes. */
-const PRINTED: Record<string, { label: string; boxes: string[] }> = {
+/** What the page says where the hidden description of a box is cut short, or belongs to another question. Read from the forms. */
+const PRINTED: Record<string, { label?: string; boxes?: string[]; names?: Record<string, string> }> = {
   'i-485/Pt2Line11_CB': {
     label: '10. When I last arrived in the United States',
     boxes: ['I was inspected at a port of entry and admitted', 'I was inspected at a port of entry and paroled', 'I came into the United States without admission or parole', 'Other'],
   },
+  'i-129/P3Line1_Checkbox': { label: '1. The beneficiaries of this petition are', names: { yes: 'Named', no: 'Unnamed (H-2A or H-2B petitions only)' } },
+  'i-129/P4Line8': { label: '8. Did you indicate you were filing a new petition in Part 2?', boxes: ['Yes', 'No'] },
+  'i-129/ClassHLine5b_PassportorTravDoc[0]': { label: '5. Passport or travel document used at the time of H-1B registration: number' },
+  'i-129/ClassHLine5b_CountryOfIssuance[0]': { label: '5. Passport or travel document used at the time of H-1B registration: country of issuance' },
+  'i-129/ClassHLine5b_ExpDate[0]': { label: '5. Passport or travel document used at the time of H-1B registration: expiration date' },
+  'i-129/HSec3Line1b': { label: 'H Classification Supplement, Section 3. 2. Will the training benefit the beneficiary in pursuing a career abroad?' },
+  'i-129/SupHLine5#2': { label: '5. Are you requesting a restarting of the 3-year maximum period of stay limit in H-2A/H-2B status for any of your named beneficiaries because they were absent from the United States for an uninterrupted period of at least 60 days?' },
+  'i-129/SupHLine8a': { label: '8. Did any of the H-2A/H-2B workers that you are requesting pay a prohibited fee related to the employment, or do they have an agreement to pay such a fee at a later date?' },
+  'i-129/SupHLine16': { label: '16. Within the last 3 years, have you been the subject of a final USCIS denial or revocation decision on a prior H-2A or H-2B petition that included a finding of fraud or willful misrepresentation of a material fact?' },
+  'i-129/SupHLine17': { label: '17. Within the last 3 years, have you been the subject of a final USCIS decision revoking the approval of a prior petition with one of the findings listed in Item Number 17?' },
+  'i-129/SupHLine19': { label: '19. Within the last 3 years, have you been the subject of any other final administrative or judicial determination finding a violation of employment-related laws or regulations, including health and safety?' },
+  'i-129/SupHLine20': { label: '20. The petitioner and each employer consent to allow Government access to all sites where the labor is performed and to housing sites for H-2A workers.' },
+  'i-129/SupHLine21': { label: '21. The petitioner agrees to notify DHS within 2 workdays of the events listed in Item Number 21.' },
+  'i-129/H1BSec2Line9': { label: '9. Do you currently employ a total of 25 or fewer full-time equivalent employees in the United States, including all affiliates or subsidiaries?', boxes: ['No', 'Yes'] },
+  'i-129/LSec1Line12': { label: 'L Classification Supplement, Section 1. 12. Is the beneficiary coming to the United States to open a new office?' },
+  'i-129/LSec1Line13a': { label: 'L Classification Supplement, Section 1. 13.a. If you are seeking L-1B specialized knowledge status: will the beneficiary be stationed primarily offsite (at the worksite of an employer other than the petitioner or its affiliate, subsidiary, or parent)?' },
+  'i-129/OandPSuppLine8': { label: 'O and P Classifications Supplement, Section 1. 9. Is the required consultation or written advisory opinion being submitted with this petition?', boxes: ['No, copy of request attached', 'Yes', 'Not applicable'] },
+  'i-129/R1Sec1Line7a': { label: 'R-1 Classification Supplement, Section 1. 7. The petitioner is willing and able to provide salaried or non-salaried compensation to the beneficiary.', boxes: ['Yes', 'No'] },
+  'i-129/R1Sec1Line10a': { label: 'R-1 Classification Supplement, Section 1. 10. The offered position requires at least 20 hours of work per week.', boxes: ['Yes', 'No'] },
+  'i-140/Pt7ItemNumber6_Checkbox': { label: 'Person One. 6. Is he or she applying for a visa abroad?' },
+  'i-140/Pt7ItemNumber11_Checkbox': { label: 'Person Two. 11. Is he or she applying for adjustment of status?' },
+  'i-140/Pt7ItemNumber12_Checkbox': { label: 'Person Two. 12. Is he or she applying for a visa abroad?' },
+  'i-539/P3_checkbox1': { label: '3. Is this application based on a separate petition or application to provide your spouse, child, or parent an extension or change of status?', boxes: ['No', 'Yes, filed with this Form I-539', 'Yes, filed previously and pending with USCIS'] },
+  'i-539/P4_checkbox19': { label: '14. Have you EVER been employed in the United States since last admitted or granted an extension or change of status?', boxes: ['No', 'Yes'] },
+  'n-400/P5_Line6a_WhenB': { label: '6.a. When did your current spouse become a U.S. citizen?', boxes: ['By birth in the United States', 'Other'] },
+  'n-400/P11_5b': { label: '5.b. Have you EVER advocated, or been a member of, involved in, or in any way associated with any group anywhere in the world that advocated, any of what Item Number 5.b. lists (opposition to all organized government, and so on)?' },
+  'n-400/P11_Line8a': { label: '8.a. Have you EVER served in, been a member of, assisted (helped), or participated in any military or police unit?' },
+  'n-400/P11_Line8b': { label: '8.b. Have you EVER served in, been a member of, assisted (helped), or participated in any armed group (a group that carries weapons)?' },
+  'n-400/P11_Line9': { label: '9. Have you EVER worked, volunteered, or otherwise served in a place where people were detained (forced to stay), for example a prison, jail, prison camp, detention facility, or labor camp?' },
+  'n-400/P11_Line26b': { label: '26.b. If you answered “Yes” to Item Number 26.a., are you scheduled to deploy outside the United States, including to a vessel, within the next 3 months?' },
+  'n-400/P11_Line26d': { label: '26.d. If you answered “No” to Item Number 26.a., are you a former U.S. military service member who is currently residing outside of the U.S.?' },
+  'i-589/CheckBox27': { label: 'Part A.II. 13. Child 2. Is this child in the U.S.? (Yes: complete Blocks 14 to 21.)' },
+  'i-589/CheckBox37': { label: 'Part A.II. 13. Child 3. Is this child in the U.S.? (Yes: complete Blocks 14 to 21.)' },
+  'i-589/ckboxyn3a': { label: 'Part B. 3.A. Have you or your family members ever belonged to or been associated with any organizations or groups in your home country?' },
+  'i-918/P3_5b_chbxyes': { label: '5.b. Have you EVER committed, planned, threatened, or solicited funds for: seizing or detaining, and threatening to kill, injure, or continue to detain, another person in order to compel a third person to do or abstain from doing any act?' },
+  'i-918/P3_6c_chbxyes': { label: '6.c. Have you EVER been a member of, or provided support to, a group that engaged in: seizing or detaining another person in order to compel a third person to do or abstain from doing any act?' },
+  'i-918/P3_9_chbxyes': { label: '9. Have you EVER ordered, incited, called for, committed, assisted, helped with, or otherwise participated in the persecution of any person because of race, religion, nationality, membership in a particular social group, or political opinion?' },
+  'i-918/P3_14b_chbxyes': { label: '14.b. Have you EVER been a member of, assisted in, or participated in any group, unit, or organization of any kind in which you or other persons used any type of weapon against any person or threatened to do so?' },
+  'i-918/P3_14c_chbxyes': { label: '14.c. Have you EVER assisted or participated in selling or providing weapons to any person who to your knowledge used them against another person, or in transporting weapons to any such person?' },
+  'i-918/P7_Line7_Extend': { label: '7.b. I am an attorney or accredited representative and my representation of the petitioner', boxes: ['Does not extend beyond the preparation of this petition', 'Extends beyond the preparation of this petition'] },
+  'i-360/Pt13Line7b_extends': { label: '7.b. I am an attorney or accredited representative and my representation of the petitioner', boxes: ['Does not extend beyond the preparation of this petition', 'Extends beyond the preparation of this petition'] },
+  'i-360/Pt8Line3b_Checkbox': { label: '3.B. You are not residing in the court-ordered placement because', boxes: ['You were adopted or placed in a permanent guardianship or another permanent living arrangement', 'You aged out of the jurisdiction of the juvenile court', 'Other, explained in Part 15'] },
+  'i-485/Pt8Line25_Yes': { label: '25. Have you EVER been ordered punished by a judge or had conditions imposed on you that restrained your liberty (such as a prison sentence, suspended sentence, house arrest, parole, probation, or community service)?' },
+  'i-485/Pt8Line28_Yes': { label: '28. Are you the spouse, son, or daughter of an alien who illicitly trafficked or aided in the trafficking of a controlled substance, and did you obtain, within the last 5 years, any benefit from this activity?' },
+  'i-485/Pt8Line51_Yes': { label: '51. Have you EVER served in, been a member of, assisted (helped), or participated in any armed group (a group that carries weapons)?' },
+  'i-485/Pt8Line55_Yes': { label: '55. Have you EVER used any person under 15 years of age to take part in hostilities, or attempted or worked with others to do so?' },
+  'i-485/Pt9Line78a_Yes': { label: '76.a. Since April 1, 1997, have you EVER reentered or attempted to reenter the United States without being inspected and admitted or paroled after having been unlawfully present for more than one year in the aggregate?' },
+  'i-129/P2Checkbox4': { names: { 'P2Checkbox4[0]': 'a. Notify the office in Part 4 so each beneficiary can obtain a visa or be admitted', 'P2Checkbox4[1]': 'b. Change the status and extend the stay of each beneficiary, now in the United States in another status', 'P2Checkbox4[2]': 'c. Extend the stay of each beneficiary, who now holds this status', 'P2Checkbox4[3]': 'd. Amend the stay of each beneficiary, who now holds this status', 'P2Checkbox4[4]': 'e. Extend the status of a nonimmigrant classification based on a free trade agreement', 'P2Checkbox4[5]': 'f. Change status to a nonimmigrant classification based on a free trade agreement' } },
+  'i-129/SubHLine4_class': { names: { 'SubHLine4_class[2]': 'H-1B2 Exceptional services relating to a cooperative research and development project (Department of Defense)' } },
+  'i-140/prt2PetitionType': { names: { 'prt2PetitionType[0]': 'E. A professional (at a minimum, possessing a bachelor’s degree or a foreign degree equivalent)', 'prt2PetitionType[4]': 'D. A member of the professions holding an advanced degree or an alien of exceptional ability' } },
+  'n-400/Part1_Eligibility': { names: { 'Part1_Eligibility[0]': 'VAWA (spouse, former spouse, or child of a U.S. citizen)', 'Part1_Eligibility[1]': 'Spouse of U.S. citizen', 'Part1_Eligibility[2]': 'General provision', 'Part1_Eligibility[3]': 'Military service during period of hostilities', 'Part1_Eligibility[4]': 'At least one year of honorable military service at any time', 'Part1_Eligibility[5]': 'Other reason for filing not listed above', 'Part1_Eligibility[6]': 'Spouse of U.S. citizen in qualified employment outside the United States' } },
+  'i-360/Pt2Line1': { names: { 'Pt2Line1[4]': 'Special Immigrant based on employment with the Panama Canal Company, Canal Zone Government, or U.S. Government in the Canal Zone', 'Pt2Line1[9]': 'Special Immigrant Afghanistan or Iraq National who worked with the U.S. Armed Forces as a translator', 'Pt2Line1[13]': 'Special Immigrant Iraq National who was employed by or on behalf of the U.S. Government', 'no': 'Special Immigrant Afghanistan National who was employed by or on behalf of the U.S. Government' } },
+  'i-360/Pt6Line7a': { names: { 'Pt6Line7a[5]': 'The father was not in the military and was not a civilian employed abroad' } },
+  'i-485/Pt2Line3a_CB': { names: { 'Pt2Line3a_CB[3]': 'Person admitted to the United States as a fiancé(e) or child of a fiancé(e)', 'Pt2Line3a_CB[4]': 'Widow or widower of a U.S. citizen', 'Pt2Line3a_CB[5]': 'Spouse, child, or parent of a deceased U.S. active-duty service member', 'Pt2Line3a_CB[6]': 'Unmarried son or daughter of a U.S. citizen, 21 years of age or older', 'Pt2Line3a_CB[7]': 'Married son or daughter of a U.S. citizen', 'Pt2Line3a_CB[8]': 'Brother or sister of a U.S. citizen', 'Pt2Line3a_CB[9]': 'Spouse of a lawful permanent resident', 'Pt2Line3a_CB[10]': 'Unmarried child under 21 of a lawful permanent resident', 'Pt2Line3a_CB[11]': 'Unmarried son or daughter, 21 or older, of a lawful permanent resident', 'Pt2Line3a_CB[12]': 'VAWA self-petitioning spouse', 'Pt2Line3a_CB[13]': 'VAWA self-petitioning child', 'Pt2Line3a_CB[14]': 'VAWA self-petitioning parent' } },
+  'i-485/Pt2Line3c_CB': { names: { 'Pt2Line3c_CB[5]': 'Certain U.S. Armed Forces Members (Six and Six program)', 'Pt2Line3c_CB[7]': 'Certain Employee or Former Employee of the U.S. Government Abroad, DS-1884', 'Pt2Line3c_CB[8]': 'Other Religious Worker', 'Pt2Line3c_CB[9]': 'Minister of Religion' } },
+  'i-485/Pt9Line56_CB': { names: { 'Pt9Line56_CB[1]': 'Refugee (Form I-590 or Form I-730)', 'Pt9Line56_CB[4]': 'Any category other than INA section 245(m), but in valid U nonimmigrant status', 'Pt9Line56_CB[12]': 'Any category other than INA section 245(l), but with a pending application for, or valid, T nonimmigrant status', 'Pt9Line56_CB[20]': 'American Indian Born in Canada (INA section 289) or the Texas Band of Kickapoo Indians' } },
+  'i-485/Pt9Line56_CB#2': { names: { 'Pt9Line56_CB[22]': 'Spouse, Child, or Parent of a U.S. Active-Duty Service Member in the Armed Forces under the National Defense Authorization Act', 'Pt9Line56_CB[23]': 'I do not fall under any of the exempt categories listed above', 'Pt9Line56_CB[24]': 'Syrian National Adjusting Status under Public Law 106-378' } },
+  'i-131/P4_Line7a': { names: { 'P4_Line7a[0]': 'To the U.S. address shown in Part 2, Item Number 3', 'P4_Line7a[1]': 'To a U.S. Embassy, U.S. Consulate, USCIS international field office, or DHS office abroad' } },
+};
+
+/** Boxes whose name and description belong to another question or to the other answer, by where they stand on the page. */
+const MEANT: Record<string, [question: string, answer: 'yes' | 'no']> = {
+  'i-129/HSec3Line1b_Yes[0]': ['HSec3Line1b', 'yes'], 'i-129/HSec3Line1b_No[0]': ['HSec3Line1b', 'no'],
+  'i-129/LSec1Line12_Yes[0]': ['LSec1Line12', 'yes'], 'i-129/LSec1Line12_No[0]': ['LSec1Line12', 'no'],
+  'i-129/LSec1Line12[1]': ['LSec1Line13a', 'yes'], 'i-129/LSec1Line12[0]': ['LSec1Line13a', 'no'],
+};
+
+/** Filled in by the officer or the judge, or a button of the PDF: nothing the firm answers. */
+const NOT_OURS: Record<string, RegExp> = {
+  'i-140': /^Button1\[/, 'n-400': /^(?:Button1|Part17USCISOfficer)\[/,
+  'i-589': /^(?:TextField8\[0|TextField9\[0|DateTimeField2\[[3-6]|TextField22\[|TextField2[67]\[|DateTimeField(?:49|50)\[|CheckBox32\[|PG_CheckBox\[|TextField28\[0|TextField30\[0)/,
 };
 
 const UNITS: Record<string, string | undefined> = { apartment: 'apt', suite: 'ste', floor: 'flr', apt: 'apt', ste: 'ste', flr: 'flr' };
@@ -240,7 +311,7 @@ function questionsOf(key: string, fields: SheetField[], used: Set<string>): Form
     if (part) group = `Part ${part[1]}. ${part[2].replace(/\s*\($/, '').replace(/\s*\(.*$/, '').trim()}`;
     const number = [...labelOf(tip).matchAll(/(?:^|[.)]\s+)(\d{1,2})\. ?(?:([A-Za-z])\.)?/g)].pop();
     if (number) item = `${number[1]}${number[2] ? `.${number[2]}` : ''}`;
-    if (used.has(f.name)) continue;
+    if (used.has(f.name) || NOT_OURS[key]?.test(f.seg)) continue;
     const label = labelOf(tip) || f.seg.replace(/\[\d+\]$/, '').replace(/_/g, ' ');
     const own = repeated.has(f.seg) ? `p${f.page}.${f.seg}` : f.seg;
     const base = { group: group || `Page ${f.page}`, page: f.page };
@@ -251,10 +322,11 @@ function questionsOf(key: string, fields: SheetField[], used: Set<string>): Form
     }
     // Yes and No, or one of several: the boxes share a name and differ in its number.
     const yesNo = /_?(yes|no)(\[\d+\])$/i.exec(own);
-    const stem = (yesNo ? own.slice(0, yesNo.index) : own.replace(/\[\d+\]$/, '')) + `@${f.page}`;
+    const meant = MEANT[`${key}/${f.seg}`];
+    const stem = (meant ? meant[0] : yesNo ? own.slice(0, yesNo.index) : own.replace(/\[\d+\]$/, '')) + `@${f.page}`;
     const many = /all (?:that apply|applicable)/i.test(tip) || (byStem.get(stem)?.label || '').match(/all (?:that apply|applicable)/i);
     const meaning = meaningOf(label);
-    const says = confused.has(f.name) ? (/^y/i.test(f.box.trim()) ? 'yes' : 'no') : saidBy(f);
+    const says = meant ? meant[1] : confused.has(f.name) ? (/^y/i.test(f.box.trim()) ? 'yes' : 'no') : saidBy(f);
     const value = says || own;
     const named = (v: string) => (/^(yes|no)$/.test(v) ? v[0].toUpperCase() + v.slice(1) : meaning);
     const before = byStem.get(stem);
@@ -271,8 +343,13 @@ function questionsOf(key: string, fields: SheetField[], used: Set<string>): Form
   for (const q of out) {
     const printed = PRINTED[q.fact];
     if (printed) {
-      q.label = printed.label;
-      q.options = q.options!.map(([v], i) => [v, printed.boxes[i]]);
+      q.label = printed.label || q.label;
+      if (printed.names) q.options = q.options!.map(([v, shown]) => [v, printed.names![v] || shown]);
+      if (printed.boxes) q.options = q.options!.map(([v], i) => [v, printed.boxes![i]]);
+    } else if (q.options?.length === 2 && q.options.some(([, shown]) => /^(?:yes|no)$/i.test(shown))) {
+      // The other box carries a note to the signer ("If yes, proceed to Part 9"): it is the other answer.
+      const settled = q.options.find(([, shown]) => /^(?:yes|no)$/i.test(shown))!;
+      q.options = q.options.map((o) => (o === settled ? o : [o[0], /^yes$/i.test(settled[1]) ? 'No' : 'Yes']));
     }
     // A box that stands alone is ticked or not.
     if (q.options?.length === 1 && Object.keys(q.fields).length === 1 && !q.fields['']) {

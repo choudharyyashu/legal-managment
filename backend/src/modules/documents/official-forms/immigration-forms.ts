@@ -249,7 +249,7 @@ export function missingOf(form: FormSheet, answers: Facts): Missing {
   };
   const derived = derive(facts);
   for (const q of profileOf(form)) {
-    if (q.entry && !has(facts, q.entry) && !has(derived, q.entry)) continue;
+    if (q.entry && !has(facts, q.entry) && !has(derived, q.entry) && !expected(q.entry, derived)) continue;
     if (derived[q.fact] || !needed(q.fact, derived)) continue;
     sort(facts[q.fact], profileLabel(q));
   }
@@ -259,12 +259,23 @@ export function missingOf(form: FormSheet, answers: Facts): Missing {
   return out;
 }
 
+/** A person or address that another answer says there is: a spouse of somebody married, a home that is not the mailing address, a child that was counted. */
+function expected(entry: string, f: Facts): boolean {
+  const [role, key] = entry.split('.');
+  if (key === 'spouse') return ['married', 'separated'].includes(f[`${role}.marital`]);
+  if (key === 'home') return f[`${role}.homeSame`] === 'no';
+  return key.startsWith('child') && Number(key.slice(5)) <= Number(f[`${role}.children`] || 0);
+}
+
 /** A question that an earlier answer settles is not missing. */
 function needed(fact: string, f: Facts): boolean {
   const [role, part] = [fact.split('.')[0], fact.split('.').slice(1).join('.')];
   const us = Boolean(f[`${fact.replace(/\.[^.]+$/, '')}.state`]);
   if (/(^|\.)(careOf|middle|unit|unitType|to|citizenship2|uscisAccount|mobile|fax|employer2|race\.\w+|travelDoc|sevis|visaNumber|visaDate)$/.test(part)) return false;
   if (/(^|\.)(province|postal)$/.test(part)) return false;
+  // A couple that files together gives the address of each with that person.
+  if (part === 'spouse.together') return f['filing.relationship'] !== 'spouse';
+  if (/^spouse\.(street|city|state|zip|country)$/.test(part) && (f['filing.relationship'] === 'spouse' || f[`${role}.spouse.together`] !== 'no')) return false;
   if (part.endsWith('alienNumber') && part !== 'alienNumber') return false;
   if (part === 'alienNumber' && role !== 'beneficiary') return f[`${role}.usStatus`] === 'lpr';
   // Nobody has an address or an employer while out of work.

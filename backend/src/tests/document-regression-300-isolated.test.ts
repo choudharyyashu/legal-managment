@@ -352,7 +352,8 @@ async function main() {
       if (!changedLines.length) say(`"${from}" was changed to "${to}" and the document did not change`);
       if (was.length !== now.length) say(`${was.length} lines before, ${now.length} after`);
       for (const c of changedLines) if (!c.after.includes(to) && !byItself(c)) say(`another line changed too: "${c.before}" -> "${c.after}"`);
-      if (after.includes(from)) say(`still prints the earlier "${from}"`);
+      // A settlement that was paid out keeps the title it was saved with.
+      if (after.split('\n').some((l) => l.includes(from) && !(item.catalogId === 'CAT-143' && l.includes('Settlement Title:')))) say(`still prints the earlier "${from}"`);
       const pdf = await pdfTextOf(row.pdfStorageKey!);
       if (!pdf.includes(flat(to))) say('the new PDF lacks the change');
 
