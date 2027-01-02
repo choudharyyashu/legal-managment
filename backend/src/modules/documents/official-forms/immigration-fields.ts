@@ -361,6 +361,20 @@ export const IMMIGRATION_FIELDS: Record<string, (m: FieldMap) => void> = {
     m.more(`${b}.kin`, 10, 'Spouse or child of the beneficiary', '6', '5', '10');
   },
 
+  'i-539a': (m) => {
+    office(m, 'CheckBox1', 'AttorneyStateBarNumber', 'USCISOnlineAcctNumber');
+  },
+
+  'i-918supa': (m) => {
+    office(m, 'G28_CheckBox1', 'AttorneyStateBarNumber', 'USCISELISAcctNumber');
+  },
+
+  'i-918supb': (m) => {
+    // The victim's part. The agency's part, its address and the certification are not ours: see NOT_OURS in form-sheet.ts.
+    const b = 'beneficiary';
+    m.name(b, 'Pt1Line2a_FamilyName[0]', 'Pt1Line2a_GivenName[0]', 'Pt1Line2a_MiddleName[0]').t(`${b}.alienNumber`, 'Part1_Line1_AlienNumber[0]');
+  },
+
   'i-601': (m) => {
     const b = 'beneficiary';
     office(m, 'G28CheckBox', 'attyStateBarNumber', 'attyUSCISOnlineNum').t(`${b}.alienNumber`, 'p1Line1ANum[0]').t(`${b}.uscisAccount`, 'p1Line2USCISOnlineNum').name(b, 'p1Line3aFamilyName[0]', 'p1Line3bGivenName[0]', 'p1Line3cMiddleName[0]').name(`${b}.other1`, 'p1Line4aFamilyName', 'p1Line4bGivenName', 'p1Line4cMiddleName');

@@ -126,6 +126,14 @@ export const OFFICIAL_FORMS: OfficialForm[] = [
     fields: {},
   },
   {
+    key: 'i-539a', catalogId: 'CAT-211', number: 'I-539A', practiceAreaId: 'pa-imm',
+    title: 'Supplemental Information for Application to Extend/Change Nonimmigrant Status',
+    edition: '08/28/24', page: 'https://www.uscis.gov/i-539',
+    note: 'One for each co-applicant, filed with Form I-539.',
+    sha256: 'b9e6ebd14072338b642bf5dba080f3532ec2671b7887f3694f417685b5cca885',
+    fields: {},
+  },
+  {
     key: 'i-751', catalogId: 'CAT-205', number: 'I-751', practiceAreaId: 'pa-imm',
     title: 'Petition to Remove Conditions on Residence',
     edition: '04/01/24', page: 'https://www.uscis.gov/i-751',
@@ -153,6 +161,22 @@ export const OFFICIAL_FORMS: OfficialForm[] = [
     edition: '01/20/25', page: 'https://www.uscis.gov/i-918',
     note: 'USCIS has said that a new edition is coming soon.',
     sha256: 'd2c19f08b18f2c1679252ea6f9674c7ca7889f727b3ad3ad5ed54776df284042',
+    fields: {},
+  },
+  {
+    key: 'i-918supa', catalogId: 'CAT-212', number: 'I-918 Supp. A', practiceAreaId: 'pa-imm',
+    title: 'Supplement A, Petition for Qualifying Family Member of U-1 Recipient',
+    edition: '01/20/25', page: 'https://www.uscis.gov/i-918',
+    note: 'One for each qualifying family member, filed with Form I-918.',
+    sha256: 'd6a7bfb53958be03f5fa41c2524d7749cc5c89eade1f2dd36717c478c246d7b7',
+    fields: {},
+  },
+  {
+    key: 'i-918supb', catalogId: 'CAT-213', number: 'I-918 Supp. B', practiceAreaId: 'pa-imm',
+    title: 'Supplement B, U Nonimmigrant Status Certification',
+    edition: '01/20/25', page: 'https://www.uscis.gov/i-918',
+    note: 'The certifying agency completes and signs Parts 2 to 6. The firm fills in only the victim’s part.',
+    sha256: 'a6e189a543c73013dd57062bcd7bb63c2678453dde985cb9a0b965f8be092460',
     fields: {},
   },
   {

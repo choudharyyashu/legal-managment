@@ -1,4 +1,4 @@
-// The 17 USCIS forms that the program fills in, and the court form EOIR-42B for reference only.
+// The 20 USCIS forms that the program fills in, and the court form EOIR-42B for reference only.
 // filingFee is the paper fee; onlineFee is null when the form is not filed online with USCIS.
 // Editions are the same as in backend/src/modules/documents/official-forms/form-library.ts (a backend test checks this).
 
@@ -227,6 +227,24 @@ export const USCIS_STANDARD_FORMS = [
     ]
   },
   {
+    id: 'FORM-I-539A',
+    code: 'I-539A',
+    title: 'Supplemental Information for Application to Extend/Change Nonimmigrant Status',
+    agency: 'USCIS',
+    category: 'Nonimmigrant Status',
+    editionDate: '08/28/24',
+    filingFee: 0,
+    onlineFee: null,
+    biometricsFee: 0,
+    onlineFilingAvailable: false,
+    feeNote: 'No separate fee; filed with Form I-539.',
+    description: 'Information about each co-applicant who asks for the same status as the applicant.',
+    mandatoryAttachments: [
+      'Copy of the co-applicant’s passport and Form I-94',
+      'The co-applicant’s signature in ink and the date'
+    ]
+  },
+  {
     id: 'FORM-I-539',
     code: 'I-539',
     title: 'Application to Extend/Change Nonimmigrant Status',
@@ -242,7 +260,7 @@ export const USCIS_STANDARD_FORMS = [
     mandatoryAttachments: [
       'Copy of Form I-94 and passport of each applicant',
       'Proof of funds for the longer stay',
-      'Form I-539A for each co-applicant; it is not in this program'
+      'Form I-539A for each co-applicant, filled in this program'
     ]
   },
   {
@@ -298,9 +316,9 @@ export const USCIS_STANDARD_FORMS = [
     feeNote: '',
     description: 'A victim of a qualifying crime who helps the authorities asks for U status.',
     mandatoryAttachments: [
-      'Supplement B, signed by the certifying agency; it is not in this program',
+      'Supplement B, completed and signed by the certifying agency',
       'The petitioner’s signed statement',
-      'Supplement A for each family member; it is not in this program'
+      'Supplement A for each family member, filled in this program'
     ]
   },
   {

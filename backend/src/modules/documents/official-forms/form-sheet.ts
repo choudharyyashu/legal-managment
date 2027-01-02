@@ -251,6 +251,7 @@ const MEANT: Record<string, [question: string, answer: 'yes' | 'no']> = {
 /** Filled in by the officer or the judge, or a button of the PDF: nothing the firm answers. */
 const NOT_OURS: Record<string, RegExp> = {
   'i-140': /^Button1\[/, 'n-400': /^(?:Button1|Part17USCISOfficer)\[/,
+  'i-918supb': /^(?:Part2_|Pt2Line1_CertifyingAgency|Pt2Line2c_|Pt2Line3_|Pt2Line5_|StreetNumberName|AptSteFlrNumber|CityTown|P3_Line4c_Unit|Part5_|Part6_|P5_Line4_faxNumber|Pt1Line13_ApplicantSignature)/,
   'i-589': /^(?:TextField8\[0|TextField9\[0|DateTimeField2\[[3-6]|TextField22\[|TextField2[67]\[|DateTimeField(?:49|50)\[|CheckBox32\[|PG_CheckBox\[|TextField28\[0|TextField30\[0)/,
 };
 
