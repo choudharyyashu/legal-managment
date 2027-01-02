@@ -107,11 +107,13 @@ export class CasePathService {
           const task = tasks.find((t) => t.id === kept?.taskId);
           const due = current?.due || w.due;
           const doneOn = w.anchor.done || null;
+          const { earliest } = w.rule;
           return {
             key: w.key, title: titleOf(w), due, computed: w.due,
             basis: `${spanText(w.span)} ${w.fromLabel} (${us(w.anchor.day)})`,
             source: w.rule.source, legal: w.rule.legal, caution: w.rule.caution || null,
-            previousDue: current?.previousDue || null, doneOn, late: Boolean(doneOn && doneOn > due), overdue: !doneOn && due < today,
+            previousDue: current?.previousDue || null, doneOn, late: Boolean(!earliest && doneOn && doneOn > due), overdue: !earliest && !doneOn && due < today,
+            tooEarly: Boolean(earliest && doneOn && (earliest === 'after' ? doneOn <= due : doneOn < due)),
             review: current?.review || null, saved: Boolean(current),
             task: task ? { code: task.taskCode, status: task.status, assignee: task.assignee?.name || null } : null,
           };

@@ -13,12 +13,15 @@ import {
   Key,
   ShieldCheck,
   Building,
-  Edit,
-  Save
+  Edit
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../components/ui/Toast';
 import { OpenMatterNotice } from '../../../../components/shared/OpenMatterNotice';
+import { CasePath } from '../../../../components/shared/CasePath';
+import { RecordPanel, formatMoney } from '../../../../components/shared/RecordPanel';
+import { EVICTION_COLLECTIONS, EVICTION_JUDGMENTS, EVICTION_NOTICES, RENT_LEDGER } from '../../../../data/practiceRecords';
+import { TotalTiles } from '../../../../components/shared/TotalTiles';
 import { useCaseChoice } from '../../../../hooks/useCaseChoice';
 import { useMatters } from '../../../../context/MatterContext';
 import { specialtyService } from '../../../../services/specialtyService';
@@ -51,9 +54,6 @@ export function EvictionsWorkspace() {
     notes: '',
   });
   const [closureForm, setClosureForm] = useState({
-    judgmentAmount: '',
-    totalCollected: '',
-    possessionOutcome: 'Possession Restored to Landlord',
     closureReviewNotes: '',
   });
 
@@ -62,8 +62,7 @@ export function EvictionsWorkspace() {
     [matters]
   );
   const [selectedCaseId, setSelectedCaseId] = useCaseChoice(evictionMatters);
-  const [activeTab, setActiveTab] = useState('notices');
-  const [balanceInput, setBalanceInput] = useState('');
+  const [activeTab, setActiveTab] = useState('path');
 
   const effectiveMatterId = selectedCaseId || evictionMatters[0]?.id || '';
 
@@ -106,12 +105,12 @@ export function EvictionsWorkspace() {
         leaseStartDate: formatDateInput(record?.leaseStartDate) || 'Not recorded',
         monthlyRent,
         outstandingBalance,
-        noticeType: record?.noticeType || 'Pending Notice',
+        noticeType: record?.noticeType || 'Not recorded',
         noticeServedDate: formatDateInput(record?.noticeServedDate) || 'Not served',
         summonsIssuedDate: formatDateInput(record?.summonsIssuedDate) || 'Not issued',
         occupancyHearingDate: formatDateInput(record?.occupancyHearingDate) || formatDateInput(m.nextCourtDate) || 'Not scheduled',
         writOfRestitutionDate: formatDateInput(record?.writOfRestitutionDate) || 'Not issued',
-        status: record?.status || 'Notice Period',
+        status: record?.status || 'Not recorded',
         notes: record?.notes || '',
       };
     });
@@ -121,12 +120,15 @@ export function EvictionsWorkspace() {
   const [unlawfulDays, setUnlawfulDays] = useState(0);
   useEffect(() => {
     setUnlawfulDays(0);
-    setBalanceInput(activeCase ? String(activeCase.outstandingBalance) : '0');
-  }, [activeCase?.id, activeCase?.outstandingBalance]);
+  }, [activeCase?.id]);
 
   const dailyRate = activeCase ? activeCase.monthlyRent / 30 : 0;
   const computedTrebledDamages = Math.round(unlawfulDays * dailyRate * 3 * 100) / 100;
   const totalClaimProjected = computedTrebledDamages + (activeCase?.outstandingBalance || 0);
+
+  const reload = () => loadEvictionsData(effectiveMatterId);
+  const [judgmentVersion, setJudgmentVersion] = useState(0); // the collection totals depend on the judgment
+  const judgmentChanged = () => setJudgmentVersion((n) => n + 1);
 
   const openEditModal = () => {
     if (!activeCase) return;
@@ -177,16 +179,9 @@ export function EvictionsWorkspace() {
   const handleReviewClosure = async (e) => {
     e.preventDefault();
     if (!activeCase?.id || saving) return;
-    if (closureForm.judgmentAmount === '' || closureForm.totalCollected === '') {
-      addToast('Judgment amount and total collected are required for closure review.', 'error');
-      return;
-    }
     setSaving(true);
     try {
       const res = await specialtyService.reviewEvictionClosure(activeCase.id, {
-        judgmentAmount: Number(closureForm.judgmentAmount),
-        totalCollected: Number(closureForm.totalCollected),
-        possessionOutcome: closureForm.possessionOutcome.trim() || undefined,
         closureReviewNotes: closureForm.closureReviewNotes.trim() || undefined,
       });
       addToast(
@@ -195,32 +190,6 @@ export function EvictionsWorkspace() {
       );
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || 'Failed to submit closure review.', 'error');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleSaveBalanceLedger = async () => {
-    if (!activeCase?.id || saving) return;
-    if (!dbCase) {
-      addToast('Save the eviction property, tenant, landlord, and monthly rent first using Edit Eviction Case before updating the ledger balance.', 'error');
-      openEditModal();
-      return;
-    }
-    const bal = parseFloat(balanceInput);
-    if (!Number.isFinite(bal) || bal < 0) {
-      addToast('Enter a valid non-negative outstanding balance.', 'error');
-      return;
-    }
-    setSaving(true);
-    try {
-      await specialtyService.saveEvictionsCase(activeCase.id, {
-        outstandingBalance: bal,
-      });
-      await loadEvictionsData(activeCase.id);
-      addToast('Outstanding balance persisted to database.', 'success');
-    } catch (err) {
-      addToast(err?.response?.data?.message || err?.message || 'Failed to update balance.', 'error');
     } finally {
       setSaving(false);
     }
@@ -323,45 +292,78 @@ export function EvictionsWorkspace() {
       {/* Tabs */}
       <div className="flex items-center border-b border-[#E4E7EC] gap-x-6 gap-y-2 text-sm font-semibold text-[#667085] overflow-x-auto whitespace-nowrap scrollbar-thin">
         <button
+          onClick={() => setActiveTab('path')}
+          className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'path' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
+        >
+          Case Path &amp; Deadlines
+        </button>
+        <button
           onClick={() => setActiveTab('notices')}
           className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'notices' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
         >
-          Statutory Notice &amp; Court Dates
+          Notices &amp; Service
+        </button>
+        <button
+          onClick={() => setActiveTab('ledger')}
+          className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'ledger' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
+        >
+          Rent Ledger
+        </button>
+        <button
+          onClick={() => setActiveTab('judgment')}
+          className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'judgment' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
+        >
+          Judgment &amp; Collection
         </button>
         <button
           onClick={() => setActiveTab('treble')}
           className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'treble' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
         >
-          Balance Ledger &amp; Treble Estimator
+          Damages Estimate
         </button>
       </div>
 
+      {activeTab === 'path' && <CasePath matterId={activeCase.id} onChanged={reload} />}
       {activeTab === 'notices' && (
-        <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm space-y-4">
-          <h2 className="text-lg font-bold text-[#06244B]">Notice, Summons, Occupancy &amp; Writ Timeline</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="p-4 border border-[#EAECF0] rounded-xl bg-[#F8F9FC]">
-              <span className="text-xs text-[#667085] uppercase font-semibold">Notice Served</span>
-              <p className="text-sm font-bold text-[#101828] mt-1">{activeCase.noticeServedDate}</p>
+        <RecordPanel path={`/case-path/matter/${activeCase.id}/lists/notices`} {...EVICTION_NOTICES} describe={(row) => row.noticeType} onChanged={reload} />
+      )}
+      {activeTab === 'ledger' && (
+        <RecordPanel path={`/case-path/matter/${activeCase.id}/lists/rentLedger`} summaryPath={`/case-path/matter/${activeCase.id}`} {...RENT_LEDGER} onChanged={reload}>
+          {(rows, summary) => rows.length > 0 && <TotalTiles tiles={[{ label: 'Rent balance', value: formatMoney(summary?.totals?.rentBalance) }]} />}
+        </RecordPanel>
+      )}
+      {activeTab === 'judgment' && (
+        <div className="space-y-6">
+          <RecordPanel path={`/case-path/matter/${activeCase.id}/lists/judgments`} {...EVICTION_JUDGMENTS} describe={(row) => `${row.judgmentType} judgment`} onChanged={judgmentChanged} />
+          <RecordPanel key={judgmentVersion} path={`/case-path/matter/${activeCase.id}/lists/collections`} summaryPath={`/case-path/matter/${activeCase.id}`} {...EVICTION_COLLECTIONS}>
+            {(rows, summary) => summary?.totals?.judgmentTotal > 0 && (
+              <TotalTiles
+                tiles={[
+                  { label: 'Judgment', value: formatMoney(summary.totals.judgmentTotal) },
+                  { label: 'Collected', value: formatMoney(summary.totals.collectedTotal) },
+                  { label: 'Still owed', value: formatMoney(summary.totals.judgmentBalance) },
+                ]}
+              />
+            )}
+          </RecordPanel>
+          <form onSubmit={handleReviewClosure} className="p-5 bg-white border border-[#D9D6CF] rounded-lg space-y-3 text-xs">
+            <div>
+              <h3 className="text-sm font-bold text-[#06244B]">Closing Review</h3>
+              <p className="text-[#667085]">Uses the judgment, collection and possession recorded above, and prepares the closing letter (CAT-300).</p>
             </div>
-            <div className="p-4 border border-[#EAECF0] rounded-xl bg-[#F8F9FC]">
-              <span className="text-xs text-[#667085] uppercase font-semibold">Summons Issued</span>
-              <p className="text-sm font-bold text-[#101828] mt-1">{activeCase.summonsIssuedDate}</p>
-            </div>
-            <div className="p-4 border border-[#EAECF0] rounded-xl bg-[#F8F9FC]">
-              <span className="text-xs text-[#667085] uppercase font-semibold">Occupancy Hearing</span>
-              <p className="text-sm font-bold text-[#101828] mt-1">{activeCase.occupancyHearingDate}</p>
-            </div>
-            <div className="p-4 border border-[#EAECF0] rounded-xl bg-[#F8F9FC]">
-              <span className="text-xs text-[#667085] uppercase font-semibold">Writ of Restitution</span>
-              <p className="text-sm font-bold text-[#06244B] mt-1">{activeCase.writOfRestitutionDate}</p>
-            </div>
-          </div>
-          {activeCase.notes && (
-            <div className="p-4 border border-[#EAECF0] rounded-xl bg-slate-50 text-xs text-[#344054]">
-              <strong>Case Notes:</strong> {activeCase.notes}
-            </div>
-          )}
+            <label className="block font-semibold text-[#344054]">
+              Notes
+              <input
+                type="text"
+                value={closureForm.closureReviewNotes}
+                onChange={(e) => setClosureForm({ closureReviewNotes: e.target.value })}
+                className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg bg-white font-normal"
+              />
+            </label>
+            <button type="submit" disabled={saving || !dbCase} className="px-4 py-2 bg-[#06244B] text-white rounded-lg font-semibold hover:bg-[#083366] disabled:opacity-50">
+              {saving ? 'Submitting...' : 'Submit Closing Review'}
+            </button>
+          </form>
         </div>
       )}
 
@@ -369,30 +371,15 @@ export function EvictionsWorkspace() {
         <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-bold text-[#06244B]">Rent Balance Ledger &amp; Treble Damages Reference (§ 78B-6-811)</h2>
-              <p className="text-xs text-[#667085]">Update persisted outstanding arrears directly in database or model unlawful detainer days.</p>
+              <h2 className="text-lg font-bold text-[#06244B]">Damages Estimate (Utah Code § 78B-6-811)</h2>
+              <p className="text-xs text-[#667085]">An estimate for planning. Nothing here is saved.</p>
             </div>
-            <button
-              type="button"
-              onClick={handleSaveBalanceLedger}
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] disabled:opacity-50"
-            >
-              <Save className="w-4 h-4" />
-              {saving ? 'Saving...' : 'Save Outstanding Balance'}
-            </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 p-4 bg-[#F8F9FC] border border-[#EAECF0] rounded-xl">
             <div>
-              <label className="text-xs font-semibold text-[#344054]">Persisted Outstanding Balance ($)</label>
-              <input
-                type="number"
-                step="0.01"
-                value={balanceInput}
-                onChange={(e) => setBalanceInput(e.target.value)}
-                className="w-full mt-1 p-2.5 border border-[#D0D5DD] rounded-lg text-sm font-mono font-bold text-[#101828]"
-              />
+              <p className="text-xs font-semibold text-[#344054]">Rent Balance</p>
+              <p className="mt-1 p-2.5 text-sm font-mono font-bold text-[#101828]">{formatMoney(activeCase.outstandingBalance)}</p>
             </div>
             <div>
               <label className="text-xs font-semibold text-[#344054]">Unlawful Detainer Days (Model Only)</label>
@@ -413,70 +400,6 @@ export function EvictionsWorkspace() {
               <span className="text-[11px] text-[#667085] mt-1 block">Includes ${computedTrebledDamages.toFixed(2)} modeled 3x damages</span>
             </div>
           </div>
-
-          <form onSubmit={handleReviewClosure} className="p-5 bg-[#F8F9FC] border border-[#EAECF0] rounded-xl space-y-4">
-            <div>
-              <h3 className="text-sm font-bold text-[#06244B]">Judgment Satisfaction &amp; Eviction Closure Review (CAT-300)</h3>
-              <p className="text-xs text-[#667085]">Enter verified judgment and collection figures to validate balance satisfaction and trigger CAT-300 closing letter generation.</p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-              <div>
-                <label className="font-semibold text-[#344054]">Judgment Amount ($) *</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  required
-                  value={closureForm.judgmentAmount}
-                  onChange={(e) => setClosureForm({ ...closureForm, judgmentAmount: e.target.value })}
-                  className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg bg-white"
-                />
-              </div>
-              <div>
-                <label className="font-semibold text-[#344054]">Total Collected ($) *</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  required
-                  value={closureForm.totalCollected}
-                  onChange={(e) => setClosureForm({ ...closureForm, totalCollected: e.target.value })}
-                  className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg bg-white"
-                />
-              </div>
-              <div>
-                <label className="font-semibold text-[#344054]">Possession Outcome</label>
-                <input
-                  type="text"
-                  value={closureForm.possessionOutcome}
-                  onChange={(e) => setClosureForm({ ...closureForm, possessionOutcome: e.target.value })}
-                  className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg bg-white"
-                />
-              </div>
-            </div>
-            <div className="flex flex-col sm:flex-row gap-3 items-end">
-              <div className="flex-1 w-full text-xs">
-                <label className="font-semibold text-[#344054]">Closure Review Notes</label>
-                <input
-                  type="text"
-                  value={closureForm.closureReviewNotes}
-                  onChange={(e) => setClosureForm({ ...closureForm, closureReviewNotes: e.target.value })}
-                  placeholder="Optional satisfaction / restitution note"
-                  className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg bg-white"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={saving || !dbCase}
-                className="px-4 py-2 bg-[#06244B] text-white rounded-lg text-xs font-semibold hover:bg-[#083366] disabled:opacity-50 whitespace-nowrap"
-              >
-                {saving ? 'Submitting...' : 'Submit Closure Review'}
-              </button>
-            </div>
-            {!dbCase && (
-              <p className="text-[11px] text-amber-700">Save the core Eviction Case record above before submitting a closure review.</p>
-            )}
-          </form>
         </div>
       )}
 
@@ -507,7 +430,7 @@ export function EvictionsWorkspace() {
                   <input type="number" step="0.01" min="0" required value={caseForm.monthlyRent} onChange={(e) => setCaseForm({ ...caseForm, monthlyRent: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#344054]">Outstanding Balance ($)</label>
+                  <label className="font-semibold text-[#344054]">Opening Balance ($)</label>
                   <input type="number" step="0.01" value={caseForm.outstandingBalance} onChange={(e) => setCaseForm({ ...caseForm, outstandingBalance: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
                 </div>
                 <div>

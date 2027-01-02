@@ -102,6 +102,8 @@ export async function startIsolated(options: { backgroundDrafts?: boolean } = {}
 
   /** Signs the user out and in again: what was saved has to be there in a new session. */
   const signInAgain = async (role: Role): Promise<string> => {
+    // Two tokens made in the same second are the same text, and signing out ends that one.
+    await new Promise((done) => setTimeout(done, 1100));
     await api('POST', '/auth/logout', tokens[role], {});
     const r = await api('POST', '/auth/login', null, logins[role]);
     const token = r.data?.accessToken || r.data?.token || r.data?.tokens?.accessToken;

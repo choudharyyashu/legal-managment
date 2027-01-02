@@ -1,0 +1,181 @@
+﻿No.,Practice area,Test matter ID,Test (output),Input,Expected result,Actual result,Result
+1,Appeals,27-APP-0101,Refused: an order without saying which,"{""date"":""2026-12-13""}",400,400,Pass
+2,Appeals,27-APP-0101,Refused: an order in the future,"{""date"":""2027-01-03"",""detail"":""x""}",400,400,Pass
+3,Appeals,27-APP-0101,Deadline: notice of appeal,"{""from"":""2026-12-13"",""count"":{""days"":30}}","{""due"":""2027-01-12"",""taskDue"":""2027-01-12"",""review"":""needed""}","{""due"":""2027-01-12"",""taskDue"":""2027-01-12"",""review"":""needed""}",Pass
+4,Appeals,27-APP-0101,Deadline: notice of appeal after the order date was corrected,"{""from"":""2026-12-18"",""count"":{""days"":30}}","{""due"":""2027-01-19"",""taskDue"":""2027-01-19"",""review"":""needed""}","{""due"":""2027-01-19"",""taskDue"":""2027-01-19"",""review"":""needed""}",Pass
+5,Appeals,27-APP-0101,The old date stays visible,order date corrected,2027-01-12,2027-01-12,Pass
+6,Appeals,27-APP-0101,Permission: a paralegal cannot confirm a date,POST as another role,403,403,Pass
+7,Appeals,27-APP-0101,Refused: another date without a reason,"{""date"":""2027-01-07""}",400,400,Pass
+8,Appeals,27-APP-0101,Attorney review is recorded,attorney confirms,Checked against the docket,Checked against the docket,Pass
+9,Appeals,27-APP-0101,A new order date needs a new review,"{""order"":""2026-12-19""}",null,null,Pass
+10,Appeals,27-APP-0101,Required facts are asked for first,notice of appeal without case details,CASE_DETAILS_REQUIRED,CASE_DETAILS_REQUIRED,Pass
+11,Appeals,27-APP-0101,Refused: a notice before the order,"{""date"":""2026-12-17""}",400,400,Pass
+12,Appeals,27-APP-0101,The task is completed when the notice is filed,"{""notice"":""2026-12-23""}",Completed,Completed,Pass
+13,Appeals,27-APP-0101,Deadline: docketing statement,"{""from"":""2026-12-23"",""count"":{""days"":21}}","{""due"":""2027-01-13"",""taskDue"":""2027-01-13"",""review"":""needed""}","{""due"":""2027-01-13"",""taskDue"":""2027-01-13"",""review"":""needed""}",Pass
+14,Appeals,27-APP-0101,Deadline: transcript,"{""from"":""2026-12-25"",""count"":{""days"":21}}","{""due"":""2027-01-15"",""taskDue"":""2027-01-15"",""review"":""needed""}","{""due"":""2027-01-15"",""taskDue"":""2027-01-15"",""review"":""needed""}",Pass
+15,Appeals,27-APP-0101,Deadline: appellant's brief,"{""from"":""2026-12-27"",""count"":{""days"":40}}","{""due"":""2027-02-05"",""taskDue"":""2027-02-05"",""review"":""needed""}","{""due"":""2027-02-05"",""taskDue"":""2027-02-05"",""review"":""needed""}",Pass
+16,Appeals,27-APP-0101,The confirmed date is the one in the docket,attorney confirms,2027-02-05,2027-02-05,Pass
+17,Appeals,27-APP-0101,Deadline: appellee's brief,"{""from"":""2026-12-28"",""count"":{""days"":30}}","{""due"":""2027-01-27"",""taskDue"":""2027-01-27"",""review"":""needed""}","{""due"":""2027-01-27"",""taskDue"":""2027-01-27"",""review"":""needed""}",Pass
+18,Appeals,27-APP-0101,Deadline: reply brief,"{""from"":""2026-12-29"",""count"":{""days"":30}}","{""due"":""2027-01-28"",""taskDue"":""2027-01-28"",""review"":""needed""}","{""due"":""2027-01-28"",""taskDue"":""2027-01-28"",""review"":""needed""}",Pass
+19,Appeals,27-APP-0101,Closing names what is missing,"{""status"":""Concluded""}","[""No decision is recorded"",""No remittitur (mandate) is recorded""]","[""No decision is recorded"",""No remittitur (mandate) is recorded""]",Pass
+20,Appeals,27-APP-0101,Deadline: petition for rehearing,"{""from"":""2026-12-31"",""count"":{""days"":14}}","{""due"":""2027-01-14"",""taskDue"":""2027-01-14"",""review"":""needed""}","{""due"":""2027-01-14"",""taskDue"":""2027-01-14"",""review"":""needed""}",Pass
+21,Appeals,27-APP-0101,Document starts: the decision is recorded,the decision is recorded,CAT-290 draft,CAT-290 draft,Pass
+22,Appeals,27-APP-0101,Open the record again after signing out and in,"sign out, sign in, open",same record,same record,Pass
+23,Appeals,27-APP-0101,Nothing of the practice area is missing any more,open the closing list,[],[],Pass
+24,Appeals,27-APP-0101,The matter is closed,"{""status"":""Concluded""}",Concluded,Concluded,Pass
+25,Probate,27-PROB-0101,Refused: estate without the date of death,"{""decedentName"":""Ada Journey""}",400,400,Pass
+26,Probate,27-PROB-0101,Permission: a paralegal cannot record an appointment,PUT as another role,403,403,Pass
+27,Probate,27-PROB-0101,Deadline: inventory,"{""from"":""2026-12-08"",""count"":{""months"":3}}","{""due"":""2027-03-08"",""taskDue"":""2027-03-08"",""review"":""needed""}","{""due"":""2027-03-08"",""taskDue"":""2027-03-08"",""review"":""needed""}",Pass
+28,Probate,27-PROB-0101,Deadline: notice to heirs,"{""from"":""2026-12-08"",""count"":{""days"":30}}","{""due"":""2027-01-07"",""taskDue"":""2027-01-07"",""review"":""needed""}","{""due"":""2027-01-07"",""taskDue"":""2027-01-07"",""review"":""needed""}",Pass
+29,Probate,27-PROB-0101,Deadline: last day for claims,"{""from"":""2026-12-13"",""count"":{""months"":3}}","{""due"":""2027-03-15"",""taskDue"":""2027-03-15"",""review"":""needed""}","{""due"":""2027-03-15"",""taskDue"":""2027-03-15"",""review"":""needed""}",Pass
+30,Probate,27-PROB-0101,Deadline: answer to claims,"{""from"":""2026-12-13"",""count"":{""months"":3,""days"":60}}","{""due"":""2027-05-12"",""taskDue"":""2027-05-12"",""review"":""needed""}","{""due"":""2027-05-12"",""taskDue"":""2027-05-12"",""review"":""needed""}",Pass
+31,Probate,27-PROB-0101,Document starts: a creditor claim is entered,a creditor claim is entered,CAT-233 draft,CAT-233 draft,Pass
+32,Probate,27-PROB-0101,Closing names what is missing,"{""status"":""Concluded""}","[""No final accounting is recorded"",""The distribution is not recorded as made"",""The discharge of the personal representative is not recorded"",""1 creditor claim has no decision""]","[""No final accounting is recorded"",""The distribution is not recorded as made"",""The discharge of the personal representative is not recorded"",""1 creditor claim has no decision""]",Pass
+33,Probate,27-PROB-0101,Document starts: the claim is allowed,the claim is allowed,CAT-234 draft,CAT-234 draft,Pass
+34,Probate,27-PROB-0101,Closing names what is missing,"{""status"":""Concluded""}","[""The discharge of the personal representative is not recorded"",""The estate account shows $100.00 instead of zero""]","[""The discharge of the personal representative is not recorded"",""The estate account shows $100.00 instead of zero""]",Pass
+35,Probate,27-PROB-0101,All seven stages are recorded,twelve events,7,7,Pass
+36,Probate,27-PROB-0101,Open the record again after signing out and in,"sign out, sign in, open",same record,same record,Pass
+37,Probate,27-PROB-0101,Nothing of the practice area is missing any more,open the closing list,[],[],Pass
+38,Probate,27-PROB-0101,The matter is closed,"{""status"":""Concluded""}",Concluded,Concluded,Pass
+39,Family Law,27-FAM-0101,Refused: a family case without its type,"{""notes"":""x""}",400,400,Pass
+40,Family Law,27-FAM-0101,Permission: a paralegal cannot add a party,POST as another role,403,403,Pass
+41,Family Law,27-FAM-0101,Refused: a party without a role,"{""name"":""Sam Journey""}",400,400,Pass
+42,Family Law,27-FAM-0101,Refused: a child born in the future,"{""name"":""Kid"",""birthDate"":""2027-02-11"",""livesWith"":""Petitioner""}",400,400,Pass
+43,Family Law,27-FAM-0101,Deadline: waiting period,"{""from"":""2026-12-04"",""count"":{""days"":30}}","{""due"":""2027-01-04"",""taskDue"":""2027-01-04"",""review"":""needed""}","{""due"":""2027-01-04"",""taskDue"":""2027-01-04"",""review"":""needed""}",Pass
+44,Family Law,27-FAM-0101,Deadline: answer,"{""from"":""2026-12-13"",""count"":{""days"":21}}","{""due"":""2027-01-04"",""taskDue"":""2027-01-04"",""review"":""needed""}","{""due"":""2027-01-04"",""taskDue"":""2027-01-04"",""review"":""needed""}",Pass
+45,Family Law,27-FAM-0101,Deadline: financial declaration,"{""from"":""2026-12-23"",""count"":{""days"":14}}","{""due"":""2027-01-06"",""taskDue"":""2027-01-06"",""review"":""needed""}","{""due"":""2027-01-06"",""taskDue"":""2027-01-06"",""review"":""needed""}",Pass
+46,Family Law,27-FAM-0101,Deadline: disclosure of the other party,"{""from"":""2027-01-06"",""count"":{""days"":0}}","{""due"":""2027-01-06"",""taskDue"":""2027-01-06"",""review"":""needed""}","{""due"":""2027-01-06"",""taskDue"":""2027-01-06"",""review"":""needed""}",Pass
+47,Family Law,27-FAM-0101,Closing names what is missing,"{""status"":""Concluded""}","[""No decree or final order is recorded"",""1 financial disclosure is still open""]","[""No decree or final order is recorded"",""1 financial disclosure is still open""]",Pass
+48,Family Law,27-FAM-0101,Refused: received without a date,"{""status"":""Received""}",400,400,Pass
+49,Family Law,27-FAM-0101,The task of a received disclosure is completed,"{""receivedDate"":""2027-01-01""}",Completed,Completed,Pass
+50,Family Law,27-FAM-0101,A temporary order does not end the case,temporary order,"[""No decree or final order is recorded""]","[""No decree or final order is recorded""]",Pass
+51,Family Law,27-FAM-0101,Document starts: the mediation date is saved,the mediation date is saved,CAT-258 draft,CAT-258 draft,Pass
+52,Family Law,27-FAM-0101,Document starts: the decree is entered,the decree is entered,CAT-262 draft,CAT-262 draft,Pass
+53,Family Law,27-FAM-0101,Open the record again after signing out and in,"sign out, sign in, open",same record,same record,Pass
+54,Family Law,27-FAM-0101,Nothing of the practice area is missing any more,open the closing list,[],[],Pass
+55,Family Law,27-FAM-0101,The matter is closed,"{""status"":""Concluded""}",Concluded,Concluded,Pass
+56,Criminal Defense,27-CRIM-0101,Refused: a case without custody status,"{""defendantName"":""Sam Hill""}",400,400,Pass
+57,Criminal Defense,27-CRIM-0101,The custody status follows the last entry,released on bail,"[""Released on bail"",2500]","[""Released on bail"",2500]",Pass
+58,Criminal Defense,27-CRIM-0101,Deadline: follow up on discovery,"{""from"":""2026-12-23"",""count"":{""days"":14}}","{""due"":""2027-01-06"",""taskDue"":""2027-01-06"",""review"":""needed""}","{""due"":""2027-01-06"",""taskDue"":""2027-01-06"",""review"":""needed""}",Pass
+59,Criminal Defense,27-CRIM-0101,Refused: a ruling without its date,"{""title"":""Suppress"",""filedBy"":""Defense"",""ruling"":""Denied""}",400,400,Pass
+60,Criminal Defense,27-CRIM-0101,Deadline: response to the motion,"{""from"":""2027-01-08"",""count"":{""days"":0}}","{""due"":""2027-01-08"",""taskDue"":""2027-01-08"",""review"":""needed""}","{""due"":""2027-01-08"",""taskDue"":""2027-01-08"",""review"":""needed""}",Pass
+61,Criminal Defense,27-CRIM-0101,Document starts: a plea offer is entered,a plea offer is entered,CAT-274 draft,CAT-274 draft,Pass
+62,Criminal Defense,27-CRIM-0101,Deadline: the offer expires,"{""from"":""2027-01-07"",""count"":{""days"":0}}","{""due"":""2027-01-07"",""taskDue"":""2027-01-07"",""review"":""needed""}","{""due"":""2027-01-07"",""taskDue"":""2027-01-07"",""review"":""needed""}",Pass
+63,Criminal Defense,27-CRIM-0101,Deadline: motions before trial,"{""from"":""2027-03-03"",""count"":{""days"":-28}}","{""due"":""2027-02-03"",""taskDue"":""2027-02-03"",""review"":""needed""}","{""due"":""2027-02-03"",""taskDue"":""2027-02-03"",""review"":""needed""}",Pass
+64,Criminal Defense,27-CRIM-0101,Deadline: sentencing,"{""from"":""2026-12-28"",""count"":{""days"":45}}","{""due"":""2027-02-11"",""taskDue"":""2027-02-11"",""review"":""needed""}","{""due"":""2027-02-11"",""taskDue"":""2027-02-11"",""review"":""needed""}",Pass
+65,Criminal Defense,27-CRIM-0101,Closing names what is missing,"{""status"":""Concluded""}","[""1 charge has no disposition"",""Neither a sentence nor a dismissal is recorded""]","[""1 charge has no disposition"",""Neither a sentence nor a dismissal is recorded""]",Pass
+66,Criminal Defense,27-CRIM-0101,Deadline: appeal,"{""from"":""2026-12-31"",""count"":{""days"":30}}","{""due"":""2027-02-01"",""taskDue"":""2027-02-01"",""review"":""needed""}","{""due"":""2027-02-01"",""taskDue"":""2027-02-01"",""review"":""needed""}",Pass
+67,Criminal Defense,27-CRIM-0101,Refused: a sentence on a count that does not exist,"{""countNumber"":9,""sentenceDate"":""2026-12-31""}",400,400,Pass
+68,Criminal Defense,27-CRIM-0101,Document starts: the disposition is saved,the disposition is saved,CAT-280 draft,CAT-280 draft,Pass
+69,Criminal Defense,27-CRIM-0101,Permission: a paralegal cannot change a charge,PATCH as another role,403,403,Pass
+70,Criminal Defense,27-CRIM-0101,Open the record again after signing out and in,"sign out, sign in, open",same record,same record,Pass
+71,Criminal Defense,27-CRIM-0101,Nothing of the practice area is missing any more,open the closing list,[],[],Pass
+72,Criminal Defense,27-CRIM-0101,The matter is closed,"{""status"":""Concluded""}",Concluded,Concluded,Pass
+73,Evictions,27-EVICT-0101,Refused: an eviction without tenant and rent,"{""propertyAddress"":""9 Oak St""}",400,400,Pass
+74,Evictions,27-EVICT-0101,Refused: too short a notice for unpaid rent,"{""noticeType"":""Three-day pay or vacate"",""reason"":""Nonpayment of rent"",""noticeDays"":3,""businessDays"":false}",400,400,Pass
+75,Evictions,27-EVICT-0101,Refused: relying on a notice without proof of service,"{""noticeType"":""Three-day pay or vacate"",""reason"":""Nonpayment of rent"",""noticeDays"":3,""businessDays"":true,""reliedOn"":true}",400,400,Pass
+76,Evictions,27-EVICT-0101,Deadline: end of the notice period,"{""from"":""2026-12-08"",""count"":{""courtDays"":3}}","{""due"":""2026-12-11"",""taskDue"":""2026-12-11"",""review"":""needed""}","{""due"":""2026-12-11"",""taskDue"":""2026-12-11"",""review"":""needed""}",Pass
+77,Evictions,27-EVICT-0101,The case record shows the notice,notice relied on,"[""Three-day pay or vacate"",""2026-12-08""]","[""Three-day pay or vacate"",""2026-12-08""]",Pass
+78,Evictions,27-EVICT-0101,Rent balance,900.10 + 900.20 + 75.00 - 300.30,1575,1575,Pass
+79,Evictions,27-EVICT-0101,Refused: the same payment twice,"{""entryDate"":""2026-12-03"",""entryType"":""Payment"",""description"":""Again"",""amount"":300.3,""reference"":""chk-1""}",400,400,Pass
+80,Evictions,27-EVICT-0101,Refused: changing a ledger entry,"{""amount"":1}",409,409,Pass
+81,Evictions,27-EVICT-0101,Rent balance after the returned check,reverse 300.30,1875.3,1875.3,Pass
+82,Evictions,27-EVICT-0101,The balance cannot be typed over,"{""outstandingBalance"":1}",1875.3,1875.3,Pass
+83,Evictions,27-EVICT-0101,Permission: a paralegal cannot write to the ledger,POST as another role,403,403,Pass
+84,Evictions,27-EVICT-0101,A complaint on the last day of the notice is shown as too early,complaint on the last day,"[true,false]","[true,false]",Pass
+85,Evictions,27-EVICT-0101,A complaint after the notice period is neither early nor late,"{""complaint"":""2026-12-15""}","[false,false]","[false,false]",Pass
+86,Evictions,27-EVICT-0101,Deadline: the tenant's answer,"{""from"":""2026-12-29"",""count"":{""courtDays"":3}}","{""due"":""2027-01-04"",""taskDue"":""2027-01-04"",""review"":""needed""}","{""due"":""2027-01-04"",""taskDue"":""2027-01-04"",""review"":""needed""}",Pass
+87,Evictions,27-EVICT-0101,Document starts: the occupancy hearing is set,the occupancy hearing is set,CAT-297 draft,CAT-297 draft,Pass
+88,Evictions,27-EVICT-0101,Deadline: the tenant moves out,"{""from"":""2026-12-31"",""count"":{""days"":3}}","{""due"":""2027-01-04"",""taskDue"":""2027-01-04"",""review"":""needed""}","{""due"":""2027-01-04"",""taskDue"":""2027-01-04"",""review"":""needed""}",Pass
+89,Evictions,27-EVICT-0101,Refused: collecting before there is a judgment,"{""entryDate"":""2027-01-01"",""entryType"":""Payment"",""amount"":1,""reference"":""A""}",400,400,Pass
+90,Evictions,27-EVICT-0101,Closing names what is missing,"{""status"":""Concluded""}","[""It is not recorded that the landlord has possession again"",""Neither a judgment nor a dismissal is recorded""]","[""It is not recorded that the landlord has possession again"",""Neither a judgment nor a dismissal is recorded""]",Pass
+91,Evictions,27-EVICT-0101,Deadline: appeal of the judgment,"{""from"":""2026-12-30"",""count"":{""days"":10}}","{""due"":""2027-01-11"",""taskDue"":""2027-01-11"",""review"":""needed""}","{""due"":""2027-01-11"",""taskDue"":""2027-01-11"",""review"":""needed""}",Pass
+92,Evictions,27-EVICT-0101,Refused: collecting more than is owed,"{""entryDate"":""2027-01-01"",""entryType"":""Payment"",""amount"":1200.01,""reference"":""G-2""}",400,400,Pass
+93,Evictions,27-EVICT-0101,Judgment and what was collected,"1875.30 + 200.00 + 124.70, paid 1000.00","[2200,1000,1200]","[2200,1000,1200]",Pass
+94,Evictions,27-EVICT-0101,Closing names what is missing,"{""status"":""Concluded""}","[""$1,200.00 of the judgment is not collected""]","[""$1,200.00 of the judgment is not collected""]",Pass
+95,Evictions,27-EVICT-0101,Refused: a closing review with other figures,"{""judgmentAmount"":2200,""totalCollected"":2200}",400,400,Pass
+96,Evictions,27-EVICT-0101,Open the record again after signing out and in,"sign out, sign in, open",same record,same record,Pass
+97,Evictions,27-EVICT-0101,Nothing of the practice area is missing any more,open the closing list,[],[],Pass
+98,Evictions,27-EVICT-0101,The matter is closed,"{""status"":""Concluded""}",Concluded,Concluded,Pass
+99,Civil Litigation,27-CIV-0101,Permission: a paralegal cannot add a party to be served,POST as another role,403,403,Pass
+100,Civil Litigation,27-CIV-0101,Deadline: service on Acme LLC,"{""from"":""2026-12-05"",""count"":{""days"":120}}","{""due"":""2027-04-05"",""taskDue"":""2027-04-05"",""review"":""needed""}","{""due"":""2027-04-05"",""taskDue"":""2027-04-05"",""review"":""needed""}",Pass
+101,Civil Litigation,27-CIV-0101,Document starts: a party to be served is added,a party to be served is added,CAT-043 draft,CAT-043 draft,Pass
+102,Civil Litigation,27-CIV-0101,Refused: served without a date,"{""status"":""Served""}",400,400,Pass
+103,Civil Litigation,27-CIV-0101,Deadline: answer of Acme LLC,"{""from"":""2026-12-13"",""count"":{""days"":21}}","{""due"":""2027-01-04"",""taskDue"":""2027-01-04"",""review"":""needed""}","{""due"":""2027-01-04"",""taskDue"":""2027-01-04"",""review"":""needed""}",Pass
+104,Civil Litigation,27-CIV-0101,Deadline: answer after the service date was corrected,"{""from"":""2026-12-15"",""count"":{""days"":21}}","{""due"":""2027-01-05"",""taskDue"":""2027-01-05"",""review"":""needed""}","{""due"":""2027-01-05"",""taskDue"":""2027-01-05"",""review"":""needed""}",Pass
+105,Civil Litigation,27-CIV-0101,Deadline: initial disclosures,"{""from"":""2026-12-28"",""count"":{""days"":14}}","{""due"":""2027-01-11"",""taskDue"":""2027-01-11"",""review"":""needed""}","{""due"":""2027-01-11"",""taskDue"":""2027-01-11"",""review"":""needed""}",Pass
+106,Civil Litigation,27-CIV-0101,Refused: a pleading without its party,"{""title"":""Motion""}",400,400,Pass
+107,Civil Litigation,27-CIV-0101,Deadline: response to the motion,"{""from"":""2027-01-12"",""count"":{""days"":0}}","{""due"":""2027-01-12"",""taskDue"":""2027-01-12"",""review"":""needed""}","{""due"":""2027-01-12"",""taskDue"":""2027-01-12"",""review"":""needed""}",Pass
+108,Civil Litigation,27-CIV-0101,Deadline: discovery response,"{""from"":""2027-01-22"",""count"":{""days"":0}}","{""due"":""2027-01-22"",""taskDue"":""2027-01-22"",""review"":""needed""}","{""due"":""2027-01-22"",""taskDue"":""2027-01-22"",""review"":""needed""}",Pass
+109,Civil Litigation,27-CIV-0101,Deadline: deposition notice,"{""from"":""2027-02-11"",""count"":{""days"":-14}}","{""due"":""2027-01-28"",""taskDue"":""2027-01-28"",""review"":""needed""}","{""due"":""2027-01-28"",""taskDue"":""2027-01-28"",""review"":""needed""}",Pass
+110,Civil Litigation,27-CIV-0101,Document starts: a deposition is put on the calendar,a deposition is put on the calendar,CAT-080 draft,CAT-080 draft,Pass
+111,Civil Litigation,27-CIV-0101,Deadline: deposition notice after the deposition moved,"{""from"":""2027-02-21"",""count"":{""days"":-14}}","{""due"":""2027-02-05"",""taskDue"":""2027-02-05"",""review"":""needed""}","{""due"":""2027-02-05"",""taskDue"":""2027-02-05"",""review"":""needed""}",Pass
+112,Civil Litigation,27-CIV-0101,Deadline: transcript,"{""from"":""2027-02-21"",""count"":{""days"":21}}","{""due"":""2027-03-15"",""taskDue"":""2027-03-15"",""review"":""needed""}","{""due"":""2027-03-15"",""taskDue"":""2027-03-15"",""review"":""needed""}",Pass
+113,Civil Litigation,27-CIV-0101,Deadline: pretrial disclosures,"{""from"":""2027-05-02"",""count"":{""days"":-28}}","{""due"":""2027-04-02"",""taskDue"":""2027-04-02"",""review"":""needed""}","{""due"":""2027-04-02"",""taskDue"":""2027-04-02"",""review"":""needed""}",Pass
+114,Civil Litigation,27-CIV-0101,Deadline: objections,"{""from"":""2027-05-02"",""count"":{""days"":-14}}","{""due"":""2027-04-16"",""taskDue"":""2027-04-16"",""review"":""needed""}","{""due"":""2027-04-16"",""taskDue"":""2027-04-16"",""review"":""needed""}",Pass
+115,Civil Litigation,27-CIV-0101,Document starts: the trial date is set,the trial date is set,CAT-091 draft,CAT-091 draft,Pass
+116,Civil Litigation,27-CIV-0101,Deadline: pretrial disclosures after the trial moved,"{""from"":""2027-06-01"",""count"":{""days"":-28}}","{""due"":""2027-05-04"",""taskDue"":""2027-05-04"",""review"":""needed""}","{""due"":""2027-05-04"",""taskDue"":""2027-05-04"",""review"":""needed""}",Pass
+117,Civil Litigation,27-CIV-0101,Closing names what is missing,"{""status"":""Concluded""}","[""Neither a judgment nor a dismissal is recorded"",""1 discovery request is still open""]","[""Neither a judgment nor a dismissal is recorded"",""1 discovery request is still open""]",Pass
+118,Civil Litigation,27-CIV-0101,Deadline: appeal,"{""from"":""2027-01-01"",""count"":{""days"":30}}","{""due"":""2027-02-01"",""taskDue"":""2027-02-01"",""review"":""needed""}","{""due"":""2027-02-01"",""taskDue"":""2027-02-01"",""review"":""needed""}",Pass
+119,Civil Litigation,27-CIV-0101,Open the record again after signing out and in,"sign out, sign in, open",same record,same record,Pass
+120,Civil Litigation,27-CIV-0101,Nothing of the practice area is missing any more,open the closing list,[],[],Pass
+121,Civil Litigation,27-CIV-0101,The matter is closed,"{""status"":""Concluded""}",Concluded,Concluded,Pass
+122,Personal Injury,27-PI-0101,Document starts: a lien is added with its amount,a lien is added with its amount,CAT-138 draft,CAT-138 draft,Pass
+123,Personal Injury,27-PI-0101,Net to client,"gross 100,000; fee 30%; costs 3,000; lien 7,000",60000,60000,Pass
+124,Personal Injury,27-PI-0101,Net after only the lien was reduced,"lien 6,500",60500,60500,Pass
+125,Personal Injury,27-PI-0101,Net after one recoverable expense,expense 125,60375,60375,Pass
+126,Personal Injury,27-PI-0101,The same expense entered twice is stopped,expense 125 again,"[409,""DUPLICATE_EXPENSE""]","[409,""DUPLICATE_EXPENSE""]",Pass
+127,Personal Injury,27-PI-0101,Net is unchanged,after the refused duplicate,60375,60375,Pass
+128,Personal Injury,27-PI-0101,"A second, separate expense can be confirmed",confirmed,60250,60250,Pass
+129,Personal Injury,27-PI-0101,Net after that expense is taken back,remove 125,60375,60375,Pass
+130,Personal Injury,27-PI-0101,The cost account holds what was really spent,"3,000 + 125 + 125 - 125",3125,3125,Pass
+131,Personal Injury,27-PI-0101,Net with a second lien,"second lien 1,500",58875,58875,Pass
+132,Personal Injury,27-PI-0101,Net with a holdback,"hold back 1,000",57875,57875,Pass
+133,Personal Injury,27-PI-0101,Permission: a paralegal cannot pay out,POST as another role,403,403,Pass
+134,Personal Injury,27-PI-0101,Closing names what is missing,"{""status"":""Concluded""}","[""2 liens are not recorded as paid, waived or rejected"",""The settlement has not been paid out""]","[""2 liens are not recorded as paid, waived or rejected"",""The settlement has not been paid out""]",Pass
+135,Personal Injury,27-PI-0101,Payees of the liens,pay out,"[[""IHC"",6500],[""Medicare"",1500]]","[[""IHC"",6500],[""Medicare"",1500]]",Pass
+136,Personal Injury,27-PI-0101,"Fee, costs and client",pay out,"[30000,3125,57875]","[30000,3125,57875]",Pass
+137,Personal Injury,27-PI-0101,The holdback is paid to nobody,pay out,[],[],Pass
+138,Personal Injury,27-PI-0101,Only the holdback is left in trust,"100,000 in, 99,000 out",1000,1000,Pass
+139,Personal Injury,27-PI-0101,Paying out again posts nothing,same version again,"[true,1000]","[true,1000]",Pass
+140,Personal Injury,27-PI-0101,Every line has its own trust entry of the same amount,compare statement and ledger,true,true,Pass
+141,Personal Injury,27-PI-0101,A matter with money in trust is not closed,holdback still in trust,MATTER_HAS_TRUST_BALANCE,MATTER_HAS_TRUST_BALANCE,Pass
+142,Personal Injury,27-PI-0101,The holdback is released later,"pay 1,000 to the client","[201,0]","[201,0]",Pass
+143,Personal Injury,27-PI-0101,Document starts: a lienholder is paid,a lienholder is paid,CAT-146 draft,CAT-146 draft,Pass
+144,Personal Injury,27-PI-0101,Open the record again after signing out and in,"sign out, sign in, open",same record,same record,Pass
+145,Personal Injury,27-PI-0101,Nothing of the practice area is missing any more,open the closing list,[],[],Pass
+146,Personal Injury,27-PI-0101,The matter is closed,"{""status"":""Concluded""}",Concluded,Concluded,Pass
+147,Personal Injury,27-PI-0102,The provider balance comes from the bill,"bill 4,000",4000,4000,Pass
+148,Personal Injury,27-PI-0102,Document starts: a treating provider is added,a treating provider is added,CAT-098 draft,CAT-098 draft,Pass
+149,Personal Injury,27-PI-0102,The records request starts as a draft,"{""provider"":""City Clinic""}","[""Drafted"",false]","[""Drafted"",false]",Pass
+150,Personal Injury,27-PI-0102,Refused: sending the records request without a signed authorization,"{""status"":""Sent""}",400,400,Pass
+151,Personal Injury,27-PI-0102,Refused: incomplete records without saying what is missing,{},422,422,Pass
+152,Personal Injury,27-PI-0102,Missing records get a follow-up task,X-ray report is missing,"[""Incomplete"",true]","[""Incomplete"",true]",Pass
+153,Personal Injury,27-PI-0102,Refused: an injury without where it is,"{""treatmentSummary"":""Neck pain""}",400,400,Pass
+154,Personal Injury,27-PI-0102,Document starts: future treatment is expected,future treatment is expected,CAT-127 draft,CAT-127 draft,Pass
+155,Personal Injury,27-PI-0102,Document starts: a policy is saved without its number or limits,a policy is saved without its number or limits,CAT-103 draft,CAT-103 draft,Pass
+156,Personal Injury,27-PI-0102,The claim number is kept on the policy,BM-1,BM-1,BM-1,Pass
+157,Personal Injury,27-PI-0102,Refused: a demand of zero,"{""demandTitle"":""Demand"",""recipientCarrier"":""Bear Mutual"",""demandedAmount"":0,""deadlineDate"":""2027-02-01""}",422,422,Pass
+158,Personal Injury,27-PI-0102,Document starts: a demand is started,a demand is started,CAT-131 draft,CAT-131 draft,Pass
+159,Personal Injury,27-PI-0102,The insurer's offer is kept with the demand,"offer 20,000","[50000,20000]","[50000,20000]",Pass
+160,Personal Injury,27-PI-0102,Document starts: an offer of the insurer is recorded,an offer of the insurer is recorded,CAT-135 draft,CAT-135 draft,Pass
+161,Personal Injury,27-PI-0102,Deadline: pretrial disclosures of an injury case in court,"{""from"":""2027-04-12"",""count"":{""days"":-28}}","{""due"":""2027-03-15"",""taskDue"":""2027-03-15"",""review"":""needed""}","{""due"":""2027-03-15"",""taskDue"":""2027-03-15"",""review"":""needed""}",Pass
+162,Personal Injury,27-PI-0102,Open the record again after signing out and in,"sign out, sign in, open",same record,same record,Pass
+163,Bankruptcy,27-BK-0101,Refused: a case without its chapter,"{""notes"":""x""}",400,400,Pass
+164,Bankruptcy,27-BK-0101,Permission: a paralegal cannot change the case,POST as another role,403,403,Pass
+165,Bankruptcy,27-BK-0101,Document starts: the chapter is saved,the chapter is saved,CAT-152 draft,CAT-152 draft,Pass
+166,Bankruptcy,27-BK-0101,Closing names what is missing,"{""status"":""Concluded""}","[""Neither a discharge nor a dismissal is recorded""]","[""Neither a discharge nor a dismissal is recorded""]",Pass
+167,Bankruptcy,27-BK-0101,Document starts: the discharge date is saved,the discharge date is saved,CAT-184 draft,CAT-184 draft,Pass
+168,Bankruptcy,27-BK-0101,Open the record again after signing out and in,"sign out, sign in, open",same record,same record,Pass
+169,Bankruptcy,27-BK-0101,Nothing of the practice area is missing any more,open the closing list,[],[],Pass
+170,Bankruptcy,27-BK-0101,The matter is closed,"{""status"":""Concluded""}",Concluded,Concluded,Pass
+171,Immigration,27-IMM-0101,Permission: a paralegal cannot add a receipt,POST as another role,403,403,Pass
+172,Immigration,27-IMM-0101,Refused: a receipt without its form,"{""receiptNumber"":""IOE0000000001"",""filingDate"":""2026-12-13""}",400,400,Pass
+173,Immigration,27-IMM-0101,Document starts: the case category is chosen,the case category is chosen,CAT-191 draft,CAT-191 draft,Pass
+174,Immigration,27-IMM-0101,Closing names what is missing,"{""status"":""Concluded""}","[""1 USCIS receipt has no decision date""]","[""1 USCIS receipt has no decision date""]",Pass
+175,Immigration,27-IMM-0101,Open the record again after signing out and in,"sign out, sign in, open",same record,same record,Pass
+176,Immigration,27-IMM-0101,Nothing of the practice area is missing any more,open the closing list,[],[],Pass
+177,Immigration,27-IMM-0101,The matter is closed,"{""status"":""Concluded""}",Concluded,Concluded,Pass
+178,Family Law,27-FAM-0102,Five parties saved at once,5 requests together,5,5,Pass
+179,Family Law,27-FAM-0102,The petition is kept,event and page panels saved together,2026-12-30,2026-12-30,Pass
+180,Family Law,27-FAM-0102,One task for each deadline,petition,1,1,Pass

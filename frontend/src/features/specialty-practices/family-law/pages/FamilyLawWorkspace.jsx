@@ -19,7 +19,8 @@ import { specialtyService } from '../../../../services/specialtyService';
 import { RecordPanel, formatMoney } from '../../../../components/shared/RecordPanel';
 import { OpenMatterNotice } from '../../../../components/shared/OpenMatterNotice';
 import { TotalTiles } from '../../../../components/shared/TotalTiles';
-import { MARITAL_PROPERTY } from '../../../../data/practiceRecords';
+import { CasePath } from '../../../../components/shared/CasePath';
+import { FAMILY_CHILDREN, FAMILY_PARTIES, FINANCIAL_DISCLOSURES, MARITAL_PROPERTY } from '../../../../data/practiceRecords';
 
 export function FamilyLawWorkspace() {
   const navigate = useNavigate();
@@ -63,7 +64,7 @@ export function FamilyLawWorkspace() {
     [matters]
   );
   const [selectedCaseId, setSelectedCaseId] = useCaseChoice(familyMatters);
-  const [activeTab, setActiveTab] = useState('property');
+  const [activeTab, setActiveTab] = useState('path');
 
   const loadFamilyData = React.useCallback(async (targetId) => {
     if (!targetId) {
@@ -356,6 +357,24 @@ export function FamilyLawWorkspace() {
       {/* Tabs */}
       <div className="flex items-center border-b border-[#E4E7EC] gap-x-6 gap-y-2 text-sm font-semibold text-[#667085] overflow-x-auto whitespace-nowrap scrollbar-thin">
         <button
+          onClick={() => setActiveTab('path')}
+          className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'path' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
+        >
+          Case Path &amp; Deadlines
+        </button>
+        <button
+          onClick={() => setActiveTab('parties')}
+          className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'parties' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
+        >
+          Parties
+        </button>
+        <button
+          onClick={() => setActiveTab('disclosures')}
+          className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'disclosures' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
+        >
+          Financial Disclosures
+        </button>
+        <button
           onClick={() => setActiveTab('property')}
           className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'property' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
         >
@@ -371,7 +390,7 @@ export function FamilyLawWorkspace() {
           onClick={() => setActiveTab('parenting')}
           className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'parenting' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
         >
-          Parenting Plan & Overnights
+          Children &amp; Parent-Time
         </button>
         <button
           onClick={() => setActiveTab('safety_qdro')}
@@ -382,6 +401,9 @@ export function FamilyLawWorkspace() {
       </div>
 
       {/* Tab 1: Property & Debt Schedule */}
+      {activeTab === 'path' && <CasePath matterId={activeCase.id} onChanged={() => loadFamilyData(activeCase.id)} />}
+      {activeTab === 'parties' && <RecordPanel path={`/case-path/matter/${activeCase.id}/lists/parties`} {...FAMILY_PARTIES} />}
+      {activeTab === 'disclosures' && <RecordPanel path={`/case-path/matter/${activeCase.id}/lists/disclosures`} {...FINANCIAL_DISCLOSURES} describe={(row) => `${row.party}: ${row.documentType}`} />}
       {activeTab === 'property' && (
         <RecordPanel
           path={`/family-law/matter/${activeCase.id}/property`}
@@ -491,25 +513,7 @@ export function FamilyLawWorkspace() {
       )}
 
       {/* Tab 3: Parenting Plan */}
-      {activeTab === 'parenting' && (
-        <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 shadow-sm space-y-4">
-          <h2 className="text-lg font-bold text-[#06244B]">Utah Statutory Parenting Schedule (Utah Code § 30-3-35)</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 border border-[#EAECF0] rounded-xl space-y-2 bg-[#F8F9FC]">
-              <h3 className="font-bold text-xs uppercase text-[#06244B]">Regular Weekend & Weeknight Rotation</h3>
-              <p className="text-xs text-[#475467] leading-relaxed">
-                Alternating weekends from Friday after school until Monday morning. One mid-week dinner visit on Wednesday evening (5:30 PM to 8:30 PM).
-              </p>
-            </div>
-            <div className="p-4 border border-[#EAECF0] rounded-xl space-y-2 bg-[#F8F9FC]">
-              <h3 className="font-bold text-xs uppercase text-[#06244B]">Holiday & Vacation Alternation</h3>
-              <p className="text-xs text-[#475467] leading-relaxed">
-                Odd/Even year rotation for Thanksgiving, Christmas (divided into 2 periods), Spring Break, and UEA Fall Break. 4 weeks uninterrupted summer parent-time.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
+      {activeTab === 'parenting' && <RecordPanel path={`/case-path/matter/${activeCase.id}/lists/children`} {...FAMILY_CHILDREN} />}
 
       {/* Tab 4: Safety & QDRO */}
       {activeTab === 'safety_qdro' && (

@@ -44,6 +44,8 @@ export interface DeadlineRule {
   span: Span;
   /** The event that shows it was done. */
   done?: string;
+  /** The end of a waiting period: the event may come on that day ('on') or only after it ('after'), never before. */
+  earliest?: 'on' | 'after';
   source: string;
   /** True: a rule of court or a statute. False: a working interval of the office. */
   legal: boolean;
@@ -177,7 +179,7 @@ const probate: AreaConfig = {
     { id: 'pro-inventory', title: 'Complete the inventory', from: 'appointment', span: { months: 3 }, done: 'inventory', source: 'Utah Code § 75-3-705', legal: true, role: 'attorney', priority: 'High', caution: 'This section was amended in 2025.' },
     { id: 'pro-claims-end', title: 'Last day for creditors to present claims', from: 'published', span: { months: 3 }, source: 'Utah Code § 75-3-801', legal: true, role: 'paralegal', priority: 'High', column: 'noticeDeadline', done: 'claimsReviewed', caution: 'Creditors who were written to directly can have longer.' },
     { id: 'pro-claims-answer', title: 'Answer every claim: a claim that is not answered counts as allowed', from: 'published', span: { months: 3, days: 60 }, done: 'claimsReviewed', source: 'Utah Code § 75-3-806', legal: true, role: 'attorney', priority: 'Urgent' },
-    { id: 'pro-closing', title: 'Check whether the estate can be closed', from: 'appointment', span: { months: 6 }, done: 'closingFiled', source: 'Utah Code § 75-3-1003', legal: true, role: 'attorney', caution: CHECK_COUNT },
+    { id: 'pro-closing', title: 'Check whether the estate can be closed', from: 'appointment', span: { months: 6 }, done: 'closingFiled', earliest: 'on', source: 'Utah Code § 75-3-1003', legal: true, role: 'attorney', caution: CHECK_COUNT },
   ],
   lists: [],
   closing: (f) => {
@@ -214,7 +216,7 @@ const family: AreaConfig = {
     { id: 'fam-answer', title: 'Answer to the petition is due', from: 'served', span: ANSWER_21, done: 'answer', source: 'Utah R. Civ. P. 12(a)', legal: true, role: 'attorney', priority: 'High', caution: '30 days when the other party was served outside Utah.' },
     { id: 'fam-disclosure', title: 'Serve the financial declaration and disclosures', from: 'answer', span: { days: 14 }, source: 'Utah R. Civ. P. 26.1', legal: true, role: 'paralegal', priority: 'High' },
     { id: 'fam-disclosure-row', title: 'Financial disclosure is due', from: (f) => (f.lists.disclosures || []).filter((d) => d.dueDate).map((d) => ({ key: d.id, day: d.dueDate, label: `${d.party}, ${d.documentType}`, done: d.receivedDate })), fromLabel: 'the due date in the disclosure list', span: { days: 0 }, source: 'Disclosure list', legal: false, role: 'paralegal', priority: 'High' },
-    { id: 'fam-waiting', title: 'The waiting period for a decree ends', from: 'petition', span: { days: 30 }, done: 'decree', source: 'Utah Code § 81-4-402', legal: true, role: 'attorney', when: (f) => /divorce|dissolution/i.test(f.case?.caseType || '') },
+    { id: 'fam-waiting', title: 'The waiting period for a decree ends', from: 'petition', span: { days: 30 }, done: 'decree', earliest: 'on', source: 'Utah Code § 81-4-402', legal: true, role: 'attorney', when: (f) => /divorce|dissolution/i.test(f.case?.caseType || '') },
     { id: 'fam-qdro', title: 'Finish retirement orders and transfers under the decree', from: 'decree', span: { days: 30 }, source: 'Office follow-up', legal: false, role: 'paralegal' },
   ],
   lists: [
@@ -348,11 +350,11 @@ const eviction: AreaConfig = {
     { id: 'dismissal', label: 'Case dismissed or settled', stage: 'Judgment', detail: 'Terms of the dismissal or settlement' },
   ],
   rules: [
-    { id: 'evi-notice', title: 'The notice period ends; the complaint can be filed after it', from: (f) => (f.lists.notices || []).filter((n) => n.servedDate && n.reliedOn).map((n) => ({ key: n.id, day: n.servedDate, label: n.noticeType, done: f.events.complaint?.date, span: n.businessDays ? { courtDays: n.noticeDays } : { days: n.noticeDays } })), fromLabel: 'service of the notice', span: { courtDays: 3 }, source: 'Utah Code § 78B-6-802', legal: true, role: 'attorney', priority: 'High', caution: 'Nonpayment of rent: three business days. Check the days for any other reason.' },
+    { id: 'evi-notice', title: 'The notice period ends; the complaint can be filed after it', from: (f) => (f.lists.notices || []).filter((n) => n.servedDate && n.reliedOn).map((n) => ({ key: n.id, day: n.servedDate, label: n.noticeType, done: f.events.complaint?.date, span: n.businessDays ? { courtDays: n.noticeDays } : { days: n.noticeDays } })), fromLabel: 'service of the notice', span: { courtDays: 3 }, earliest: 'after', source: 'Utah Code § 78B-6-802', legal: true, role: 'attorney', priority: 'High', caution: 'Nonpayment of rent: three business days. Check the days for any other reason.' },
     { id: 'evi-answer', title: "The tenant's answer is due", from: 'summonsServed', span: { courtDays: 3 }, done: 'answer', source: 'Utah Code § 78B-6-807', legal: true, role: 'paralegal', priority: 'High', caution: 'The court can set another number of days in the summons.' },
     { id: 'evi-hearing', title: 'Last day for an occupancy hearing that was asked for', from: 'answer', span: { courtDays: 10 }, done: 'hearing', source: 'Utah Code § 78B-6-810', legal: true, role: 'attorney', priority: 'High' },
     { id: 'evi-vacate', title: 'The tenant must have moved out', from: 'writServed', span: { days: 3 }, done: 'possession', source: 'Utah Code § 78B-6-812', legal: true, role: 'paralegal', priority: 'Urgent', caution: 'The order itself can give a shorter or longer time.' },
-    { id: 'evi-appeal', title: 'Last day to appeal the judgment', from: (f) => (f.lists.judgments || []).map((j) => ({ key: j.id, day: j.judgmentDate, label: j.judgmentDate })), fromLabel: 'entry of the judgment', span: { days: 10 }, source: 'Utah R. App. P. 4(a)', legal: true, role: 'attorney', priority: 'High' },
+    { id: 'evi-appeal', title: 'Last day to appeal the judgment', from: (f) => (f.lists.judgments || []).map((j) => ({ key: j.id, day: j.judgmentDate, label: j.judgmentType })), fromLabel: 'entry of the judgment', span: { days: 10 }, source: 'Utah R. App. P. 4(a)', legal: true, role: 'attorney', priority: 'High' },
   ],
   lists: [
     {

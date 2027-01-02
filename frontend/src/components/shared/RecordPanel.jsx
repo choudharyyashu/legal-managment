@@ -129,7 +129,8 @@ export function RecordPanel({
   columns,
   addLabel = 'Add',
   emptyText = 'Nothing has been recorded yet.',
-  permission = 'matters:edit',
+  permission = 'matters:edit', // or a list: any one of them is enough
+  fixed = false, // a ledger: entries are added, never changed or removed
   describe = (row) => row[fields[0].name],
   onChanged,
   params, // query for the list, e.g. { practiceAreaId }
@@ -140,7 +141,8 @@ export function RecordPanel({
 }) {
   const { addToast } = useToast();
   const { hasPermission } = usePermissions();
-  const canEdit = hasPermission(permission);
+  const canAdd = [].concat(permission).some((p) => hasPermission(p));
+  const canEdit = canAdd && !fixed;
   const [rows, setRows] = useState([]);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -241,7 +243,7 @@ export function RecordPanel({
           <h2 className="text-lg font-bold text-[#06244B]">{title}</h2>
           {description && <p className="text-xs text-[#667085]">{description}</p>}
         </div>
-        {canEdit && path && (
+        {canAdd && path && (
           <Button size="sm" variant="secondary" icon={Plus} onClick={() => open(null)} disabled={Boolean(error)}>
             {addLabel}
           </Button>

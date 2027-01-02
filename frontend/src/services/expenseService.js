@@ -13,8 +13,15 @@ export const expenseService = {
   },
 
   async createExpense(data) {
-    const res = await apiClient.post('/expenses', data);
-    return res?.data?.expense;
+    try {
+      const res = await apiClient.post('/expenses', data);
+      return res?.data?.expense;
+    } catch (err) {
+      // Only a person knows whether the same figures are the same cost or a second one.
+      if (err?.code !== 'DUPLICATE_EXPENSE' || data.confirmDuplicate) throw err;
+      if (!window.confirm(`${err.message}\n\nIs this a second, separate expense that should be added too?`)) throw new Error('The expense was not added again.');
+      return this.createExpense({ ...data, confirmDuplicate: true });
+    }
   },
 
   async updateExpense(id, data) {

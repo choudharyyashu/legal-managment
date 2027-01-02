@@ -104,7 +104,7 @@ export function PINavigationHeader({
       {/* Top Banner & Context Bar */}
       <div className="bg-[#06244B] text-white rounded-xl p-5 shadow-sm border border-[#0B356D]">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="space-y-1 min-w-0">
+          <div className="space-y-1 min-w-0 lg:flex-1 lg:min-w-[20rem]">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-semibold tracking-wider uppercase text-slate-300 font-mono">
               <span className="whitespace-nowrap">Specialty Practice</span>
               <ChevronRight className="w-3.5 h-3.5 text-[#A4432B] shrink-0" />
@@ -121,7 +121,7 @@ export function PINavigationHeader({
           </div>
 
           {/* Quick Case Switcher & Action Area */}
-          <div className="flex flex-wrap items-center gap-2.5 xl:justify-end shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 lg:justify-end min-w-0">
             {cases.length > 0 && onCaseChange && (
               <div className="flex items-center gap-2 bg-[#041833] border border-[#0B356D] rounded-lg px-3 py-2 text-xs text-[#F5F0E5]">
                 <FolderOpen className="w-4 h-4 text-[#A4432B]" />

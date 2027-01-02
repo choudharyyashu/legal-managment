@@ -16,7 +16,8 @@ import { useCaseChoice } from '../../../../hooks/useCaseChoice';
 import { specialtyService } from '../../../../services/specialtyService';
 import { OpenMatterNotice } from '../../../../components/shared/OpenMatterNotice';
 import { RecordPanel } from '../../../../components/shared/RecordPanel';
-import { CRIMINAL_DISCOVERY_ITEMS, PLEA_OFFERS } from '../../../../data/practiceRecords';
+import { CasePath } from '../../../../components/shared/CasePath';
+import { CRIMINAL_DISCOVERY_ITEMS, CRIMINAL_MOTIONS, CUSTODY_HISTORY, PLEA_OFFERS, SENTENCES } from '../../../../data/practiceRecords';
 
 export function CriminalWorkspace() {
   const navigate = useNavigate();
@@ -56,7 +57,7 @@ export function CriminalWorkspace() {
     [matters]
   );
   const [selectedCaseId, setSelectedCaseId] = useCaseChoice(criminalMatters);
-  const [activeTab, setActiveTab] = useState('charges');
+  const [activeTab, setActiveTab] = useState('path');
 
   const loadCriminalData = React.useCallback(async (targetId) => {
     if (!targetId) {
@@ -317,6 +318,30 @@ export function CriminalWorkspace() {
       {/* Tabs */}
       <div className="flex items-center border-b border-[#E4E7EC] gap-x-6 gap-y-2 text-sm font-semibold text-[#667085] overflow-x-auto whitespace-nowrap scrollbar-thin">
         <button
+          onClick={() => setActiveTab('path')}
+          className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'path' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
+        >
+          Case Path &amp; Deadlines
+        </button>
+        <button
+          onClick={() => setActiveTab('custody')}
+          className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'custody' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
+        >
+          Custody
+        </button>
+        <button
+          onClick={() => setActiveTab('motions')}
+          className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'motions' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
+        >
+          Motions
+        </button>
+        <button
+          onClick={() => setActiveTab('sentences')}
+          className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'sentences' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
+        >
+          Sentences
+        </button>
+        <button
           onClick={() => setActiveTab('charges')}
           className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'charges' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
         >
@@ -343,6 +368,10 @@ export function CriminalWorkspace() {
       </div>
 
       {/* Tab 1: Charges & Penalties Matrix */}
+      {activeTab === 'path' && <CasePath matterId={activeCase.id} onChanged={() => loadCriminalData(activeCase.id)} />}
+      {activeTab === 'custody' && <RecordPanel path={`/case-path/matter/${activeCase.id}/lists/custody`} {...CUSTODY_HISTORY} describe={(row) => row.custodyStatus} onChanged={() => loadCriminalData(activeCase.id)} />}
+      {activeTab === 'motions' && <RecordPanel path={`/case-path/matter/${activeCase.id}/lists/motions`} {...CRIMINAL_MOTIONS} />}
+      {activeTab === 'sentences' && <RecordPanel path={`/case-path/matter/${activeCase.id}/lists/sentences`} {...SENTENCES} describe={(row) => `Count ${row.countNumber}`} />}
       {activeTab === 'charges' && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

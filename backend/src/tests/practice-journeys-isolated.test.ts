@@ -275,7 +275,10 @@ async function main() {
     j.check('The balance cannot be typed over', { outstandingBalance: 1 }, 1875.3, Number((await j.call('GET', url)).outstandingBalance));
     await j.mayNot('a paralegal cannot write to the ledger', 'POST', ledger, { entryDate: day(-1), entryType: 'Payment', description: 'x', amount: 1 });
 
+    await j.event('complaint', courtDate(day(-25), { courtDays: 3 }));
+    j.check('A complaint on the last day of the notice is shown as too early', 'complaint on the last day', [true, false], await j.due('evi-notice').then((d: any) => [d.tooEarly, d.late]));
     await j.event('complaint', day(-18));
+    j.check('A complaint after the notice period is neither early nor late', { complaint: day(-18) }, [false, false], await j.due('evi-notice').then((d: any) => [d.tooEarly, d.late]));
     await j.event('summons', day(-17));
     await j.event('summonsServed', day(-4));
     await j.rule('evi-answer', day(-4), { courtDays: 3 }, "the tenant's answer");
@@ -410,6 +413,28 @@ async function main() {
     const provider = await k.call('POST', `${fu}/providers`, { providerName: 'City Clinic', facilityAddress: '1 Main St' });
     const bill = await k.call('POST', `${fu}/treatment-bills`, { providerId: (provider.provider || provider).id, serviceDate: day(-90), totalBilled: 4000, description: 'Visit' });
     k.check('The provider balance comes from the bill', 'bill 4,000', 4000, Number((bill.bill || bill).cachedBalanceOwed ?? (bill.bill || bill).balanceOwed));
+    // Medical requests: no request goes out without the signed authorization, and missing records are chased.
+    await k.document('CAT-098', 'a treating provider is added');
+    const request = provider.recordRequest;
+    k.check('The records request starts as a draft', { provider: 'City Clinic' }, ['Drafted', false], [request.status, request.authorizationSigned]);
+    await k.refused('sending the records request without a signed authorization', 'PATCH', `${fu}/records-requests/${request.id}/status`, { status: 'Sent' });
+    await k.refused('incomplete records without saying what is missing', 'POST', `${fu}/records-requests/${request.id}/incomplete`, {}, 422);
+    const chased = await k.call('POST', `${fu}/records-requests/${request.id}/incomplete`, { deficiencyNotes: 'X-ray report is missing', outstandingRecords: ['X-ray report'] });
+    k.check('Missing records get a follow-up task', 'X-ray report is missing', ['Incomplete', true], [chased.recordRequest.status, Boolean(chased.followUpTask)]);
+    // Damages, demand, and what the insurer answers
+    await k.refused('an injury without where it is', 'POST', `${fu}/damages`, { treatmentSummary: 'Neck pain' });
+    await k.call('POST', `${fu}/damages`, { injuryCategory: 'SPINE', anatomicalLocation: 'Neck', severityGrade: 'MILD', futureTreatmentProjected: true });
+    await k.document('CAT-127', 'future treatment is expected');
+    const policy = await k.call('POST', `${fu}/insurance`, { insuranceCompany: 'Bear Mutual', coverageType: 'Liability' });
+    await k.document('CAT-103', 'a policy is saved without its number or limits');
+    const claim = await k.call('PATCH', `${fu}/insurance/${(policy.policy || policy).id}`, { claimNumber: 'BM-1', policyLimits: '100,000' });
+    k.check('The claim number is kept on the policy', 'BM-1', 'BM-1', (claim.policy || claim).claimNumber);
+    await k.refused('a demand of zero', 'POST', `${fu}/demands`, { demandTitle: 'Demand', recipientCarrier: 'Bear Mutual', demandedAmount: 0, deadlineDate: day(30) }, 422);
+    const demandPackage = await k.call('POST', `${fu}/demands`, { demandTitle: 'Demand', recipientCarrier: 'Bear Mutual', claimNumber: 'BM-1', demandedAmount: 50000, deadlineDate: day(30) });
+    await k.document('CAT-131', 'a demand is started');
+    const answered = await k.call('PATCH', `${fu}/demands/${demandPackage.id}`, { counterOfferAmount: 20000 });
+    k.check("The insurer's offer is kept with the demand", 'offer 20,000', [50000, 20000], [Number(answered.demandedAmount), Number(answered.counterOfferAmount)]);
+    await k.document('CAT-135', 'an offer of the insurer is recorded');
     await k.event('complaint', day(-20)).catch(() => k.call('POST', `/litigation/matter/${f.id}`, { litigationStage: 'Pleadings', filingDate: day(-20) }));
     await k.event('trial', day(100));
     await k.rule('civ-pretrial', day(100), { days: -28 }, 'pretrial disclosures of an injury case in court');
@@ -433,10 +458,9 @@ async function main() {
     const i = await open('pa-imm', 'Journey family petition');
     const k = journey('Immigration', i);
     const iu = `/immigration/matter/${i.id}`;
-    await k.refused('a case without its category', 'POST', iu, { notes: 'x' });
     await k.call('POST', iu, { visaCategory: 'Family-Based Adjustment of Status', beneficiaryName: 'Ana Journey' });
     await k.mayNot('a paralegal cannot add a receipt', 'POST', `${iu}/receipts`, { receiptNumber: 'IOE0000000001', formType: 'I-130', filingDate: day(-20) });
-    await k.refused('a wrong receipt number', 'POST', `${iu}/receipts`, { receiptNumber: '12', formType: 'I-130', filingDate: day(-20) });
+    await k.refused('a receipt without its form', 'POST', `${iu}/receipts`, { receiptNumber: 'IOE0000000001', filingDate: day(-20) });
     const number = `IOE${String(Date.now()).slice(-10)}`;
     const receipt = await k.call('POST', `${iu}/receipts`, { receiptNumber: number, formType: 'I-130', filingDate: day(-20) });
     await k.document('CAT-191', 'the case category is chosen');

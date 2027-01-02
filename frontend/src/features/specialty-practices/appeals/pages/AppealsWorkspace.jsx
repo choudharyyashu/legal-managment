@@ -17,6 +17,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../components/ui/Toast';
 import { OpenMatterNotice } from '../../../../components/shared/OpenMatterNotice';
+import { CasePath } from '../../../../components/shared/CasePath';
 import { useCaseChoice } from '../../../../hooks/useCaseChoice';
 import { useMatters } from '../../../../context/MatterContext';
 import { specialtyService } from '../../../../services/specialtyService';
@@ -38,7 +39,7 @@ export function AppealsWorkspace() {
     [matters]
   );
   const [selectedCaseId, setSelectedCaseId] = useCaseChoice(appealsMatters);
-  const [activeTab, setActiveTab] = useState('briefing');
+  const [activeTab, setActiveTab] = useState('path');
   const [caseForm, setCaseForm] = useState({
     appellateCourt: '',
     appellateDocketNumber: '',
@@ -95,13 +96,13 @@ export function AppealsWorkspace() {
         matterNumber: m.matterNumber,
         appellateCaseNumber: record?.appellateDocketNumber || m.caseDocketNumber || m.matterNumber,
         caseTitle: m.title,
-        court: record?.appellateCourt || m.courtName || 'Utah Court of Appeals',
+        court: record?.appellateCourt || m.courtName || 'Court not recorded',
         lowerCourt: record?.lowerCourtName || 'Not recorded',
         lowerCourtNumber: record?.lowerCourtDocketNumber || 'Not recorded',
-        partyRole: record?.appellantRole || 'Appellant',
+        partyRole: record?.appellantRole || 'Role not recorded',
         noticeOfAppealDate: formatDateInput(record?.noticeOfAppealDate) || 'Not recorded',
         oralArgumentDate: formatDateInput(record?.oralArgumentDate) || 'Not scheduled',
-        status: record?.status || 'Notice Filed',
+        status: record?.status || 'Status not recorded',
         notes: record?.notes || '',
         briefingSchedule,
       };
@@ -127,28 +128,6 @@ export function AppealsWorkspace() {
       notes: dbCase?.notes || '',
     });
     setShowEditModal(true);
-  };
-
-  const handleAutoCalculateDeadlines = async () => {
-    if (!activeCase?.id || saving) return;
-    if (!caseForm.noticeOfAppealDate) {
-      addToast('Enter a Notice of Appeal / Trigger Order Date first to calculate Utah R. App. P. deadlines.', 'error');
-      return;
-    }
-    try {
-      const schedule = await specialtyService.calculateAppealsDeadlines(activeCase.id, {
-        orderDate: caseForm.noticeOfAppealDate,
-        noticeFilingDate: caseForm.noticeOfAppealDate,
-      });
-      setCaseForm((prev) => ({
-        ...prev,
-        recordDueDeadline: schedule?.recordTransmissionEstimate || prev.recordDueDeadline,
-        openingBriefDeadline: schedule?.appellantBriefDeadline || prev.openingBriefDeadline,
-      }));
-      addToast('Calculated Record Transmission and Opening Brief deadlines per Utah R. App. P. 4/11/26.', 'success');
-    } catch (err) {
-      addToast(err?.response?.data?.message || err?.message || 'Failed to calculate appellate deadlines.', 'error');
-    }
   };
 
   const handleSaveAppealsCase = async (e) => {
@@ -270,10 +249,16 @@ export function AppealsWorkspace() {
       {/* Tabs */}
       <div className="flex items-center border-b border-[#E4E7EC] gap-x-6 gap-y-2 text-sm font-semibold text-[#667085] overflow-x-auto whitespace-nowrap scrollbar-thin">
         <button
+          onClick={() => setActiveTab('path')}
+          className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'path' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
+        >
+          Case Path &amp; Deadlines
+        </button>
+        <button
           onClick={() => setActiveTab('briefing')}
           className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'briefing' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
         >
-          Appellate Briefing Deadlines ({activeCase.briefingSchedule.length})
+          Docket Dates ({activeCase.briefingSchedule.length})
         </button>
         <button
           onClick={() => setActiveTab('notes')}
@@ -282,6 +267,8 @@ export function AppealsWorkspace() {
           Record &amp; Appellate Notes
         </button>
       </div>
+
+      {activeTab === 'path' && <CasePath matterId={activeCase.id} onChanged={() => loadAppealsData(activeCase.id)} />}
 
       {activeTab === 'briefing' && (
         <div className="bg-white border border-[#E4E7EC] rounded-xl overflow-hidden shadow-sm overflow-x-auto">
@@ -358,16 +345,7 @@ export function AppealsWorkspace() {
                   <input type="text" required value={caseForm.status} onChange={(e) => setCaseForm({ ...caseForm, status: e.target.value })} placeholder="e.g. Notice Filed, Record Pending, Briefing" className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
                 </div>
                 <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="font-semibold text-[#344054]">Notice of Appeal Date</label>
-                    <button
-                      type="button"
-                      onClick={handleAutoCalculateDeadlines}
-                      className="text-[11px] font-semibold text-[#06244B] hover:underline"
-                    >
-                      Auto-Calculate Rule 4/11/26 Deadlines
-                    </button>
-                  </div>
+                  <label className="font-semibold text-[#344054]">Notice of Appeal Date</label>
                   <input type="date" value={caseForm.noticeOfAppealDate} onChange={(e) => setCaseForm({ ...caseForm, noticeOfAppealDate: e.target.value })} className="w-full mt-1 p-2 border border-[#D0D5DD] rounded-lg" />
                 </div>
                 <div>

@@ -68,6 +68,7 @@ export function SettlementCalculator() {
     signedClosingStatementDocId: '',
     clientAdvancePayee: '',
     otherDeductionsPayee: '',
+    holdbackReason: '',
   });
   // Deposits already on the trust ledger. Staff say which are this settlement's money, so it is not deposited twice.
   const [depositOptions, setDepositOptions] = useState(null);
@@ -503,6 +504,7 @@ export function SettlementCalculator() {
         ...(executeForm.signedClosingStatementDocId.trim() ? { signedClosingStatementDocId: executeForm.signedClosingStatementDocId.trim() } : {}),
         ...(executeForm.clientAdvancePayee.trim() ? { clientAdvancePayee: executeForm.clientAdvancePayee.trim() } : {}),
         ...(executeForm.otherDeductionsPayee.trim() ? { otherDeductionsPayee: executeForm.otherDeductionsPayee.trim() } : {}),
+        ...(executeForm.holdbackReason.trim() ? { holdbackReason: executeForm.holdbackReason.trim() } : {}),
         ...(depositOptions ? { settlementDepositIds: noneIsSettlement ? [] : depositChoice } : {}),
       };
       const result = await piService.executeSettlement(activeCaseId, activeSettlementVersionId, payload);
@@ -946,7 +948,7 @@ export function SettlementCalculator() {
           {/* Quick Add Other Deduction Form */}
           <form onSubmit={handleAddOtherDeduction} className="pt-3 border-t border-[#D9D6CF] space-y-2">
             <span className="text-[11px] font-bold text-[#06244B] uppercase tracking-wider block">
-              + Add Client Advance / Other Deduction
+              + Add Client Advance / Holdback / Other Deduction
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input
@@ -1049,8 +1051,17 @@ export function SettlementCalculator() {
             <Input
               label="Other Deductions Payee"
               placeholder="e.g. Third-Party Lienholder / Payee"
+              disabled={Boolean(executeForm.holdbackReason.trim())}
               value={executeForm.otherDeductionsPayee}
               onChange={(e) => setExecuteForm((p) => ({ ...p, otherDeductionsPayee: e.target.value }))}
+            />
+          )}
+          {totalOtherDeductions > 0 && (
+            <Input
+              label={`Hold back the other deductions (${formatCurrency(totalOtherDeductions)}) in trust: reason`}
+              placeholder="Leave empty to pay them out now"
+              value={executeForm.holdbackReason}
+              onChange={(e) => setExecuteForm((p) => ({ ...p, holdbackReason: e.target.value }))}
             />
           )}
           {depositOptions && (

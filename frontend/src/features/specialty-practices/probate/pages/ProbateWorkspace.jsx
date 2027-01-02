@@ -26,6 +26,7 @@ import { probateService } from '../../../../services/probateService';
 import { RecordPanel, formatMoney } from '../../../../components/shared/RecordPanel';
 import { OpenMatterNotice } from '../../../../components/shared/OpenMatterNotice';
 import { TotalTiles } from '../../../../components/shared/TotalTiles';
+import { CasePath } from '../../../../components/shared/CasePath';
 import { CREDITOR_CLAIMS, ESTATE_ACCOUNT } from '../../../../data/practiceRecords';
 
 const formatDateInput = (val) => (val ? String(val).split('T')[0] : '');
@@ -40,7 +41,7 @@ export function ProbateWorkspace() {
   const [loadingCase, setLoadingCase] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState('inventory'); // inventory, claims, beneficiaries, accounting
+  const [activeTab, setActiveTab] = useState('path'); // path, inventory, claims, beneficiaries, accounting
   const [showAddAssetModal, setShowAddAssetModal] = useState(false);
   const [editingAssetId, setEditingAssetId] = useState(null);
   const [newAsset, setNewAsset] = useState({ assetType: 'Real Property', description: '', estimatedValue: '', appraisalValue: '', isDisposed: false });
@@ -398,6 +399,12 @@ export function ProbateWorkspace() {
       {/* Sub-Tab Navigation */}
       <div className="flex items-center border-b border-[#E4E7EC] gap-x-6 gap-y-2 text-sm font-semibold text-[#667085] overflow-x-auto whitespace-nowrap scrollbar-thin">
         <button
+          onClick={() => setActiveTab('path')}
+          className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'path' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
+        >
+          Seven Stages &amp; Deadlines
+        </button>
+        <button
           onClick={() => setActiveTab('inventory')}
           className={`pb-3 whitespace-nowrap transition-colors shrink-0 ${activeTab === 'inventory' ? 'border-b-2 border-[#A4432B] text-[#06244B]' : 'hover:text-[#101828]'}`}
         >
@@ -424,6 +431,7 @@ export function ProbateWorkspace() {
       </div>
 
       {/* Tab 1: Asset Inventory */}
+      {activeTab === 'path' && <CasePath matterId={activeCase.id} onChanged={() => loadProbateWorkspaceData(activeCase.id)} />}
       {activeTab === 'inventory' && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
