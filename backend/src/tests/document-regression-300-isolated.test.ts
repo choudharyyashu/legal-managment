@@ -6,10 +6,11 @@
  * the same client's other matters, must never appear, and every date and dollar amount must belong to that matter.
  * "TEST WORDING" stands where a firm's legal text would be. It is not legal text.
  *
- * Run: TEST_DATABASE_URL=... [RESULT_CSV=file.csv] tsx <this file>
+ * Run: TEST_DATABASE_URL=... [RESULT_CSV=file.csv] [EVIDENCE_DIR=folder] tsx <this file>
+ * EVIDENCE_DIR keeps the Word and PDF files of each document before and after the change, and evidence.json.
  */
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { PDFParse } from 'pdf-parse';
 import { startIsolated } from './isolated-harness.js';
 
@@ -197,11 +198,11 @@ async function main() {
     return Object.keys(sections).length ? { approvedWording: sections } : {};
   };
 
-  const COLUMNS = ['trigger', 'facts', 'isolation', 'wordPdf', 'contradictionBlocked', 'unauthorizedBlocked', 'approval'] as const;
+  const COLUMNS = ['trigger', 'facts', 'isolation', 'wordPdf', 'contradictionBlocked', 'unauthorizedBlocked', 'approval', 'changeVersion'] as const;
   const results = new Map(items.map((i) => [i.catalogId, { item: i, done: {} as Record<string, boolean>, notes: [] as string[] }]));
   /** Six at a time, so the computer and the database are not flooded. */
-  const each = async (column: (typeof COLUMNS)[number], work: (item: any, say: (what: string) => void) => Promise<void>, also: (typeof COLUMNS)[number][] = []) => {
-    const queue = [...items];
+  const each = async (column: (typeof COLUMNS)[number], work: (item: any, say: (what: string) => void) => Promise<void>, also: (typeof COLUMNS)[number][] = [], only = items) => {
+    const queue = [...only];
     let bad = 0;
     await Promise.all(Array.from({ length: 6 }, async () => {
       for (let item = queue.shift(); item; item = queue.shift()) {
@@ -325,6 +326,63 @@ async function main() {
     });
   });
 
+  const evidence = new Map<string, any>();
+  await test('All 300: one changed input changes only the lines that print it, and the approved version stays as it was', async () => {
+    const change = async (item: any, say: (what: string) => void) => {
+      const m = matterOf(item, 'A');
+      const old = await prisma.documentDraft.findUniqueOrThrow({ where: { id: finished.get(item.catalogId)! } });
+      const approved = await prisma.documentVersion.findFirstOrThrow({ where: { documentId: old.finalDocumentId! } });
+      const before = await textOf(approved.s3StorageKey);
+
+      const record = typedFromRecord('A');
+      const inputs = inputsOf(item).filter((r) => !(r.key in record));
+      const input = inputs.find((r) => r.type === 'text' && !inputs.some((x) => x !== r && shown(x, 'A').includes(shown(r, 'A')))) || inputs.find((r) => r.type === 'currency') || inputs[0];
+      const changedTo: any = !input ? null : input.type === 'date' ? '2026-10-23' : input.type === 'currency' ? 2345.6 : `Corrected entry for ${input.key.replace(/_/g, ' ')}`;
+      const from = input ? shown(input, 'A') : m.title;
+      const to = !input ? `Corrected title ${item.practiceAreaId} ${t.run}` : input.type === 'date' ? long(changedTo) : input.type === 'currency' ? usd(changedTo) : changedTo;
+
+      const next = await DraftService.generateDraft({ matterId: m.id, templateId: item.templateCode, title: item.title, customOverrides: { ...typed(item, 'A'), ...(input ? { [input.key]: changedTo } : {}), ...wordingOf(item, 'A') }, allowIncomplete: false }, attorney, {});
+      const row = await prisma.documentDraft.findUniqueOrThrow({ where: { id: next.id } });
+      if (row.id === old.id) say('the approved draft was written over');
+      const after = await textOf(row.docxStorageKey!);
+      const [was, now] = [before.split('\n'), after.split('\n')];
+      const changedLines = now.flatMap((line, i) => (line === was[i] ? [] : [{ before: was[i] ?? '', after: line }]));
+      // The welcome letter also prints the state of the questionnaire, which was approved in the meantime.
+      const byItself = (c: { before: string; after: string }) => item.catalogId === 'CAT-010' && c.before.replace('(Draft)', '(Approved)') === c.after;
+      if (!changedLines.length) say(`"${from}" was changed to "${to}" and the document did not change`);
+      if (was.length !== now.length) say(`${was.length} lines before, ${now.length} after`);
+      for (const c of changedLines) if (!c.after.includes(to) && !byItself(c)) say(`another line changed too: "${c.before}" -> "${c.after}"`);
+      if (after.includes(from)) say(`still prints the earlier "${from}"`);
+      const pdf = await pdfTextOf(row.pdfStorageKey!);
+      if (!pdf.includes(flat(to))) say('the new PDF lacks the change');
+
+      const kept = await prisma.documentVersion.findUniqueOrThrow({ where: { id: approved.id } });
+      const still = await prisma.documentDraft.findUniqueOrThrow({ where: { id: old.id } });
+      const file = await StorageService.verifyIntegrity(kept.s3StorageKey, kept.sha256Checksum!);
+      if (still.status !== 'Approved' || still.docxStorageKey !== old.docxStorageKey || !file.verified) say('the approved version was changed');
+
+      evidence.set(item.catalogId, {
+        catalogId: item.catalogId, matterNumber: m.matterNumber, otherMatterNumber: matterOf(item, 'B').matterNumber, approvedDraft: old.draftCode, newDraft: row.draftCode, sha256: kept.sha256Checksum,
+        input: input?.label || 'Title of the matter (saved record)', from, to, changedLines, sections: sectionsOf(item).length,
+        fromRecord: catalogRequirements(item).filter((r) => r.source !== 'input' && r.required && !['approvedWording'].includes(r.source as string)).map((r) => r.label), typed: inputsOf(item).map((r) => r.label),
+      });
+      if (process.env.EVIDENCE_DIR) {
+        const dir = `${process.env.EVIDENCE_DIR}/documents/${item.catalogId}`;
+        mkdirSync(dir, { recursive: true });
+        for (const [name, key] of [['1_approved.docx', kept.s3StorageKey], ['1_approved.pdf', still.pdfStorageKey!], ['2_after_change.docx', row.docxStorageKey!], ['2_after_change.pdf', row.pdfStorageKey!]]) writeFileSync(`${dir}/${item.catalogId}_${name}`, await StorageService.readFile(key));
+      }
+    };
+    // A document without typed facts is changed through its record: the title of the matter.
+    const byRecord = items.filter((i) => !inputsOf(i).length);
+    await each('changeVersion', change, [], items.filter((i) => !byRecord.includes(i)));
+    for (const area of new Set(byRecord.map((i) => i.practiceAreaId))) {
+      const m = matters.A.get(area);
+      const r = await api('PUT', `/matters/${m.id}`, tokens.attorney, { title: `Corrected title ${area} ${t.run}` });
+      assert.ok(r.status < 300, `matter title: ${r.status} ${r.message}`);
+    }
+    await each('changeVersion', change, [], byRecord);
+  });
+
   await test('Conditional lines follow the facts, both ways', async () => {
     const item = (n: number) => items[n - 1];
     const make = async (n: number, matterId: string, extra: object = {}) => {
@@ -359,13 +417,17 @@ async function main() {
   if (process.env.RESULT_CSV) {
     const q = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const kinds: Record<string, string> = { BUILT_IN: 'Own event', RECORD: 'Saved record', DATE: 'Date or interval (off until the firm sets it)', STEP: 'Step recorded by a person' };
-    const head = ['Document', 'Title', 'Practice area', 'Trigger', 'How it starts', 'Draft and review task from its event', 'Facts correct (2 clients)', 'No data of another matter or demo data', 'Word and PDF agree', 'Contradiction blocked', 'Paralegal approval refused', 'Attorney approval, name, file and version kept', 'Needs firm wording before live use', 'Result', 'Notes'];
+    const head = ['Document', 'Title', 'Practice area', 'Trigger', 'How it starts', 'Draft and review task from its event', 'Facts correct (2 clients)', 'No data of another matter or demo data', 'Word and PDF agree', 'Contradiction blocked', 'Paralegal approval refused', 'Attorney approval, name, file and version kept', 'One changed input, earlier version kept', 'Needs firm wording before live use', 'Result', 'Notes'];
     const rows = [...results.values()].map(({ item, done, notes }) => {
       const ok = COLUMNS.every((c) => done[c]);
       return [item.catalogId, item.title, item.isGlobal ? 'All practice areas' : item.practiceArea, item.trigger, kinds[startKind(item.catalogId)], ...COLUMNS.map((c) => (done[c] ? 'Pass' : 'FAIL')), sectionsOf(item).length ? 'Yes' : 'No', ok ? 'Pass' : 'FAIL', notes.join(' | ')];
     });
     writeFileSync(process.env.RESULT_CSV, '\ufeff' + [head, ...rows].map((r) => r.map(q).join(',')).join('\r\n') + '\r\n');
-    console.log(`RESULT ${rows.filter((r) => r[13] === 'Pass').length} of ${rows.length} documents passed every check`);
+    console.log(`RESULT ${rows.filter((r) => r[14] === 'Pass').length} of ${rows.length} documents passed every check`);
+  }
+  if (process.env.EVIDENCE_DIR) {
+    const rows = [...results.values()].map(({ item, done, notes }) => ({ ...evidence.get(item.catalogId), catalogId: item.catalogId, done, notes }));
+    writeFileSync(`${process.env.EVIDENCE_DIR}/evidence.json`, JSON.stringify(rows, null, 1));
   }
   await finish();
 }
