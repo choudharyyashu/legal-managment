@@ -5,6 +5,7 @@
 
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { DocumentEventBus } from '../documents/events/event-bus.js';
+import { saveNotes, withoutAnswers } from './immigration-form-data.js';
 import { CaseStore, date, DEFAULTED, EntryStore, longText, REQUIRED, text } from '../practice-areas/practice-records.js';
 
 export const immigrationCases = new CaseStore({
@@ -79,12 +80,18 @@ export const parties = new EntryStore(immigrationCases, {
 });
 export class ImmigrationService {
   /** Saved details, or null when none have been saved. */
-  static getImmigrationCase(matterId: string) {
-    return immigrationCases.get(matterId);
+  static async getImmigrationCase(matterId: string) {
+    return withoutAnswers(await immigrationCases.get(matterId));
   }
 
   static async saveImmigrationCase(matterId: string, data: any, currentUser: AuthenticatedUser) {
-    const saved = await immigrationCases.save(matterId, data, currentUser);
+    // The answers of the questionnaire stand behind the notes and stay when the notes change.
+    const { notes, ...details } = data || {};
+    let saved = withoutAnswers(await immigrationCases.save(matterId, details, currentUser));
+    if (notes !== undefined) {
+      await saveNotes(saved.matterId, notes);
+      saved = { ...saved, notes: String(notes ?? '').trim() || null };
+    }
     if (['Approved', 'Denied', 'Decision', 'Decision Issued', 'RFE Issued'].includes(String(saved?.status || ''))) {
       DocumentEventBus.emitAsync(
         'catalog.decision_reviewed',

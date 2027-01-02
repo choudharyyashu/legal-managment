@@ -9,6 +9,7 @@
  */
 
 import assert from 'assert';
+import { courtDate } from '../modules/practice-areas/court-days.js';
 import { SpecialtyWorkflowsService } from '../modules/specialty/specialty-workflows.service.js';
 
 console.log('================================================================');
@@ -47,15 +48,15 @@ async function runSpecialtyWorkflowTests() {
     assert.strictEqual(vehicleExemption.nonExemptEquity, 0, 'Fully exempt asset must have 0 non-exempt equity');
     assert.strictEqual(vehicleExemption.isFullyExempt, true, 'Fully exempt asset flag must be true');
 
-    // 1B. Chapter 7 Means Test (Household of 3, Income $7,000/mo = $84,000/yr vs Utah Median $104,850)
-    const ch7MeansTest = SpecialtyWorkflowsService.evaluateMeansTest(3, 7000);
-    assert.strictEqual(ch7MeansTest.isBelowMedian, true, 'Debtor earning $84,000 must be below Utah 3-person median ($104,850)');
+    // 1B. Chapter 7 Means Test (Household of 3, Income $7,000/mo = $84,000/yr vs Utah Median $117,428)
+    const ch7MeansTest = SpecialtyWorkflowsService.evaluateMeansTest(3, 7000, '2026-12-15')!;
+    assert.strictEqual(ch7MeansTest.isBelowMedian, true, 'Debtor earning $84,000 must be below Utah 3-person median ($117,428)');
     assert.strictEqual(ch7MeansTest.recommendedChapter, 'Chapter 7', 'Below-median debtor qualifies for Chapter 7');
     assert.strictEqual(ch7MeansTest.presumptionOfAbuse, false, 'No presumption of abuse for below-median debtor');
 
-    // 1C. Chapter 13 Means Test (Household of 2, Income $9,500/mo = $114,000/yr vs Utah Median $91,420)
-    const ch13MeansTest = SpecialtyWorkflowsService.evaluateMeansTest(2, 9500);
-    assert.strictEqual(ch13MeansTest.isBelowMedian, false, 'Debtor earning $114,000 must be above Utah 2-person median ($91,420)');
+    // 1C. Chapter 13 Means Test (Household of 2, Income $9,500/mo = $114,000/yr vs Utah Median $95,373)
+    const ch13MeansTest = SpecialtyWorkflowsService.evaluateMeansTest(2, 9500, '2026-12-15')!;
+    assert.strictEqual(ch13MeansTest.isBelowMedian, false, 'Debtor earning $114,000 must be above Utah 2-person median ($95,373)');
     assert.strictEqual(ch13MeansTest.recommendedChapter, 'Chapter 13', 'Above-median debtor routes to Chapter 13');
     assert.strictEqual(ch13MeansTest.commitmentPeriodMonths, 60, 'Above-median debtor requires 60-month commitment period');
 
@@ -138,28 +139,12 @@ async function runSpecialtyWorkflowTests() {
   // ---------------------------------------------------------------------------
   console.log('Test 3: Appeals Practice - Source Dates & Dependent Deadline Review...');
   {
-    // Trial Court Final Judgment Entry: January 10, 2026
-    const orderDate = '2026-01-10';
-
-    // Scenario 3A: Timely Notice of Appeal filed on Day 22 (February 01, 2026)
-    const timelySchedule = SpecialtyWorkflowsService.computeAppellateDeadlines(orderDate, '2026-02-01');
-
-    assert.strictEqual(timelySchedule.isNoticeTimely, true, 'Notice filed on Day 22 must be timely');
-    assert.strictEqual(timelySchedule.noticeOfAppealDeadline, '2026-02-09', 'Notice deadline must be exactly 30 days after order (Feb 9, 2026)');
-    assert.strictEqual(timelySchedule.transcriptRequestDeadline, '2026-02-11', 'Transcript request deadline must be 10 days after notice (Feb 11, 2026)');
-    assert.strictEqual(timelySchedule.jurisdictionalAlert, undefined, 'No alert for timely appeal');
-
-    // Scenario 3B: Late Notice of Appeal filed on Day 35 (February 14, 2026)
-    const lateSchedule = SpecialtyWorkflowsService.computeAppellateDeadlines(orderDate, '2026-02-14');
-
-    assert.strictEqual(lateSchedule.isNoticeTimely, false, 'Notice filed on Day 35 must be marked untimely');
-    assert(lateSchedule.jurisdictionalAlert?.includes('CRITICAL JURISDICTIONAL ALERT'), 'Must trigger jurisdictional warning under Utah R. App. P. 4(a)');
-
-    console.log(`   ✓ Trial Order Entry Date: ${timelySchedule.trialCourtOrderEntryDate}`);
-    console.log(`   ✓ Notice of Appeal Deadline (30 Days): ${timelySchedule.noticeOfAppealDeadline}`);
-    console.log(`   ✓ Transcript Request Deadline (10 Days): ${timelySchedule.transcriptRequestDeadline}`);
-    console.log(`   ✓ Appellant Opening Brief Deadline (40 Days post-record): ${timelySchedule.appellantBriefDeadline}`);
-    console.log(`   ✓ Jurisdictional Safeguard: Untimely filing correctly triggered ${lateSchedule.jurisdictionalAlert?.substring(0, 31)}`);
+    // Judgment entered on Saturday, January 10, 2026. Utah R. App. P. 4(a), 9, 11 and 26(a); R. Civ. P. 6(a).
+    assert.strictEqual(courtDate('2026-01-10', { days: 30 }), '2026-02-09', 'Notice of appeal: 30 days after the order');
+    assert.strictEqual(courtDate('2026-02-02', { days: 21 }), '2026-02-23', 'Docketing statement: 21 days after the notice');
+    assert.strictEqual(courtDate('2026-02-23', { days: 21 }), '2026-03-16', 'Transcript: 21 days after the docketing statement');
+    assert.strictEqual(courtDate('2026-04-01', { days: 40 }), '2026-05-11', 'Opening brief: 40 days after the clerk says the record is filed');
+    assert.strictEqual(courtDate('2026-04-23', { days: 30 }), '2026-05-26', 'The 30th day is a Saturday and Monday is Memorial Day');
     console.log('   ✓ Test 3 PASSED.\n');
   }
 

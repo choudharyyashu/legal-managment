@@ -1,65 +1,60 @@
-import React, { useState } from 'react';
-import {
-  X,
-  Globe,
-  Users,
-  Plane,
-  FileCheck,
-  ShieldCheck,
-  Clock,
-  AlertTriangle,
-  Award,
-  Layers,
-  CheckCircle2,
-  Calendar,
-  FileText
-} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { X, Users, Plane, FileCheck, Clock, Award, Layers } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import { StatusBadge } from '../../../components/shared/StatusBadge';
-import { ImmigrationHistoryTimeline } from './ImmigrationHistoryTimeline';
 import { ImmigrationEvidenceChecklist } from './ImmigrationEvidenceChecklist';
 import { FilingPackageAssemblerModal } from './FilingPackageAssemblerModal';
-import { useToast } from '../../../components/ui/Toast';
+import { documentService } from '../../../services/documentService';
 
-export function ImmigrationCaseDrawer({ isOpen, onClose, immigrationCase, onUpdateCase }) {
+const usDay = (v) => (v ? new Date(v).toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }) : '');
+
+export function ImmigrationCaseDrawer({ isOpen, onClose, immigrationCase }) {
   const [activeTab, setActiveTab] = useState('parties'); // 'parties', 'timeline', 'evidence', 'package', 'deadlines'
   const [isAssemblerOpen, setIsAssemblerOpen] = useState(false);
-  const [currentCase, setCurrentCase] = useState(immigrationCase);
-  const { addToast } = useToast();
+  const currentCase = immigrationCase;
+  const matterId = currentCase?.matterId || currentCase?.id;
+  const [facts, setFacts] = useState({});
+
+  useEffect(() => {
+    if (!isOpen || !matterId) return undefined;
+    let current = true;
+    setFacts({});
+    Promise.all([documentService.getImmigrationProfile(matterId), documentService.getFormsPackage(matterId, [])])
+      .then(([profile, pack]) => current && setFacts({ profile, pack }))
+      .catch((err) => current && setFacts({ error: err?.message || 'The answers could not be loaded.' }));
+    return () => {
+      current = false;
+    };
+    // Read again after the forms window closes.
+  }, [isOpen, matterId, isAssemblerOpen]);
 
   if (!isOpen || !currentCase) return null;
 
-  const handlePackageCleared = (caseId, attorneyName) => {
-    setCurrentCase(prev => ({
-      ...prev,
-      filingPackage: {
-        ...prev.filingPackage,
-        status: 'Attorney Cleared for Filing ✓',
-        clearedByAttorney: true,
-        clearedAt: new Date().toISOString(),
-        clearingAttorney: attorneyName,
-      }
-    }));
-    if (onUpdateCase) {
-      onUpdateCase({
-        ...currentCase,
-        filingPackage: {
-          ...currentCase.filingPackage,
-          status: 'Attorney Cleared for Filing ✓',
-          clearedByAttorney: true,
-          clearedAt: new Date().toISOString(),
-          clearingAttorney: attorneyName,
-        }
-      });
-    }
+  const profile = facts.profile?.roles.find((r) => r.role === 'beneficiary')?.questions || [];
+  const fact = (name) => {
+    const q = profile.find((x) => x.fact === `beneficiary.${name}`);
+    return [q?.value || q?.derived].filter((v) => v && !v.startsWith('~'))[0] || '';
   };
-
-  const exp = currentCase.expirations || {
-    eadExpiration: 'Not recorded',
-    advanceParoleExpiration: 'Not recorded',
-    passportExpiration: 'Not recorded',
-    rfeDueDate: currentCase.rfeDueDate || null,
-  };
+  const receipts = currentCase.receipts || [];
+  const dates = [
+    ['Authorized stay ends', fact('stayUntil')],
+    ['Passport expires', fact('passportExpires')],
+    ...receipts.flatMap((r) => [
+      [`Answer to the request for evidence, ${r.receiptNumber}`, usDay(r.rfeDueDate)],
+      [`Biometrics, ${r.receiptNumber}`, usDay(r.biometricsDate)],
+      [`Interview, ${r.receiptNumber}`, usDay(r.interviewDate)],
+    ]),
+  ].filter(([, v]) => v);
+  const arrival = [
+    ['Last arrival', fact('entryDate')],
+    ['Place of arrival', [fact('entryCity'), fact('entryState')].filter(Boolean).join(', ')],
+    ['Class of admission', fact('admissionClass') || currentCase.classOfAdmission],
+    ['Form I-94 number', currentCase.i94Number],
+    ['Authorized stay until', fact('stayUntil')],
+    ['Passport, country', fact('passportCountry')],
+  ];
+  const questionnaire = `/immigration/questionnaires?matter=${matterId}`;
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden bg-black/40 flex justify-end transition-opacity">
@@ -95,11 +90,11 @@ export function ImmigrationCaseDrawer({ isOpen, onClose, immigrationCase, onUpda
         {/* Navigation Tabs */}
         <div className="flex items-center gap-1 px-4 bg-[#F5F0E5] border-b border-[#D9D6CF] overflow-x-auto text-xs">
           {[
-            { id: 'parties', label: '1. Dual Parties & Sponsor', icon: Users },
-            { id: 'timeline', label: '2. Travel & I-94 History', icon: Plane },
+            { id: 'parties', label: '1. Parties & Sponsor', icon: Users },
+            { id: 'timeline', label: '2. Arrival & I-94', icon: Plane },
             { id: 'evidence', label: '3. Evidence Checklist', icon: FileCheck },
-            { id: 'package', label: '4. Filing Assembly & Sign-Off', icon: Award },
-            { id: 'deadlines', label: '5. Expiration Reminders', icon: Clock },
+            { id: 'package', label: '4. Forms & Review', icon: Award },
+            { id: 'deadlines', label: '5. Dates', icon: Clock },
           ].map(tab => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -124,55 +119,39 @@ export function ImmigrationCaseDrawer({ isOpen, onClose, immigrationCase, onUpda
         <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs text-[#202A35]">
           {/* Tab 1: Parties & Sponsor */}
           {activeTab === 'parties' && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-4 bg-slate-50 rounded-lg border border-[#D9D6CF] space-y-2">
-                  <div className="flex justify-between items-center border-b border-slate-200 pb-1.5">
-                    <span className="font-bold text-xs uppercase text-[#06244B]">Petitioner / Employer Sponsor</span>
-                    <span className="bg-[#06244B] text-white px-1.5 py-0.5 rounded text-[10px]">U.S. Citizen / Sponsor</span>
+            <div className="p-4 bg-white border border-[#D9D6CF] rounded-lg text-xs space-y-3">
+              {facts.error && <p role="alert" className="text-[#B42318]">{facts.error}</p>}
+              {!facts.pack && !facts.error && <p className="text-[#667085]">Loading…</p>}
+              <dl className="grid sm:grid-cols-2 gap-3">
+                {(facts.pack?.parties || []).map((p) => (
+                  <div key={`${p.role}-${p.name}`}>
+                    <dt className="text-[#667085]">{p.role}</dt>
+                    <dd className="font-semibold text-[#06244B]">{p.name}</dd>
                   </div>
-                  <div className="space-y-1 text-xs">
-                    <div><strong>Legal Name:</strong> {currentCase.petitionerName || 'Not recorded'}</div>
-                    <div><strong>Address:</strong> {currentCase.currentAddress || 'Not recorded'}</div>
-                    <div><strong>Category:</strong> {currentCase.category || 'Not recorded'}</div>
-                  </div>
+                ))}
+                <div>
+                  <dt className="text-[#667085]">Country of citizenship</dt>
+                  <dd className="font-semibold text-[#06244B]">{currentCase.countryOfCitizenship || 'Not saved'}</dd>
                 </div>
-
-                <div className="p-4 bg-slate-50 rounded-lg border border-[#D9D6CF] space-y-2">
-                  <div className="flex justify-between items-center border-b border-slate-200 pb-1.5">
-                    <span className="font-bold text-xs uppercase text-[#06244B]">Beneficiary (Foreign National)</span>
-                    <span className="bg-[#A4432B] text-white px-1.5 py-0.5 rounded text-[10px]">Applicant</span>
-                  </div>
-                  <div className="space-y-1 text-xs">
-                    <div><strong>Full Name:</strong> {currentCase.beneficiaryName || 'Not recorded'}</div>
-                    <div><strong>Alien Number:</strong> {currentCase.alienNumber || 'Not recorded'}</div>
-                    <div><strong>Country of Citizenship:</strong> {currentCase.countryOfCitizenship || 'Not recorded'}</div>
-                    <div><strong>Class of Admission:</strong> {currentCase.classOfAdmission || 'Not recorded'}</div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Form I-864 Poverty Guideline Assessment */}
-              <div className="p-4 bg-amber-50/70 border border-amber-300 rounded-lg space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-bold text-sm text-amber-950">
-                    <AlertTriangle className="w-5 h-5 text-amber-600" />
-                    <span>Form I-864 Poverty Guideline Verification Checklist</span>
-                  </div>
-                  <span className="bg-amber-200 text-amber-900 font-bold px-2 py-0.5 rounded text-[10px]">
-                    MANUAL VERIFICATION REQUIRED
-                  </span>
-                </div>
-                <p className="text-amber-950 text-xs">
-                  Verify sponsor &amp; joint sponsor tax transcripts against current USCIS Form I-864P poverty guidelines prior to filing.
-                </p>
-              </div>
+              </dl>
+              <p className="text-[#667085]">Each person has their own answers in the <Link to={questionnaire} className="underline">questionnaire</Link>. Compare the sponsor’s income with the current Form I-864P before filing.</p>
             </div>
           )}
 
-          {/* Tab 2: Travel Timeline */}
+          {/* Tab 2: Arrival */}
           {activeTab === 'timeline' && (
-            <ImmigrationHistoryTimeline travelHistory={currentCase.travelHistory || []} />
+            <div className="p-4 bg-white border border-[#D9D6CF] rounded-lg text-xs space-y-3">
+              {facts.error && <p role="alert" className="text-[#B42318]">{facts.error}</p>}
+              <dl className="grid sm:grid-cols-2 gap-3">
+                {arrival.map(([label, value]) => (
+                  <div key={label}>
+                    <dt className="text-[#667085]">{label}</dt>
+                    <dd className="font-semibold text-[#06244B]">{value || 'Not saved'}</dd>
+                  </div>
+                ))}
+              </dl>
+              <Link to={questionnaire} className="underline font-semibold text-[#06244B]">Change or add to this in the questionnaire</Link>
+            </div>
           )}
 
           {/* Tab 3: Evidence Checklist */}
@@ -184,107 +163,48 @@ export function ImmigrationCaseDrawer({ isOpen, onClose, immigrationCase, onUpda
             />
           )}
 
-          {/* Tab 4: Filing Assembly & Sign-Off */}
+          {/* Tab 4: Forms & Review */}
           {activeTab === 'package' && (
-            <div className="space-y-4">
-              <div className="p-4 bg-white border border-[#D9D6CF] rounded-lg shadow-sm space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D9D6CF] pb-2">
-                  <div>
-                    <h4 className="font-bold text-sm text-[#06244B]">
-                      Package ID: {currentCase.filingPackage?.packageId || 'PKG-IMM-2026-01'}
-                    </h4>
-                    <span className="text-xs text-[#667085]">
-                      Status: <strong>{currentCase.filingPackage?.status || 'Paralegal Assembled'}</strong>
-                    </span>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    icon={Award}
-                    onClick={() => setIsAssemblerOpen(true)}
-                  >
-                    Launch Assembly &amp; Attorney Sign-Off Gate
-                  </Button>
+            <div className="p-4 bg-white border border-[#D9D6CF] rounded-lg text-xs space-y-3">
+              {facts.error && <p role="alert" className="text-[#B42318]">{facts.error}</p>}
+              {facts.pack?.review ? (
+                <div className={facts.pack.review.changed.length ? 'text-amber-900' : 'text-emerald-800'}>
+                  <p className="font-semibold">Reviewed by {facts.pack.review.by} on {new Date(facts.pack.review.at).toLocaleString()}{facts.pack.review.changed.length ? '. Changed since:' : '. Nothing changed since.'}</p>
+                  {facts.pack.review.changed.length > 0 && <ul className="list-disc pl-5">{facts.pack.review.changed.map((c) => <li key={c}>{c}</li>)}</ul>}
                 </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                  <div className="p-3 bg-slate-50 rounded border border-[#D9D6CF]">
-                    <span className="text-[10px] uppercase text-[#667085] font-bold block">G-28 Appearance:</span>
-                    <span className="font-bold text-[#06244B] mt-1 block">Signed by Counsel</span>
-                  </div>
-                  <div className="p-3 bg-slate-50 rounded border border-[#D9D6CF]">
-                    <span className="text-[10px] uppercase text-[#667085] font-bold block">Indexed Tabs:</span>
-                    <span className="font-bold text-[#06244B] mt-1 block">Tabs A through F Indexed</span>
-                  </div>
-                  <div className="p-3 bg-slate-50 rounded border border-[#D9D6CF]">
-                    <span className="text-[10px] uppercase text-[#667085] font-bold block">Reference Filing Fee:</span>
-                    <span className="font-bold text-[#A4432B] mt-1 block">Verify current G-1055 fee</span>
-                  </div>
-                </div>
-
-                {currentCase.filingPackage?.clearedByAttorney && (
-                  <div className="p-3 bg-emerald-50 border border-emerald-300 rounded text-emerald-950 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck className="w-5 h-5 text-emerald-600" />
-                      <span>
-                        Reviewed &amp; Ready by <strong>{currentCase.filingPackage.clearingAttorney || 'Assigned Supervising Counsel'}</strong> on {new Date(currentCase.filingPackage.clearedAt).toLocaleDateString()}.
-                      </span>
-                    </div>
-                    <span className="bg-emerald-200 text-emerald-900 font-bold px-2 py-0.5 rounded text-[10px]">
-                      LOCKED FOR DISPATCH
-                    </span>
-                  </div>
-                )}
+              ) : (
+                <p>No attorney has recorded a review of this filing.</p>
+              )}
+              {facts.profile?.problems.length > 0 && <p className="text-amber-900">{facts.profile.problems.length} gaps or contradictions in the answers. See the questionnaire.</p>}
+              <div className="flex flex-wrap items-center gap-3">
+                <Button size="sm" variant="primary" icon={Layers} onClick={() => setIsAssemblerOpen(true)}>Open the official forms</Button>
+                <Link to={questionnaire} className="underline font-semibold text-[#06244B]">Open the questionnaire</Link>
               </div>
             </div>
           )}
 
-          {/* Tab 5: Expiration Reminders */}
+          {/* Tab 5: Dates */}
           {activeTab === 'deadlines' && (
-            <div className="space-y-4">
-              <h4 className="font-bold text-sm text-[#06244B] flex items-center gap-1.5">
-                <Clock className="w-4 h-4 text-[#A4432B]" />
-                Statutory Expiration &amp; Response Deadline Monitor
-              </h4>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="p-4 bg-white rounded-lg border border-[#D9D6CF] shadow-sm space-y-1">
-                  <span className="text-[10px] font-bold uppercase text-[#667085] block">EAD Work Authorization:</span>
-                  <span className="text-base font-bold text-[#06244B] block">{exp.eadExpiration}</span>
-                  <span className="text-[11px] text-emerald-700 font-medium">Valid (160+ days remaining)</span>
-                </div>
-
-                <div className="p-4 bg-white rounded-lg border border-[#D9D6CF] shadow-sm space-y-1">
-                  <span className="text-[10px] font-bold uppercase text-[#667085] block">Advance Parole Travel Cutoff:</span>
-                  <span className="text-base font-bold text-[#06244B] block">{exp.advanceParoleExpiration}</span>
-                  <span className="text-[11px] text-emerald-700 font-medium">Valid for travel</span>
-                </div>
-
-                <div className="p-4 bg-white rounded-lg border border-[#D9D6CF] shadow-sm space-y-1">
-                  <span className="text-[10px] font-bold uppercase text-[#667085] block">Foreign Passport Expiration:</span>
-                  <span className="text-base font-bold text-[#06244B] block">{exp.passportExpiration}</span>
-                  <span className="text-[11px] text-[#667085]">Valid &gt; 6 months required</span>
-                </div>
-              </div>
-
-              {exp.rfeDueDate ? (
-                <div className="p-4 bg-red-50 border border-red-300 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs text-red-950">
-                  <div className="flex items-center gap-2">
-                    <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
-                    <div>
-                      <span className="font-bold block">USCIS Request for Evidence (RFE) Deadline: {exp.rfeDueDate}</span>
-                      <span>Statutory 87-day window. Failure to respond results in petition denial.</span>
-                    </div>
-                  </div>
-                  <span className="bg-red-200 text-red-900 font-bold px-2 py-0.5 rounded text-[10px]">
-                    URGENT DOCKET
-                  </span>
-                </div>
+            <div className="p-4 bg-white border border-[#D9D6CF] rounded-lg text-xs space-y-3">
+              {facts.error && <p role="alert" className="text-[#B42318]">{facts.error}</p>}
+              {dates.length > 0 ? (
+                <dl className="grid sm:grid-cols-2 gap-3">
+                  {dates.map(([label, value]) => {
+                    const late = Date.parse(value) < Date.now() - 86_400_000;
+                    return (
+                      <div key={label}>
+                        <dt className="text-[#667085]">{label}</dt>
+                        <dd className={`font-semibold ${late ? 'text-[#B42318]' : 'text-[#06244B]'}`}>{value}{late ? ' (past)' : ''}</dd>
+                      </div>
+                    );
+                  })}
+                </dl>
               ) : (
-                <div className="p-3 bg-[#F5F0E5] rounded border border-[#D9D6CF] text-xs text-[#667085]">
-                  No active USCIS Requests for Evidence (RFE) pending on this docket.
-                </div>
+                <p>No expiry, biometrics, interview or request-for-evidence date is saved.</p>
               )}
+              <p className="text-[#667085]">
+                Passport and stay come from the <Link to={questionnaire} className="underline">questionnaire</Link>, the other dates from the <Link to="/immigration/receipts" className="underline">receipt tracker</Link>.
+              </p>
             </div>
           )}
         </div>
@@ -295,7 +215,7 @@ export function ImmigrationCaseDrawer({ isOpen, onClose, immigrationCase, onUpda
             Close Case File
           </Button>
           <div className="text-[11px] text-[#667085]">
-            Assigned: <strong>{currentCase.assignedAttorneyName}</strong> &amp; <strong>{currentCase.assignedParalegalName}</strong>
+            Attorney: <strong>{currentCase.assignedAttorneyName}</strong>
           </div>
         </div>
       </div>
@@ -305,7 +225,6 @@ export function ImmigrationCaseDrawer({ isOpen, onClose, immigrationCase, onUpda
         isOpen={isAssemblerOpen}
         onClose={() => setIsAssemblerOpen(false)}
         immigrationCase={currentCase}
-        onPackageCleared={handlePackageCleared}
       />
     </div>
   );

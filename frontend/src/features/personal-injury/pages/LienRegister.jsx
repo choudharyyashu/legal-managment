@@ -22,12 +22,16 @@ import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
 import { piService } from '../../../services/piService';
+import { lienPayoffAndSavings } from '../../../utils/settlementCalculations';
 
 // API lien records use backend field names and Decimal-as-string amounts; the
 // table and totals expect UI field names with numeric amounts.
 function normalizeLien(l) {
+  const { payoff, savings } = lienPayoffAndSavings(l);
   return {
     ...l,
+    payoffAmount: payoff,
+    savingsAmount: savings,
     lienHolder: l.lienholderName || l.lienHolder,
     lienType: l.category || l.lienType,
     originalLienAmount: Number(l.assertedAmount ?? l.originalLienAmount ?? 0) || 0,
@@ -111,8 +115,8 @@ export function LienRegister() {
   // Calculate totals
   const totalOriginal = filteredLiens.reduce((sum, l) => sum + (l.originalLienAmount || 0), 0);
   const totalVerified = filteredLiens.reduce((sum, l) => sum + (l.verifiedLienAmount || 0), 0);
-  const totalPayoff = filteredLiens.reduce((sum, l) => sum + (l.finalPayoffAmount || 0), 0);
-  const totalSavings = Math.max(0, totalOriginal - totalPayoff);
+  const totalPayoff = filteredLiens.reduce((sum, l) => sum + l.payoffAmount, 0);
+  const totalSavings = filteredLiens.reduce((sum, l) => sum + l.savingsAmount, 0);
 
   const handleSaveLien = async (savedRecord) => {
     try {
@@ -185,29 +189,24 @@ export function LienRegister() {
       ),
     },
     {
-      key: 'reduction',
+      key: 'savingsAmount',
       label: 'Negotiated Savings',
       align: 'right',
-      render: (_, l) => {
-        const original = l?.originalLienAmount || 0;
-        const payoff = l?.finalPayoffAmount || 0;
-        const savings = Math.max(0, original - payoff);
-        return (
-          <span className="text-emerald-700 font-bold text-xs flex items-center justify-end gap-0.5">
-            <TrendingDown className="w-3 h-3" />
-            {formatCurrency(savings)}
-          </span>
-        );
-      },
+      render: (_, l) => (
+        <span className="text-emerald-700 font-bold text-xs flex items-center justify-end gap-0.5">
+          <TrendingDown className="w-3 h-3" />
+          {formatCurrency(l?.savingsAmount ?? 0)}
+        </span>
+      ),
     },
     {
-      key: 'finalPayoffAmount',
+      key: 'payoffAmount',
       label: 'Final Payoff Amount',
       align: 'right',
       sortable: true,
-      render: (val, l) => (
+      render: (_, l) => (
         <span className="text-sm font-bold text-[#B42318]">
-          {formatCurrency(l?.finalPayoffAmount ?? val ?? 0)}
+          {formatCurrency(l?.payoffAmount ?? 0)}
         </span>
       ),
     },

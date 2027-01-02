@@ -6,6 +6,7 @@ import { createAuditLog } from '../../utils/auditLogger.js';
 import { RecordTriggers } from '../documents/events/catalog-record-triggers.js';
 import { CreateCalendarEventInput, UpdateCalendarEventInput } from './calendar.validation.js';
 import { CalendarEventResponse, CalendarEventListQuery } from './calendar.types.js';
+import { caseChanged } from '../practice-areas/case-hooks.js';
 
 export class CalendarService {
   private static formatResponse(event: any): CalendarEventResponse {
@@ -114,6 +115,7 @@ export class CalendarService {
     });
 
     RecordTriggers.saved('calendarEvent', { matterId: created.matterId, before: null, after: created }, { id: context.userId, role: context.userRole });
+    if (created.eventType === 'Deposition') await caseChanged(created.matterId, { id: context.userId, role: context.userRole });
     return this.formatResponse(created);
   }
 
@@ -165,6 +167,9 @@ export class CalendarService {
       { matterId: updated.matterId, before: updated.matterId === existing.matterId ? existing : null, after: updated },
       { id: context.userId, role: context.userRole }
     );
+    if ([existing.eventType, updated.eventType].includes('Deposition')) {
+      for (const matterId of new Set([existing.matterId, updated.matterId])) await caseChanged(matterId, { id: context.userId, role: context.userRole });
+    }
     return this.formatResponse(updated);
   }
 
@@ -186,6 +191,7 @@ export class CalendarService {
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
     });
+    if (existing.eventType === 'Deposition') await caseChanged(existing.matterId, { id: context.userId, role: context.userRole });
   }
 }
 

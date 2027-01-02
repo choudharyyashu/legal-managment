@@ -172,9 +172,9 @@ export const SECTION_521 = {
 export const CHAPTER_13_PLAN_FIELDS = [
   { name: 'planMonths', label: 'Plan length (months)', type: 'number', required: true, min: 1, step: 1 },
   { name: 'priorityDebt', label: 'Priority claims', type: 'money', required: true },
-  { name: 'securedArrears', label: 'Mortgage and secured arrears', type: 'money', required: true },
+  { name: 'securedArrears', label: 'Secured claims and arrears paid by the trustee', type: 'money', required: true, help: 'With interest. Parts 3 and 6 of the plan.' },
   { name: 'attorneyFeeBalance', label: 'Attorney fee paid through the plan', type: 'money', required: true },
-  { name: 'unsecuredDebt', label: 'General unsecured debt', type: 'money', required: true },
+  { name: 'unsecuredDebt', label: 'General unsecured debt', type: 'money', required: true, help: 'With the unsecured part of claims valued under § 3.2.' },
   { name: 'unsecuredDividendPct', label: 'Paid to unsecured creditors (%)', type: 'number', required: true, min: 0, max: 100, step: '0.01' },
   { name: 'trusteeFeePct', label: 'Trustee fee (%)', type: 'number', required: true, min: 0, max: 100, step: '0.01', help: 'Enter the current rate. The attorney should confirm it.' },
   { name: 'status', label: 'Status', type: 'select', required: true, default: 'Draft', options: ['Draft', 'Proposed', 'Filed', 'Confirmed', 'Modified', 'Dismissed'] },

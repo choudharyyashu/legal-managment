@@ -31,6 +31,22 @@ export const bankruptcyService = {
     return res?.data;
   },
 
+  /** Answers and details the official forms ask for, and the lines and choices to offer. */
+  async getFormData(matterId) {
+    const res = await apiClient.get(`/bankruptcy/matter/${matterId}/form-data`);
+    return res?.data;
+  },
+
+  async saveFormData(matterId, change) {
+    const res = await apiClient.put(`/bankruptcy/matter/${matterId}/form-data`, change);
+    return res?.data;
+  },
+
+  async getMailingMatrix(matterId) {
+    const res = await apiClient.get(`/bankruptcy/matter/${matterId}/mailing-matrix`);
+    return res?.data;
+  },
+
   async getSchedules(matterId) {
     const res = await apiClient.get(`/bankruptcy/matter/${matterId}/schedules`);
     return res?.data;

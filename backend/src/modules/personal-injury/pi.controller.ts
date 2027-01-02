@@ -390,6 +390,7 @@ export class PersonalInjuryController {
         signedClosingStatementDocId: req.body?.signedClosingStatementDocId,
         clientAdvancePayee: req.body?.clientAdvancePayee,
         otherDeductionsPayee: req.body?.otherDeductionsPayee,
+        holdbackReason: req.body?.holdbackReason,
         settlementDepositIds: req.body?.settlementDepositIds,
       });
       res.status(201).json({ success: true, data });

@@ -239,6 +239,8 @@ export const RECORD_RULES: RecordRule[] = [
     fact: (r) => like(/decided|decision (issued|entered)|affirmed|reversed|remanded|mandate/i, r.status) && !like(/await|pending/i, r.status),
   }),
 
+  rule(290, 'caseEvent', 'The decision or the remittitur is recorded', { fact: (r) => ['decision', 'remittitur'].includes(r.event) }),
+
   // ---- Evictions ----
   rule(297, 'evictionsCase', 'The occupancy hearing date is saved', { fact: (r) => has(r.occupancyHearingDate) }),
   rule(297, 'calendarEvent', 'A hearing is put on the calendar', { fact: eventOf('Hearing') }),

@@ -23,6 +23,7 @@ import { invalidateScreenedMatterCache } from '../../utils/screenedMatterCache.j
 import { assertMatterCanClose } from './matter-closing.js';
 import { COURT_SUMMARY_SELECT, courtSummary } from '../litigation/court-summary.js';
 import { firmDate } from '../../utils/firm-time.js';
+import { changeCaseFile } from '../practice-areas/case-file.js';
 
 export class MatterService {
   /**
@@ -1186,7 +1187,9 @@ export class MatterService {
     }
 
     try {
-      return JSON.parse(record.panelsData);
+      // The case path keeps its records in the same row; they have their own routes.
+      const { caseRecords: _, ...panels } = JSON.parse(record.panelsData);
+      return Object.keys(panels).length ? panels : null;
     } catch {
       return null;
     }
@@ -1202,7 +1205,7 @@ export class MatterService {
     context?: { ipAddress?: string; userAgent?: string }
   ) {
     const matter = await this.getMatterByIdOrNumber(matterIdOrNumber, currentUser);
-    const serialized = typeof panelsData === 'string' ? panelsData : JSON.stringify(panelsData);
+    const { caseRecords: _, ...panels } = typeof panelsData === 'string' ? JSON.parse(panelsData) : panelsData;
     const delegate = (prisma as any).matterOverviewPanels;
     if (!delegate?.upsert) {
       throw new AppError(
@@ -1213,11 +1216,7 @@ export class MatterService {
     }
 
     try {
-      await delegate.upsert({
-        where: { matterId: matter.id },
-        update: { panelsData: serialized },
-        create: { matterId: matter.id, panelsData: serialized },
-      });
+      await changeCaseFile(matter.id, (file) => ({ ...panels, ...(file.caseRecords ? { caseRecords: file.caseRecords } : {}) }));
     } catch (err) {
       if (isMissingTableError(err, 'matter_overview_panels')) {
         throw new AppError(
@@ -1241,7 +1240,7 @@ export class MatterService {
       userAgent: context?.userAgent,
     });
 
-    return typeof panelsData === 'string' ? JSON.parse(panelsData) : panelsData;
+    return panels;
   }
 }
 

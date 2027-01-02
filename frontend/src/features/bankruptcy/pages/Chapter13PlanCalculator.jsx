@@ -1,8 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { useMatters } from '../../../context/MatterContext';
 import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { matchesPracticeArea } from '../../../data/practiceAreas';
+import { OfficialForms } from '../../matters/components/OfficialForms';
 import { Chapter13PlanPanel } from '../components/Chapter13PlanPanel';
 
 export function Chapter13PlanCalculator() {
@@ -12,6 +14,7 @@ export function Chapter13PlanCalculator() {
     [matters]
   );
   const [matterId, setMatterId] = useCaseChoice(cases);
+  const [saves, setSaves] = useState(0); // the form is read again after the plan was saved
 
   return (
     <div className="space-y-6">
@@ -34,8 +37,17 @@ export function Chapter13PlanCalculator() {
             ))}
           </select>
         </div>
-        <Chapter13PlanPanel matterId={matterId} />
+        <Chapter13PlanPanel matterId={matterId} onSaved={() => setSaves((n) => n + 1)} />
       </div>
+      {matterId && (
+        <div className="bg-white p-5 rounded-lg border border-[#D9D6CF] shadow-sm space-y-3">
+          <p className="text-xs text-[#202A35]">
+            Form 113 uses the plan saved above and the saved claims. Choose the place of each claim in the plan, its interest rate and monthly payment in the{' '}
+            <Link to="/bankruptcy/schedules" className="underline">Schedules Ledger</Link>, under “What the official form asks”.
+          </p>
+          <OfficialForms key={`${matterId}-${saves}`} matterId={matterId} catalogId="CAT-171" />
+        </div>
+      )}
     </div>
   );
 }

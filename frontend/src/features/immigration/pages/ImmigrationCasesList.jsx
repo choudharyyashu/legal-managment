@@ -15,7 +15,7 @@ import { StatusBadge } from '../../../components/shared/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { Input } from '../../../components/ui/Input';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ImmigrationCaseDrawer } from '../components/ImmigrationCaseDrawer';
 import { FilingPackageAssemblerModal } from '../components/FilingPackageAssemblerModal';
 import { useToast } from '../../../components/ui/Toast';
@@ -95,11 +95,8 @@ export function ImmigrationCasesList() {
             countryOfCitizenship: imm?.countryOfCitizenship || '',
             receiptNumber: receipts[0]?.receiptNumber || '—',
             serviceCenter: receipts[0]?.serviceCenter || 'Pending Assignment',
-            priorityDate: imm?.priorityDate
-              ? new Date(imm.priorityDate).toISOString().split('T')[0]
-              : m.openDate
-              ? new Date(m.openDate).toISOString().split('T')[0]
-              : '',
+            // The day the matter was opened is no priority date.
+            priorityDate: imm?.priorityDate ? String(imm.priorityDate).slice(0, 10) : '',
             receipts,
             parties,
             formsRequired: [],
@@ -155,29 +152,19 @@ export function ImmigrationCasesList() {
     };
   }, [cases]);
 
+  // The questionnaire and the form library link here with a matter, or only ask for the forms.
+  const [params, setParams] = useSearchParams();
+  const formsFor = params.get('forms');
+  useEffect(() => {
+    if (!formsFor || loading) return;
+    setAssemblerCase(cases.find((c) => c.id === formsFor) || cases[0] || null);
+    setIsAssemblerOpen(true);
+    setParams({}, { replace: true });
+  }, [formsFor, loading, cases, setParams]);
+
   const handleOpenAssembler = (caseItem = null) => {
     setAssemblerCase(caseItem || cases[0] || null);
     setIsAssemblerOpen(true);
-  };
-
-  const handlePackageCleared = (caseId, attorneyName) => {
-    setCases((prev) =>
-      prev.map((c) => {
-        if (c.id === caseId) {
-          return {
-            ...c,
-            filingPackage: {
-              ...c.filingPackage,
-              status: 'Attorney Cleared for Filing ✓',
-              clearedByAttorney: true,
-              clearedAt: new Date().toISOString(),
-              clearingAttorney: attorneyName,
-            },
-          };
-        }
-        return c;
-      })
-    );
   };
 
   const handleCreateCase = async (e) => {
@@ -246,11 +233,6 @@ export function ImmigrationCasesList() {
     }
   };
 
-  const handleUpdateCase = (updated) => {
-    setCases((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-    setSelectedCase(updated);
-  };
-
   const filteredCases = cases.filter((c) => {
     const q = searchQuery.toLowerCase();
     const matchesSearch =
@@ -317,21 +299,12 @@ export function ImmigrationCasesList() {
     },
     {
       key: 'currentStage',
-      label: 'Stage & Clearance',
+      label: 'Stage',
       render: (val, row) => (
         <div>
           <span className="text-xs font-medium text-[#06244B] bg-[#F5F0E5] px-2 py-0.5 rounded border border-[#D9D6CF] inline-block">
             {val}
           </span>
-          {row.filingPackage?.clearedByAttorney ? (
-            <span className="block text-[10px] font-bold text-emerald-700 mt-0.5">
-              Attorney Cleared ✓
-            </span>
-          ) : (
-            <span className="block text-[10px] text-amber-700 font-medium mt-0.5">
-              Assembly in Progress
-            </span>
-          )}
         </div>
       ),
     },
@@ -362,9 +335,9 @@ export function ImmigrationCasesList() {
             icon={Layers}
             onClick={() => handleOpenAssembler(row)}
             className="text-xs text-[#A4432B] font-semibold hover:bg-amber-50"
-            title="Open Multi-Form Auto-Fill Package"
+            title="Fill in the official forms of this matter"
           >
-            Auto-Fill
+            Forms
           </Button>
         </div>
       ),
@@ -378,7 +351,7 @@ export function ImmigrationCasesList() {
         <div className="flex items-center gap-2">
           <Globe className="w-4 h-4 text-emerald-700 shrink-0" />
           <span>
-            <strong>Immigration Matter &amp; Form Studio Workspace:</strong> Counts and case records query live immigration matters, receipts, and participants. Prepared packets require attorney clearance before external USCIS filing.
+            <strong>Immigration Matter &amp; Form Studio Workspace:</strong> Counts and case records query live immigration matters, receipts, and participants. An attorney reviews every form before it is signed or filed.
           </span>
         </div>
         <span className="bg-emerald-200 text-emerald-900 font-bold px-2 py-0.5 rounded text-[10px]">
@@ -395,14 +368,11 @@ export function ImmigrationCasesList() {
           <div className="space-y-1">
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="font-bold text-sm tracking-wide text-white">
-                DOCKETWISE MULTI-FORM AUTO-FILL &amp; FILING ASSEMBLY ENGINE
+                OFFICIAL IMMIGRATION FORMS, FILLED IN FROM ONE QUESTIONNAIRE
               </h3>
-              <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded font-mono font-semibold">
-                8 CFR § 245.2
-              </span>
             </div>
             <p className="text-xs text-slate-300 leading-relaxed max-w-3xl">
-              Eliminate repetitive data entry across Form G-28, Form I-130, Form I-485, Form I-765, and Form I-864. Enter client questionnaire data once to populate case records, indexed exhibits, fee summaries, and downloadable filing packages.
+              One set of answers fills in the agency’s own PDF of 17 forms: G-28, I-130, I-130A, I-485, I-765, I-131, I-864, I-864A, I-129, I-140, I-539, I-751, N-400, I-589, I-918, I-360 and I-601. The attorney chooses which of them belong to a filing.
             </p>
           </div>
         </div>
@@ -413,7 +383,7 @@ export function ImmigrationCasesList() {
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white text-[#06244B] hover:bg-slate-100 font-bold text-xs shadow-sm transition-all cursor-pointer"
           >
             <Layers className="w-4 h-4 text-[#A4432B]" />
-            <span>Launch Multi-Form Studio</span>
+            <span>Open the forms</span>
           </button>
         </div>
       </div>
@@ -442,7 +412,7 @@ export function ImmigrationCasesList() {
               icon={Layers}
               onClick={() => handleOpenAssembler(cases[0])}
             >
-              Auto-Fill Studio
+              Official forms
             </Button>
             <Link to="/immigration/receipts">
               <Button variant="outline" size="sm" icon={Search}>
@@ -456,7 +426,7 @@ export function ImmigrationCasesList() {
             </Link>
             <Link to="/immigration/questionnaires">
               <Button variant="outline" size="sm" icon={Globe}>
-                Bilingual Intake
+                Questionnaire
               </Button>
             </Link>
           </div>
@@ -569,11 +539,10 @@ export function ImmigrationCasesList() {
           isOpen={Boolean(selectedCase)}
           onClose={() => setSelectedCase(null)}
           immigrationCase={selectedCase}
-          onUpdateCase={handleUpdateCase}
         />
       )}
 
-      {/* Filing Package Assembler & Multi-Form Auto-Fill Modal (Always opens visibly when triggered) */}
+      {/* Filing Package Assembler & Multi-Form Auto-Fill Modal  */}
       <FilingPackageAssemblerModal
         isOpen={isAssemblerOpen}
         onClose={() => setIsAssemblerOpen(false)}
@@ -584,8 +553,6 @@ export function ImmigrationCasesList() {
           setIsAssemblerOpen(false);
           setIsAddCaseOpen(true);
         }}
-        onCaseSaved={loadImmigrationCases}
-        onPackageCleared={handlePackageCleared}
       />
 
       {/* New Immigration Petition Modal */}

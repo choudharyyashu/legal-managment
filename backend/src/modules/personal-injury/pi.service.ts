@@ -1798,6 +1798,8 @@ export class PersonalInjuryService {
       signedClosingStatementDocId?: string;
       clientAdvancePayee?: string;
       otherDeductionsPayee?: string;
+      /** Why the other deductions stay in trust, for example until a lien is settled. Without it they are paid out. */
+      holdbackReason?: string;
       /** Trust deposits already recorded that are this settlement's money. Empty: none is, so record the deposit now. */
       settlementDepositIds?: string[];
     }
@@ -1833,6 +1835,12 @@ export class PersonalInjuryService {
       otherDeductions: version.otherDeductions,
       netClientRecovery: version.netClientRecovery,
     });
+
+    const holdbackReason = String(context?.holdbackReason || '').trim().slice(0, 500);
+    if (holdbackReason && other <= 0) {
+      throw AppError.badRequest('This version has no other deductions, so there is nothing to hold back.', 'NOTHING_TO_HOLD_BACK');
+    }
+    const heldInTrust = holdbackReason ? other : 0;
 
     const clientApproval =
       context?.clientApprovalDate || context?.clientApprovalEvidence || context?.signedClosingStatementDocId
@@ -2155,7 +2163,8 @@ export class PersonalInjuryService {
         }
       }
 
-      // 5. Client advances repaid and other deductions (Dr 2100/Cr 1020). Without these the money stays in trust.
+      // 5. Client advances repaid and other deductions (Dr 2100/Cr 1020). A holdback stays on the matter's trust ledger and
+      // is paid out later like any other trust money.
       const otherPayouts = [
         {
           role: 'CLIENT_ADVANCES' as const,
@@ -2166,7 +2175,7 @@ export class PersonalInjuryService {
         },
         {
           role: 'OTHER_DEDUCTIONS' as const,
-          amount: other,
+          amount: other - heldInTrust,
           suffix: 'OTHER',
           purpose: 'Other Settlement Deduction',
           payee: context?.otherDeductionsPayee?.trim() || 'Other deductions (payee not recorded)',
@@ -2284,6 +2293,7 @@ export class PersonalInjuryService {
           executionId: result.execution.id,
           totalDisbursed: result.totalDisbursed,
           clientApprovalRecorded: Boolean(clientApproval),
+          ...(heldInTrust ? { heldInTrust, holdbackReason } : {}),
           existingDepositsUsed: context?.settlementDepositIds || [],
         },
         ipAddress: context?.ipAddress,
@@ -2321,9 +2331,11 @@ export class PersonalInjuryService {
 
     return {
       ...result,
+      heldInTrust: result.idempotent ? 0 : heldInTrust,
       warnings: result.idempotent
         ? []
         : [
+            ...(heldInTrust ? [`$${heldInTrust.toFixed(2)} stays in trust: ${holdbackReason}`] : []),
             ...(clientApproval ? [] : ['No client approval of the closing statement was recorded with this payout.']),
             ...(fee > 0 ? await this.feeAgreementWarnings(matter.id) : []),
           ],

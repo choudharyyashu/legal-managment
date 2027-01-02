@@ -10,6 +10,8 @@ import { AuthenticatedUser } from '../auth/auth.types.js';
 import { DocumentEventBus } from '../documents/events/event-bus.js';
 import { DOCUMENT_EVENT } from '../documents/events/event.types.js';
 
+import { readCaseFile } from '../practice-areas/case-file.js';
+import { evictionTotals } from '../practice-areas/case-path.config.js';
 import { CaseStore, date, DEFAULTED, longText, money, REQUIRED, text } from '../practice-areas/practice-records.js';
 
 export const evictionCases = new CaseStore({
@@ -41,8 +43,11 @@ export class EvictionsService {
     return evictionCases.get(matterId);
   }
 
-  static saveEvictionsCase(matterId: string, data: any, currentUser: AuthenticatedUser) {
-    return evictionCases.save(matterId, data, currentUser);
+  static async saveEvictionsCase(matterId: string, data: any, currentUser: AuthenticatedUser) {
+    // Once rent is kept in the ledger, the balance comes from there and is not typed over.
+    const { facts } = await readCaseFile((await evictionCases.get(matterId))?.matterId || matterId).catch(() => ({ facts: null }));
+    const body = facts?.lists.rentLedger?.length ? { ...data, outstandingBalance: Math.max(0, evictionTotals(facts).rentBalance) } : data;
+    return evictionCases.save(matterId, body, currentUser);
   }
 
   static async reviewClosure(
@@ -67,8 +72,16 @@ export class EvictionsService {
       }
       return Math.round(n * 100) / 100;
     };
-    const judgmentAmount = money(data.judgmentAmount, 'Judgment amount');
-    const totalCollected = money(data.totalCollected, 'Total collected');
+    // Recorded judgments and payments are the figures. Typed ones are only used where nothing is recorded.
+    const { facts } = await readCaseFile(evCase.matterId);
+    const recorded = facts.lists.judgments?.length ? evictionTotals(facts) : null;
+    const judgmentAmount = recorded?.judgmentTotal ?? money(data.judgmentAmount, 'Judgment amount');
+    const totalCollected = recorded?.collectedTotal ?? money(data.totalCollected, 'Total collected');
+    for (const [sent, held, label] of [[data.judgmentAmount, judgmentAmount, 'judgment'], [data.totalCollected, totalCollected, 'total collected']] as const) {
+      if (sent !== undefined && Math.abs(money(sent, label) - held) >= 0.01) {
+        throw AppError.badRequest(`The ${label} sent does not match the $${held.toFixed(2)} on record.`, 'CLOSURE_AMOUNTS_MISMATCH');
+      }
+    }
     const outstandingBalance = Math.round((judgmentAmount - totalCollected) * 100) / 100;
     if (outstandingBalance < 0) {
       throw AppError.badRequest('Total collected is more than the judgment amount.', 'CLOSURE_AMOUNTS_MISMATCH');
@@ -88,7 +101,7 @@ export class EvictionsService {
         judgmentAmount,
         totalCollected,
         outstandingBalance,
-        possessionOutcome: data.possessionOutcome,
+        possessionOutcome: data.possessionOutcome || facts.events.possession?.detail,
         closureReviewNotes: data.closureReviewNotes,
       },
       {

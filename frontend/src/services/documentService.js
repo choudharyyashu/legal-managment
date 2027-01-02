@@ -1,13 +1,27 @@
 import { apiClient, tokenStorage } from './apiClient';
 
-async function downloadBinary(url, fallbackFilename) {
+/** Hands a file to the browser as a download. */
+export function saveBlob(blob, filename) {
+  const blobUrl = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = blobUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  window.URL.revokeObjectURL(blobUrl);
+  document.body.removeChild(a);
+}
+
+async function downloadBinary(url, fallbackFilename, method = 'GET', body = undefined) {
   const token = tokenStorage.get();
   const headers = {};
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const response = await fetch(url, { headers });
+  if (body) headers['Content-Type'] = 'application/json';
+
+  const response = await fetch(url, { headers, method, body: body && JSON.stringify(body) });
   if (!response.ok) {
     let errMessage = `Download failed (${response.status})`;
     try {
@@ -27,14 +41,7 @@ async function downloadBinary(url, fallbackFilename) {
     if (match && match[1]) filename = match[1];
   }
 
-  const blobUrl = window.URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = blobUrl;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  window.URL.revokeObjectURL(blobUrl);
-  document.body.removeChild(a);
+  saveBlob(blob, filename);
   return true;
 }
 
@@ -256,6 +263,34 @@ export const documentService = {
 
   async fillOfficialForm(matterId, key, answers) {
     const res = await apiClient.post(`/documents/official-forms/${matterId}/${key}`, { answers });
+    return res?.data;
+  },
+
+  /** The official forms of a case and what is still open on each. For USCIS, `forms` are the keys the attorney chose. */
+  async getFormsPackage(matterId, forms = undefined) {
+    const res = await apiClient.get(`/documents/official-forms/${matterId}/package`, forms ? { forms: forms.join(',') || ',' } : {});
+    return res?.data;
+  },
+
+  /** `choice` holds the forms and exhibits of a USCIS filing. */
+  async downloadFormsPackage(matterId, fileName = 'bankruptcy_forms.zip', choice = undefined) {
+    const baseUrl = apiClient.getBaseUrl().replace(/\/+$/, '');
+    return await downloadBinary(`${baseUrl}/documents/official-forms/${matterId}/package`, fileName, 'POST', choice);
+  },
+
+  async reviewFormsPackage(matterId) {
+    const res = await apiClient.post(`/documents/official-forms/${matterId}/package/review`, {});
+    return res?.data;
+  },
+
+  /** The questionnaire behind the immigration forms, in English and Spanish. */
+  async getImmigrationProfile(matterId) {
+    const res = await apiClient.get(`/documents/official-forms/${matterId}/profile`);
+    return res?.data;
+  },
+
+  async saveImmigrationProfile(matterId, answers) {
+    const res = await apiClient.put(`/documents/official-forms/${matterId}/profile`, { answers });
     return res?.data;
   },
 

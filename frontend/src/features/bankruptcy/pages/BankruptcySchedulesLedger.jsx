@@ -9,6 +9,7 @@ import { OpenMatterNotice } from '../../../components/shared/OpenMatterNotice';
 import { useCaseChoice } from '../../../hooks/useCaseChoice';
 import { useToast } from '../../../components/ui/Toast';
 import { AddCreditorModal } from '../components/AddCreditorModal';
+import { askedOnly, LineAndDetails } from '../components/EntryDetails';
 import { AmendedSchedulesModal } from '../components/AmendedSchedulesModal';
 import { Modal } from '../../../components/ui/Modal';
 import { Input } from '../../../components/ui/Input';
@@ -26,6 +27,9 @@ export function BankruptcySchedulesLedger() {
   const [schedulesMap, setSchedulesMap] = useState({});
   const [isAddCreditorOpen, setIsAddCreditorOpen] = useState(false);
   const [editingCreditor, setEditingCreditor] = useState(null);
+  const [newCreditorType, setNewCreditorType] = useState(undefined);
+  const [formData, setFormData] = useState(null); // lines and details for the official forms
+  const [details, setDetails] = useState({});
   const [isAddAssetOpen, setIsAddAssetOpen] = useState(false);
   const [editingScheduleId, setEditingScheduleId] = useState(null);
   const [assetScheduleCode, setAssetScheduleCode] = useState('A/B');
@@ -43,7 +47,8 @@ export function BankruptcySchedulesLedger() {
   const loadBankruptcySchedules = React.useCallback(async (matterId) => {
     if (!matterId) return;
     try {
-      const bkCase = await bankruptcyService.getBankruptcyCase(matterId);
+      const [bkCase, forms] = await Promise.all([bankruptcyService.getBankruptcyCase(matterId), bankruptcyService.getFormData(matterId).catch(() => null)]);
+      setFormData(forms);
       if (bkCase) {
         const rawSchedules = Array.isArray(bkCase.schedules) ? bkCase.schedules : [];
         const scheduleAB = rawSchedules
@@ -71,6 +76,7 @@ export function BankruptcySchedulesLedger() {
             const securedPortion = Math.min(total, colVal);
             return {
               id: c.id,
+              saved: c,
               creditor: c.creditorName,
               address: [c.address, c.city, c.state, c.zip].filter(Boolean).join(', ') || 'On file',
               collateral: c.collateralDescription || 'Secured Collateral',
@@ -84,6 +90,7 @@ export function BankruptcySchedulesLedger() {
           .filter((c) => c.scheduleCode === 'E/F' || (!String(c.claimType || '').toLowerCase().includes('secured') || String(c.claimType || '').toLowerCase().includes('unsecured')))
           .map((c) => ({
             id: c.id,
+            saved: c,
             priority: c.claimType || 'Non-Priority General Unsecured',
             creditor: c.creditorName,
             address: [c.address, c.city, c.state, c.zip].filter(Boolean).join(', ') || 'On file',
@@ -135,27 +142,15 @@ export function BankruptcySchedulesLedger() {
     netDisposable: loadedSchedules.netDisposable || 0,
   };
 
-  const handleAddCreditor = async (newCreditor) => {
-    if (!activeMatterId) {
-      addToast('Select a bankruptcy matter before adding creditors.', 'error');
-      throw new Error('No bankruptcy matter selected');
-    }
-    const payload = {
-      creditorName: newCreditor.creditorName || newCreditor.creditor,
-      claimType: newCreditor.claimType || newCreditor.priority || 'Non-Priority General Unsecured',
-      claimAmount: Number(newCreditor.claimAmount) || 0,
-      accountNumber: newCreditor.accountNumber || newCreditor.accountNum || undefined,
-      address: newCreditor.address || undefined,
-      collateralDescription: newCreditor.natureOfDebt || newCreditor.collateralDescription || undefined,
-    };
-    if (editingCreditor?.id) {
-      await bankruptcyService.updateCreditor(activeMatterId, editingCreditor.id, payload);
-      setEditingCreditor(null);
-      addToast('Creditor record updated.', 'success');
-    } else {
-      await bankruptcyService.createCreditor(activeMatterId, payload);
-    }
-    await loadBankruptcySchedules(activeMatterId);
+  const linesOf = (code) => formData?.lines?.[code] || [];
+  const savedLine = (id, code) => {
+    if (linesOf(code).length === 0) return '';
+    return formData.details?.[id]?.line ? `Line ${formData.details[id].line}` : 'No line of the form yet';
+  };
+  const saveDetails = async (id, code) => {
+    const line = linesOf(code).find((l) => l.code === details.line);
+    const kept = line ? askedOnly(line.parts, details, line.code) : {};
+    if (formData && id && (line || formData.details?.[id])) await bankruptcyService.saveFormData(activeMatterId, { details: { [id]: kept } });
   };
 
   // A new entry starts empty, so nothing from an entry that was opened before is saved with it.
@@ -166,7 +161,17 @@ export function BankruptcySchedulesLedger() {
     setAssetVal('');
     setAssetExempt('');
     setAssetLaw('');
+    setDetails({});
     setIsAddAssetOpen(true);
+  };
+
+  const openIJ = (code, entry = null) => {
+    setEditingIJId(entry?.id || null);
+    setIjCode(code);
+    setIjDesc(entry?.description || '');
+    setIjAmount(entry ? String(entry.amount ?? '') : '');
+    setDetails((entry && formData?.details?.[entry.id]) || {});
+    setIsAddIJOpen(true);
   };
 
   const handleAddScheduleAsset = async (e) => {
@@ -182,11 +187,13 @@ export function BankruptcySchedulesLedger() {
       };
       if (editingScheduleId) {
         await bankruptcyService.updateScheduleItem(activeMatterId, editingScheduleId, payload);
-        addToast(`Schedule ${assetScheduleCode} item updated.`, 'success');
+        await saveDetails(editingScheduleId, assetScheduleCode);
       } else {
-        await bankruptcyService.createScheduleItem(activeMatterId, payload);
-        addToast(`Schedule ${assetScheduleCode} item saved to database.`, 'success');
+        const created = await bankruptcyService.createScheduleItem(activeMatterId, payload);
+        setEditingScheduleId(created?.id || null); // a second try changes this entry instead of adding it again
+        await saveDetails(created?.id, assetScheduleCode);
       }
+      addToast(`Schedule ${assetScheduleCode} item saved.`, 'success');
       await loadBankruptcySchedules(activeMatterId);
       setIsAddAssetOpen(false);
       setEditingScheduleId(null);
@@ -211,11 +218,13 @@ export function BankruptcySchedulesLedger() {
       };
       if (editingIJId) {
         await bankruptcyService.updateScheduleItem(activeMatterId, editingIJId, payload);
-        addToast(`Schedule ${ijCode} entry updated.`, 'success');
+        await saveDetails(editingIJId, ijCode);
       } else {
-        await bankruptcyService.createScheduleItem(activeMatterId, payload);
-        addToast(`Schedule ${ijCode} entry saved to database.`, 'success');
+        const created = await bankruptcyService.createScheduleItem(activeMatterId, payload);
+        setEditingIJId(created?.id || null);
+        await saveDetails(created?.id, ijCode);
       }
+      addToast(`Schedule ${ijCode} entry saved.`, 'success');
       await loadBankruptcySchedules(activeMatterId);
       setIsAddIJOpen(false);
       setEditingIJId(null);
@@ -434,7 +443,10 @@ export function BankruptcySchedulesLedger() {
               <tbody className="divide-y divide-[#D9D6CF]">
                 {schedules.scheduleAB.map(item => (
                   <tr key={item.id} className="hover:bg-slate-50">
-                    <td className="p-2.5 font-semibold text-[#06244B]">{item.category}</td>
+                    <td className="p-2.5 font-semibold text-[#06244B]">
+                      {item.category}
+                      <span className="block text-[10px] font-normal text-[#667085]">{savedLine(item.id, item.category)}</span>
+                    </td>
                     <td className="p-2.5">{item.description}</td>
                     <td className="p-2.5 font-bold">${item.value.toLocaleString()}</td>
                     <td className="p-2.5 font-bold text-emerald-700">${item.exemptAmount.toLocaleString()}</td>
@@ -449,6 +461,7 @@ export function BankruptcySchedulesLedger() {
                           setAssetVal(String(item.value ?? ''));
                           setAssetExempt(String(item.exemptAmount ?? ''));
                           setAssetLaw(item.law || '');
+                          setDetails(formData?.details?.[item.id] || {});
                           setIsAddAssetOpen(true);
                         }}
                         className="text-[#06244B] font-semibold hover:underline"
@@ -467,7 +480,12 @@ export function BankruptcySchedulesLedger() {
 
       {activeTab === 'D' && (
         <div className="bg-white rounded-lg border border-[#D9D6CF] p-4 space-y-3">
-          <h4 className="font-bold text-sm text-[#06244B]">Schedule D: Creditors Having Claims Secured by Property</h4>
+          <div className="flex items-center justify-between">
+            <h4 className="font-bold text-sm text-[#06244B]">Schedule D: Creditors Having Claims Secured by Property</h4>
+            <Button size="sm" variant="primary" icon={UserPlus} disabled={!activeMatterId} onClick={() => { setNewCreditorType('Secured Claims'); setIsAddCreditorOpen(true); }}>
+              Add Secured Claim
+            </Button>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left min-w-[560px]">
               <thead className="bg-[#F5F0E5] text-[#06244B] font-bold">
@@ -496,17 +514,7 @@ export function BankruptcySchedulesLedger() {
                     <td className="p-2.5 text-right space-x-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          setEditingCreditor({
-                            id: item.id,
-                            creditorName: item.creditor,
-                            claimType: 'Secured Claim',
-                            claimAmount: item.claimAmount,
-                            accountNumber: item.accountNum === '—' ? '' : item.accountNum,
-                            address: item.address === 'On file' ? '' : item.address,
-                            collateralDescription: item.collateral,
-                          });
-                        }}
+                        onClick={() => setEditingCreditor(item.saved)}
                         className="text-[#06244B] font-semibold hover:underline"
                       >
                         Edit
@@ -529,7 +537,8 @@ export function BankruptcySchedulesLedger() {
               size="sm"
               variant="primary"
               icon={UserPlus}
-              onClick={() => setIsAddCreditorOpen(true)}
+              disabled={!activeMatterId}
+              onClick={() => { setNewCreditorType(undefined); setIsAddCreditorOpen(true); }}
             >
               Add Creditor Claim
             </Button>
@@ -560,17 +569,7 @@ export function BankruptcySchedulesLedger() {
                     <td className="p-2.5 text-right space-x-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          setEditingCreditor({
-                            id: item.id,
-                            creditorName: item.creditor,
-                            claimType: item.priority,
-                            claimAmount: item.claimAmount,
-                            accountNumber: item.accountNum === '—' ? '' : item.accountNum,
-                            address: item.address === 'On file' ? '' : item.address,
-                            collateralDescription: item.natureOfDebt,
-                          });
-                        }}
+                        onClick={() => setEditingCreditor(item.saved)}
                         className="text-[#06244B] font-semibold hover:underline"
                       >
                         Edit
@@ -592,10 +591,10 @@ export function BankruptcySchedulesLedger() {
               <strong>Persisted Schedule I &amp; J Line Items:</strong> Add monthly income (<code>I</code>) and expense (<code>J</code>) entries directly to <code>BankruptcyScheduleItem</code>.
             </span>
             <div className="flex gap-2">
-              <Button size="sm" variant="primary" icon={Plus} onClick={() => { setIjCode('I'); setIsAddIJOpen(true); }}>
+              <Button size="sm" variant="primary" icon={Plus} onClick={() => openIJ('I')}>
                 Add Income (I)
               </Button>
-              <Button size="sm" variant="outline" icon={Plus} onClick={() => { setIjCode('J'); setIsAddIJOpen(true); }}>
+              <Button size="sm" variant="outline" icon={Plus} onClick={() => openIJ('J')}>
                 Add Expense (J)
               </Button>
             </div>
@@ -609,18 +608,15 @@ export function BankruptcySchedulesLedger() {
               ) : (
                 schedules.scheduleIItems.map((it) => (
                   <div key={it.id} className="flex items-center justify-between gap-2">
-                    <span>{it.description}</span>
+                    <span>
+                      {it.description}
+                      <span className="block text-[10px] text-[#667085]">{savedLine(it.id, 'I')}</span>
+                    </span>
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-emerald-700">${it.amount.toLocaleString()}</span>
                       <button
                         type="button"
-                        onClick={() => {
-                          setEditingIJId(it.id);
-                          setIjCode('I');
-                          setIjDesc(it.description || '');
-                          setIjAmount(String(it.amount ?? ''));
-                          setIsAddIJOpen(true);
-                        }}
+                        onClick={() => openIJ('I', it)}
                         className="text-[#06244B] hover:underline"
                       >
                         Edit
@@ -645,18 +641,15 @@ export function BankruptcySchedulesLedger() {
               ) : (
                 schedules.scheduleJItems.map((it) => (
                   <div key={it.id} className="flex items-center justify-between gap-2">
-                    <span>{it.description}</span>
+                    <span>
+                      {it.description}
+                      <span className="block text-[10px] text-[#667085]">{savedLine(it.id, 'J')}</span>
+                    </span>
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-rose-700">${it.amount.toLocaleString()}</span>
                       <button
                         type="button"
-                        onClick={() => {
-                          setEditingIJId(it.id);
-                          setIjCode('J');
-                          setIjDesc(it.description || '');
-                          setIjAmount(String(it.amount ?? ''));
-                          setIsAddIJOpen(true);
-                        }}
+                        onClick={() => openIJ('J', it)}
                         className="text-[#06244B] hover:underline"
                       >
                         Edit
@@ -685,12 +678,12 @@ export function BankruptcySchedulesLedger() {
             setEditingScheduleId(null);
           }}
           title={editingScheduleId ? 'Edit Schedule Item' : 'Add Schedule Item (A/B, C, G, H)'}
-          maxWidth="max-w-md"
+          maxWidth="max-w-2xl"
         >
           <form onSubmit={handleAddScheduleAsset} className="space-y-3 text-xs">
             <div>
               <label className="text-xs font-semibold text-[#06244B] block mb-1">Schedule Code</label>
-              <select value={assetScheduleCode} onChange={(e) => setAssetScheduleCode(e.target.value)} className="w-full p-2 border border-[#D9D6CF] rounded-lg">
+              <select value={assetScheduleCode} onChange={(e) => { setAssetScheduleCode(e.target.value); setDetails({}); }} className="w-full p-2 border border-[#D9D6CF] rounded-lg">
                 <option value="A/B">Schedule A/B (Real & Personal Property)</option>
                 <option value="C">Schedule C (Exemptions)</option>
                 <option value="G">Schedule G (Executory Contracts/Leases)</option>
@@ -703,6 +696,7 @@ export function BankruptcySchedulesLedger() {
               <Input label="Exempt Amount ($)" type="number" step="0.01" value={assetExempt} onChange={(e) => setAssetExempt(e.target.value)} />
             </div>
             <Input label="Statutory Exemption Citation" value={assetLaw} onChange={(e) => setAssetLaw(e.target.value)} />
+            <LineAndDetails lines={linesOf(assetScheduleCode)} values={details} onChange={setDetails} />
             <div className="flex justify-end gap-2 pt-2 border-t">
               <Button size="sm" variant="outline" type="button" onClick={() => setIsAddAssetOpen(false)}>Cancel</Button>
               <Button size="sm" variant="primary" type="submit">Save Entry</Button>
@@ -719,11 +713,12 @@ export function BankruptcySchedulesLedger() {
             setEditingIJId(null);
           }}
           title={editingIJId ? `Edit Schedule ${ijCode} Entry` : `Add Schedule ${ijCode} Entry`}
-          maxWidth="max-w-md"
+          maxWidth="max-w-2xl"
         >
           <form onSubmit={handleAddIJEntry} className="space-y-3 text-xs">
             <Input label="Item Description *" value={ijDesc} onChange={(e) => setIjDesc(e.target.value)} placeholder={ijCode === 'I' ? 'e.g. Monthly Net Wages' : 'e.g. Monthly Rent / Utilities'} required />
             <Input label="Monthly Amount ($) *" type="number" step="0.01" value={ijAmount} onChange={(e) => setIjAmount(e.target.value)} required />
+            <LineAndDetails lines={linesOf(ijCode)} values={details} onChange={setDetails} />
             <div className="flex justify-end gap-2 pt-2 border-t">
               <Button size="sm" variant="outline" type="button" onClick={() => { setIsAddIJOpen(false); setEditingIJId(null); }}>Cancel</Button>
               <Button size="sm" variant="primary" type="submit">{editingIJId ? 'Update' : 'Save'} Schedule {ijCode} Entry</Button>
@@ -732,37 +727,17 @@ export function BankruptcySchedulesLedger() {
         </Modal>
       )}
 
-      {editingCreditor && (
-        <Modal isOpen={Boolean(editingCreditor)} onClose={() => setEditingCreditor(null)} title="Edit Creditor Claim" maxWidth="max-w-md">
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              try {
-                await handleAddCreditor(editingCreditor);
-              } catch (err) {
-                addToast(err?.message || 'Failed to update creditor.', 'error');
-              }
-            }}
-            className="space-y-3 text-xs"
-          >
-            <Input label="Creditor Name *" value={editingCreditor.creditorName} onChange={(e) => setEditingCreditor((p) => ({ ...p, creditorName: e.target.value }))} required />
-            <Input label="Claim Type / Priority *" value={editingCreditor.claimType} onChange={(e) => setEditingCreditor((p) => ({ ...p, claimType: e.target.value }))} required />
-            <Input label="Claim Amount ($) *" type="number" step="0.01" value={editingCreditor.claimAmount} onChange={(e) => setEditingCreditor((p) => ({ ...p, claimAmount: e.target.value }))} required />
-            <Input label="Account #" value={editingCreditor.accountNumber} onChange={(e) => setEditingCreditor((p) => ({ ...p, accountNumber: e.target.value }))} />
-            <Input label="Collateral / Nature of Debt" value={editingCreditor.collateralDescription} onChange={(e) => setEditingCreditor((p) => ({ ...p, collateralDescription: e.target.value }))} />
-            <div className="flex justify-end gap-2 pt-2 border-t">
-              <Button size="sm" variant="outline" type="button" onClick={() => setEditingCreditor(null)}>Cancel</Button>
-              <Button size="sm" variant="primary" type="submit">Update Creditor</Button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
       {/* Add Creditor Modal */}
       <AddCreditorModal
-        isOpen={isAddCreditorOpen}
-        onClose={() => setIsAddCreditorOpen(false)}
-        onAddCreditor={handleAddCreditor}
+        isOpen={isAddCreditorOpen || Boolean(editingCreditor)}
+        onClose={() => {
+          setIsAddCreditorOpen(false);
+          setEditingCreditor(null);
+        }}
+        matterId={activeMatterId}
+        creditor={editingCreditor}
+        defaultType={newCreditorType}
+        onSaved={() => loadBankruptcySchedules(activeMatterId)}
       />
 
       {/* Amended Schedules Modal (F.R.B.P. 1009) */}

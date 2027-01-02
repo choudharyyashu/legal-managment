@@ -1,4 +1,5 @@
 import { AppError } from '../../errors/AppError.js';
+import { missingForClosing } from '../practice-areas/case-file.js';
 
 const dollars = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -8,6 +9,8 @@ export interface ClosingOpenItems {
   unpaidInvoices: { invoiceNumber: string; balanceDue: number }[];
   /** Only for a matter in its last stage: earlier stages are left behind when a case ends early. */
   openChecklistItems: string[];
+  /** What the practice area still needs, such as the disposition of a charge. */
+  practiceItems: string[];
 }
 
 /**
@@ -59,10 +62,12 @@ export async function assertMatterCanClose(db: any, matterId: string, confirmed:
     }
   }
 
+  const practiceItems = await missingForClosing(matterId, db);
   const open: ClosingOpenItems = {
     openTasks: { count, titles: tasks.map((t: any) => t.title) },
     unpaidInvoices: invoices.map((i: any) => ({ invoiceNumber: i.invoiceNumber, balanceDue: Number(i.balanceDue) })),
     openChecklistItems,
+    practiceItems,
   };
   const parts: string[] = [];
   if (count) parts.push(`${count} open task(s): ${open.openTasks.titles.join('; ')}${count > tasks.length ? '; and more' : ''}`);
@@ -70,6 +75,7 @@ export async function assertMatterCanClose(db: any, matterId: string, confirmed:
     parts.push(`${invoices.length} unpaid invoice(s): ${open.unpaidInvoices.map((i) => `${i.invoiceNumber} (${dollars(i.balanceDue)} due)`).join('; ')}`);
   }
   if (openChecklistItems.length) parts.push(`${openChecklistItems.length} checklist item(s) not ticked: ${openChecklistItems.join('; ')}`);
+  parts.push(...practiceItems);
   if (!parts.length) return null;
   if (!confirmed) {
     throw new AppError(`This matter still has:\n- ${parts.join('\n- ')}`, 409, 'MATTER_HAS_OPEN_ITEMS', open);

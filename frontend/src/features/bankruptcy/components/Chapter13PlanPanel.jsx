@@ -25,7 +25,7 @@ export function planFigures(values) {
 }
 
 /** The Chapter 13 plan of one case: figures can be tried freely and are kept once saved. */
-export function Chapter13PlanPanel({ matterId }) {
+export function Chapter13PlanPanel({ matterId, onSaved }) {
   const { addToast } = useToast();
   const { hasPermission } = usePermissions();
   const [saved, setSaved] = useState(null);
@@ -70,6 +70,7 @@ export function Chapter13PlanPanel({ matterId }) {
     try {
       const res = await apiClient.put(path, body);
       show(res?.data);
+      onSaved?.();
       addToast('Chapter 13 plan saved to the case.', 'success');
     } catch (err) {
       setErrors(fieldErrors(err));

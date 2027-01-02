@@ -51,6 +51,15 @@ export function LienModal({ isOpen, onClose, onSave, lien, cases = [], defaultCa
     }
   }, [lien, cases, defaultCaseId, isOpen]);
 
+  // The final payoff follows a new negotiated amount, unless the two were already saved as different figures.
+  // Otherwise it stays at the original claim, which is what it holds before anything is negotiated.
+  const changeNegotiated = (value) => {
+    setFormData((prev) => {
+      const separate = Number(prev.negotiatedAmount) > 0 && Number(prev.finalPayoffAmount) !== Number(prev.negotiatedAmount);
+      return { ...prev, negotiatedAmount: value, ...(separate ? {} : { finalPayoffAmount: value }) };
+    });
+  };
+
   // Handle automatic 1/3 common fund reduction helper
   const applyCommonFundReduction = () => {
     const verified = Number(formData.verifiedLienAmount || 0);
@@ -183,7 +192,7 @@ export function LienModal({ isOpen, onClose, onSave, lien, cases = [], defaultCa
               type="number"
               step="0.01"
               value={formData.negotiatedAmount}
-              onChange={(e) => setFormData({ ...formData, negotiatedAmount: e.target.value })}
+              onChange={(e) => changeNegotiated(e.target.value)}
             />
 
             <Input

@@ -9,6 +9,7 @@ import { documentService } from '../../../services/documentService';
 import { isAttorney, isWordingGap, may, WORDING_STATES } from '../utils/documentStatus';
 import { StatusBadge } from './StatusBadge';
 import { FactInputs, WordingInputs, filledIn } from './DocumentFields';
+import { OfficialForms } from '../../matters/components/OfficialForms';
 
 const RECIPIENTS = {
   client: 'The client', court: 'The court', insurer: 'The insurance company', provider: 'The medical provider',
@@ -198,6 +199,15 @@ export function CatalogDocumentModal({ catalogId, matters = [], defaultMatterId 
                   {matters.map((m) => <option key={m.id} value={m.id}>{m.matterNumber} — {m.title}</option>)}
                 </select>
               </div>
+
+              {matterId && /bankruptcy|immigration/i.test(doc.practiceArea || '') && (
+                <OfficialForms key={matterId} matterId={matterId} catalogId={catalogId} onSaved={onGenerated ? () => onGenerated() : undefined} />
+              )}
+              {matterId && /^CAT-(159|19[4-9]|20\d|210)$/.test(catalogId) && (
+                <p className="text-xs text-slate-600">
+                  The official form is filled in above from the saved answers. Nothing has to be copied by hand. The draft below is only the firm’s own review sheet; it is not the official form and is not filed.
+                </p>
+              )}
 
               {inputs.length > 0 && <FactInputs fields={inputs} values={facts} onChange={(k, v) => setFacts((x) => ({ ...x, [k]: v }))} />}
 

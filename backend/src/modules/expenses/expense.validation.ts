@@ -8,6 +8,8 @@ export const createExpenseSchema = z.object({
   vendorName: z.string().max(255).optional(),
   receiptDocumentId: z.string().uuid().optional(),
   isBillable: z.boolean().default(true),
+  /** The person has seen that the same cost is already recorded and wants this one too. */
+  confirmDuplicate: z.boolean().optional(),
 });
 
 export const updateExpenseSchema = z.object({

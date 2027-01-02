@@ -71,6 +71,21 @@ export function mapMatterLiensForSettlement(rawLiens = [], defaultHolder = 'Medi
     });
 }
 
+const NOT_OWED_LIEN_STATUSES = new Set(['REJECTED', 'DISPUTED', 'VOID', 'UNAPPROVED', 'EXCLUDED']);
+
+/**
+ * Payoff and saving of one lien as the lien register shows them. The payoff is the same one the settlement deducts.
+ * A paid lien keeps its amount, a waived one is a full saving, and a disputed or rejected one is not a saving.
+ */
+export function lienPayoffAndSavings(lien) {
+  const status = String(lien?.status || '').toUpperCase();
+  if (NOT_OWED_LIEN_STATUSES.has(status)) return { payoff: 0, savings: 0 };
+  const isPaid = status.startsWith('PAID');
+  const payoffCents = resolveApprovedLienCents(isPaid ? { ...lien, status: undefined } : lien);
+  const originalCents = toCents(lien?.assertedAmount ?? lien?.originalAmount);
+  return { payoff: centsToDollars(payoffCents), savings: centsToDollars(Math.max(0, originalCents - payoffCents)) };
+}
+
 /**
  * Filter and resolve an itemized expense line to its eligible payable cent amount.
  * Excludes drafts, unposted expenses, voided expenses, and duplicate entries.
@@ -104,7 +119,13 @@ export function resolveApprovedLienCents(lien) {
     if (s === 'WAIVED' || s === 'REJECTED' || s === 'DISPUTED' || s === 'VOID' || s === 'UNAPPROVED' || s === 'EXCLUDED') {
       return 0;
     }
-    if ((s === 'NEGOTIATED' || s === 'SETTLED') && Number(lien.finalPayoffAmount ?? lien.negotiatedAmount) === 0) {
+    // Negotiated down to nothing: only when neither amount is set above zero (same as the backend).
+    if (
+      (s === 'NEGOTIATED' || s === 'SETTLED') &&
+      (lien.finalPayoffAmount ?? lien.negotiatedAmount) != null &&
+      !(Number(lien.finalPayoffAmount) > 0) &&
+      !(Number(lien.negotiatedAmount) > 0)
+    ) {
       return 0;
     }
   }

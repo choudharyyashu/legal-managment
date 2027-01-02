@@ -11,6 +11,7 @@ import { matterFacts, splitAddress, splitName } from '../modules/documents/offic
 import { fillForm, formFields, openForm } from '../modules/documents/official-forms/form-filler.js';
 import { OFFICIAL_FORMS } from '../modules/documents/official-forms/form-library.js';
 import { OfficialFormsService } from '../modules/documents/official-forms/official-forms.service.js';
+import { labelFor } from '../modules/documents/official-forms/immigration-forms.js';
 import { MatterService } from '../modules/matters/matter.service.js';
 
 let failed = 0;
@@ -66,8 +67,8 @@ const dataOf = (area: string) => matterFacts(area === 'pa-bk' ? bankruptcy : imm
 async function main() {
   const wanted = OFFICIAL_FORMS.map((f) => f.key);
 
-  await test('34 forms; each file is the checked one and shows the edition in the list', async () => {
-    assert.equal(new Set(wanted).size, 34);
+  await test('44 forms; each file is the checked one and shows the edition in the list', async () => {
+    assert.equal(new Set(wanted).size, 44);
     for (const form of OFFICIAL_FORMS) {
       const doc = await openForm(await OfficialFormsService.readBlank(form));
       const text = (await (await doc.getPage(1)).getTextContent()).items.map((i: any) => i.str).join('').replace(/\s+/g, '');
@@ -95,11 +96,12 @@ async function main() {
   await test('each form is filled in and reads back the same; every other field, page and the protection stay as they were', async () => {
     for (const form of OFFICIAL_FORMS) {
       const data = dataOf(form.practiceAreaId);
+      if (data.facts['beneficiary.name']) await OfficialFormsService.addAnswers(form, immigration, data);
       const blank = await OfficialFormsService.readBlank(form);
-      const values = OfficialFormsService.valuesFor(form, data.facts, data);
-      const { pdf, filled, refused } = await fillForm(blank, values);
+      const { values, prints } = OfficialFormsService.build(form, data.facts, data);
+      const { pdf, filled, refused } = await fillForm(blank, values, prints);
       assert.deepEqual(refused, [], form.key);
-      assert.ok(filled.length >= (form.key === 'b122b' ? 0 : 3), `${form.key}: ${filled.length}`);
+      assert.ok(filled.length + prints.length >= (form.key === 'b122b' ? 0 : 3), `${form.key}: ${filled.length}`);
       if (process.env.OFFICIAL_FORMS_OUT) fs.writeFileSync(path.join(process.env.OFFICIAL_FORMS_OUT, `${form.key}.pdf`), pdf);
       const [before, after] = [await openForm(blank), await openForm(pdf)];
       const [old, now] = [await formFields(before), await formFields(after)];
@@ -107,9 +109,18 @@ async function main() {
       assert.deepEqual(await after.getPermissions(), await before.getPermissions());
       assert.equal(now.size, old.size);
       for (const [name, boxes] of now) {
-        const value = [boxes[0].fieldValue].flat()[0] ?? '';
-        const expected = values.has(name) ? values.get(name) : [old.get(name)![0].fieldValue].flat()[0] ?? '';
+        // One name can stand for several tick boxes: the one that is ticked shows its own meaning.
+        const ticked = boxes.find((b: any) => b.checkBox && b.fieldValue && b.fieldValue !== 'Off');
+        const value = [(ticked || boxes[0]).fieldValue].flat()[0] ?? '';
+        const given = values.get(name);
+        if (typeof given === 'object' && 'tick' in given) {
+          assert.ok(ticked, `${form.key} ${name} is not ticked`);
+          continue;
+        }
+        const expected = given !== undefined ? (typeof given === 'object' ? given.text : given) : [old.get(name)![0].fieldValue].flat()[0] ?? '';
         if (expected === true) assert.equal(value, boxes[0].exportValue, `${form.key} ${name}`);
+        // A list can show one text and hold a shorter one.
+        else if ((boxes[0].options || []).some((o: any) => String(o.displayValue).trim() === String(expected).trim() && String(o.exportValue).trim() === String(value).trim())) continue;
         // Form I-601 writes its own state codes with a space in front.
         else assert.equal(String(value).trim(), String(expected).trim(), `${form.key} ${name}`);
       }
@@ -155,14 +166,14 @@ async function main() {
     assert.equal(data.rows.secured[0].unsecured, '1500.00');
     assert.equal(data.rows.exemptions.length, 1);
     assert.equal(data.rows.exemptions[0].law, 'Law typed by the firm');
-    const left = (OfficialFormsService as any).leftOver(OFFICIAL_FORMS.find((f) => f.key === 'b106ef'), data);
-    assert.deepEqual(left, ['Non-Priority General Unsecured 7: no line left on the form']);
-    assert.deepEqual(data.toPlace.b106i, ['Wages: $4000.00']);
+    assert.equal(OfficialFormsService.copiesOf(OFFICIAL_FORMS.find((f) => f.key === 'b106ef')!, data), 2, 'the seventh claim goes on a second copy');
+    const income = OfficialFormsService.build(OFFICIAL_FORMS.find((f) => f.key === 'b106i')!, data.facts, data);
+    assert.ok(income.open.some((o) => /Wages: \$4000\.00/.test(o)), income.open.join('; '));
   });
 
   await test('a value the form cannot take is reported, not cut', async () => {
-    const form = OFFICIAL_FORMS.find((f) => f.key === 'g-28')!;
-    const r = await fillForm(await OfficialFormsService.readBlank(form), new Map<string, string | true>([[form.fields['client.zip'] as string, '1234567'], [form.fields['client.state'] as string, 'ZZ'], ['nothing', 'x']]));
+    const form = OFFICIAL_FORMS.find((f) => f.key === 'i-130')!;
+    const r = await fillForm(await OfficialFormsService.readBlank(form), new Map<string, string | true>([['form1[0].#subform[1].Pt2Line10_ZipCode[0]', '1234567'], ['form1[0].#subform[1].Pt2Line10_State[0]', 'ZZ'], ['nothing', 'x']]));
     assert.deepEqual([r.filled.length, r.refused.length], [0, 3]);
   });
 
@@ -184,6 +195,8 @@ async function main() {
   p.document.findFirst = async ({ where }: any) => saved.find((d) => d.title === where.title) || null;
   (DocumentService as any).createDocument = async (i: any) => (saved.push({ id: `d${saved.length + 1}`, ...i }), saved[saved.length - 1]);
   (DocumentService as any).uploadVersion = async (id: string, i: any, _c: any, pdf: Buffer) => (versions.push({ id, ...i, pdf }), { versionLabel: `v${versions.filter((v) => v.id === id).length}.0` });
+  const CITY = labelFor('beneficiary.birthCity');
+  p.user.findUnique = async () => ({ name: 'Alex Tester' });
   const user: any = { id: 'u1', role: 'attorney', permissions: ['documents:view', 'documents:upload'] };
 
   await test('service: typed answers are printed, a second run is a new version, and the audit log has no answers', async () => {
@@ -192,7 +205,7 @@ async function main() {
     const first = await OfficialFormsService.fill({ matterId: 'm1', key: 'i-765', answers: { 'beneficiary.birthCity': 'Secretville', 'beneficiary.email': '' } }, user);
     const second = await OfficialFormsService.fill({ matterId: 'm1', key: 'i-765' }, user);
     assert.deepEqual([saved.length, first.versionLabel, second.versionLabel], [1, 'v1.0', 'v2.0']);
-    assert.ok(second.missing.includes('Beneficiary or applicant: city of birth') && !first.missing.includes('Beneficiary or applicant: city of birth'));
+    assert.ok(second.missing.includes(CITY) && !first.missing.includes(CITY));
     const doc = await openForm(versions[0].pdf);
     const fields = await formFields(doc);
     assert.equal(fields.get('form1[0].Page3[0].Line18a_CityTownOfBirth[0]')![0].fieldValue, 'Secretville');
@@ -205,10 +218,10 @@ async function main() {
   await test('service: other practice area, unknown fact, company debtor and a closed matter are refused', async () => {
     const no = (key: string, answers?: any) => OfficialFormsService.fill({ matterId: 'm1', key, answers }, user);
     await assert.rejects(no('b101'), /practice area/);
-    await assert.rejects(no('i-765', { 'case.number': '1' }), /does not ask/);
+    await assert.rejects(no('i-765', { 'case.number': '1' }), /is not asked/);
     current = { ...bankruptcy, bankruptcyCase: { ...bankruptcy.bankruptcyCase, debtorType: 'Corporation' } };
     await assert.rejects(no('b101'), /individuals/);
-    assert.equal((await OfficialFormsService.list('m1', user)).forms.length, 17);
+    assert.equal((await OfficialFormsService.list('m1', user)).forms.length, 27);
     current = { ...base, practiceAreaId: 'pa-pi', client: {} };
     assert.equal((await OfficialFormsService.list('m1', user)).forms.length, 0);
     mayOpen = false;

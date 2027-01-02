@@ -182,7 +182,7 @@ export class WorkflowRulesService {
    * Who gets a task meant for a role: people already on the matter come first. Someone screened from the matter
    * never does. When nobody with the role is available, the responsible attorney gets it.
    */
-  private static async assignee(matter: AssignableMatter, role: string): Promise<string> {
+  static async assignee(matter: AssignableMatter, role: string): Promise<string> {
     const wanted = role.toLowerCase();
     if (wanted === 'attorney') return matter.responsibleAttorneyId;
     const users = await prisma.user.findMany({

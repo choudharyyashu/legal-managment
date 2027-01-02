@@ -25,6 +25,8 @@ import { DebtorIntakeWizardModal } from '../components/DebtorIntakeWizardModal';
 import { useToast } from '../../../components/ui/Toast';
 import { matterService } from '../../../services/matterService';
 import { bankruptcyService } from '../../../services/bankruptcyService';
+import { describeMeansTest } from '../../../data/utahMeansTestHelper';
+import { BankruptcyFormsPackage } from '../../matters/components/BankruptcyFormsPackage';
 import { createLegalDocumentPdf } from '../../../utils/pdfGenerator';
 
 const formatIsoDate = (value) => {
@@ -67,6 +69,7 @@ export function BankruptcyCasesList() {
           const filingDate = formatIsoDate(bk?.filingDate) || formatIsoDate(m.openDate);
           const confirmationDate = formatIsoDate(bk?.confirmationDate);
           const dischargeDate = formatIsoDate(bk?.dischargeDate);
+          const meansTest = describeMeansTest(bk);
           const monthlyIncome = bk?.monthlyGrossIncome ? Number(bk.monthlyGrossIncome) : 0;
 
           return {
@@ -102,7 +105,8 @@ export function BankruptcyCasesList() {
             assignedParalegalName: 'Bankruptcy Staff',
             householdSize: bk?.householdSize || 1,
             annualGrossIncome: monthlyIncome * 12,
-            meansTestStatus: bk?.meansTestStatus || 'Pending Means-Test',
+            meansTestStatus: meansTest.status,
+            meansTestNote: meansTest.note,
             totalAssets: Number(bk?.totalAssets || 0),
             totalSecuredDebt: Number(bk?.totalSecuredDebt || 0),
             totalUnsecuredDebt: Number(bk?.totalUnsecuredDebt || 0),
@@ -191,7 +195,7 @@ export function BankruptcyCasesList() {
       `Total Scheduled Liabilities: $${totalLiabilities.toLocaleString()}`,
       `Recorded Creditors: ${creditorCount} • Schedule Line Items: ${scheduleCount}`,
       ' ',
-      'INCLUDED SUBMISSION CHECKLIST:',
+      'THIS IS AN INDEX. THE FILLED-IN OFFICIAL FORMS ARE A SEPARATE DOWNLOAD:',
       '- Official Form 101: Voluntary Petition',
       '- Schedules A/B through J (Summary of Assets & Liabilities)',
       '- Form 122 Statement of Current Monthly Income / Means Test',
@@ -219,7 +223,7 @@ export function BankruptcyCasesList() {
     a.click();
     window.URL.revokeObjectURL(url);
     document.body.removeChild(a);
-    addToast(`ECF Summary PDF for ${target.caseNumber} downloaded.`, 'success');
+    addToast(`Summary index for ${target.caseNumber} downloaded.`, 'success');
   };
 
   const filteredCases = cases.filter((c) => {
@@ -317,6 +321,7 @@ export function BankruptcyCasesList() {
             <div className="text-[11px] text-[#667085] mt-0.5">
               ${(row.annualGrossIncome || 0).toLocaleString()}/yr (HH of {row.householdSize || 1})
             </div>
+            {row.meansTestNote && <div className="text-[10px] text-[#667085] max-w-[200px]">{row.meansTestNote}</div>}
           </div>
         );
       },
@@ -626,7 +631,7 @@ export function BankruptcyCasesList() {
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                   <div>
-                    <span className="font-bold text-xs block">CM/ECF Filing Summary Ready</span>
+                    <span className="font-bold text-xs block">Saved for this case</span>
                     <span className="text-[11px] text-emerald-800">
                       Creditors: {ecfTargetCase.creditors?.length || 0} • Schedule Items: {ecfTargetCase.schedulesList?.length || 0} • § 341 Hearing: {ecfTargetCase.meeting341Date || 'Not Scheduled'}
                     </span>
@@ -650,9 +655,11 @@ export function BankruptcyCasesList() {
                 )}
               </div>
 
+              <BankruptcyFormsPackage key={ecfTargetCase.id} matterId={ecfTargetCase.matterId || ecfTargetCase.id} />
+
               <div className="border border-[#D9D6CF] rounded-lg overflow-hidden bg-white">
                 <div className="p-3 bg-[#F5F0E5] font-bold text-[#06244B] border-b border-[#D9D6CF] flex justify-between">
-                  <span>Compiled Filing Documents Index</span>
+                  <span>Summary of the saved records</span>
                   <span className="text-[11px] text-[#667085]">
                     {ecfTargetCase.districtAndFormDetails?.courtDistrict || 'District of Utah'}
                   </span>
@@ -699,7 +706,8 @@ export function BankruptcyCasesList() {
               <div className="p-3 bg-slate-50 border border-[#D9D6CF] rounded-lg space-y-1 text-slate-700">
                 <div className="font-bold text-[#06244B]">Court Filing Instructions:</div>
                 <ol className="list-decimal list-inside space-y-0.5 text-[11px]">
-                  <li>Download compiled CM/ECF package summary (.PDF) for supervising attorney review.</li>
+                  <li>Open the matter’s documents, answer what is still open on each official form, and download the package.</li>
+                  <li>The attorney and the debtor review, complete and sign the forms.</li>
                   <li>Verify Section 341 hearing notice details and complete creditor matrix entries before submission.</li>
                   <li>Submit final electronic petition through the official court CM/ECF portal by counsel of record.</li>
                 </ol>
@@ -710,12 +718,12 @@ export function BankruptcyCasesList() {
                   Close
                 </Button>
                 <Button
-                  variant="primary"
+                  variant="outline"
                   size="sm"
                   icon={Download}
                   onClick={() => handleDownloadEcfPdf(ecfTargetCase)}
                 >
-                  Download ECF Summary (.PDF)
+                  Download Summary Index (.PDF)
                 </Button>
               </div>
             </div>

@@ -27,7 +27,8 @@ export function ImmigrationEvidenceChecklist({
     }
     try {
       const docs = await documentService.getDocuments({ matterId });
-      const docItems = (Array.isArray(docs) ? docs : []).map((d) => ({
+      // The forms and papers made by the program are not evidence.
+      const docItems = (Array.isArray(docs) ? docs : []).filter((d) => !/^(Official Form |Immigration Filing: )/.test(d.title || '')).map((d) => ({
         id: d.id,
         category: d.category || 'Evidence Exhibit',
         title: d.title,
@@ -57,8 +58,9 @@ export function ImmigrationEvidenceChecklist({
         await documentService.updateDocument(item.documentId, {
           isFinal: nextStatus === 'Verified & Admitted',
         });
-      } catch {
-        // continue local state reflection if permissions disallow edit
+      } catch (err) {
+        addToast(err?.response?.data?.error?.message || err?.message || 'The status could not be saved.', 'error');
+        return;
       }
     }
     setItems((prev) =>

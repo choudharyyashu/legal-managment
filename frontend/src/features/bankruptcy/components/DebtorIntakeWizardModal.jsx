@@ -25,7 +25,7 @@ import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../components/ui/Toast';
 import { matterService } from '../../../services/matterService';
 import { bankruptcyService } from '../../../services/bankruptcyService';
-import { evaluateMeansTest } from '../../../data/utahMeansTestHelper';
+import { evaluateMeansTest, findUtahMedian, MEANS_TEST_STATUS } from '../../../data/utahMeansTestHelper';
 import { calculateExemptionEquity } from '../../../data/utahExemptionsHelper';
 import { localDay } from '../../../utils/formatDate';
 
@@ -59,7 +59,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
   const [householdSize, setHouseholdSize] = useState(1);
   const [debtorMonthlyGross, setDebtorMonthlyGross] = useState(0);
   const [spouseMonthlyGross, setSpouseMonthlyGross] = useState(0);
-  const [annualMedian, setAnnualMedian] = useState(''); // entered by the firm; no figures are stored here
+  const [annualMedian, setAnnualMedian] = useState(() => findUtahMedian(1)?.amount ?? ''); // the published figure; the attorney can change it
   const [targetChapter, setTargetChapter] = useState('Chapter 7');
 
   // Step 3: Real & Personal Property Assets
@@ -90,7 +90,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
   // Computed Values
   const totalMonthlyGross = Number(debtorMonthlyGross) + (isJointFiling ? Number(spouseMonthlyGross) : 0);
   const annualizedIncome = totalMonthlyGross * 12;
-  const meansTest = evaluateMeansTest(householdSize, totalMonthlyGross, annualMedian); // null until the median is entered
+  const meansTest = evaluateMeansTest(householdSize, totalMonthlyGross, annualMedian); // null until the income and the median are there
 
   // Real estate equity & exemptions
   const realEstateEquity = Math.max(0, Number(homesteadValue) - Number(mortgageBalance));
@@ -147,10 +147,10 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
     try {
       const todayIso = localDay();
       const meansStatusText = !meansTest
-        ? 'Pending Means-Test'
+        ? MEANS_TEST_STATUS.pending
         : meansTest.isBelowMedian
-        ? 'Below Utah Median (Passed Form 122A-1)'
-        : 'Above Median (Form 122A-2 Rebuttal)';
+        ? MEANS_TEST_STATUS.below
+        : MEANS_TEST_STATUS.above;
       const petitionStatus = isEmergencyFiling
         ? 'Emergency Filing (14-Day Deficiency)'
         : 'Pre-Filing';
@@ -508,7 +508,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                     </label>
                     <select
                       value={householdSize}
-                      onChange={(e) => { setHouseholdSize(Number(e.target.value)); setAnnualMedian(''); }}
+                      onChange={(e) => { const size = Number(e.target.value); setHouseholdSize(size); setAnnualMedian(findUtahMedian(size)?.amount ?? ''); }}
                       className="w-full text-xs p-2 rounded border border-[#D9D6CF] bg-white font-bold text-[#06244B]"
                     >
                       {[1, 2, 3, 4, 5, 6, 7, 8].map(size => (
@@ -543,7 +543,7 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                     min="1"
                     value={annualMedian}
                     onChange={(e) => setAnnualMedian(e.target.value)}
-                    helperText="Current U.S. Trustee Program figure for this household size, confirmed by the attorney. Leave blank to do the test later."
+                    helperText="U.S. Trustee Program figure for a case filed today, for the attorney to confirm. Clear it to do the test later."
                   />
                   <div className="p-2.5 bg-white rounded border border-[#D9D6CF] space-y-1">
                     <div className="flex justify-between text-xs">
@@ -561,13 +561,13 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                   <h4 className="font-bold text-xs uppercase text-[#06244B] border-b border-[#D9D6CF] pb-1.5 flex justify-between items-center">
                     <span>2. Utah Median Family Comparison (Form 122A-1)</span>
                     <span className="font-mono text-[11px] text-[#667085]">
-                      {meansTest ? `Median entered: $${meansTest.medianAnnualThreshold.toLocaleString()}` : 'Median not entered'}
+                      {meansTest ? `Median used: $${meansTest.medianAnnualThreshold.toLocaleString()}` : 'Not compared yet'}
                     </span>
                   </h4>
 
                   {!meansTest ? (
                     <div className="p-4 rounded-lg border bg-slate-50 border-[#D9D6CF] text-[#667085]">
-                      Enter the median family income to compare it with the debtor's income. Without it the case is saved as “Pending Means-Test”.
+                      Enter the debtor's income and the median family income to compare them. Without both, the case is saved as “Pending Means-Test”.
                     </div>
                   ) : (
                   <div className={`p-4 rounded-lg border ${
@@ -590,8 +590,8 @@ export function DebtorIntakeWizardModal({ isOpen, onClose, onComplete }) {
                     </div>
                     <p className="mt-1.5 text-xs leading-relaxed">
                       {meansTest.isBelowMedian
-                        ? `Debtor annualized gross income ($${annualizedIncome.toLocaleString()}) is below the Utah median family income ($${meansTest.medianAnnualThreshold.toLocaleString()}) for a household of ${householdSize}. Debtor qualifies for expedited Chapter 7 liquidation without expense deductions.`
-                        : `Debtor annualized gross income ($${annualizedIncome.toLocaleString()}) exceeds the Utah median ($${meansTest.medianAnnualThreshold.toLocaleString()}). Debtor must submit full IRS National and Local expense deductions or execute a 60-month Chapter 13 repayment plan.`
+                        ? `Debtor annualized gross income ($${annualizedIncome.toLocaleString()}) is below the Utah median family income ($${meansTest.medianAnnualThreshold.toLocaleString()}) for a household of ${householdSize}. Form 122A-2 expense deductions are not needed.`
+                        : `Debtor annualized gross income ($${annualizedIncome.toLocaleString()}) exceeds the Utah median ($${meansTest.medianAnnualThreshold.toLocaleString()}). Form 122A-2 must be completed before it is known whether a presumption of abuse arises.`
                       }
                     </p>
                   </div>

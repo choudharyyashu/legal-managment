@@ -18,7 +18,7 @@ async function main() {
     return Number(s._sum.debit || 0) - Number(s._sum.credit || 0);
   };
   const both = async () => [await balance(5000), await balance(1010)];
-  const add = (amount: number, date = firmDay()) => api('POST', '/expenses', SA, { matterId: m.id, date, category: 'Filing Fee', amount });
+  const add = (amount: number, date = firmDay()) => api('POST', '/expenses', SA, { matterId: m.id, date, category: 'Filing Fee', amount, confirmDuplicate: true });
   const idOf = (r: any) => (r.data.expense || r.data).id;
 
   await test('Entering, correcting and deleting a cost moves the ledger by exactly that amount', async () => {

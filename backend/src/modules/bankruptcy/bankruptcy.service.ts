@@ -3,12 +3,17 @@
  * Bankruptcy Practice Module Service
  */
 
+import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { DocumentEventBus } from '../documents/events/event-bus.js';
 import { RecordTriggers } from '../documents/events/catalog-record-triggers.js';
 import { bool, CaseStore, date, DEFAULTED, EntryStore, FieldSpecs, int, invalidField, longText, money, percent, readFields, REQUIRED, tableOf, text } from '../practice-areas/practice-records.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
+import { planWarnings } from '../documents/official-forms/chapter13-plan.js';
+import { bankruptcyData } from '../documents/official-forms/form-facts.js';
+import { ANSWERS } from './bankruptcy-form-data.js';
+import { meansTestStatusFor } from './utah-median-income.js';
 
 export const bankruptcyCases = new CaseStore({
   model: 'bankruptcyCase',
@@ -36,7 +41,7 @@ export const bankruptcyCases = new CaseStore({
     totalAssets: money(),
     notes: longText(),
   },
-  include: { creditors: { orderBy: { creditorName: 'asc' } }, schedules: { orderBy: { scheduleCode: 'asc' } } },
+  include: { creditors: { orderBy: { creditorName: 'asc' } }, schedules: { where: { scheduleCode: { not: ANSWERS } }, orderBy: { scheduleCode: 'asc' } } },
   auditDetails: (c) => ({ chapter: c.chapter, status: c.status }),
 });
 
@@ -75,6 +80,7 @@ export const schedules = new EntryStore(bankruptcyCases, {
     statutoryExemptionLaw: text(150),
   },
   orderBy: { scheduleCode: 'asc' },
+  where: { scheduleCode: { not: ANSWERS } },
   check: (s) => {
     if (s.exemptAmount !== null && s.exemptAmount !== undefined && Number(s.exemptAmount) > Number(s.valueAmount)) {
       throw AppError.badRequest('The exempt amount cannot be more than the value.', 'INVALID_FIELDS', {
@@ -175,6 +181,13 @@ export class BankruptcyService {
   }
 
   static async saveBankruptcyCase(matterId: string, data: any, currentUser: AuthenticatedUser) {
+    const inputs = ['householdSize', 'monthlyGrossIncome', 'filingDate'];
+    if (data?.meansTestStatus === undefined && inputs.some((name) => data?.[name] !== undefined)) {
+      // The saved result would otherwise stay as it was for the old figures.
+      const existing = await bankruptcyCases.get(matterId);
+      const [householdSize, monthlyGrossIncome, filingDate] = inputs.map((name) => data[name] !== undefined ? data[name] : existing?.[name]);
+      data = { ...data, meansTestStatus: meansTestStatusFor({ householdSize, monthlyGrossIncome, filingDate }) };
+    }
     const saved = await bankruptcyCases.save(matterId, data, currentUser);
     DocumentEventBus.emitAsync('catalog.bankruptcy_matter_opened', { matterId: saved.matterId }, { user: currentUser });
     return saved;
@@ -185,16 +198,9 @@ export class BankruptcyService {
     const found = await this.getBankruptcyCase(matterId);
     const plan = found && (await tableOf('bankruptcyChapter13Plan').findUnique({ where: { bankruptcyCaseId: found.id } }));
     if (!plan) return null;
-    const { priority, unsecured } = found.recordedTotals as Record<string, number>;
-    const warnings = [
-      ...(priority > Number(plan.priorityDebt)
-        ? [`The creditor list holds $${priority.toFixed(2)} of priority claims; the plan covers $${Number(plan.priorityDebt).toFixed(2)}.`]
-        : []),
-      ...(unsecured > Number(plan.unsecuredDebt)
-        ? [`The creditor list holds $${unsecured.toFixed(2)} of unsecured claims; the plan counts $${Number(plan.unsecuredDebt).toFixed(2)}.`]
-        : []),
-    ];
-    return { ...plan, ...chapter13Payment(plan), warnings };
+    // The case as the official form reads it: with the place of each claim in the plan.
+    const whole = await prisma.bankruptcyCase.findUnique({ where: { id: found.id }, include: { creditors: true, schedules: true, chapter13Plan: true } });
+    return { ...plan, ...chapter13Payment(plan), warnings: planWarnings(bankruptcyData(whole)) };
   }
 
   static async saveChapter13Plan(matterId: string, body: any, currentUser: AuthenticatedUser) {

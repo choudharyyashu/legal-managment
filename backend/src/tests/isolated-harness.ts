@@ -75,6 +75,7 @@ export async function startIsolated(options: { backgroundDrafts?: boolean } = {}
   const run = randomBytes(3).toString('hex');
   const tokens = {} as Record<Role, string>;
   const users = {} as Record<Role, string>;
+  const logins = {} as Record<Role, { email: string; password: string }>;
   for (const role of ['super_admin', 'attorney', 'paralegal', 'billing'] as Role[]) {
     const password = `${randomBytes(12).toString('base64url')}Aa1!`;
     const email = `iso.${role}.${run}@iso-firm.example`;
@@ -93,10 +94,20 @@ export async function startIsolated(options: { backgroundDrafts?: boolean } = {}
       } as any,
     });
     users[role] = user.id;
+    logins[role] = { email, password };
     const login = await api('POST', '/auth/login', null, { email, password });
     tokens[role] = login.data?.accessToken || login.data?.token || login.data?.tokens?.accessToken;
     if (!tokens[role]) throw new Error(`Login failed for ${role}: ${login.status} ${login.message}`);
   }
+
+  /** Signs the user out and in again: what was saved has to be there in a new session. */
+  const signInAgain = async (role: Role): Promise<string> => {
+    await api('POST', '/auth/logout', tokens[role], {});
+    const r = await api('POST', '/auth/login', null, logins[role]);
+    const token = r.data?.accessToken || r.data?.token || r.data?.tokens?.accessToken;
+    if (!token) throw new Error(`Signing in again failed: ${r.status} ${r.message}`);
+    return (tokens[role] = token);
+  };
 
   const newClient = async (name: string) => {
     const r = await api('POST', '/clients', tokens.super_admin, {
@@ -143,5 +154,5 @@ export async function startIsolated(options: { backgroundDrafts?: boolean } = {}
     process.exit(failed ? 1 : 0);
   };
 
-  return { prisma, api, tokens, users, newClient, newMatter, test, finish, run };
+  return { prisma, api, tokens, users, newClient, newMatter, signInAgain, test, finish, run };
 }

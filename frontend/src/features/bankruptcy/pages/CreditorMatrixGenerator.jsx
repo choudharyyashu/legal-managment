@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FileText, Download, Printer, CheckCircle, Copy, HelpCircle } from 'lucide-react';
+import { FileText, Download, CheckCircle, Copy } from 'lucide-react';
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { useMatters } from '../../../context/MatterContext';
@@ -14,29 +14,29 @@ export function CreditorMatrixGenerator() {
     [matters]
   );
   const [selectedCaseId, setSelectedCaseId] = useCaseChoice(bankruptcyMatters);
-  const [dbCreditors, setDbCreditors] = useState([]);
+  const [matrix, setMatrix] = useState({ text: '', listed: 0, problems: [] });
+  const [error, setError] = useState('');
   const { addToast } = useToast();
 
   const caseData = bankruptcyMatters.find(c => c.id === selectedCaseId) || bankruptcyMatters[0] || null;
 
+  const caseId = caseData?.id;
   useEffect(() => {
-    if (!caseData?.id) {
-      setDbCreditors([]);
-      return;
+    let current = true;
+    setMatrix({ text: '', listed: 0, problems: [] });
+    setError('');
+    if (caseId) {
+      bankruptcyService
+        .getMailingMatrix(caseId)
+        .then((m) => current && m && setMatrix(m))
+        .catch((err) => current && setError(err?.message || 'The creditors could not be loaded.'));
     }
-    bankruptcyService
-      .getCreditors(caseData.id)
-      .then((list) => setDbCreditors(Array.isArray(list) ? list : []))
-      .catch(() => setDbCreditors([]));
-  }, [caseData?.id]);
+    return () => {
+      current = false;
+    };
+  }, [caseId]);
 
-  const creditors = dbCreditors.map((c) => ({
-    name: c.creditorName || c.name || 'Unnamed Creditor',
-    address: c.mailingAddress || c.address || 'Address Pending',
-  }));
-
-  // Generate standardized court matrix string (District of Utah format: uppercase, single-spaced address block, blank line separator)
-  const matrixText = creditors.map(c => `${c.name.toUpperCase()}\n${c.address.toUpperCase()}`).join('\n\n');
+  const matrixText = matrix.text;
 
   const handleDownloadTxt = () => {
     if (!caseData) {
@@ -50,7 +50,7 @@ export function CreditorMatrixGenerator() {
     document.body.appendChild(element);
     element.click();
     document.body.removeChild(element);
-    addToast('Standardized creditor matrix (.txt) downloaded for court e-filing.', 'success');
+    addToast('The creditor matrix was downloaded as a text file.', 'success');
   };
 
   const handleCopy = () => {
@@ -104,37 +104,45 @@ export function CreditorMatrixGenerator() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D9D6CF] pb-3">
           <div>
             <h3 className="font-bold text-sm text-[#06244B]">
-              Standard Matrix Preview ({creditors.length} Creditors Formatted)
+              Mailing matrix: {matrix.listed} {matrix.listed === 1 ? 'address' : 'addresses'}
             </h3>
             <span className="text-xs text-[#667085]">
-              Compliant with CM/ECF upload specifications (Utah Bankruptcy Local Rule 1007-2).
+              One block for each name and address. A creditor with several claims at one address is listed once; the claims stay separate on the schedules.
             </span>
           </div>
 
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" icon={Copy} onClick={handleCopy}>
+            <Button size="sm" variant="outline" icon={Copy} onClick={handleCopy} disabled={!matrixText}>
               Copy Text
             </Button>
-            <Button size="sm" variant="primary" icon={Download} onClick={handleDownloadTxt}>
+            <Button size="sm" variant="primary" icon={Download} onClick={handleDownloadTxt} disabled={!matrixText}>
               Download .TXT Matrix
             </Button>
           </div>
         </div>
 
+        {error && <p role="alert" className="text-xs text-[#B42318]">{error}</p>}
+        {matrix.problems.length > 0 && (
+          <div className="p-3 bg-amber-50 rounded border border-amber-200 text-xs text-amber-900">
+            <p className="font-semibold">Not in the list yet</p>
+            <ul className="list-disc pl-5 mt-1 space-y-0.5">{matrix.problems.map((p) => <li key={p}>{p}</li>)}</ul>
+          </div>
+        )}
+
         {/* Matrix Monospace Output Area */}
         <div className="p-4 bg-slate-900 text-emerald-400 font-mono text-xs rounded-lg border border-slate-800 leading-relaxed overflow-x-auto whitespace-pre">
-          {matrixText}
+          {matrixText || 'No creditor with a complete address is saved yet.'}
         </div>
 
         <div className="p-3 bg-[#F5F0E5] rounded border border-[#D9D6CF] text-xs text-[#202A35] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <CheckCircle className="w-4 h-4 text-emerald-600" />
             <span>
-              All addresses formatted in uppercase without non-standard punctuation. Ready for automated notice dispatch.
+              Capital letters, at most five lines of 40 characters each. Nothing is sent to the court or to a creditor from here.
             </span>
           </div>
           <span className="font-mono text-[11px] text-[#667085]">
-            ASCII 8-bit plain text
+            Plain text
           </span>
         </div>
       </div>

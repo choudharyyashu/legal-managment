@@ -380,7 +380,7 @@ export class DraftService {
           },
         },
         litigationCase: { include: { hearings: true, discoveryRequests: true } },
-        bankruptcyCase: { include: { creditors: true, schedules: true } },
+        bankruptcyCase: { include: { creditors: true, schedules: { where: { scheduleCode: { not: 'ANSWERS' } } } } },
         immigrationCase: { include: { parties: true, receipts: true } },
         probateCase: { include: { beneficiaries: true, assets: true } },
         familyLawCase: { include: { orders: true } },

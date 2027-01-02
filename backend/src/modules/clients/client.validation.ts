@@ -9,13 +9,24 @@ export const CLIENT_TYPES = [
 
 export const CLIENT_STATUSES = ['Active', 'Prospective', 'Inactive'] as const;
 
+const phoneSchema = z
+  .string()
+  .trim()
+  .min(7, 'Phone number must be at least 7 characters')
+  .max(50)
+  .regex(/^[+\d\s().-]+$/, 'Phone number contains invalid characters')
+  .refine((val) => {
+    const digits = val.replace(/\D/g, '');
+    return digits.length >= 10 && digits.length <= 15;
+  }, 'Phone number must contain between 10 and 15 digits');
+
 export const createClientSchema = z.object({
   name: z.string().trim().min(2, 'Client name must be at least 2 characters').max(255),
   type: z.enum(CLIENT_TYPES).optional(),
   clientType: z.enum(CLIENT_TYPES).optional(),
   primaryContact: z.string().trim().max(255).optional().nullable(),
   email: z.string().trim().email('A valid email address is required'),
-  phone: z.string().trim().min(5, 'Phone number must be at least 5 characters').max(50),
+  phone: phoneSchema,
   address: z.string().trim().optional().nullable(),
   assignedAttorneyId: z.string().uuid('Assigned attorney must be a valid UUID').optional().nullable(),
   status: z.enum(CLIENT_STATUSES).default('Active'),
@@ -32,7 +43,7 @@ export const updateClientSchema = z.object({
   clientType: z.enum(CLIENT_TYPES).optional(),
   primaryContact: z.string().trim().max(255).optional().nullable(),
   email: z.string().trim().email('A valid email address is required').optional(),
-  phone: z.string().trim().min(5).max(50).optional(),
+  phone: phoneSchema.optional(),
   address: z.string().trim().optional().nullable(),
   assignedAttorneyId: z.string().uuid('Assigned attorney must be a valid UUID').optional().nullable(),
   status: z.enum(CLIENT_STATUSES).optional(),

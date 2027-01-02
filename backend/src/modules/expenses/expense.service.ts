@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { screenedMatterConditions } from '../../middleware/matterAccess.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
@@ -153,6 +154,21 @@ export class ExpenseService {
     return this.formatResponse(exp);
   }
 
+  /** The same cost entered twice would be charged to the client twice. Only a person knows if it is the same one. */
+  private static async refuseDuplicate(tx: Prisma.TransactionClient, matterId: string, input: CreateExpenseInput) {
+    const same = await tx.expense.findFirst({
+      where: { matterId, date: new Date(input.date), amount: input.amount, category: input.category, vendorName: input.vendorName ?? null },
+      select: { expenseCode: true },
+    });
+    if (!same) return;
+    throw new AppError(
+      `The same expense is already recorded on this matter as ${same.expenseCode}: same date, category, vendor and amount.`,
+      409,
+      'DUPLICATE_EXPENSE',
+      { expenseCode: same.expenseCode }
+    );
+  }
+
   static async createExpense(
     input: CreateExpenseInput,
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
@@ -171,6 +187,7 @@ export class ExpenseService {
     const created = await numberedWrite('expense', async () => {
       const expenseCode = await this.generateExpenseCode();
       return prisma.$transaction(async (tx) => {
+        if (!input.confirmDuplicate) await this.refuseDuplicate(tx, matter.id, input);
         const expense = await tx.expense.create({
           data: {
             expenseCode,

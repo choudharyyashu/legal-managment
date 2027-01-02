@@ -3,7 +3,7 @@ import { Calculator, CheckCircle2, AlertTriangle, Scale, DollarSign, Info, Save 
 import { PageHeader } from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
-import { evaluateMeansTest } from '../../../data/utahMeansTestHelper';
+import { evaluateMeansTest, findUtahMedian, MEANS_TEST_STATUS } from '../../../data/utahMeansTestHelper';
 import { useToast } from '../../../components/ui/Toast';
 import { useMatters } from '../../../context/MatterContext';
 import { OpenMatterNotice } from '../../../components/shared/OpenMatterNotice';
@@ -20,6 +20,7 @@ export function MeansTestCalculator() {
   const activeMatterId = selectedMatterId || bankruptcyMatters[0]?.id || '';
   const [householdSize, setHouseholdSize] = useState(1);
   const [grossMonthlyIncome, setGrossMonthlyIncome] = useState('');
+  const [filingDate, setFilingDate] = useState('');
   const [annualMedian, setAnnualMedian] = useState('');
   const [medianSource, setMedianSource] = useState('');
   const [saving, setSaving] = useState(false);
@@ -31,10 +32,11 @@ export function MeansTestCalculator() {
     // Another debtor's figures must not stay on the screen
     setHouseholdSize(1);
     setGrossMonthlyIncome('');
-    setAnnualMedian('');
+    setFilingDate('');
     bankruptcyService.getBankruptcyCase(activeMatterId)
       .then((bk) => {
         if (current && bk) {
+          if (bk.filingDate) setFilingDate(String(bk.filingDate).slice(0, 10));
           if (bk.householdSize) setHouseholdSize(Number(bk.householdSize));
           if (bk.monthlyGrossIncome !== undefined && bk.monthlyGrossIncome !== null) {
             setGrossMonthlyIncome(Number(bk.monthlyGrossIncome));
@@ -45,10 +47,14 @@ export function MeansTestCalculator() {
     return () => { current = false; };
   }, [activeMatterId]);
 
-  const changeHouseholdSize = (size) => {
-    setHouseholdSize(size);
-    setAnnualMedian(''); // the median depends on the household size
-  };
+  // The published figure for this household and filing date. The attorney can still change it.
+  const published = findUtahMedian(householdSize, filingDate);
+  const publishedAmount = published?.amount ?? '';
+  const publishedSource = published ? `${published.sourceLabel}, ${published.source}` : '';
+  useEffect(() => {
+    setAnnualMedian(publishedAmount);
+    setMedianSource(publishedSource);
+  }, [activeMatterId, householdSize, publishedAmount, publishedSource]);
 
   const result = grossMonthlyIncome === '' ? null : evaluateMeansTest(Number(householdSize), grossMonthlyIncome, annualMedian);
 
@@ -75,11 +81,11 @@ export function MeansTestCalculator() {
         notes: [saved?.notes, record].filter(Boolean).join('\n'),
         householdSize: Number(householdSize),
         monthlyGrossIncome: Number(grossMonthlyIncome),
-        meansTestStatus: result.isBelowMedian ? 'Below Median (Pass)' : 'Above Median (Form 122A-2 Required)',
+        meansTestStatus: result.isBelowMedian ? MEANS_TEST_STATUS.below : MEANS_TEST_STATUS.above,
       });
       addToast(
         result.isBelowMedian
-          ? 'Saved to Bankruptcy Case: Below Utah Median (Chapter 7 Eligible).'
+          ? 'Saved to Bankruptcy Case: Below Utah Median.'
           : 'Saved to Bankruptcy Case: Above Utah Median (Form 122A-2 required).',
         result.isBelowMedian ? 'success' : 'warning'
       );
@@ -97,7 +103,7 @@ export function MeansTestCalculator() {
         <div className="flex items-center gap-2">
           <Calculator className="w-4 h-4 text-slate-600 shrink-0" />
           <span>
-            <strong>Form 122 Means-Test Calculator:</strong> Compares the debtor's annualized income with the median family income you enter. This software does not store the median figures: take the current one from the U.S. Trustee Program for the filing date.
+            <strong>Form 122 Means-Test Calculator:</strong> Compares the debtor's annualized income with the U.S. Trustee Program's Utah median for the filing date. The attorney confirms the figure before saving.
           </span>
         </div>
         <span className="bg-[#06244B] text-white font-medium px-2 py-0.5 rounded text-[10px]">
@@ -148,10 +154,10 @@ export function MeansTestCalculator() {
               </label>
               <select
                 value={householdSize}
-                onChange={(e) => changeHouseholdSize(Number(e.target.value))}
+                onChange={(e) => setHouseholdSize(Number(e.target.value))}
                 className="w-full text-xs p-2.5 rounded border border-[#D9D6CF] focus:outline-none focus:border-[#06244B] bg-slate-50 font-medium"
               >
-                {[1, 2, 3, 4, 5, 6, 7, 8].map(s => (
+                {Array.from({ length: 15 }, (_, i) => i + 1).map(s => (
                   <option key={s} value={s}>
                     {s} {s === 1 ? 'Person (Single Debtor)' : 'Persons Household'}
                   </option>
@@ -182,7 +188,11 @@ export function MeansTestCalculator() {
               step="0.01"
               value={annualMedian}
               onChange={(e) => setAnnualMedian(e.target.value)}
-              helperText="The figure in force on the filing date, confirmed by the attorney."
+              helperText={
+                published
+                  ? `Published figure for ${filingDate ? `the saved filing date ${filingDate}` : 'a case filed today (no filing date is saved)'}.`
+                  : 'No stored table covers the filing date. Enter the published figure.'
+              }
               required
             />
 
@@ -191,7 +201,7 @@ export function MeansTestCalculator() {
               value={medianSource}
               onChange={(e) => setMedianSource(e.target.value)}
               placeholder="Where the figure was published, and its effective date"
-              maxLength={200}
+              maxLength={250}
               required
             />
 
@@ -231,7 +241,7 @@ export function MeansTestCalculator() {
                     : 'bg-amber-50 text-amber-900 border-amber-300'
                 }`}
               >
-                {result.isBelowMedian ? 'Chapter 7 Eligible ✓' : 'Presumption of Abuse Test Required ⚠️'}
+                {result.isBelowMedian ? 'Form 122A-2 not needed' : 'Form 122A-2 required'}
               </span>
             </div>
 
@@ -277,7 +287,7 @@ export function MeansTestCalculator() {
               <p>
                 {result.isBelowMedian ? (
                   <>
-                    Because the debtor's annualized current monthly income of <strong>${result.annualizedIncome.toLocaleString()}</strong> is less than or equal to the applicable Utah median family income of <strong>${result.medianAnnualThreshold.toLocaleString()}</strong>, the debtor passes the Form 122A-1 preliminary test. <strong>No presumption of abuse arises under 11 U.S.C. § 707(b)(2).</strong> The debtor is eligible for Chapter 7 discharge without completing Form 122A-2 expense deductions.
+                    Because the debtor's annualized current monthly income of <strong>${result.annualizedIncome.toLocaleString()}</strong> is less than or equal to the applicable Utah median family income of <strong>${result.medianAnnualThreshold.toLocaleString()}</strong>, the debtor passes the Form 122A-1 preliminary test. <strong>No presumption of abuse arises under 11 U.S.C. § 707(b)(2).</strong> Form 122A-2 expense deductions are not needed.
                   </>
                 ) : (
                   <>

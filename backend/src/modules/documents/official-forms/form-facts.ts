@@ -6,7 +6,12 @@
  * doubt stays out, and the person filling in the form types it.
  */
 
+import { ANSWERS, readFormData } from '../../bankruptcy/bankruptcy-form-data.js';
 import { creditorGroup } from '../../bankruptcy/bankruptcy.service.js';
+
+import { questionFor } from './bankruptcy-questions.js';
+import type { FormSheet } from './form-sheet.js';
+import type { BankruptcyData, BkClaim, BkItem } from './bankruptcy-values.js';
 
 export type Facts = Record<string, string>;
 export type Row = Record<string, string>;
@@ -19,6 +24,13 @@ export interface MatterFacts {
   /** Saved entries the forms ask for in a detail that is not saved. */
   toPlace: Record<string, string[]>;
   notes: string[];
+  bankruptcy?: BankruptcyData;
+  immigration?: {
+    /** The case and party records alone, before the answers. */
+    records: Facts;
+    source: Record<string, 'record' | 'answer'>;
+    sheet: FormSheet;
+  };
 }
 
 const ROLE_LABELS: Record<string, string> = {
@@ -71,11 +83,40 @@ const PART_LABELS: Record<string, string> = {
 };
 
 export function factLabel(fact: string): string {
+  const asked = questionFor(fact);
+  if (asked) return asked.label;
   const [role, part] = fact.split('.');
   return `${ROLE_LABELS[role] || role}: ${PART_LABELS[part] || part}`;
 }
 
 const text = (v: unknown): string => String(v ?? '').replace(/\s+/g, ' ').trim();
+/** An older screen saved ****-0000 when no account number was typed. */
+const lastFour = (account: unknown): string => (text(account) === '****-0000' ? '' : text(account).replace(/[^A-Za-z0-9]/g, '').slice(-4));
+
+/** The saved case with its creditors, schedule entries, their details and the Chapter 13 plan. */
+export function bankruptcyData(c: any): BankruptcyData {
+  const { details } = readFormData((c.schedules || []).find((s: any) => s.scheduleCode === ANSWERS));
+  const numberOr = (v: any) => (v === null || v === undefined ? null : Number(v));
+  const claimOf = (x: any): BkClaim => ({
+    id: x.id, name: text(x.creditorName), account: lastFour(x.accountNumber), claim: Number(x.claimAmount), collateral: text(x.collateralDescription), collateralValue: numberOr(x.collateralValue), kindText: text(x.claimType),
+    group: x.isNoticeOnly ? 'notice' : creditorGroup(x.claimType).group, d: details[x.id] || {},
+  });
+  const itemOf = (s: any): BkItem => ({
+    id: s.id, schedule: s.scheduleCode, description: text(s.description), value: Number(s.valueAmount), exempt: Number(s.exemptAmount || 0), law: text(s.statutoryExemptionLaw), d: details[s.id] || {},
+  });
+  const plan = c.chapter13Plan;
+  return {
+    claims: (c.creditors || []).map(claimOf),
+    items: (c.schedules || []).filter((s: any) => s.scheduleCode !== ANSWERS).map(itemOf),
+    householdSize: c.householdSize ?? null,
+    monthlyGrossIncome: numberOr(c.monthlyGrossIncome),
+    filingDate: c.filingDate ? new Date(c.filingDate) : null,
+    plan: plan ? {
+      months: plan.planMonths, priorityDebt: Number(plan.priorityDebt), securedPaid: Number(plan.securedArrears), attorneyFee: Number(plan.attorneyFeeBalance), unsecuredDebt: Number(plan.unsecuredDebt),
+      percent: Number(plan.unsecuredDividendPct), feePct: Number(plan.trusteeFeePct), monthly: Number(plan.monthlyPayment),
+    } : null,
+  };
+}
 
 /** "Last, First Middle" and "First Last" are clear. Three words may hold a double surname, so those are left alone. */
 export function splitName(name: unknown): { family: string; given: string; middle: string } | null {
@@ -225,20 +266,26 @@ export function matterFacts(matter: any, firm: any): MatterFacts {
       districtRegion: district?.[1] || '',
       districtState: district?.[2] || '',
     });
-    if (/joint|married|spouse/i.test(text(c.debtorType))) out.notes.push('This looks like a joint case. The second debtor is not saved anywhere, so those fields stay open.');
+    const { facts: answers, details } = readFormData((c.schedules || []).find((s: any) => s.scheduleCode === ANSWERS));
+    // What a record says counts more than an answer given to a form.
+    out.facts = { ...answers, ...out.facts };
+    if (/joint|married|spouse/i.test(text(c.debtorType)) && answers['household.filing'] !== 'joint') {
+      out.notes.push('This looks like a joint case. Choose “Married, filing together” and enter Debtor 2, or those fields stay open.');
+    }
 
     const creditors: any[] = c.creditors || [];
     const row = (x: any): Row => {
       // The forms print only the last four digits of an account.
-      const account = text(x.accountNumber).replace(/[^A-Za-z0-9]/g, '').slice(-4);
+      const account = lastFour(x.accountNumber);
       const claim = Number(x.claimAmount);
+      const split = text(x.city) ? null : splitAddress(x.address);
       const value = x.collateralValue === null || x.collateralValue === undefined ? null : Number(x.collateralValue);
       return {
         name: text(x.creditorName),
-        street: text(x.address),
-        city: text(x.city),
-        state: text(x.state),
-        zip: text(x.zip),
+        street: split?.street || text(x.address),
+        city: split?.city || text(x.city),
+        state: split?.state || text(x.state),
+        zip: split?.zip || text(x.zip),
         account,
         claim: money(x.claimAmount),
         collateral: text(x.collateralDescription),
@@ -248,6 +295,7 @@ export function matterFacts(matter: any, firm: any): MatterFacts {
     };
     const owed = creditors.filter((x) => !x.isNoticeOnly);
     const group = (g: string) => owed.filter((x) => creditorGroup(x.claimType).group === g).map(row);
+    out.bankruptcy = bankruptcyData(c);
     const items = (code: string): any[] => (c.schedules || []).filter((s: any) => s.scheduleCode === code);
     const listed = (code: string) => items(code).map((s) => `${text(s.description)}: $${money(s.valueAmount)}`);
 
@@ -267,16 +315,13 @@ export function matterFacts(matter: any, firm: any): MatterFacts {
         }))
         // The same exemption saved under A/B and again under C is one line on the form.
         .filter((r, i, all) => all.findIndex((x) => JSON.stringify(x) === JSON.stringify(r)) === i),
-      contracts: items('G').map((s) => ({ description: text(s.description) })),
+      contracts: items('G').map((s) => ({ ...details[s.id], description: text(s.description) })),
+      codebtors: items('H').map((s) => ({ ...details[s.id] })),
     };
     out.toPlace = {
-      b106ab: listed('A/B'),
       b106c: items('C').filter((s) => !(Number(s.exemptAmount) > 0)).map((s) => `${text(s.description)}: no exempt amount saved`),
       b106d: listed('D'),
       b106ef: listed('E/F'),
-      b106h: listed('H'),
-      b106i: listed('I'),
-      b106j: listed('J'),
     };
   }
 }

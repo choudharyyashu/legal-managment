@@ -786,9 +786,11 @@ export function IntakeList() {
             <div>
               <Input
                 label="Phone Number"
+                type="tel"
+                inputMode="tel"
                 required
                 value={formData.phone}
-                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                onChange={(e) => setFormData({ ...formData, phone: e.target.value.replace(/[^+\d\s().-]/g, '') })}
                 placeholder="(801) 555-0100"
               />
             </div>

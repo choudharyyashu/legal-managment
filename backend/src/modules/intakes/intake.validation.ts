@@ -1,10 +1,21 @@
 import { z } from 'zod';
 
+const phoneSchema = z
+  .string()
+  .trim()
+  .min(7, 'Phone number must be at least 7 characters')
+  .max(50)
+  .regex(/^[+\d\s().-]+$/, 'Phone number contains invalid characters')
+  .refine((val) => {
+    const digits = val.replace(/\D/g, '');
+    return digits.length >= 10 && digits.length <= 15;
+  }, 'Phone number must contain between 10 and 15 digits');
+
 export const createIntakeSchema = z.object({
   prospectiveClient: z.string().min(2).max(255),
   contactPerson: z.string().max(255).optional(),
   email: z.string().email(),
-  phone: z.string().min(7).max(50),
+  phone: phoneSchema,
   practiceAreaId: z.string().max(50).optional(),
   adverseParties: z.string().min(2),
   matterSummary: z.string().min(5),
@@ -16,7 +27,7 @@ export const updateIntakeSchema = z.object({
   prospectiveClient: z.string().min(2).max(255).optional(),
   contactPerson: z.string().max(255).optional(),
   email: z.string().email().optional(),
-  phone: z.string().min(7).max(50).optional(),
+  phone: phoneSchema.optional(),
   practiceAreaId: z.string().max(50).optional(),
   adverseParties: z.string().min(2).optional(),
   matterSummary: z.string().min(5).optional(),

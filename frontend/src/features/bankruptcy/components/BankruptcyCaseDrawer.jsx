@@ -215,23 +215,14 @@ export function BankruptcyCaseDrawer({
     await reload();
   };
 
-  const handleAddCreditor = async (newCreditor) => {
-    const matterId = currentCase.matterId || currentCase.id;
-    if (!matterId) throw new Error('Matter ID missing');
-    const created = await bankruptcyService.createCreditor(matterId, {
-      creditorName: newCreditor.creditorName || newCreditor.creditor,
-      claimType: newCreditor.claimType || newCreditor.priority || 'Non-Priority General Unsecured',
-      claimAmount: Number(newCreditor.claimAmount) || 0,
-      accountNumber: newCreditor.accountNumber || newCreditor.accountNum || undefined,
-      address: newCreditor.address || undefined,
-      collateralDescription: newCreditor.natureOfDebt || undefined,
-    });
-    const nextCreditor = { ...newCreditor, id: created?.id || newCreditor.id };
+  const handleAddCreditor = async (saved) => {
+    const schedule = /(^|[^a-z])secured/i.test(saved.claimType) ? 'scheduleD' : 'scheduleEF';
+    const nextCreditor = { ...saved, creditor: saved.creditorName, priority: saved.claimType, natureOfDebt: saved.collateralDescription || '' };
     const updated = {
       ...currentCase,
       schedules: {
         ...schedules,
-        scheduleEF: [nextCreditor, ...(schedules.scheduleEF || [])],
+        [schedule]: [nextCreditor, ...(schedules[schedule] || [])],
       },
     };
     setCurrentCase(updated);
@@ -569,6 +560,7 @@ export function BankruptcyCaseDrawer({
                 <div className="p-3 bg-slate-50 border border-[#D9D6CF] rounded text-[#202A35] text-xs">
                   <span className="font-bold block">Status: {currentCase.meansTestStatus}</span>
                   <span>Annual Income: ${(Number(currentCase?.annualGrossIncome) || 0).toLocaleString()} | Household of {currentCase?.householdSize || 1}</span>
+                  {currentCase.meansTestNote && <span className="block mt-1 text-[#667085]">{currentCase.meansTestNote}</span>}
                 </div>
               </div>
 
@@ -802,7 +794,8 @@ export function BankruptcyCaseDrawer({
       <AddCreditorModal
         isOpen={isAddCreditorOpen}
         onClose={() => setIsAddCreditorOpen(false)}
-        onAddCreditor={handleAddCreditor}
+        matterId={currentCase.matterId || currentCase.id}
+        onSaved={handleAddCreditor}
       />
 
       <ChapterSelectorModal

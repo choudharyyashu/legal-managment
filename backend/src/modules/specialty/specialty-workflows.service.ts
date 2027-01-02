@@ -10,6 +10,8 @@
  * 4. Landlord-Tenant: Utah 3-day pay-or-quit notice, partial payment rent ledger, satisfaction withholding.
  */
 
+import { compareWithUtahMedian } from '../bankruptcy/utah-median-income.js';
+
 export interface BankruptcyFixtureCalculation {
   assetDescription: string;
   fairMarketValue: number;
@@ -26,7 +28,8 @@ export interface BankruptcyMeansTestResult {
   annualizedIncome: number;
   utahMedianFamilyIncome: number;
   isBelowMedian: boolean;
-  presumptionOfAbuse: boolean;
+  /** Null above the median: only Form 122A-2 decides that. */
+  presumptionOfAbuse: false | null;
   recommendedChapter: 'Chapter 7' | 'Chapter 13';
   commitmentPeriodMonths: 36 | 60;
 }
@@ -55,17 +58,6 @@ export interface ImmigrationBilingualIntake {
   evidenceChecklist: Array<{ exhibitCode: string; description: string; isSubmitted: boolean }>;
 }
 
-export interface AppealsDeadlineSchedule {
-  trialCourtOrderEntryDate: string;
-  noticeOfAppealDeadline: string; // 30 days
-  transcriptRequestDeadline: string; // 10 days after notice
-  recordTransmissionEstimate: string;
-  appellantBriefDeadline: string; // 40 days after record
-  appelleeBriefDeadline: string; // 30 days after appellant brief
-  isNoticeTimely: boolean;
-  jurisdictionalAlert?: string;
-}
-
 export interface LandlordTenantRentLedger {
   tenantName: string;
   propertyAddress: string;
@@ -81,17 +73,6 @@ export interface LandlordTenantRentLedger {
 }
 
 export class SpecialtyWorkflowsService {
-  /**
-   * Utah 2026 Median Family Income Benchmarks (U.S. Trustee Program)
-   */
-  private static readonly UTAH_MEDIAN_INCOME: Record<number, number> = {
-    1: 72540,
-    2: 91420,
-    3: 104850,
-    4: 119600,
-    5: 129500,
-  };
-
   /**
    * 1. Bankruptcy: Fixture & Exemption Equity Calculator
    */
@@ -121,23 +102,21 @@ export class SpecialtyWorkflowsService {
   }
 
   /**
-   * 1b. Bankruptcy: Chapter 7 / Chapter 13 Means Test Calculator
+   * 1b. Bankruptcy: median income comparison (Form 122A-1), with the table for the filing date (today when not filed).
+   * Null when the income, the household size or a table for that date is missing.
    */
-  static evaluateMeansTest(householdSize: number, monthlyGrossIncome: number): BankruptcyMeansTestResult {
-    const size = Math.max(1, Math.min(5, householdSize));
-    const monthly = Number(monthlyGrossIncome || 0);
-    const annualized = monthly * 12;
-    const median = this.UTAH_MEDIAN_INCOME[size] || 119600;
-
-    const isBelowMedian = annualized <= median;
+  static evaluateMeansTest(householdSize: number, monthlyGrossIncome: number, filingDate?: string | Date): BankruptcyMeansTestResult | null {
+    const result = compareWithUtahMedian({ householdSize, monthlyGrossIncome, filingDate });
+    if (!result) return null;
+    const { isBelowMedian } = result;
 
     return {
-      debtorHouseholdSize: size,
-      monthlyGrossIncome: monthly,
-      annualizedIncome: annualized,
-      utahMedianFamilyIncome: median,
+      debtorHouseholdSize: householdSize,
+      monthlyGrossIncome: Number(monthlyGrossIncome),
+      annualizedIncome: result.annualizedIncome,
+      utahMedianFamilyIncome: result.median,
       isBelowMedian,
-      presumptionOfAbuse: !isBelowMedian,
+      presumptionOfAbuse: isBelowMedian ? false : null,
       recommendedChapter: isBelowMedian ? 'Chapter 7' : 'Chapter 13',
       commitmentPeriodMonths: isBelowMedian ? 36 : 60,
     };
@@ -167,54 +146,6 @@ export class SpecialtyWorkflowsService {
       isValid: true,
       centerCode: clean.substring(0, 3),
       trackingCode: clean.substring(3),
-    };
-  }
-
-  /**
-   * 3. Appeals: Jurisdictional Deadline Calculator (Utah Rules of Appellate Procedure)
-   */
-  static computeAppellateDeadlines(orderDateStr: string, actualNoticeFilingDateStr?: string): AppealsDeadlineSchedule {
-    const orderDate = new Date(orderDateStr);
-    if (isNaN(orderDate.getTime())) {
-      throw new Error(`Invalid order date: ${orderDateStr}`);
-    }
-
-    // Notice of appeal deadline: strictly 30 days after entry of judgment (Utah R. App. P. 4(a))
-    const noticeDeadline = new Date(orderDate);
-    noticeDeadline.setDate(noticeDeadline.getDate() + 30);
-
-    // Transcript request: 10 days after filing notice of appeal (Utah R. App. P. 11(e))
-    const noticeFilingDate = actualNoticeFilingDateStr ? new Date(actualNoticeFilingDateStr) : noticeDeadline;
-    const transcriptDeadline = new Date(noticeFilingDate);
-    transcriptDeadline.setDate(transcriptDeadline.getDate() + 10);
-
-    // Record on appeal estimated filing: ~30 days after transcript designation
-    const recordTransmission = new Date(transcriptDeadline);
-    recordTransmission.setDate(recordTransmission.getDate() + 30);
-
-    // Appellant brief deadline: 40 days after record filed (Utah R. App. P. 26(a))
-    const appellantBriefDeadline = new Date(recordTransmission);
-    appellantBriefDeadline.setDate(appellantBriefDeadline.getDate() + 40);
-
-    // Appellee brief deadline: 30 days after service of appellant brief
-    const appelleeBriefDeadline = new Date(appellantBriefDeadline);
-    appelleeBriefDeadline.setDate(appelleeBriefDeadline.getDate() + 30);
-
-    const isNoticeTimely = actualNoticeFilingDateStr
-      ? new Date(actualNoticeFilingDateStr).getTime() <= noticeDeadline.getTime()
-      : true;
-
-    return {
-      trialCourtOrderEntryDate: orderDate.toISOString().split('T')[0],
-      noticeOfAppealDeadline: noticeDeadline.toISOString().split('T')[0],
-      transcriptRequestDeadline: transcriptDeadline.toISOString().split('T')[0],
-      recordTransmissionEstimate: recordTransmission.toISOString().split('T')[0],
-      appellantBriefDeadline: appellantBriefDeadline.toISOString().split('T')[0],
-      appelleeBriefDeadline: appelleeBriefDeadline.toISOString().split('T')[0],
-      isNoticeTimely,
-      jurisdictionalAlert: isNoticeTimely
-        ? undefined
-        : 'CRITICAL JURISDICTIONAL ALERT: Notice of Appeal was filed beyond the mandatory 30-day jurisdictional limit of Utah R. App. P. 4(a). Immediate Rule 4(c) motion for extension required.',
     };
   }
 
