@@ -1,0 +1,19 @@
+LIVE BUILD AND SOURCE, January 2, 2027
+
+1. Website (https://legal-managment.netlify.app): MATCHES the source
+The source at commit 571b90768d0f967d2dc5eee7ed9e65c538edc661 was built on the developer's computer and its files were compared with the files of the live site.
+(Its program code is the same as in commit 2c3dff0, on which the tests ran; 571b907 only removes old files.)
+
+Result  SHA-256 (first 16)  File
+SAME  613c46b4644735ad  assets/index-D-oQo751.js
+SAME  cb7e9fce81fe6167  assets/vendor-Bdvm8kr7.js
+SAME  1ab86cbe03d90c20  assets/icons-Da1Ix93b.js
+SAME  d63e764c33205dab  assets/immigration-0K0RIku0.js
+SAME  94ca57c9f03e8324  assets/bankruptcy-CWwo5-7l.js
+SAME  ff85ff44862aaf5b  assets/personal-injury-CLgp4V5O.js
+SAME  fefe278d5e78f734  assets/index-8XPFAJO6.css
+
+2. Server: NOT YET MATCHED to the source
+The live server reports commit ab789c8056691cafbbee697c977a62f7db8ae54f. That commit is not in the supplied repository
+(github.com/choudharyyashu/legal-managment). Its source repository has to be named, or the server redeployed from the supplied
+repository, before the server build can be called matched. The live server also reports its mode as "development".

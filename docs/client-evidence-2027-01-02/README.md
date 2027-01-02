@@ -2,6 +2,10 @@
 
 Program build 4a52f1b plus corrections to the immigration forms made on January 2, 2027, tested the same day. The corrections and the two test scripts are in the commit that holds this folder; build 4a52f1b alone does not give the same results. All people, matters and amounts are fictional.
 
+**Matter numbers that start with 27- are in the local test database only. They are not on the live site.** The sheet, the samples and the practice area report use these numbers. To see them, compare the sample files or run the tests as described below.
+
+The program code of "build 4a52f1b plus corrections" is commit 2c3dff0.
+
 - `LegalPro_Catalog_300.csv`: the completed sheet. File paths in it start from this folder.
 - `documents/CAT-###/`: each firm document as approved, and again after one input was changed.
 - `official-forms/`: the official court and USCIS PDFs, before and after a change.

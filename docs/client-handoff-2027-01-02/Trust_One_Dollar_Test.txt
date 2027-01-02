@@ -1,0 +1,18 @@
+TRUST RECONCILIATION WITH A $1 DIFFERENCE, January 2, 2027
+Program code: commit 571b907 (the same as 2c3dff0). Local test database, fictional data, real requests to the program.
+
+Input     Deposit $8,000. Check $3,000 written, not yet cleared. The deposit is ticked as cleared.
+Expected  Outstanding $3,000; adjusted bank, ledger and client total $5,000. A bank balance of $8,001 or $7,999 blocks
+          certification. $8,000 can be certified. The check clears next month without a new posting.
+Actual    As expected:
+
+  INFO  bank $8001: difference $1, certification refused: 400 RECONCILIATION_UNBALANCED
+  INFO  bank $7999: difference $-1, certification refused: 400 RECONCILIATION_UNBALANCED
+  INFO  bank $8000: certified, 201
+  PASS  $8,000 bank less one $3,000 open check gives $5,000 everywhere; a $1 difference blocks certification
+  INFO  trust entries 2 and ledger lines 4, the same before and after
+  PASS  The check clears in the next month without a second posting
+  2 passed, 0 failed (database one_dollar_test, real HTTP, no mocks)
+
+To run it again: copy Trust_One_Dollar_Test.mts into backend/src/tests and run it there with tsx. Set TEST_DATABASE_URL to an
+empty local database whose name contains "test", with the migrations applied and the practice areas loaded.

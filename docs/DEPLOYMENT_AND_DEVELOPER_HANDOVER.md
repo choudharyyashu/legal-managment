@@ -4,7 +4,7 @@
 
 - **`frontend/`**: React 18 + Vite 5 + Tailwind CSS single-page application (`src/features/`, `src/services/`, `src/context/`, `src/components/`).
 - **`backend/`**: Node.js + Express + TypeScript (`src/modules/`), Prisma ORM (`prisma/schema.prisma`), MySQL 8.x/9.x database.
-- **`backend/prisma/migrations/`**: 17 ordered MySQL migrations (up to `20270102090000_add_missing_portal_sync_and_ledger_structure`).
+- **`backend/prisma/migrations/`**: 18 ordered MySQL migrations (up to `20270102140000_add_vendor_bills`).
 - **`docs/`**: Architecture notes, database schema docs, audit reports, and 300-document attorney review workbooks (`docs/document-templates/`).
 
 ---
@@ -41,7 +41,7 @@ Copy the sample environment templates before local runs or cloud deployment (nev
 ```bash
 cd backend
 npm install
-npx prisma migrate deploy     # Apply all 17 schema migrations safely
+npx prisma migrate deploy     # Apply all 18 schema migrations
 npx prisma generate           # Generate Prisma Client (stop running Node server first on Windows if DLL locked)
 npm run db:seed:stages        # Ensure workflow stages exist on a fresh database
 npm run build                 # Runs `prisma generate && tsc`
@@ -109,9 +109,9 @@ npx tsx src/tests/intake-link-conversion-frontend.test.ts
    - Double-entry GL (`1020` IOLTA Bank, `2100` Client Trust Liability, `1010` Operating Cash, `4000` Legal Fee Revenue, `5000` Expense Recovery Offset).
    - Pending deposits (`clearanceStatus = 'PENDING'`) cannot be disbursed until cleared; NSF returns and reversals append immutable audit + GL reversing entries.
    - Multi-bank trust account tracking via `TrustBankAccount` and SHA-256 deduplicated CSV bank statement matching via `/api/v1/reconciliation/import-statement`.
-3. **Backups & Restore Verification:** Encrypted `.enc` backups and restore-verification drills run via `/api/v1/backups`.
+3. **Backups & Restore Verification:** Encrypted `.enc` backups and restore-verification drills run via `/api/v1/backups`. For a plain SQL backup and the proof that it restores, see section 12 of `DEPLOYMENT.md` and `docs/client-handoff-2027-01-02/Database_Restore_Evidence.txt`.
 4. **Pending Client / Platform Dependencies:**
    - **Third-Party Credentials:** Microsoft 365/Outlook, Dropbox, OneDrive/SharePoint, Timing, CosmoLex, DocuSign, LawPay, Twilio, and JudiciaLink require firm OAuth/API credentials configured in `/settings/integrations`.
-   - **Attorney Legal Wording (`286` templates / `633` sections):** Requires licensed attorney text entry and approval using the built-in wording workflow (`docs/document-templates/LegalPro_Attorney_Review_Package.docx`).
-   - **Official Govt/Court Fillable PDFs (`41` forms) & PDF Packet Merge (`99` docs):** Structured field capture and ZIP enclosure packaging (`DraftEnclosureService`) operate today; AcroForm PDF byte-filling requires supplying official blank court/USCIS PDFs and installing a PDF form library (`pdf-lib`).
+   - **Attorney Legal Wording:** Of the 300 catalog documents, 278 have proposed wording that waits for an attorney, 14 need none, 7 are written per matter and CAT-004 is marked approved (December 28, 2026, 10:20 PM Utah time, account "Superadmin"). An attorney approves wording inside the program; `docs/document-templates/LegalPro_Attorney_Review_Package.docx` is for reading.
+   - **Official Court and USCIS PDFs:** The program fills the official PDFs itself (`backend/src/modules/documents/official-forms/`): the individual bankruptcy forms of CAT-159 to CAT-171, B106 Declaration (CAT-174) and the 17 USCIS forms of CAT-194 to CAT-210. Not made: B201 and the other 200-series company forms, I-539A and the I-918 supplements. B122B (Chapter 11) is supplied blank. EOIR-42B is for reference only. Check form editions and fees again before each release.
    - **iPhone Native Apple Messages (`IPHONE_SYNC`):** Unsupported by Apple iOS platform APIs; Twilio handles business SMS/voice workflows.

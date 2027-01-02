@@ -1,0 +1,29 @@
+DATABASE RESTORE EVIDENCE, January 2, 2027
+
+Backup    backup-railway-2027-01-02T11-35-05-102Z.sql (4,243,046 bytes), made from the live database with "npm run db:backup"
+SHA-256   4f28a8adbb5c3ee8e6846b7f3efa74086cbbf699dcc7c59366cbd453e66a4808
+Last line -- Dump completed: 101 tables, 11404 rows, 5 triggers      (the file is complete; it did not stop part-way)
+
+Restored into a new, empty database with "npm run db:verify-dump":
+  Restored and counted: 101 tables, 11404 rows, 5 triggers, 119 foreign keys.
+  Every foreign key points to an existing row.
+
+Compared with the live database after the restore:
+  Migration records     19 (18 applied, last 20270102140000_add_vendor_bills; 1 first attempt rolled back, then applied)   same
+  Matters               23                                            same
+  Users                 9                                             same
+  Trust transactions    17, amounts add up to 605,000.00              same
+  Client trust ledgers  3, balances add up to 5,000.00                same
+  Liens                 58,000.08 asserted, 40,000.04 payoff          same
+  Wording versions      607 published, 278 under review, 31 superseded  same
+  Document drafts       125                                           same
+  Documents             18                                            same
+
+LIMITS
+- The live server is MySQL 9.7.4. The test computer has MariaDB 10.4.32, which does not know the sorting rule
+  utf8mb4_0900_ai_ci. The first attempt stopped for that reason. In a copy of the backup, that rule was changed to
+  utf8mb4_unicode_ci in 6 table definitions, and nothing else. The unchanged file still has to be restored once on MySQL 8 or 9.
+- This file holds the database only. The stored documents of the live server were not copied or restored.
+  The program's own full backup (database and files together) passed its test, full-backup-restore.test.ts (8 of 8), with
+  sample files and a stand-in database.
+- The backup holds password hashes and case data. It is not in this package and should be sent only through a private channel.
