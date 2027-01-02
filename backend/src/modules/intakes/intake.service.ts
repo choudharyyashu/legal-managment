@@ -2,6 +2,7 @@ import { prisma } from '../../config/database.js';
 import { screenedMatterConditions } from '../../middleware/matterAccess.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { AppError } from '../../errors/AppError.js';
+import { isSamePerson } from './same-person.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { numberedWrite } from '../../utils/numbered-write.js';
 import { logger } from '../../utils/logger.js';
@@ -162,24 +163,19 @@ export class IntakeService {
     return this.formatResponse(intake);
   }
 
-  private static async assertUniqueIntakeEmail(email: string | null | undefined, excludeId?: string): Promise<string> {
-    const normalized = String(email || '').trim().toLowerCase();
-    if (normalized) {
-      const duplicate = await prisma.intake.findFirst({
-        where: {
-          email: normalized,
-          ...(excludeId ? { id: { not: excludeId } } : {}),
-        },
-        select: { id: true, intakeNumber: true },
-      });
-      if (duplicate) {
-        throw AppError.conflict(
-          `An intake with email '${normalized}' already exists (${duplicate.intakeNumber}).`,
-          'DUPLICATE_INTAKE_EMAIL'
-        );
-      }
+  /**
+   * Refuses the same form sent twice. An email alone is not enough: clients come back with a new case, and spouses or
+   * colleagues share an address. Those are saved and reported as possible duplicates instead.
+   */
+  private static async assertNotSentTwice(input: CreateIntakeInput, email: string, practiceAreaId: string | null | undefined): Promise<void> {
+    const open = await prisma.intake.findMany({
+      where: { email, convertedToClient: false },
+      select: { intakeNumber: true, prospectiveClient: true, email: true, phone: true, practiceAreaId: true, matterSummary: true },
+    });
+    const same = (open || []).find((i) => isSamePerson(i, { name: input.prospectiveClient, email, phone: input.phone }) && (i.practiceAreaId || null) === (practiceAreaId || null) && i.matterSummary === input.matterSummary);
+    if (same) {
+      throw AppError.conflict(`This intake is already saved as ${same.intakeNumber}. Open it, or change the summary if this is a new case.`, 'DUPLICATE_INTAKE');
     }
-    return normalized;
   }
 
   static async createIntake(
@@ -187,7 +183,8 @@ export class IntakeService {
     context: { userId: string; userRole: string; ipAddress?: string; userAgent?: string }
   ): Promise<IntakeResponse> {
     const canonicalPracticeAreaId = normalizePracticeAreaId(input.practiceAreaId);
-    const normalizedEmail = await this.assertUniqueIntakeEmail(input.email);
+    const normalizedEmail = input.email.trim().toLowerCase();
+    await this.assertNotSentTwice(input, normalizedEmail, canonicalPracticeAreaId);
 
     const created: any = await numberedWrite('intake', async () =>
       prisma.intake.create({
@@ -320,7 +317,7 @@ export class IntakeService {
         : undefined;
 
     const normalizedEmail =
-      input.email !== undefined ? await this.assertUniqueIntakeEmail(input.email, existing.id) : undefined;
+      input.email !== undefined ? input.email.trim().toLowerCase() : undefined;
 
     const updated = await prisma.intake.update({
       where: { id: existing.id },
@@ -813,9 +810,9 @@ export class IntakeService {
 
     const placeholder = (await this.findPlaceholders(tx, intake.intakeNumber)).client;
 
-    // Reuse an existing active non-placeholder client matching by normalized email (case-insensitive)
-    // to prevent duplicate client creation during intake conversion. Prefer exact name+phone match first.
-    const digits = (v: unknown) => String(v || '').replace(/\D+/g, '').slice(-10);
+    // Same name, email and phone is the same person coming back. Anyone else is never joined to that client here: the
+    // matter would be open to them in the portal. Nor can they become a client with that email, which is the portal
+    // sign-in, so staff decide.
     const normalizedEmail = String(intake.email || '').trim().toLowerCase();
     const sameEmail = normalizedEmail
       ? (
@@ -831,20 +828,14 @@ export class IntakeService {
             String(c.email || '').trim().toLowerCase() === normalizedEmail
         )
       : [];
-    const exactMatch = sameEmail.find(
-      (c: any) =>
-        c.name.trim().toLowerCase() === intake.prospectiveClient.trim().toLowerCase() &&
-        digits(c.phone) === digits(intake.phone)
-    );
-    const existingByEmail = exactMatch || sameEmail[0];
-    if (existingByEmail) {
-      return {
-        client: existingByEmail,
-        reusedExistingClient: true,
-        possibleDuplicates: exactMatch
-          ? []
-          : [{ id: existingByEmail.id, clientNumber: existingByEmail.clientNumber, name: existingByEmail.name, matchedOn: 'email' }],
-      };
+    const same = sameEmail.find((c: any) => isSamePerson(intake, c));
+    if (same) return { client: same, reusedExistingClient: true, possibleDuplicates: [] };
+    if (sameEmail.length > 0) {
+      const [c] = sameEmail;
+      throw AppError.conflict(
+        `Client ${c.clientNumber} (${c.name}) already uses the email ${normalizedEmail}, but the name or phone differs. If this is the same client, link the intake to that client. If not, enter a different email on the intake.`,
+        'DUPLICATE_CLIENT_EMAIL'
+      );
     }
 
     const actor = await tx.user.findUnique({ where: { id: context.userId }, select: { role: true } });
@@ -874,7 +865,7 @@ export class IntakeService {
     return {
       client,
       reusedExistingClient: false,
-      possibleDuplicates: sameEmail.map((c: any) => ({ id: c.id, clientNumber: c.clientNumber, name: c.name, matchedOn: 'email' })),
+      possibleDuplicates: [],
     };
   }
 
@@ -1001,12 +992,6 @@ export class IntakeService {
           );
           clientId = provisioned.client.id as string;
           await this.auditClientConversion(tx, intake, provisioned, context);
-          for (const dup of provisioned.possibleDuplicates) {
-            warnings.push({
-              code: 'POSSIBLE_DUPLICATE_CLIENT',
-              message: `Client ${dup.clientNumber} (${dup.name}) has the same email address.`,
-            });
-          }
         }
 
         const hasAdverse = intake.adverseParties && !['none', 'n/a'].includes(intake.adverseParties.trim().toLowerCase());

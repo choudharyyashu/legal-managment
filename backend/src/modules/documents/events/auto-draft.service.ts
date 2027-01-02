@@ -34,6 +34,7 @@ import { DocumentEventBus, DomainEventContext } from './event-bus.js';
 import { DOCUMENTS_START, DocumentsStartPayload, TASK_ADDED } from './catalog-record-triggers.js';
 import { documentsNamedByTask } from './catalog-start-rules.js';
 import { addDays, firmDate, firmDateIn, firmDay, firmMoment } from '../../../utils/firm-time.js';
+import { isSamePerson } from '../../intakes/same-person.js';
 
 export class AutoDraftService {
   /**
@@ -2205,7 +2206,8 @@ export class AutoDraftService {
         if (!client) {
           const normalizedEmail = String(intake.email || '').trim().toLowerCase();
           if (normalizedEmail) {
-            client = await tx.client.findFirst({
+            // Only the same person, as at conversion. Someone who shares the address gets a stand-in of their own.
+            const sameEmail = await tx.client.findMany({
               where: {
                 email: normalizedEmail,
                 status: 'Active',
@@ -2213,6 +2215,7 @@ export class AutoDraftService {
               },
               orderBy: { createdAt: 'asc' },
             });
+            client = (sameEmail || []).find((c: any) => isSamePerson(intake, c)) || null;
           }
         }
         if (!client) {

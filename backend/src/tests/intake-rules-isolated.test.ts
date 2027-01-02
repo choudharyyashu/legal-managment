@@ -36,6 +36,8 @@ async function main() {
     assert.equal(r.status, 201, r.message);
     return r.data.intake || r.data;
   };
+  /** INT-27-0001 gets the stand-in matter INTAKE-27-0001. */
+  const standIn = (i: { intakeNumber: string }) => i.intakeNumber.replace(/^INT-/, 'INTAKE-');
   const clear = (id: string, status = 'Review Completed') =>
     api('POST', `/intakes/${id}/clear-conflict`, AT, { status, notes: 'Reviewed every listed match.' });
   const convert = (id: string, extra: object = {}) =>
@@ -107,7 +109,7 @@ async function main() {
 
   await test('drafts made before conversion stay with the matter; no stand-in client or matter is left', async () => {
     const i = await intake('Placeholder Case');
-    const stand = await waitFor(() => prisma.matter.findFirst({ where: { matterNumber: `INTAKE-${i.intakeNumber}` } }));
+    const stand = await waitFor(() => prisma.matter.findFirst({ where: { matterNumber: standIn(i) } }));
     await waitFor(() => prisma.documentDraft.findFirst({ where: { matterId: stand.id } }));
     assert.equal((await clear(i.id)).status, 200, 'the stand-in client must not count as a conflict with itself');
     const r = await convert(i.id);
@@ -124,7 +126,7 @@ async function main() {
     const other = await api('POST', '/clients', SA, { name: `Parent Co ${run}`, type: 'Organization', email: `parent.${run}@iso-firm.example`, phone: '801-444-9911', primaryContact: 'P' });
     const otherId = (other.data.client || other.data).id;
     const i = await intake('Other Client Case');
-    const stand = await waitFor(() => prisma.matter.findFirst({ where: { matterNumber: `INTAKE-${i.intakeNumber}` } }));
+    const stand = await waitFor(() => prisma.matter.findFirst({ where: { matterNumber: standIn(i) } }));
     await waitFor(() => prisma.documentDraft.findFirst({ where: { matterId: stand.id } }));
     await clear(i.id);
     const r = await convert(i.id, { clientId: otherId });
@@ -145,7 +147,7 @@ async function main() {
 
   await test('a failure half way leaves nothing behind, and the retry works', async () => {
     const i = await cleared('Rollback Case', { matterSummary: piText({ insuranceCompany: 'Blocked Mutual' }) });
-    await waitFor(() => prisma.documentDraft.findFirst({ where: { matter: { matterNumber: `INTAKE-${i.intakeNumber}` } } }));
+    await waitFor(() => prisma.documentDraft.findFirst({ where: { matter: { matterNumber: standIn(i) } } }));
     const count = async () => [
       await prisma.client.count(),
       await prisma.matter.count(),
@@ -165,7 +167,7 @@ async function main() {
     assert.deepEqual(await count(), before);
     const r = await row(i.id);
     assert.deepEqual([r.convertedToClient, r.convertedClientId, r.convertedMatterId], [false, null, null]);
-    assert.ok(await prisma.matter.findFirst({ where: { matterNumber: `INTAKE-${i.intakeNumber}` } }), 'stand-in matter must be unchanged');
+    assert.ok(await prisma.matter.findFirst({ where: { matterNumber: standIn(i) } }), 'stand-in matter must be unchanged');
     assert.equal((await convert(i.id)).status, 201);
   });
 
@@ -177,7 +179,7 @@ async function main() {
     assert.equal(await prisma.client.count({ where: { email: i.email, clientNumber: { startsWith: 'CLI-' } } }), 0);
   });
 
-  await test('returning client is reused; a different person on the same email is only flagged', async () => {
+  await test('returning client is reused; a different person on the same email is never joined to that client', async () => {
     const first = await cleared('Return Case');
     const a = (await convert(first.id)).data.matter;
     const second = await intake('Return Case', { email: first.email, phone: first.phone, matterSummary: piText({ accidentDate: '2026-05-05' }) });
@@ -189,9 +191,39 @@ async function main() {
     assert.notEqual(b.data.matter.id, a.id, 'a new intake is a new matter even when the title is the same');
     const spouse = await intake('Spouse Case', { email: first.email });
     await clear(spouse.id);
+    const refused = await convert(spouse.id);
+    assert.deepEqual([refused.status, refused.code], [409, 'DUPLICATE_CLIENT_EMAIL']);
+    assert.match(refused.message, /Return Case .*link the intake/);
+    assert.equal((await row(spouse.id)).convertedToClient, false);
+    // The open intake of the spouse does not stop staff from saving the client.
+    const saved = await api('PUT', `/clients/${a.clientId}`, SA, { email: first.email });
+    assert.ok(saved.status < 300, `${saved.status} ${saved.message}`);
+    // With an email of their own they become a client of their own.
+    assert.equal((await api('PUT', `/intakes/${spouse.id}`, AT, { email: `spouse.own.${run}@iso-firm.example` })).status, 200);
+    await clear(spouse.id);
     const c = await convert(spouse.id);
+    assert.equal(c.status, 201, c.message);
     assert.notEqual(c.data.matter.clientId, a.clientId);
-    assert.ok(c.data.warnings.some((w: any) => w.code === 'POSSIBLE_DUPLICATE_CLIENT'));
+    // Staff may still say that it is the same client.
+    const third = await cleared('Return Case Jr', { email: first.email });
+    const joined = await convert(third.id, { clientId: a.clientId });
+    assert.equal(joined.data.matter?.clientId, a.clientId, joined.message);
+  });
+
+  await test('the drafts of someone who shares a client\'s email are not put under that client', async () => {
+    const first = await cleared('Shared Mail');
+    const a = (await convert(first.id)).data.matter;
+    const other = await intake('Shared Mail Partner', { email: first.email });
+    const stand = await waitFor(() => prisma.matter.findFirst({ where: { matterNumber: standIn(other) } }));
+    assert.notEqual(stand.clientId, a.clientId);
+  });
+
+  await test('the same form sent twice is saved once; a new case of the same person is saved', async () => {
+    const i = await intake('Sent Twice');
+    const again = { prospectiveClient: i.prospectiveClient, email: i.email.toUpperCase(), phone: i.phone, practiceAreaId: 'pa-pi', adverseParties: i.adverseParties };
+    const r = await api('POST', '/intakes', AT, { ...again, matterSummary: piText() });
+    assert.deepEqual([r.status, r.code], [409, 'DUPLICATE_INTAKE']);
+    assert.equal((await api('POST', '/intakes', AT, { ...again, matterSummary: piText({ accidentDate: '2026-06-06' }) })).status, 201);
   });
 
   await test('changing email, phone, contact or opposing party resets the clearance; other edits do not', async () => {
@@ -255,7 +287,7 @@ async function main() {
     await prisma.client.create({
       data: { id: `ffffffff-0000-4000-8000-${run}000000`, clientNumber: `LAST-${run}`, name: `Last ${run}`, email: `last.${run}@iso-firm.example`, phone: '+1 (435) 616-4321', clientType: 'Individual' },
     });
-    const i = await intake('Far Row Case', { phone: '435.616.4321 ext. 22' });
+    const i = await intake('Far Row Case', { phone: '1.435.616.4321' });
     const scan = await api('POST', `/intakes/${i.id}/conflict-check`, AT, {});
     assert.ok(scan.data.matches.some((m: any) => m.recordCode === `LAST-${run}`), 'phone match on the last row');
     assert.equal(scan.data.scanComplete, true);

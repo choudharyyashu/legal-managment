@@ -4,7 +4,7 @@
 
 - **`frontend/`**: React 18 + Vite 5 + Tailwind CSS single-page application (`src/features/`, `src/services/`, `src/context/`, `src/components/`).
 - **`backend/`**: Node.js + Express + TypeScript (`src/modules/`), Prisma ORM (`prisma/schema.prisma`), MySQL 8.x/9.x database.
-- **`backend/prisma/migrations/`**: 16 ordered MySQL migrations (up to `20261228070000_attorney_approval_and_documents_hidden_by_default`).
+- **`backend/prisma/migrations/`**: 17 ordered MySQL migrations (up to `20270102090000_add_missing_portal_sync_and_ledger_structure`).
 - **`docs/`**: Architecture notes, database schema docs, audit reports, and 300-document attorney review workbooks (`docs/document-templates/`).
 
 ---
@@ -41,7 +41,7 @@ Copy the sample environment templates before local runs or cloud deployment (nev
 ```bash
 cd backend
 npm install
-npx prisma migrate deploy     # Apply all 15 schema migrations safely
+npx prisma migrate deploy     # Apply all 17 schema migrations safely
 npx prisma generate           # Generate Prisma Client (stop running Node server first on Windows if DLL locked)
 npm run db:seed:stages        # Ensure workflow stages exist on a fresh database
 npm run build                 # Runs `prisma generate && tsc`

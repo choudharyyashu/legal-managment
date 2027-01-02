@@ -301,6 +301,7 @@ export class ClientService {
       const existingByEmail = await db.client.findFirst({
         where: {
           email: normalizedEmail,
+          NOT: { clientNumber: { startsWith: 'CLT-INT-' } }, // the stand-in of an open intake is not a client yet
           ...(options.promoteClientId ? { id: { not: options.promoteClientId } } : {}),
         },
         select: { id: true, clientNumber: true },
@@ -415,7 +416,7 @@ export class ClientService {
       const normalizedEmail = input.email.trim().toLowerCase();
       if (normalizedEmail) {
         const existingByEmail = await prisma.client.findFirst({
-          where: { email: normalizedEmail, id: { not: existing.id } },
+          where: { email: normalizedEmail, id: { not: existing.id }, NOT: { clientNumber: { startsWith: 'CLT-INT-' } } },
           select: { id: true, clientNumber: true },
         });
         if (existingByEmail) {
@@ -431,7 +432,7 @@ export class ClientService {
       const normalizedEmail = input.email.trim().toLowerCase();
       if (normalizedEmail) {
         const existingByEmail = await prisma.client.findFirst({
-          where: { email: normalizedEmail, id: { not: existing.id } },
+          where: { email: normalizedEmail, id: { not: existing.id }, NOT: { clientNumber: { startsWith: 'CLT-INT-' } } },
           select: { id: true, clientNumber: true },
         });
         if (existingByEmail) {
