@@ -126,7 +126,7 @@ export const OFFICIAL_FORMS: OfficialForm[] = [
     fields: {},
   },
   {
-    key: 'i-539a', catalogId: 'CAT-211', number: 'I-539A', practiceAreaId: 'pa-imm',
+    key: 'i-539a', catalogId: 'CAT-204', number: 'I-539A', practiceAreaId: 'pa-imm',
     title: 'Supplemental Information for Application to Extend/Change Nonimmigrant Status',
     edition: '08/28/24', page: 'https://www.uscis.gov/i-539',
     note: 'One for each co-applicant, filed with Form I-539.',
@@ -164,7 +164,7 @@ export const OFFICIAL_FORMS: OfficialForm[] = [
     fields: {},
   },
   {
-    key: 'i-918supa', catalogId: 'CAT-212', number: 'I-918 Supp. A', practiceAreaId: 'pa-imm',
+    key: 'i-918supa', catalogId: 'CAT-208', number: 'I-918 Supp. A', practiceAreaId: 'pa-imm',
     title: 'Supplement A, Petition for Qualifying Family Member of U-1 Recipient',
     edition: '01/20/25', page: 'https://www.uscis.gov/i-918',
     note: 'One for each qualifying family member, filed with Form I-918.',
@@ -172,7 +172,7 @@ export const OFFICIAL_FORMS: OfficialForm[] = [
     fields: {},
   },
   {
-    key: 'i-918supb', catalogId: 'CAT-213', number: 'I-918 Supp. B', practiceAreaId: 'pa-imm',
+    key: 'i-918supb', catalogId: 'CAT-208', number: 'I-918 Supp. B', practiceAreaId: 'pa-imm',
     title: 'Supplement B, U Nonimmigrant Status Certification',
     edition: '01/20/25', page: 'https://www.uscis.gov/i-918',
     note: 'The certifying agency completes and signs Parts 2 to 6. The firm fills in only the victim’s part.',
