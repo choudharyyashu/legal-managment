@@ -143,6 +143,7 @@ npm run user:create-admin
 | Command | Result |
 |---|---|
 | `prisma:deploy` | Applies the 17 migrations in `backend/prisma/migrations` |
+| `wording:official-forms` | Lists the official-form documents whose proposed wording still tells staff to copy figures by hand. With `-- --apply --user=<attorney email>` it saves new wording that waits for an attorney's approval |
 | `prisma:seed` | Adds 5 roles, their permissions, 9 practice areas and the chart of accounts. It adds no user accounts unless `SEED_DEMO_USERS=true`. |
 | `db:seed:stages` | Adds the workflow stages for each practice area |
 | `user:create-admin` | Asks for an email, name and password, then creates the first Super Admin |

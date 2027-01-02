@@ -44,7 +44,7 @@ function normalizeLien(l) {
 export function LienRegister() {
   const navigate = useNavigate();
   const { addToast } = useToast();
-  const { matters, activeMatter, setActiveMatter } = useMatters();
+  const { matters, loading: mattersLoading, activeMatter, setActiveMatter } = useMatters();
   const cases = React.useMemo(() => {
     return (matters || []).filter(
       (m) =>
@@ -56,7 +56,9 @@ export function LienRegister() {
   }, [matters]);
   const [liens, setLiens] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [activeCaseId, setActiveCaseId] = useState(() => activeMatter?.id || (cases[0]?.id || 'ALL'));
+  // Matters whose liens could not be read. The totals leave them out, so the page must say so.
+  const [unread, setUnread] = useState([]);
+  const [activeCaseId, setActiveCaseId] = useState(() => activeMatter?.id || 'ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedLien, setSelectedLien] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -68,29 +70,28 @@ export function LienRegister() {
     }
   }, [activeMatter]);
 
+  // The server lists the liens of one matter, so "All" asks for each matter in turn.
+  const shownIds = activeCaseId === 'ALL' ? cases.map((c) => c.id).join(',') : activeCaseId || '';
   useEffect(() => {
     let isMounted = true;
-    if (activeCaseId && activeCaseId !== 'ALL') {
-      setLoading(true);
-      piService.getLiens(activeCaseId)
-        .then((res) => {
-          if (isMounted) {
-            const list = Array.isArray(res) ? res : (res?.data || []);
-            setLiens(list.map(normalizeLien));
-          }
-        })
-        .catch((err) => {
-          console.warn('Could not load liens from API:', err?.message);
-          if (isMounted) setLiens([]);
-        })
-        .finally(() => {
-          if (isMounted) setLoading(false);
-        });
-    } else {
-      setLiens([]);
-    }
+    const ids = shownIds.split(',').filter(Boolean);
+    setLiens([]);
+    setUnread([]);
+    setLoading(ids.length > 0);
+    Promise.allSettled(ids.map((id) => piService.getLiens(id))).then((results) => {
+      if (!isMounted) return;
+      setLiens(results.flatMap((r) => (r.status === 'fulfilled' ? (Array.isArray(r.value) ? r.value : r.value?.data || []) : [])).map(normalizeLien));
+      setUnread(ids.filter((_, i) => results[i].status === 'rejected'));
+      setLoading(false);
+    });
     return () => { isMounted = false; };
-  }, [activeCaseId]);
+  }, [shownIds]);
+
+  const matterOf = (l) => cases.find((c) => c.id === l?.matterId);
+  const matterLabel = (l) => {
+    const m = matterOf(l);
+    return m ? [m.matterNumber, m.clientName].filter(Boolean).join(' – ') : '';
+  };
 
   const handleCaseChange = (newCaseId) => {
     setActiveCaseId(newCaseId);
@@ -106,7 +107,7 @@ export function LienRegister() {
       searchQuery === '' ||
       l.lienHolder?.toLowerCase().includes(q) ||
       l.lienType?.toLowerCase().includes(q) ||
-      l.matterTitle?.toLowerCase().includes(q) ||
+      matterLabel(l).toLowerCase().includes(q) ||
       l.confirmationStatus?.toLowerCase().includes(q);
     const matchesCase = activeCaseId === 'ALL' || l.matterId === activeCaseId;
     return matchesSearch && matchesCase;
@@ -117,20 +118,21 @@ export function LienRegister() {
   const totalVerified = filteredLiens.reduce((sum, l) => sum + (l.verifiedLienAmount || 0), 0);
   const totalPayoff = filteredLiens.reduce((sum, l) => sum + l.payoffAmount, 0);
   const totalSavings = filteredLiens.reduce((sum, l) => sum + l.savingsAmount, 0);
+  // Until everything has arrived the cards show a dash: $0 would read as "no savings".
+  const waiting = loading || (mattersLoading && activeCaseId === 'ALL');
+  const money = (amount) => (waiting ? '—' : formatCurrency(amount));
 
   const handleSaveLien = async (savedRecord) => {
     try {
-      if (activeCaseId && activeCaseId !== 'ALL') {
-        if (savedRecord.id && liens.some((l) => l.id === savedRecord.id)) {
-          const updated = await piService.updateLien(activeCaseId, savedRecord.id, savedRecord);
-          savedRecord = updated || savedRecord;
-          addToast('Healthcare lien updated persistently in database.', 'success');
-        } else {
-          const created = await piService.createLien(activeCaseId, savedRecord);
-          savedRecord = created || savedRecord;
-          addToast('New healthcare lien registered in database.', 'success');
-        }
-      }
+      // The matter comes from the lien or the form, so saving also works while all matters are shown.
+      const existing = liens.find((l) => l.id === savedRecord.id);
+      const matterId = existing?.matterId || savedRecord.matterId;
+      if (!matterId) throw new Error('Choose the matter of this lien.');
+      const stored = existing
+        ? await piService.updateLien(matterId, existing.id, savedRecord)
+        : await piService.createLien(matterId, savedRecord);
+      savedRecord = { ...(stored || savedRecord), matterId };
+      addToast(existing ? 'Healthcare lien updated persistently in database.' : 'New healthcare lien registered in database.', 'success');
       setLiens((prev) => {
         const exists = prev.some((l) => l.id === savedRecord.id);
         if (exists) {
@@ -164,7 +166,7 @@ export function LienRegister() {
             <Building className="w-3.5 h-3.5 text-[#A4432B]" />
             {l?.lienHolder || val || 'Not Available'}
           </span>
-          <span className="text-[11px] text-[#667085] block">{l?.matterTitle || 'Unassigned'}</span>
+          <span className="text-[11px] text-[#667085] block">{matterLabel(l) || 'Unassigned'}</span>
         </div>
       ),
     },
@@ -275,25 +277,31 @@ export function LienRegister() {
         }
       />
 
+      {unread.length > 0 && (
+        <p role="alert" className="p-3 rounded border border-amber-300 bg-amber-50 text-xs text-amber-900">
+          The liens of {unread.map((id) => cases.find((c) => c.id === id)?.matterNumber || 'this matter').join(', ')} could not be loaded. The totals below do not include them. Reload the page to try again.
+        </p>
+      )}
+
       {/* Top 3 Metric Ribbon */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <StatCard
           title="Total Initial Asserted Liens"
-          value={formatCurrency(totalOriginal)}
+          value={money(totalOriginal)}
           subtitle="Pre-audit asserted balances"
           icon={DollarSign}
         />
         <StatCard
           title="Total Negotiated Client Savings"
-          value={formatCurrency(totalSavings)}
+          value={money(totalSavings)}
           subtitle="Attorney common-fund reductions"
           icon={TrendingDown}
-          trend={{ value: `${Math.round((totalSavings / (totalOriginal || 1)) * 100)}% Saved`, isPositive: true }}
+          trend={waiting ? undefined : { value: `${Math.round((totalSavings / (totalOriginal || 1)) * 100)}% Saved`, isPositive: true }}
           className="border-emerald-300 bg-emerald-50/20"
         />
         <StatCard
           title="Final Approved Payoff Total"
-          value={formatCurrency(totalPayoff)}
+          value={money(totalPayoff)}
           subtitle="Disbursed from client settlement trust"
           icon={CheckCircle2}
           className="border-[#06244B]"
@@ -305,7 +313,7 @@ export function LienRegister() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-[#D9D6CF]">
           <div>
             <h2 className="text-base font-serif font-bold text-[#06244B]">
-              Registered Subrogation &amp; Healthcare Liens ({filteredLiens.length})
+              Registered Subrogation &amp; Healthcare Liens ({waiting ? '…' : filteredLiens.length})
             </h2>
             <p className="text-xs text-[#667085]">
               Mandatory statutory subrogation resolution before settlement disbursement.
@@ -328,6 +336,8 @@ export function LienRegister() {
           columns={columns}
           data={filteredLiens}
           pageSize={10}
+          loading={waiting}
+          loadingMessage="Loading liens…"
           emptyMessage="No healthcare liens found."
         />
       </div>
