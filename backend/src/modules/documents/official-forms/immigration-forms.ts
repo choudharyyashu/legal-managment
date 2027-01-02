@@ -11,7 +11,7 @@ import type { FormValues } from './bankruptcy-values.js';
 import { Facts, MatterFacts, splitAddress, splitName } from './form-facts.js';
 import type { FieldValue } from './form-filler.js';
 import { answerValue, ExtraSlot, FormQuestion, FormSheet, Overflow } from './form-sheet.js';
-import { answerProblem, askedFor, dayOf, derive, has, isState, NOT_APPLICABLE, PROFILE, profileLabel, profileQuestion, ProfileQuestion, ROLES, tidy, UNKNOWN } from './immigration-profile.js';
+import { answerProblem, askedFor, dayOf, derive, has, isState, NOT_APPLICABLE, PROFILE, profileLabel, profileQuestion, ProfileQuestion, ROLES, sumOf, tidy, UNKNOWN } from './immigration-profile.js';
 
 const ADDRESS = ['careOf', 'street', 'unitType', 'unit', 'city', 'state', 'zip', 'province', 'postal', 'country', 'homeFrom', 'homeSame'];
 const NAME = ['family', 'given', 'middle'];
@@ -121,10 +121,27 @@ export interface ImmigrationValues extends FormValues {
   sheet: Block[];
 }
 
+/** Totals of Form I-864 that add up answers of the form itself: the immigrant's assets (line 9) and all assets (line 10). */
+function withTotals(form: FormSheet, given: Facts): Facts {
+  if (form.key !== 'i-864') return given;
+  const out = { ...given };
+  const total = (line: string, lines: Array<string | undefined>) => {
+    const fact = `i-864/P7_${line}[0]`;
+    if (!out[fact]) out[fact] = sumOf(lines);
+  };
+  total('Line9_Total', ['Line6_BalanceofAccounts', 'Line7_RealEstate', 'Line8_StocksBonds'].map((l) => out[`i-864/P7_${l}[0]`]));
+  const own = ['cash', 'realEstate', 'stocks'].some((p) => out[`sponsor.${p}`] === UNKNOWN) ? UNKNOWN : derive(out)['sponsor.assets'];
+  const theirs = ['Line6_BalanceofAccounts', 'Line7_RealEstate', 'Line8_StocksBonds'].some((l) => out[`i-864/P7_${l}[0]`] === UNKNOWN) ? UNKNOWN : out['i-864/P7_Line9_Total[0]'];
+  total('Line10_TotalValueAssets', [own, out['i-864/P7_Line5_TotalAssetsHouseholdMembers[0]'], theirs]);
+  return out;
+}
+
 /** What is typed into one form. `given` holds the merged facts and the answers to questions of this form. */
-export function immigrationValues(form: FormSheet, given: Facts): ImmigrationValues {
+export function immigrationValues(form: FormSheet, answers: Facts): ImmigrationValues {
+  const given = withTotals(form, answers);
   const f = derive(given);
-  const values = new Map<string, FieldValue>();
+  // A total nobody can add up yet stays empty: the blank form would print "0.00000000".
+  const values = new Map<string, FieldValue>(form.fields.filter((x) => x.zero).map((x) => [x.name, '']));
   const labels = new Map<string, string>();
   const open: string[] = [];
   const blocks: Block[] = [];
@@ -222,7 +239,8 @@ export interface Missing {
 }
 
 /** What nobody answered, and what somebody said is not known or does not apply. */
-export function missingOf(form: FormSheet, facts: Facts): Missing {
+export function missingOf(form: FormSheet, answers: Facts): Missing {
+  const facts = withTotals(form, answers);
   const out: Missing = { unanswered: [], unknown: [], notApplicable: [] };
   const sort = (value: string | undefined, label: string) => {
     if (value === UNKNOWN) out.unknown.push(label);
@@ -235,7 +253,9 @@ export function missingOf(form: FormSheet, facts: Facts): Missing {
     if (derived[q.fact] || !needed(q.fact, derived)) continue;
     sort(facts[q.fact], profileLabel(q));
   }
-  for (const q of form.questions) if (!q.private || !facts[q.fact]) sort(facts[q.fact], `${q.group}, page ${q.page}: ${q.label}`);
+  // An answer that is not among the choices of the form prints nothing, so it counts as none.
+  const known = (q: FormQuestion, v: string | undefined) => (v && q.options && !isState(v) && !q.options.some(([o]) => o === v) ? undefined : v);
+  for (const q of form.questions) if (!q.private || !facts[q.fact]) sort(known(q, facts[q.fact]), `${q.group}, page ${q.page}: ${q.label}`);
   return out;
 }
 

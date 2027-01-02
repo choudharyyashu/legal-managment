@@ -299,6 +299,19 @@ export function matterFacts(matter: any, firm: any): MatterFacts {
     const items = (code: string): any[] => (c.schedules || []).filter((s: any) => s.scheduleCode === code);
     const listed = (code: string) => items(code).map((s) => `${text(s.description)}: $${money(s.valueAmount)}`);
 
+    // A car or a house is named by what it is; its description is "other information" of Schedule A/B, such as its condition.
+    const known = (s: any): string => {
+      const d = details[s.id] || {};
+      const words = ['3', '4'].includes(d.line) ? [d.year, d.make, d.model] : d.line === '1' ? [[d.street, d.city].filter(Boolean).join(', ')] : [];
+      return words.filter(Boolean).join(' ') || text(s.description);
+    };
+    // Schedule A/B numbers several homes or vehicles 3.1, 3.2 and so on.
+    const lineOf = (s: any): string => {
+      const line = s.scheduleCode === 'A/B' ? details[s.id]?.line : '';
+      if (!['1', '3', '4'].includes(line)) return (line || '').split('-')[0];
+      return `${line}.${items('A/B').filter((x) => details[x.id]?.line === line).findIndex((x) => x.id === s.id) + 1}`;
+    };
+
     out.rows = {
       secured: group('secured'),
       priority: group('priority'),
@@ -307,14 +320,16 @@ export function matterFacts(matter: any, firm: any): MatterFacts {
       exemptions: [...items('A/B'), ...items('C')]
         .filter((s) => Number(s.exemptAmount) > 0)
         .map((s) => ({
-          description: text(s.description),
+          key: [s.description, s.valueAmount, s.exemptAmount, s.statutoryExemptionLaw].map((v) => text(String(v ?? ''))).join('|'),
+          description: known(s),
+          line: lineOf(s),
           value: money(s.valueAmount),
           exempt: money(s.exemptAmount),
           hasExempt: 'yes',
           law: text(s.statutoryExemptionLaw),
         }))
         // The same exemption saved under A/B and again under C is one line on the form.
-        .filter((r, i, all) => all.findIndex((x) => JSON.stringify(x) === JSON.stringify(r)) === i),
+        .filter((r, i, all) => all.findIndex((x) => x.key === r.key) === i),
       contracts: items('G').map((s) => ({ ...details[s.id], description: text(s.description) })),
       codebtors: items('H').map((s) => ({ ...details[s.id] })),
     };

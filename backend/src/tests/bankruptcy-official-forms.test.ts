@@ -200,6 +200,18 @@ async function main() {
     for (const key of ['b106c', 'b106d', 'b106g', 'b106h', 'b106dec', 'b107', 'b121', 'b2030', 'b101a', 'b101b', 'b103a', 'b103b', 'b122a-1supp', 'b122a-2']) assert.deepEqual((await read(seven(), key)).refused, [], key);
   });
 
+  await test('Schedule C names a house or a car by what it is, and gives the line of Schedule A/B', async () => {
+    const items = property.map((e) => (e[1] === 'Good condition' ? [...e.slice(0, 4), 3000, 'Law typed by the firm'] : e)) as typeof property;
+    const { shown } = await read(matterOf('Chapter 7', COMPLETE, items, debts), 'b106c');
+    assert.deepEqual([1, 2, 3].map((n) => shown[n === 1 ? 'description' : `description_${n}`]), ['22 Oak Ave, Provo', '2019 Test Car', 'Sofa and beds']);
+    assert.deepEqual([shown['Schedule AB'], shown['Schedule AB_2'], shown['Line from']], ['1.1', '3.1', '6']);
+    const fields = [...(await formFields(await openForm(await OfficialFormsService.readBlank(formOf('b106c')))))].map(([name, [box]]) => ({ name, page: box.page, rect: box.rect }));
+    for (const slot of formOf('b106c').rows![0].slots) {
+      const [name, line] = [slot.description, slot.line].map((n) => fields.find((f) => f.name === n)!);
+      assert.ok(name.page === line.page && name.rect[1] - line.rect[1] > 10 && name.rect[1] - line.rect[1] < 30, `${slot.line} stands under ${slot.description}`);
+    }
+  });
+
   await test('the Utah median of December 15, 2026: below, above, exactly at it, and no answer while data is missing', async () => {
     const low = await read(seven(), 'b122a-1');
     assert.deepEqual([low.shown['12B'], low.shown['13C'], low.shown['14a'], low.shown.CheckBox1], ['1440.00', '85650.00', '12b less or equal to 13', 'No Abuse']);

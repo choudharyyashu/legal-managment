@@ -139,9 +139,9 @@ const ENTRY: Part[] = [
   ['entryState', 'State of last arrival', 'Estado de la última llegada'],
   ['admissionClass', 'Class of admission at last arrival (for example B2)', 'Clase de admisión en la última llegada (por ejemplo B2)'],
   ['i94', 'I-94 number', 'Número de I-94'],
-  ['stayUntil', 'Authorized stay on Form I-94 ends on', 'Fecha de vencimiento en el I-94', 'date'],
+  ['stayUntil', 'Authorized stay on Form I-94 ends on (D/S for duration of status)', 'Fecha de vencimiento en el I-94 (D/S si dice duración del estatus)', 'date'],
   ['currentStatus', 'Current immigration status', 'Estatus migratorio actual'],
-  ['statusUntil', 'Current status ends on', 'El estatus actual vence el', 'date'],
+  ['statusUntil', 'Current status ends on (D/S for duration of status)', 'El estatus actual vence el (D/S si dice duración del estatus)', 'date'],
   ['passport', 'Passport number', 'Número de pasaporte'],
   ['travelDoc', 'Travel document number', 'Número de documento de viaje'],
   ['passportCountry', 'Country that issued the passport', 'País que expidió el pasaporte'],
@@ -289,13 +289,17 @@ export function dayOf(us: string | undefined): number | null {
   return d.getUTCMonth() === +m[1] - 1 && d.getUTCDate() === +m[2] && +m[3] >= 1900 && +m[3] <= 2200 ? t / 86_400_000 : null;
 }
 
+/** A student or exchange visitor is admitted for the duration of status: the I-94 and the forms say D/S in place of a date. */
+const DURATION = 'D/S';
+const mayBeDuration = (part: string) => part === 'stayUntil' || part === 'statusUntil';
+
 /** What is wrong with an answer, or an empty string. */
 export function answerProblem(q: ProfileQuestion, value: string): string {
   if (!value || isState(value)) return '';
   const part = q.fact.split('.').pop()!;
   if (q.options && !q.options.some(([v]) => v === value)) return 'is not one of the choices';
   if (value.length > 200) return 'is longer than 200 characters';
-  if (q.kind === 'date' && dayOf(value) === null) return 'must be a real date such as 03/31/2026';
+  if (q.kind === 'date' && dayOf(value) === null && !(mayBeDuration(part) && value === DURATION)) return 'must be a real date such as 03/31/2026';
   if (q.kind === 'number' && !/^\d{1,4}$/.test(value)) return 'must be a whole number';
   if (q.kind === 'money' && !/^\d{1,9}(\.\d{2})?$/.test(value)) return 'must be an amount such as 52000 or 52000.50, without commas';
   if (part === 'alienNumber' && !/^\d{9}$/.test(value)) return 'must have 9 digits; put zeros in front of a shorter number';
@@ -320,6 +324,7 @@ export function tidy(q: ProfileQuestion, raw: string): string {
   if (['uscisAccount', 'i94', 'ssn'].includes(part)) return value.replace(/[\s-]/g, '');
   if (part === 'state') return value.toUpperCase();
   if (q.kind === 'money') return value.replace(/[$,]/g, '');
+  if (mayBeDuration(part) && /^(d ?\/? ?s|duration of status)$/i.test(value)) return DURATION;
   if (q.kind === 'date') return value.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$2/$3/$1');
   return value;
 }
@@ -335,8 +340,15 @@ const samePerson = (f: Facts, a: string, b: string) => same(f[`${a}.family`], f[
 const fullName = (f: Facts, e: string) => [f[`${e}.given`], f[`${e}.middle`], f[`${e}.family`]].filter(Boolean).join(' ');
 const joined = (...parts: Array<string | undefined>) => parts.filter(Boolean).join(', ');
 
+/** The lines of a form that were answered, added up as the form does it. Nothing when none was, or when one is no amount. */
+export function sumOf(amounts: Array<string | undefined>): string {
+  const typed = amounts.filter((a) => a && a !== NOT_APPLICABLE).map((a) => a!.replace(/[$,\s]/g, ''));
+  if (!typed.length || typed.some((a) => !/^\d+(\.\d+)?$/.test(a))) return '';
+  return String(Math.round(typed.reduce((a, b) => a + Number(b), 0) * 100) / 100);
+}
+
 /** One person's answers in the wording of single forms: "City, Country", an employer with its address, month and year. */
-function rearrange(f: Facts, r: string): void {
+function rearrange(f: Facts, r: string, given: Facts): void {
   const put = (part: string, value: string | undefined) => {
     if (value && !f[`${r}.${part}`]) f[`${r}.${part}`] = value;
   };
@@ -354,8 +366,9 @@ function rearrange(f: Facts, r: string): void {
   if (f[`${r}.reads`] === 'interpreter') put('language', f['interpreter.language']);
   if (f[`${r}.employment`] === 'employed') put('employedAs', f[`${r}.occupation`]);
   if (f[`${r}.employment`] === 'self') put('selfAs', f[`${r}.occupation`]);
-  const owned = ['cash', 'realEstate', 'stocks'].map((p) => f[`${r}.${p}`]);
-  if (owned.every(Boolean)) put('assets', String(Math.round(owned.reduce((a, b) => a + Number(b), 0) * 100) / 100));
+  const parts = ['cash', 'realEstate', 'stocks'];
+  const owned = parts.map((p) => f[`${r}.${p}`]);
+  if (!parts.some((p) => given[`${r}.${p}`] === UNKNOWN)) put('assets', sumOf(owned));
   if (f[`${r}.spouse.family`]) put('spouse.relationship', 'Spouse');
   for (let n = 1; n <= 10; n++) put(`child${n}.birthPlace`, joined(f[`${r}.child${n}.birthCity`], f[`${r}.child${n}.birthCountry`]));
   for (const n of [1, 2]) {
@@ -441,7 +454,7 @@ export function derive(given: Facts): Facts {
     const at = k.endsWith('.zip') ? k.slice(0, -4) : '';
     if (at && f[`${at}.state`] && !f[`${at}.country`] && !f[`${at}.province`]) f[`${at}.country`] = 'United States';
   }
-  for (const r of roles) rearrange(f, r);
+  for (const r of roles) rearrange(f, r, given);
 
   // Affidavit of support: who is counted, and sums that are given only when every part is.
   const number = (k: string) => (f[k] === undefined ? NaN : Number(f[k]));

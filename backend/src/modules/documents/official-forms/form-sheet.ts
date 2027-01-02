@@ -22,6 +22,8 @@ export interface SheetField {
   options: string[];
   tip: string;
   rect: number[];
+  /** The blank form shows "0.00000000" here until Adobe Reader adds up. */
+  zero?: boolean;
 }
 
 export interface FormQuestion {
@@ -110,7 +112,8 @@ export class FieldMap {
     for (const f of this.fields) {
       if (!pattern.test(f.seg) || (page && f.page !== page) || skip?.test(f.seg)) continue;
       if (f.kind === 'box') {
-        const unit = { apt: 'apt', ste: 'ste', flr: 'flr', '1': '', '0': '' }[f.box.trim().toLowerCase()] ?? (/apartment/i.test(f.tip) ? 'apt' : /suite/i.test(f.tip) ? 'ste' : /floor/i.test(f.tip) ? 'flr' : '');
+        // The description comes first: on page 5 of Form I-765 the box printed "Flr." exports "STE".
+        const unit = UNITS[/\b(apartment|suite|floor)\b[^a-z]*(?:\([a-z ]+\))?\W*$/i.exec(f.tip)?.[1].toLowerCase() || f.box.trim().toLowerCase()];
         if (unit) this.picks.push({ fact: `${entry}.unitType`, is: unit, field: f.name }), count++;
         continue;
       }
@@ -172,6 +175,16 @@ export class FieldMap {
   }
 }
 
+/** Boxes the PDF describes with the words of another question. The words printed beside them, in the order of the boxes. */
+const PRINTED: Record<string, { label: string; boxes: string[] }> = {
+  'i-485/Pt2Line11_CB': {
+    label: '10. When I last arrived in the United States',
+    boxes: ['I was inspected at a port of entry and admitted', 'I was inspected at a port of entry and paroled', 'I came into the United States without admission or parole', 'Other'],
+  },
+};
+
+const UNITS: Record<string, string | undefined> = { apartment: 'apt', suite: 'ste', floor: 'flr', apt: 'apt', ste: 'ste', flr: 'flr' };
+
 const clean = (tip: string): string => tip.replace(/\s+/g, ' ').trim();
 const NOT_ASKED = /barcode|PDF417|#pageSet/i;
 
@@ -196,8 +209,27 @@ function labelOf(tip: string): string {
 /** What one box of several stands for. */
 const meaningOf = (label: string): string => (/(?:^|[.?:)”"] ?|\b)(?:Select|Check)(?: this box)?(?: if| for)?:? (?!only|all|one)([^.?]{1,140})[.?]?\s*$/i.exec(label)?.[1] || label.split(/(?<=[.?]) (?=[A-Z])/).pop()!).trim().replace(/\.$/, '');
 
+/** "Yes" or "No" as the description of the box, its name or its value has it; empty when the box says something else. */
+function saidBy(f: SheetField): string {
+  const label = labelOf(clean(f.tip)) || f.seg.replace(/\[\d+\]$/, '').replace(/_/g, ' ');
+  const named = /_?(yes|no)\[\d+\]$/i.exec(f.seg)?.[1];
+  return (/^(yes|no)\b/i.exec(meaningOf(label))?.[1] || (/\b(?:select|check) [a-z]/i.test(label) && !/select (?:yes|no|only|one)/i.test(label) ? '' : named || (/^(y|yes)$/i.test(f.box) ? 'yes' : /^(n|no)$/i.test(f.box) ? 'no' : ''))).toLowerCase();
+}
+
+/** The description of a box that ends with the question itself; others end with a note about the answer. */
+const asks = (label: string): number => (/\?\s*(?:Select|Check)?\s*(?:Yes|No)\.?\s*$/i.test(label) ? 1 : 0);
+
 function questionsOf(key: string, fields: SheetField[], used: Set<string>): FormQuestion[] {
   const repeated = new Set(fields.map((f) => f.seg).filter((s, i, all) => all.indexOf(s) !== i));
+  // Some PDFs describe the Yes and the No box of a question with the same word, or with a note only. What the two boxes
+  // export, Y and N, then tells them apart.
+  const confused = new Set<string>();
+  for (const yes of fields.filter((f) => f.kind === 'box' && /^(?:y|yes)$/i.test(f.box.trim()))) {
+    const stem = (f: SheetField) => f.seg.replace(/\[\d+\]$/, '');
+    const twins = fields.filter((f) => f.kind === 'box' && f.page === yes.page && stem(f) === stem(yes));
+    const no = twins.find((f) => /^(?:n|no)$/i.test(f.box.trim()));
+    if (twins.length === 2 && no && saidBy(yes) && saidBy(yes) === saidBy(no)) confused.add(yes.name).add(no.name);
+  }
   const out: FormQuestion[] = [];
   const byStem = new Map<string, FormQuestion>();
   let group = '';
@@ -222,14 +254,14 @@ function questionsOf(key: string, fields: SheetField[], used: Set<string>): Form
     const stem = (yesNo ? own.slice(0, yesNo.index) : own.replace(/\[\d+\]$/, '')) + `@${f.page}`;
     const many = /all (?:that apply|applicable)/i.test(tip) || (byStem.get(stem)?.label || '').match(/all (?:that apply|applicable)/i);
     const meaning = meaningOf(label);
-    const says = /^(yes|no)\b/i.exec(meaning)?.[1] || (/\b(?:select|check) [a-z]/i.test(label) && !/select (?:yes|no|only|one)/i.test(label) ? '' : yesNo?.[1] || (/^(y|yes)$/i.test(f.box) ? 'yes' : /^(n|no)$/i.test(f.box) ? 'no' : ''));
-    const value = says ? says.toLowerCase() : own;
+    const says = confused.has(f.name) ? (/^y/i.test(f.box.trim()) ? 'yes' : 'no') : saidBy(f);
+    const value = says || own;
     const named = (v: string) => (/^(yes|no)$/.test(v) ? v[0].toUpperCase() + v.slice(1) : meaning);
     const before = byStem.get(stem);
     if (before && !many && !before.fields[value]) {
       before.fields[value] = f.name;
       before.options!.push([value, named(value)]);
-      if (labelOf(tip).length > before.label.length && /\?/.test(label)) before.label = shown;
+      if (asks(label) > asks(before.label) || (asks(label) === asks(before.label) && labelOf(tip).length > before.label.length && /\?/.test(label))) before.label = shown;
       continue;
     }
     const q: FormQuestion = { ...base, fact: `${key}/${many ? own : stem.replace(/@\d+$/, '')}${before && !many ? `#${f.page}` : ''}`, label: shown, fields: { [value]: f.name }, options: [[value, named(value)]], maxLength: 120 };
@@ -237,6 +269,11 @@ function questionsOf(key: string, fields: SheetField[], used: Set<string>): Form
     if (!before || many) byStem.set(stem, q);
   }
   for (const q of out) {
+    const printed = PRINTED[q.fact];
+    if (printed) {
+      q.label = printed.label;
+      q.options = q.options!.map(([v], i) => [v, printed.boxes[i]]);
+    }
     // A box that stands alone is ticked or not.
     if (q.options?.length === 1 && Object.keys(q.fields).length === 1 && !q.fields['']) {
       const field = Object.values(q.fields)[0];
@@ -293,6 +330,7 @@ async function read(key: string, blank: () => Promise<Buffer>): Promise<FormShee
         kind: a.checkBox || a.radioButton ? 'box' : a.combo || a.listBox ? 'choice' : 'text',
         box: String(a.exportValue ?? a.buttonValue ?? ''), readOnly: Boolean(a.readOnly), lines: Boolean(a.multiLine), maxLen: a.maxLen || 0,
         options: (a.options || []).map((o: any) => String(o.displayValue).trim()).filter(Boolean), tip: a.alternativeText || '', rect: a.rect,
+        zero: /^0\.0{4,}$/.test(String([a.fieldValue].flat()[0] ?? '')),
       }))
     );
   } finally {

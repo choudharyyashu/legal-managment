@@ -91,7 +91,7 @@ export async function fillForm(blank: Buffer, values: Map<string, FieldValue>, p
       if (reason) refused.push({ field: name, reason });
       else {
         for (const b of boxes!) doc.annotationStorage.setValue(b.id, { value });
-        filled.push(name);
+        if (value !== '') filled.push(name);
       }
     }
     if (prints.length) {

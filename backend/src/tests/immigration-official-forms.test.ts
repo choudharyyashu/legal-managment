@@ -10,7 +10,8 @@ import { makeImmigrationPackage, previewImmigrationPackage, readProfile, reviewI
 import { formFields, openForm } from '../modules/documents/official-forms/form-filler.js';
 import { OFFICIAL_FORMS } from '../modules/documents/official-forms/form-library.js';
 import { formSheet } from '../modules/documents/official-forms/form-sheet.js';
-import { historyProblems } from '../modules/documents/official-forms/immigration-profile.js';
+import { immigrationValues, missingOf } from '../modules/documents/official-forms/immigration-forms.js';
+import { historyProblems, profileQuestion, tidy } from '../modules/documents/official-forms/immigration-profile.js';
 import { editionProblem, OfficialFormsService } from '../modules/documents/official-forms/official-forms.service.js';
 import { splitNotes } from '../modules/immigration/immigration-form-data.js';
 import { ImmigrationService } from '../modules/immigration/immigration.service.js';
@@ -226,6 +227,65 @@ async function main() {
     } finally {
       delete form.superseded;
     }
+  });
+
+  const sheetOf = (key: string) => formSheet(key, () => OfficialFormsService.readBlank(OFFICIAL_FORMS.find((f) => f.key === key)!));
+  const ending = (values: Map<string, unknown>, end: string) => [...values].find(([k]) => k.endsWith(end))?.[1];
+
+  await test('a student admitted for the duration of status is "D/S" on every form that asks', async () => {
+    const q = profileQuestion('beneficiary.stayUntil')!;
+    for (const said of ['d/s', 'DS', 'Duration of status']) assert.equal(tidy(q, said), 'D/S');
+    const facts = { ...answers, 'beneficiary.stayUntil': 'D/S', 'beneficiary.statusUntil': 'D/S' };
+    await saveProfile('m1', { 'beneficiary.stayUntil': 'D/S', 'beneficiary.statusUntil': 'D/S' }, user);
+    await assert.rejects(saveProfile('m1', { 'beneficiary.birthDate': 'D/S' }, user), /date/i);
+    for (const key of ['i-130', 'i-485', 'i-131', 'i-539']) assert.ok([...immigrationValues(await sheetOf(key), facts).values.values()].includes('D/S'), key);
+  });
+
+  await test('the apartment, suite or floor box is the one printed with that word, whatever the PDF calls it', async () => {
+    let seen = 0;
+    for (const form of OFFICIAL_FORMS.filter((f) => f.practiceAreaId === 'pa-imm')) {
+      const sheet = await sheetOf(form.key);
+      const doc = await openForm(await OfficialFormsService.readBlank(form));
+      const words = new Map<number, any[]>();
+      for (const pick of sheet.picks.filter((x) => x.fact.endsWith('.unitType'))) {
+        const at = sheet.fields.find((x) => x.name === pick.field)!;
+        if (!words.has(at.page)) words.set(at.page, (await (await doc.getPage(at.page)).getTextContent()).items);
+        const [x0, y0, x1, y1] = at.rect;
+        const near = words.get(at.page)!.flatMap((i) => [...i.str.matchAll(/Apt\.|Ste\.|Flr\./g)].map((m: any) => {
+          const [x, y] = [i.transform[4] + (i.width * m.index) / i.str.length, i.transform[5]];
+          const beside = Math.abs(y - y0 - 2) < 8 && x > x1 - 3 && x < x1 + 15;
+          const away = Math.abs(x + 6 - (x0 + x1) / 2);
+          return { word: m[0].slice(0, 3).toLowerCase(), rank: beside ? away : y > y0 && y < y1 + 16 && away < 14 ? 100 + away : Infinity };
+        })).filter((w) => w.rank < Infinity).sort((a, b) => a.rank - b.rank)[0];
+        assert.equal(near?.word, pick.is, `${form.key}, page ${at.page}, ${at.seg}`);
+        seen++;
+      }
+      await doc.destroy();
+    }
+    assert.ok(seen > 150, String(seen));
+  });
+
+  await test('Form I-864 adds up the assets, and prints no "0.00000000" where nothing was added', async () => {
+    const sheet = await sheetOf('i-864');
+    const { 'sponsor.cash': _c, 'sponsor.realEstate': _r, 'sponsor.stocks': _s, 'sponsor.assets': _a, ...none } = answers as Record<string, string>;
+    const totals = (facts: Record<string, string>) => ['P7_Line4_Total[0]', 'P7_Line9_Total[0]', 'P7_Line10_TotalValueAssets[0]'].map((l) => ending(immigrationValues(sheet, facts).values, l));
+    assert.deepEqual(totals(none), ['', '', '']);
+    assert.deepEqual(totals({ ...none, 'sponsor.cash': '8500' }), ['8500', '', '8500']);
+    const both = { ...none, 'sponsor.cash': '8500', 'sponsor.stocks': '1000.50', 'i-864/P7_Line6_BalanceofAccounts[0]': '$2,000' };
+    assert.deepEqual(totals(both), ['9500.5', '2000', '11500.5']);
+    assert.deepEqual(totals({ ...both, 'sponsor.realEstate': '~unknown' }), ['', '2000', ''], 'an amount nobody knows cannot be added up');
+    assert.ok(!missingOf(sheet, both).unanswered.some((l) => /Total Value of Assets/.test(l)));
+  });
+
+  await test('on Form I-485 the two boxes of a question are one yes-or-no question, and the last arrival is told apart', async () => {
+    const { questions } = await sheetOf('i-485');
+    const arrival = questions.find((q) => q.fact === 'i-485/Pt2Line11_CB')!;
+    assert.match(arrival.label, /last arrived/);
+    assert.deepEqual(arrival.options!.map(([, l]) => /admitted$|paroled$|without admission|^Other$/.exec(l)?.[0]), ['admitted', 'paroled', 'without admission', 'Other']);
+    const pairs = questions.filter((q) => q.options?.length === 2 && q.fields.yes && q.fields.no);
+    assert.ok(pairs.length > 80, String(pairs.length));
+    const fields = new Map((await sheetOf('i-485')).fields.map((f) => [f.name, f]));
+    assert.deepEqual(pairs.filter((q) => /^n/i.test(fields.get(q.fields.yes)!.box.trim()) || /^y/i.test(fields.get(q.fields.no)!.box.trim())).map((q) => q.fact), []);
   });
 
   console.log(failed ? `${failed} FAILED` : 'ALL PASS');
