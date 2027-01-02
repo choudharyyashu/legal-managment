@@ -7,6 +7,7 @@ import { formatCurrency } from '../../../utils/formatCurrency';
 import { reportService } from '../../../services/reportService';
 import { useAuth } from '../../../hooks/useAuth';
 import { localDay } from '../../../utils/formatDate';
+import { periodOf } from '../../../utils/reportPeriod';
 
 export function FinancialReports() {
   const { addToast } = useToast();
@@ -14,16 +15,19 @@ export function FinancialReports() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [financials, setFinancials] = useState(null);
+  const [year, setYear] = useState(null);
   const [arAging, setArAging] = useState(null);
 
   const loadFinancialData = async () => {
     setLoading(true);
     setError(null);
     try {
-      const [dashData, arData] = await Promise.allSettled([
+      const [dashData, arData, yearData] = await Promise.allSettled([
         reportService.getDashboard(),
         reportService.getArAging(),
+        reportService.getBillingSummary(periodOf('this-year')),
       ]);
+      setYear(yearData.status === 'fulfilled' ? yearData.value?.totals ?? null : null);
 
       let loadedFinancials = null;
       let loadedAr = null;
@@ -80,14 +84,14 @@ export function FinancialReports() {
 
   // Compute dynamic realization percentage without fake fallbacks
   // A settlement fee is taken from trust without an invoice: it is earned and collected at the same time
-  const trustFees = Number(financials?.uninvoicedTrustFees) || 0;
-  const grossBilled = (Number(financials?.totalInvoiced) || 0) + trustFees;
-  const grossCollected = (Number(financials?.totalCollected) || 0) + trustFees;
+  const trustFees = year?.uninvoicedTrustFees ?? 0;
+  const grossBilled = year?.billed ?? 0;
+  const grossCollected = year?.collected ?? 0;
   const realizationPct =
     grossBilled > 0
       ? ((grossCollected / grossBilled) * 100).toFixed(1) + '%'
-      : financials !== null
-      ? '0.0%'
+      : year !== null
+      ? '—'
       : 'Unavailable';
 
   // Compute average partner billing rate dynamically from real firm users
@@ -111,21 +115,21 @@ export function FinancialReports() {
 
       const lines = [
         ['HEUGLY & BLUDWORTH ATTORNEYS AT LAW - EXECUTIVE FINANCIAL PACKAGE'],
-        [`Generated: ${today}`, 'Internal Firm Financial Summary', 'Accounting Standard: Modified Cash Basis'],
+        [`Generated: ${today}`, 'Internal Firm Financial Summary', 'Basis: invoices by issue date, payments by date received'],
         [''],
         ['SECTION 1: YEAR-TO-DATE (YTD) FINANCIAL KPI SUMMARY'],
         ['Metric Category', 'Key Performance Indicator', 'YTD Amount / Ratio', 'Benchmark / Target', 'Audit Status'],
         [
           'Revenue & Billings',
           'Gross Fees Billed (YTD)',
-          financials !== null ? formatCurrency(grossBilled) : 'Unavailable',
+          year !== null ? formatCurrency(grossBilled) : 'Unavailable',
           'Dynamic Target',
           'Invoices and Trust Fees',
         ],
         [
           'Cash Realization',
           'Gross Collections (YTD)',
-          financials !== null ? formatCurrency(grossCollected) : 'Unavailable',
+          year !== null ? formatCurrency(grossCollected) : 'Unavailable',
           'Collected Fees',
           'Payments and Trust Fees',
         ],
@@ -247,7 +251,7 @@ export function FinancialReports() {
         <div className="p-4 bg-white rounded border border-[#D9D6CF] shadow-subtle">
           <span className="text-xs text-[#667085] uppercase font-semibold">Gross Fees Billed (YTD)</span>
           <p className="text-2xl font-serif font-bold text-[#06244B] mt-1">
-            {loading ? 'Loading...' : financials !== null ? formatCurrency(grossBilled) : 'Unavailable'}
+            {loading ? 'Loading...' : year !== null ? formatCurrency(grossBilled) : 'Unavailable'}
           </p>
           {trustFees > 0 && (
             <span className="text-[11px] text-[#667085]">Includes {formatCurrency(trustFees)} settlement and trust fees without an invoice</span>
@@ -256,7 +260,7 @@ export function FinancialReports() {
         <div className="p-4 bg-white rounded border border-[#D9D6CF] shadow-subtle">
           <span className="text-xs text-[#667085] uppercase font-semibold">Gross Collected (YTD)</span>
           <p className="text-2xl font-serif font-bold text-[#287A55] mt-1">
-            {loading ? 'Loading...' : financials !== null ? formatCurrency(grossCollected) : 'Unavailable'}
+            {loading ? 'Loading...' : year !== null ? formatCurrency(grossCollected) : 'Unavailable'}
           </p>
         </div>
         <div className="p-4 bg-white rounded border border-[#D9D6CF] shadow-subtle">

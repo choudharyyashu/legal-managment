@@ -2,7 +2,8 @@ import { prisma } from '../../config/database.js';
 import { getScreenedMatterIds, screenedClientWhere } from '../../middleware/matterAccess.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
 import { TRUST_JOURNAL_SOURCE, TRUST_REVERSAL_SOURCE } from '../trust/trust.service.js';
-import { DashboardSummaryResponse, ArAgingResponse } from './report.types.js';
+import { Prisma } from '@prisma/client';
+import { DashboardSummaryResponse, ArAgingResponse, BillingSummaryResponse, BillingFigures } from './report.types.js';
 
 // Permissions of the two pages that show these totals (Billing Reports, Financial Reports)
 const FINANCIAL_PERMISSIONS = ['reports:financial_view', 'billing:reports_view'];
@@ -121,6 +122,85 @@ export class ReportService {
         mattersCount: pa._count.matters,
       })),
     };
+  }
+
+  /**
+   * Hours, billings and collections of a period by practice area. The totals are the sum of the rows, so the cards
+   * and the table on a report can never disagree.
+   */
+  static async getBillingSummary(from: string, to: string, currentUser?: AuthenticatedUser): Promise<BillingSummaryResponse> {
+    const screenedIds = currentUser ? await getScreenedMatterIds(currentUser) : [];
+    const matterWhere = screenedIds.length > 0 ? { matterId: { notIn: screenedIds } } : {};
+    const inPeriod = { gte: new Date(from), lte: new Date(to) };
+
+    const [areas, time, invoices, payments, trustFees] = await Promise.all([
+      prisma.practiceArea.findMany({ where: { isActive: true }, select: { name: true }, orderBy: { name: 'asc' } }),
+      prisma.timeEntry.groupBy({
+        by: ['matterId'],
+        where: { ...matterWhere, date: inPeriod, isBillable: true, status: { not: 'Rejected' } },
+        _sum: { hours: true },
+      }),
+      prisma.invoice.groupBy({
+        by: ['matterId'],
+        where: { ...matterWhere, issueDate: inPeriod, status: { notIn: ['Void', 'Cancelled', 'Draft'] } },
+        _sum: { totalAmount: true },
+      }),
+      prisma.paymentRecord.findMany({
+        where: { receivedDate: inPeriod, invoice: matterWhere },
+        select: { amount: true, invoice: { select: { matterId: true } } },
+      }),
+      // An invoice paid from trust credits receivables (1200), so invoiced fees are not counted twice here
+      prisma.generalLedgerEntry.groupBy({
+        by: ['matterId'],
+        where: {
+          accountNumber: 4000,
+          journal: { sourceType: { in: [TRUST_JOURNAL_SOURCE, TRUST_REVERSAL_SOURCE] }, transactionDate: inPeriod },
+          ...(screenedIds.length > 0 ? { OR: [{ matterId: null }, { matterId: { notIn: screenedIds } }] } : {}),
+        },
+        _sum: { credit: true, debit: true },
+      }),
+    ]);
+
+    const ids = new Set<string>();
+    for (const row of [...time, ...invoices, ...trustFees]) if (row.matterId) ids.add(row.matterId);
+    for (const p of payments) ids.add(p.invoice.matterId);
+    const matters = await prisma.matter.findMany({
+      where: { id: { in: [...ids] } },
+      select: { id: true, practiceArea: { select: { name: true } } },
+    });
+    const areaOf = new Map(matters.map((m) => [m.id, m.practiceArea.name]));
+
+    const zero = () => ({
+      hours: new Prisma.Decimal(0),
+      billed: new Prisma.Decimal(0),
+      collected: new Prisma.Decimal(0),
+      uninvoicedTrustFees: new Prisma.Decimal(0),
+    });
+    const rows = new Map(areas.map((a) => [a.name, zero()]));
+    const totals = zero();
+    const add = (matterId: string | null, key: keyof BillingFigures, amount: Prisma.Decimal | null) => {
+      if (!amount) return;
+      const name = (matterId && areaOf.get(matterId)) || 'No matter';
+      if (!rows.has(name)) rows.set(name, zero());
+      const row = rows.get(name)!;
+      row[key] = row[key].plus(amount);
+      totals[key] = totals[key].plus(amount);
+    };
+    for (const t of time) add(t.matterId, 'hours', t._sum.hours);
+    for (const i of invoices) add(i.matterId, 'billed', i._sum.totalAmount);
+    for (const p of payments) add(p.invoice.matterId, 'collected', p.amount);
+    for (const f of trustFees) {
+      const fee = new Prisma.Decimal(f._sum.credit ?? 0).minus(f._sum.debit ?? 0);
+      for (const key of ['billed', 'collected', 'uninvoicedTrustFees'] as const) add(f.matterId, key, fee);
+    }
+
+    const plain = (f: ReturnType<typeof zero>): BillingFigures => ({
+      hours: f.hours.toNumber(),
+      billed: f.billed.toNumber(),
+      collected: f.collected.toNumber(),
+      uninvoicedTrustFees: f.uninvoicedTrustFees.toNumber(),
+    });
+    return { from, to, practiceAreas: [...rows].map(([name, f]) => ({ name, ...plain(f) })), totals: plain(totals) };
   }
 
   static async getArAging(currentUser?: AuthenticatedUser): Promise<ArAgingResponse> {

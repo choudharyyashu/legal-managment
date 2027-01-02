@@ -19,7 +19,7 @@ export function isMissingStructure(err: any): boolean {
 
 export function databaseUpdateRequired(): AppError {
   return new AppError(
-    'This feature needs the database update "add_practice_records_and_trust_approvals", which has not been applied yet. Nothing was saved.',
+    'This feature needs a database update that has not been applied yet. Nothing was saved.',
     503,
     'DATABASE_UPDATE_REQUIRED'
   );

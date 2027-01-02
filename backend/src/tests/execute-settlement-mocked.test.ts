@@ -98,7 +98,7 @@ const tx: any = {
     },
   },
   chartOfAccount: {
-    findMany: async () => [1010, 1020, 1200, 2100, 4000, 5000].map((accountNumber) => ({ accountNumber })),
+    findMany: async () => [1010, 1020, 1200, 2000, 2100, 4000, 5000].map((accountNumber) => ({ accountNumber })),
   },
   generalLedgerJournal: {
     findFirst: async () => (state.journals.length ? { journalNumber: state.journals[state.journals.length - 1].journalNumber } : null),
@@ -391,14 +391,14 @@ async function main() {
     await rejects(PersonalInjuryService.executeSettlement('m-OTHER', 'ver-1', user), 'SETTLEMENT_VERSION_NOT_FOUND');
   });
 
-  await t('Persistence & COA audit: schema has no totalDisbursed column; seed COA defines only 1010/1020/1200/2100/4000/5000', async () => {
+  await t('Persistence & COA audit: schema has no totalDisbursed column; seed COA defines only 1010/1020/1200/2000/2100/4000/5000', async () => {
     const schema = fs.readFileSync(path.resolve(process.cwd(), 'prisma/schema.prisma'), 'utf8');
     const model = schema.split('model PISettlementExecution {')[1].split('\n}')[0];
     assert.ok(!/totalDisbursed/.test(model));
     assert.ok(!('totalDisbursed' in (executionCreateData[0] || {})));
     const seed = fs.readFileSync(path.resolve(process.cwd(), 'prisma/seed.ts'), 'utf8');
     const nums = Array.from(seed.matchAll(/accountNumber:\s*(\d+)/g)).map((m) => Number(m[1])).sort((a, b) => a - b);
-    assert.deepEqual(nums, [1010, 1020, 1200, 2100, 4000, 5000]);
+    assert.deepEqual(nums, [1010, 1020, 1200, 2000, 2100, 4000, 5000]);
   });
 
   const failed = results.filter((r) => !r.ok);

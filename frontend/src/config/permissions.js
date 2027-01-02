@@ -524,6 +524,8 @@ export const ROUTE_PERMISSIONS = {
   '/billing/settlements': PERMISSIONS.BILLING_OVERVIEW_VIEW,
   '/billing/chart-of-accounts': PERMISSIONS.OPERATING_ACCOUNT_VIEW,
   '/billing/general-ledger': PERMISSIONS.OPERATING_ACCOUNT_VIEW,
+  '/billing/statements': PERMISSIONS.OPERATING_ACCOUNT_VIEW,
+  '/billing/payables': PERMISSIONS.OPERATING_ACCOUNT_VIEW,
   '/billing/cosmolex': PERMISSIONS.COSMOLEX_VIEW,
 
   '/reports/staff': PERMISSIONS.REPORTS_STAFF_VIEW,

@@ -370,6 +370,12 @@ const CHART_OF_ACCOUNTS = [
     isActive: true,
   },
   {
+    accountNumber: 2000,
+    accountName: 'Accounts Payable',
+    accountType: 'Liability',
+    isActive: true,
+  },
+  {
     accountNumber: 2100,
     accountName: 'Client Trust Liability (Escrow)',
     accountType: 'Liability',

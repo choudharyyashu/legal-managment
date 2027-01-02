@@ -6,6 +6,11 @@ export const reportService = {
     return res?.data;
   },
 
+  async getBillingSummary(params) {
+    const res = await apiClient.get('/reports/billing-summary', params);
+    return res?.data;
+  },
+
   async getArAging() {
     const res = await apiClient.get('/reports/ar-aging');
     return res?.data;

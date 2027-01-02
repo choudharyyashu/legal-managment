@@ -5,10 +5,10 @@
  * index refuses the second. On one server the writes of a series are done one after the other. When another server took
  * the number, or MySQL chose the write as a deadlock victim, it is done again.
  */
-export type NumberSeries = 'money' | 'matter' | 'client' | 'intake' | 'time-entry' | 'expense' | 'record-request';
+export type NumberSeries = 'money' | 'matter' | 'client' | 'intake' | 'time-entry' | 'expense' | 'vendor-bill' | 'record-request';
 
 const queues = new Map<NumberSeries, Promise<unknown>>();
-const NUMBER_TAKEN = /ledger_?code|matter_?id|payment_?reference|invoice_?number|matter_?number|client_?number|intake_?number|journal_?number|entry_?code|expense_?code|request_?code/i;
+const NUMBER_TAKEN = /ledger_?code|matter_?id|payment_?reference|invoice_?number|matter_?number|client_?number|intake_?number|journal_?number|entry_?code|expense_?code|bill_?code|request_?code/i;
 
 function canRepeat(err: any): boolean {
   if (err?.code === 'P2034') return true;

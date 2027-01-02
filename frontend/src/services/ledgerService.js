@@ -29,6 +29,16 @@ export const ledgerService = {
     return res?.data?.journal || res?.data;
   },
 
+  async getProfitAndLoss(params) {
+    const res = await apiClient.get('/ledger/profit-and-loss', params);
+    return res?.data;
+  },
+
+  async getBalanceSheet(params = {}) {
+    const res = await apiClient.get('/ledger/balance-sheet', params);
+    return res?.data;
+  },
+
   async getTrialBalance(params = {}) {
     const res = await apiClient.get('/ledger/trial-balance', params);
     return res?.data;

@@ -89,6 +89,8 @@ const OperatingAccount = lazyNamed(() => import('../features/billing/pages/Opera
 const TrustAccount = lazyNamed(() => import('../features/billing/pages/TrustAccount'), 'TrustAccount');
 const ChartOfAccounts = lazyNamed(() => import('../features/billing/pages/ChartOfAccounts'), 'ChartOfAccounts');
 const GeneralLedgerView = lazyNamed(() => import('../features/billing/pages/GeneralLedgerView'), 'GeneralLedgerView');
+const FinancialStatements = lazyNamed(() => import('../features/billing/pages/FinancialStatements'), 'FinancialStatements');
+const AccountsPayable = lazyNamed(() => import('../features/billing/pages/AccountsPayable'), 'AccountsPayable');
 const ThreeWayReconciliation = lazyNamed(() => import('../features/billing/pages/ThreeWayReconciliation'), 'ThreeWayReconciliation');
 const SettlementCalculator = lazyNamed(() => import('../features/billing/pages/SettlementCalculator'), 'SettlementCalculator');
 
@@ -665,6 +667,22 @@ export const router = createBrowserRouter([
         element: (
           <RoleRoute allowedRoles={['super_admin', 'supervisor', 'billing']}>
             <ChartOfAccounts />
+          </RoleRoute>
+        ),
+      },
+      {
+        path: 'billing/statements',
+        element: (
+          <RoleRoute allowedRoles={['super_admin', 'supervisor', 'billing']}>
+            <FinancialStatements />
+          </RoleRoute>
+        ),
+      },
+      {
+        path: 'billing/payables',
+        element: (
+          <RoleRoute allowedRoles={['super_admin', 'supervisor', 'billing']}>
+            <AccountsPayable />
           </RoleRoute>
         ),
       },

@@ -35,6 +35,24 @@ export interface DashboardSummaryResponse {
   }>;
 }
 
+export interface BillingFigures {
+  /** Billable hours worked in the period, rejected entries left out. */
+  hours: number;
+  /** Invoices issued in the period plus fees taken from trust without an invoice. */
+  billed: number;
+  /** Payments received in the period plus the same trust fees. */
+  collected: number;
+  /** The part of both figures that came from trust without an invoice. */
+  uninvoicedTrustFees: number;
+}
+
+export interface BillingSummaryResponse {
+  from: string;
+  to: string;
+  practiceAreas: Array<BillingFigures & { name: string }>;
+  totals: BillingFigures;
+}
+
 export interface ArAgingResponse {
   current: number; // 0-30 days
   days31to60: number;

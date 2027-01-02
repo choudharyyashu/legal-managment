@@ -50,6 +50,21 @@ export const chartOfAccountQuerySchema = z.object({
   asOfDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'asOfDate must be YYYY-MM-DD').optional(),
 });
 
+const day = (name: string) =>
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, `${name} must be YYYY-MM-DD`)
+    .refine((v) => {
+      const d = new Date(`${v}T00:00:00.000Z`);
+      return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+    }, `${name} is not a calendar day`);
+
+export const periodQuerySchema = z
+  .object({ from: day('from'), to: day('to') })
+  .refine((q) => q.from <= q.to, { message: 'The first day must not be after the last day.', path: ['to'] });
+
+export const asOfQuerySchema = z.object({ asOfDate: day('asOfDate').optional() });
+
 export type ChartOfAccountQueryInput = z.infer<typeof chartOfAccountQuerySchema>;
 
 

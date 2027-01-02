@@ -15,6 +15,15 @@ export class ReportController {
     }
   }
 
+  static async getBillingSummary(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { from, to } = req.query as { from: string; to: string };
+      res.status(200).json({ success: true, data: await ReportService.getBillingSummary(from, to, req.user!) });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async getArAging(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const ar = await ReportService.getArAging(req.user!);

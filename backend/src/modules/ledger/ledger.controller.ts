@@ -1,5 +1,6 @@
 import { Response, NextFunction } from 'express';
 import { LedgerService } from './ledger.service.js';
+import { FinancialStatementsService } from './financial-statements.service.js';
 import { AuthenticatedRequest } from '../auth/auth.types.js';
 import { assertMatterAccess } from '../../middleware/matterAccess.js';
 
@@ -24,6 +25,24 @@ export class LedgerController {
         success: true,
         data: trialBalance,
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getProfitAndLoss(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { from, to } = req.query as { from: string; to: string };
+      res.status(200).json({ success: true, data: await FinancialStatementsService.getProfitAndLoss(from, to) });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getBalanceSheet(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await FinancialStatementsService.getBalanceSheet(req.query.asOfDate as string | undefined);
+      res.status(200).json({ success: true, data });
     } catch (err) {
       next(err);
     }

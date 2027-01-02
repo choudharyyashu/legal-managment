@@ -142,7 +142,7 @@ npm run user:create-admin
 
 | Command | Result |
 |---|---|
-| `prisma:deploy` | Applies the 17 migrations in `backend/prisma/migrations` |
+| `prisma:deploy` | Applies the 18 migrations in `backend/prisma/migrations` |
 | `wording:official-forms` | Lists the official-form documents whose proposed wording still tells staff to copy figures by hand. With `-- --apply --user=<attorney email>` it saves new wording that waits for an attorney's approval |
 | `prisma:seed` | Adds 5 roles, their permissions, 9 practice areas and the chart of accounts. It adds no user accounts unless `SEED_DEMO_USERS=true`. |
 | `db:seed:stages` | Adds the workflow stages for each practice area |
@@ -247,7 +247,7 @@ For services that call back to the server, set `PUBLIC_BACKEND_URL` to the publi
 
 If the API server is deployed without its migrations, the affected features answer with error 503, `DATABASE_UPDATE_REQUIRED`, and save nothing.
 
-To go back, redeploy the previous version in Railway and Netlify. The latest migration, `20270102090000_add_missing_portal_sync_and_ledger_structure`, adds only what a database does not have yet. The one before it, `20261228070000_attorney_approval_and_documents_hidden_by_default`, lets attorneys approve, reject and send documents, and keeps new documents hidden from the client until staff show them. The earlier migrations only add tables and columns, so the previous version keeps working with all of them. If data was damaged, restore the backup.
+To go back, redeploy the previous version in Railway and Netlify. The latest migration, `20270102140000_add_vendor_bills`, adds two tables for Accounts Payable and account 2000. `20270102090000_add_missing_portal_sync_and_ledger_structure` adds only what a database does not have yet. The one before it, `20261228070000_attorney_approval_and_documents_hidden_by_default`, lets attorneys approve, reject and send documents, and keeps new documents hidden from the client until staff show them. The earlier migrations only add tables and columns, so the previous version keeps working with all of them. If data was damaged, restore the backup.
 
 ## 12. Back up and restore
 

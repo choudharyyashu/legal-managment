@@ -104,7 +104,7 @@ async function verifyRestore() {
     console.log(`   - Roles:            ${(roleCount as any[])[0].c} (Expected: 5)`);
     console.log(`   - Role Permissions: ${(permCount as any[])[0].c} (Expected: 193)`);
     console.log(`   - Practice Areas:   ${(paCount as any[])[0].c} (Expected: 9)`);
-    console.log(`   - Chart of Accounts:${(coaCount as any[])[0].c} (Expected: 6)`);
+    console.log(`   - Chart of Accounts:${(coaCount as any[])[0].c} (Expected: 7 or more)`);
 
     // Verify Relational Foreign Key Integrity (Join Test)
     const [joinTest] = await restoreConn.query(`

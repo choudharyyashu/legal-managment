@@ -12,6 +12,7 @@ export function GeneralLedgerView() {
   const { addToast } = useToast();
   const [searchQuery, setSearchQuery] = useState('');
   const [accountFilter, setAccountFilter] = useState('ALL');
+  const [accounts, setAccounts] = useState([]);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 50, total: 0, totalPages: 1 });
   const [journalEntries, setJournalEntries] = useState([]);
@@ -65,6 +66,10 @@ export function GeneralLedgerView() {
       setLoading(false);
     }
   }, [page, accountFilter, searchQuery]);
+
+  useEffect(() => {
+    ledgerService.getAccounts().then(setAccounts).catch(() => setAccounts([]));
+  }, []);
 
   useEffect(() => {
     loadJournals(page);
@@ -212,13 +217,9 @@ export function GeneralLedgerView() {
             className="text-xs p-1.5 rounded border border-[#D9D6CF] bg-white font-medium"
           >
             <option value="ALL">All Accounts</option>
-            <option value="1010">1010 - Operating Account</option>
-            <option value="1020">1020 - Trust Account (IOLTA)</option>
-            <option value="1200">1200 - Accounts Receivable</option>
-            <option value="2100">2100 - Client Trust Liability</option>
-            <option value="4000">4000 - Fee Revenue</option>
-            <option value="5000">5000 - Operating Expenses</option>
-            <option value="5010">5010 - Litigation Costs</option>
+            {accounts.map((a) => (
+              <option key={a.accountNumber} value={a.accountNumber}>{a.accountNumber} - {a.accountName}</option>
+            ))}
           </select>
         </div>
       </div>
