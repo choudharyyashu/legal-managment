@@ -660,7 +660,7 @@ export function TemplatesSettings() {
 
             {/* Field Mappings Editor */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold text-[#06244B]">Configured Document Field Mappings ({mappings.length})</span>
                 <Button size="xs" variant="outline" icon={Plus} onClick={handleAddBlankMapping}>
                   Add Mapping Row

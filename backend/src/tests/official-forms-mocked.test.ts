@@ -67,8 +67,8 @@ const dataOf = (area: string) => matterFacts(area === 'pa-bk' ? bankruptcy : imm
 async function main() {
   const wanted = OFFICIAL_FORMS.map((f) => f.key);
 
-  await test('44 forms; each file is the checked one and shows the edition in the list', async () => {
-    assert.equal(new Set(wanted).size, 44);
+  await test('56 forms; each file is the checked one and shows the edition in the list', async () => {
+    assert.equal(new Set(wanted).size, 56);
     for (const form of OFFICIAL_FORMS) {
       const doc = await openForm(await OfficialFormsService.readBlank(form));
       const text = (await (await doc.getPage(1)).getTextContent()).items.map((i: any) => i.str).join('').replace(/\s+/g, '');
@@ -94,14 +94,15 @@ async function main() {
   });
 
   await test('each form is filled in and reads back the same; every other field, page and the protection stay as they were', async () => {
-    for (const form of OFFICIAL_FORMS) {
+    // The forms of a company are filled in company-official-forms.test.ts, with a company case.
+    for (const form of OFFICIAL_FORMS.filter((f) => f.debtor !== 'company')) {
       const data = dataOf(form.practiceAreaId);
       if (data.facts['beneficiary.name']) await OfficialFormsService.addAnswers(form, immigration, data);
       const blank = await OfficialFormsService.readBlank(form);
       const { values, prints } = OfficialFormsService.build(form, data.facts, data);
       const { pdf, filled, refused } = await fillForm(blank, values, prints);
       assert.deepEqual(refused, [], form.key);
-      assert.ok(filled.length + prints.length >= (form.key === 'b122b' ? 0 : 3), `${form.key}: ${filled.length}`);
+      assert.ok(filled.length + prints.length >= 3, `${form.key}: ${filled.length}`);
       if (process.env.OFFICIAL_FORMS_OUT) fs.writeFileSync(path.join(process.env.OFFICIAL_FORMS_OUT, `${form.key}.pdf`), pdf);
       const [before, after] = [await openForm(blank), await openForm(pdf)];
       const [old, now] = [await formFields(before), await formFields(after)];
@@ -192,6 +193,7 @@ async function main() {
   p.firmSetting.findUnique = async () => firm;
   p.auditLog.create = async (a: any) => audits.push(a.data);
   p.document.findMany = async () => saved;
+  p.bankruptcyCase = { findFirst: async () => (current?.bankruptcyCase ? { debtorType: current.bankruptcyCase.debtorType } : null) };
   p.document.findFirst = async ({ where }: any) => saved.find((d) => d.title === where.title) || null;
   (DocumentService as any).createDocument = async (i: any) => (saved.push({ id: `d${saved.length + 1}`, ...i }), saved[saved.length - 1]);
   (DocumentService as any).uploadVersion = async (id: string, i: any, _c: any, pdf: Buffer) => (versions.push({ id, ...i, pdf }), { versionLabel: `v${versions.filter((v) => v.id === id).length}.0` });
@@ -221,7 +223,7 @@ async function main() {
     await assert.rejects(no('i-765', { 'case.number': '1' }), /is not asked/);
     current = { ...bankruptcy, bankruptcyCase: { ...bankruptcy.bankruptcyCase, debtorType: 'Corporation' } };
     await assert.rejects(no('b101'), /individuals/);
-    assert.equal((await OfficialFormsService.list('m1', user)).forms.length, 27);
+    assert.deepEqual((await OfficialFormsService.list('m1', user)).forms.map((f) => f.key).sort(), ['b201', 'b201a', 'b202', 'b204', 'b206ab', 'b206d', 'b206ef', 'b206g', 'b206h', 'b206sum', 'b207', 'b2030'].sort().map((k) => k));
     current = { ...base, practiceAreaId: 'pa-pi', client: {} };
     assert.equal((await OfficialFormsService.list('m1', user)).forms.length, 0);
     mayOpen = false;

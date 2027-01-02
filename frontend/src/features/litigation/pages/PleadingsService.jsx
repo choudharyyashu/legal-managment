@@ -218,8 +218,8 @@ export function PleadingsService() {
       <RecordPanel path={`/litigation/matter/${activeCase.id}/service-parties`} {...SERVICE_PARTIES} />
 
       {/* Pleadings Filing Flow Card */}
-      <div className="p-5 bg-white border border-[#D9D6CF] rounded-xl shadow-sm space-y-4">
-        <div className="flex items-center justify-between border-b border-[#D9D6CF] pb-2">
+      <div className="p-4 sm:p-5 bg-white border border-[#D9D6CF] rounded-xl shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D9D6CF] pb-2">
           <h4 className="font-serif font-bold text-sm text-[#06244B] flex items-center gap-2">
             <FileText className="w-4 h-4 text-[#A4432B]" />
             Operative Pleadings &amp; ECF Court Docket ({pleadings.length})

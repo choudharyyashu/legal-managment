@@ -237,11 +237,11 @@ export function GenerateDraftModal({ isOpen, onClose, onGenerated, matters = [] 
     >
       <div className="space-y-4">
         {/* Mode Switcher */}
-        <div className="flex items-center gap-2 border-b border-slate-200 pb-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2 text-xs">
           <button
             type="button"
             onClick={() => setMode('templates')}
-            className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer whitespace-nowrap ${
               mode === 'templates'
                 ? 'bg-[#06244B] text-white'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'

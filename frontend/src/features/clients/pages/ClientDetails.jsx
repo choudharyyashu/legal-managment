@@ -312,7 +312,7 @@ export function ClientDetails() {
       {/* Tab Contents */}
       {activeTab === 'matters' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-serif text-lg font-bold text-[#06244B]">
               Active Matters ({clientMatters.length})
             </h2>
@@ -706,8 +706,8 @@ export function ClientDetails() {
       )}
 
       {activeTab === 'documents' && (
-        <div className="bg-white p-5 rounded border border-[#D9D6CF] shadow-subtle">
-          <div className="flex justify-between items-center mb-4">
+        <div className="bg-white p-4 sm:p-5 rounded border border-[#D9D6CF] shadow-subtle">
+          <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
             <h3 className="font-serif text-base font-bold text-[#06244B]">Client Documents ({clientDocs.length})</h3>
             <Button size="sm" variant="outline" onClick={() => navigate('/documents')}>
               Browse All Documents
@@ -720,7 +720,7 @@ export function ClientDetails() {
           ) : (
             <div className="divide-y divide-[#D9D6CF]/50 text-xs">
               {clientDocs.map((doc) => (
-                <div key={doc.id} className="py-3 flex justify-between items-center gap-3">
+                <div key={doc.id} className="py-3 flex flex-wrap justify-between items-center gap-3">
                   <div>
                     <p className="font-bold text-[#06244B]">{doc.title}</p>
                     <p className="text-[#667085]">

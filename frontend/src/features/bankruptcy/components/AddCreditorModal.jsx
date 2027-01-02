@@ -117,7 +117,7 @@ export function AddCreditorModal({ isOpen, onClose, matterId, creditor = null, d
             <Input label="Street or PO box" id="creditor-street" value={c.address} onChange={set('address')} maxLength={255} required={!creditor} />
           </div>
           <Input label="City" id="creditor-city" value={c.city} onChange={set('city')} maxLength={100} required={!creditor} />
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input label="State" id="creditor-state" value={c.state} onChange={set('state')} maxLength={2} required={!creditor} />
             <Input label="ZIP code" id="creditor-zip" value={c.zip} onChange={set('zip')} maxLength={10} required={!creditor} />
           </div>

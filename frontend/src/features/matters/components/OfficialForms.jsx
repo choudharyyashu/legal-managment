@@ -153,7 +153,7 @@ export function OfficialForms({ matterId, onSaved, catalogId = null }) {
 
   const forms = (list?.forms || []).filter((f) => !catalogId || f.catalogId === catalogId);
   if (list && forms.length === 0) return null;
-  const petition = forms.some((f) => f.key === 'b101');
+  const petition = forms.some((f) => f.key === 'b101' || f.key === 'b201');
   const shown = (form?.facts || []).filter((f) => isShown(f, form.facts, answers));
   const long = shown.length > MANY;
   const wanted = search.trim().toLowerCase();

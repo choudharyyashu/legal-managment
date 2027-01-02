@@ -233,11 +233,11 @@ export function ConflictSearchModal({
       size="xl"
     >
       <div className="space-y-4">
-        <div className="flex items-center gap-2 border-b border-[#D9D6CF] pb-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 border-b border-[#D9D6CF] pb-2 text-xs">
           <button
             type="button"
             onClick={() => setActiveTab('search')}
-            className={`px-3 py-1.5 rounded font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
               activeTab === 'search' ? 'bg-[#06244B] text-white' : 'text-[#667085] hover:bg-[#F5F0E5]'
             }`}
           >

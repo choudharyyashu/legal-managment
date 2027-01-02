@@ -422,7 +422,7 @@ export function BankruptcySchedulesLedger() {
       {/* Tab Panels */}
       {activeTab === 'AB' && (
         <div className="bg-white rounded-lg border border-[#D9D6CF] p-4 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="font-bold text-sm text-[#06244B]">Schedule A/B: Real Property &amp; Personal Assets Inventory</h4>
             <Button size="sm" variant="primary" icon={Plus} onClick={openAddAsset} disabled={!activeMatterId}>
               Add Asset / Exemption
@@ -480,7 +480,7 @@ export function BankruptcySchedulesLedger() {
 
       {activeTab === 'D' && (
         <div className="bg-white rounded-lg border border-[#D9D6CF] p-4 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="font-bold text-sm text-[#06244B]">Schedule D: Creditors Having Claims Secured by Property</h4>
             <Button size="sm" variant="primary" icon={UserPlus} disabled={!activeMatterId} onClick={() => { setNewCreditorType('Secured Claims'); setIsAddCreditorOpen(true); }}>
               Add Secured Claim
@@ -531,7 +531,7 @@ export function BankruptcySchedulesLedger() {
 
       {activeTab === 'EF' && (
         <div className="bg-white rounded-lg border border-[#D9D6CF] p-4 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="font-bold text-sm text-[#06244B]">Schedule E/F: Priority &amp; Non-Priority Unsecured Claims</h4>
             <Button
               size="sm"

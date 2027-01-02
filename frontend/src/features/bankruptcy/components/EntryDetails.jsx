@@ -40,7 +40,7 @@ export function LineAndDetails({ lines = [], values, onChange }) {
         <select value={values.line || ''} onChange={(e) => onChange({ ...values, line: e.target.value })} className={FIELD}>
           <option value="">Not chosen: the entry and the totals stay open on the form</option>
           {lines.map((l) => (
-            <option key={l.code} value={l.code}>{l.code}. {l.label}</option>
+            <option key={l.code} value={l.code}>{l.number ?? l.code}. {l.label}</option>
           ))}
         </select>
       </label>

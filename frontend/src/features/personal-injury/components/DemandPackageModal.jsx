@@ -143,7 +143,7 @@ export function DemandPackageModal({ isOpen, onClose, onSave, demandPackage, cas
     >
       <div className="space-y-4 max-h-[75vh] overflow-y-auto px-1">
         {/* Tab Toggle: Edit vs Letter Preview */}
-        <div className="flex border-b border-[#D9D6CF] pb-2 gap-2">
+        <div className="flex flex-wrap border-b border-[#D9D6CF] pb-2 gap-2">
           <button
             type="button"
             onClick={() => setActiveTab('edit')}

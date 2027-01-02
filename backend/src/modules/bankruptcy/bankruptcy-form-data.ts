@@ -8,7 +8,8 @@ import { prisma } from '../../config/database.js';
 import { AppError } from '../../errors/AppError.js';
 import { createAuditLog } from '../../utils/auditLogger.js';
 import { AuthenticatedUser } from '../auth/auth.types.js';
-import { CREDITOR_PARTS, findLine, Part, SCHEDULE_LINES } from '../documents/official-forms/bankruptcy-lines.js';
+import { creditorParts, findLine, Line, Part, scheduleLines } from '../documents/official-forms/bankruptcy-lines.js';
+import { isCompany } from '../documents/official-forms/company-lines.js';
 import { longestAnswer, questionFor } from '../documents/official-forms/bankruptcy-questions.js';
 
 /** scheduleCode of the hidden row. The stores and lists leave it out. */
@@ -46,7 +47,7 @@ function checkValue(label: string, value: unknown, options?: Array<[string, stri
 const caseWithEntries = (matterId: string) =>
   prisma.bankruptcyCase.findFirst({
     where: { OR: [{ matterId }, { matter: { matterNumber: matterId } }] },
-    select: { id: true, chapter: true, creditors: { select: { id: true } }, schedules: { select: { id: true, scheduleCode: true, description: true } } },
+    select: { id: true, chapter: true, debtorType: true, creditors: { select: { id: true } }, schedules: { select: { id: true, scheduleCode: true, description: true } } },
   });
 
 /** The saved answers, and the lines and details the screen offers. */
@@ -55,11 +56,13 @@ export async function getFormData(matterId: string) {
   // The details of a plan are asked only in a case of its chapter.
   const chapter = found?.chapter.match(/\b(7|11|12|13)\b/)?.[1];
   const asked = (parts: Part[]) => parts.filter((p) => !p.chapter || p.chapter === chapter);
-  const offered = (list: Array<{ code: string; label: string; parts?: Part[] }>) => list.map(({ code, label, parts }) => ({ code, label, parts: asked(parts || []) }));
+  const company = isCompany(found?.debtorType);
+  const offered = (list: Line[]) => list.map(({ code, number, label, parts }) => ({ code, number: number || code, label, parts: asked(parts || []) }));
   return {
     ...readFormData(found?.schedules.find((s) => s.scheduleCode === ANSWERS)),
-    lines: Object.fromEntries(Object.entries(SCHEDULE_LINES).map(([code, list]) => [code, offered(list)])),
-    creditorParts: Object.fromEntries(Object.entries(CREDITOR_PARTS).map(([group, parts]) => [group, asked(parts)])),
+    lines: Object.fromEntries(Object.entries(scheduleLines(company)).map(([code, list]) => [code, offered(list)])),
+    company,
+    creditorParts: Object.fromEntries(Object.entries(creditorParts(company)).map(([group, parts]) => [group, asked(parts)])),
   };
 }
 
@@ -74,7 +77,8 @@ export async function saveFormData(matterId: string, change: Partial<FormData>, 
     if (!asked || asked.private) throw wrong(fact, 'is not an answer that is kept');
     facts[fact] = checkValue(asked.label, value, asked.options, longestAnswer(asked));
   }
-  const allCreditorParts = Object.values(CREDITOR_PARTS).flat();
+  // A case may be corrected from one kind of debtor to the other, so details of both stay valid.
+  const allCreditorParts = [false, true].flatMap((company) => Object.values(creditorParts(company)).flat());
   const details: FormData['details'] = {};
   for (const [id, parts] of Object.entries(change.details || {})) {
     const entry = found.schedules.find((s) => s.id === id && s.scheduleCode !== ANSWERS);

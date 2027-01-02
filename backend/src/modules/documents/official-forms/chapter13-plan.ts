@@ -549,15 +549,15 @@ export function printPlan(f: Facts, bk: BankruptcyData, commitment: 36 | 60 | nu
   return { prints, open: [...new Set([...s.undecided, ...s.open, ...open])], attachments };
 }
 
-export function attachmentPdf(debtor: string, caseNumber: string, attachments: Attachment[]): Promise<Buffer> {
+export function attachmentPdf(debtor: string, caseNumber: string, attachments: Attachment[], form = '113, Chapter 13 Plan'): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const pdf = new PDFDocument({ size: 'LETTER', margin: 54, info: { Title: 'Attachment to Chapter 13 Plan' } });
+    const pdf = new PDFDocument({ size: 'LETTER', margin: 54, info: { Title: `Attachment to Official Form ${form}` } });
     const chunks: Buffer[] = [];
     pdf.on('data', (c: Buffer) => chunks.push(c));
     pdf.on('end', () => resolve(Buffer.concat(chunks)));
     pdf.on('error', reject);
     const t = (x: string) => x.replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(/[^\n\x20-\x7e\u00a0-\u00ff–—‘’“”•…]/g, '?');
-    pdf.font('Helvetica-Bold').fontSize(14).text('Attachment to Official Form 113, Chapter 13 Plan');
+    pdf.font('Helvetica-Bold').fontSize(14).text(t(`Attachment to Official Form ${form}`));
     pdf.font('Helvetica').fontSize(10).text(t(`Debtor: ${debtor}`)).text(t(`Case number: ${caseNumber || 'not assigned'}`));
     for (const a of attachments) {
       pdf.moveDown().font('Helvetica-Bold').fontSize(11).text(t(a.title), { paragraphGap: 4 });

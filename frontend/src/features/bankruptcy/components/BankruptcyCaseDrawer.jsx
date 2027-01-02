@@ -547,7 +547,7 @@ export function BankruptcyCaseDrawer({
           {activeTab === 'means' && (
             <div className="space-y-4">
               <div className="p-4 bg-white rounded-lg border border-[#D9D6CF] shadow-sm space-y-3">
-                <div className="flex justify-between items-center border-b border-[#D9D6CF] pb-2">
+                <div className="flex flex-wrap justify-between items-center gap-2 border-b border-[#D9D6CF] pb-2">
                   <h4 className="font-bold text-sm text-[#06244B]">
                     Form 122 Means-Test &amp; Presumption of Abuse Determination
                   </h4>
@@ -565,7 +565,7 @@ export function BankruptcyCaseDrawer({
               </div>
 
               <div className="p-4 bg-white rounded-lg border border-[#D9D6CF] shadow-sm space-y-3">
-                <div className="flex justify-between items-center border-b border-[#D9D6CF] pb-2">
+                <div className="flex flex-wrap justify-between items-center gap-2 border-b border-[#D9D6CF] pb-2">
                   <h4 className="font-bold text-sm text-[#06244B]">
                     Exemptions Recorded for This Case
                   </h4>
@@ -652,7 +652,7 @@ export function BankruptcyCaseDrawer({
           {/* Tab 5: Plan & 341 Milestones */}
           {activeTab === 'plan' && (
             <div className="space-y-4">
-              <div className="flex justify-between items-center border-b border-[#D9D6CF] pb-2">
+              <div className="flex flex-wrap justify-between items-center gap-2 border-b border-[#D9D6CF] pb-2">
                 <div>
                   <h4 className="font-bold text-sm text-[#06244B]">
                     Chapter Formulation &amp; Statutory Court Calendar
@@ -661,7 +661,7 @@ export function BankruptcyCaseDrawer({
                     Current Relief: <strong>{currentCase.chapter}</strong> ({currentCase.filingType})
                   </span>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" icon={Scale} onClick={() => setIsChapterModalOpen(true)}>
                     Change Chapter
                   </Button>

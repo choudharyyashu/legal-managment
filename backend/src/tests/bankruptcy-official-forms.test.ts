@@ -309,6 +309,31 @@ async function main() {
     assert.ok((await read(seven({ 'landlord.name': 'Land Lord' }), 'b101a')).text.includes('Land Lord'));
   });
 
+  await test('Form 122B: both columns with a joint debtor, one column otherwise, nothing added up before the list is confirmed', async () => {
+    const facts = {
+      'household.filing': 'joint', 'debtor2.given': 'Robin', 'debtor2.family': 'Sample', 'ch11.small': 'no', 'cmi.complete': 'yes', 'cmi1.wages': '5000', 'cmi1.businessGross': '3000', 'cmi1.businessCosts': '1200',
+      'cmi1.other': '250', 'cmi.otherSource': 'Book royalty', 'cmi2.wages': '4100;4100;4100;4300;4300;4300', 'cmi2.pension': '900', 'cmi1.socialSecurity': '300',
+    };
+    const eleven = (more: Record<string, string> = {}) => read(matterOf('Chapter 11', { ...facts, ...more }, [], []), 'b122b');
+    const at = (r: Awaited<ReturnType<typeof eleven>>, page: number, y: number) => r.printed.filter((p) => p.page === page && Math.abs(p.y - y) < 6).sort((a, b) => a.x - b.x).map((p) => p.text);
+    const both = await eleven();
+    assert.deepEqual(at(both, 1, 308), ['5000.00', '4200.00']);
+    assert.deepEqual(at(both, 1, 145), ['1800.00', '0.00', '1800.00', '0.00']);
+    assert.deepEqual(at(both, 2, 365), ['Book royalty', '250.00', '0.00']);
+    assert.deepEqual(at(both, 2, 271), ['7050.00', '5100.00', '12150.00']);
+    assert.deepEqual(at(both, 2, 579), ['300.00']);
+    assert.ok(both.printed.some((p) => p.text === 'X' && Math.abs(p.y - 461) < 4));
+    // The income of a spouse who does not file is not on this form, and the median is not asked.
+    const alone = await eleven({ 'household.filing': 'together' });
+    assert.deepEqual(at(alone, 2, 271), ['7050.00', '7050.00']);
+    assert.deepEqual(at(alone, 1, 308), ['5000.00']);
+    const open = await eleven({ 'cmi.complete': '' });
+    assert.deepEqual(at(open, 2, 271), []);
+    assert.ok(open.open.some((o) => /not confirmed as complete/.test(o)));
+    const keys = (small: string) => { const d = dataOf(matterOf('Chapter 11', { 'ch11.small': small }, [], [])); return formsOfCase(d.facts, d.bankruptcy!).keys; };
+    assert.ok(keys('no').includes('b122b') && !keys('v').includes('b122b'));
+  });
+
   await test('Chapter 13 plan: every part is printed, and the exhibit adds up', async () => {
     const r = await read(planCase(), 'b113');
     const on = (page: number) => r.printed.filter((p) => p.page === page).map((p) => p.text);

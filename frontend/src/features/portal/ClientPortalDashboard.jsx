@@ -695,7 +695,7 @@ export function ClientPortalDashboard() {
 
               {activeTab === 'documents' && (
                 <div className="space-y-4">
-                  <div className="flex justify-between items-center gap-2">
+                  <div className="flex flex-wrap justify-between items-center gap-2">
                     <h3 className="font-serif text-sm font-bold text-[#06244B]">Matter Documents &amp; Vault</h3>
                     <button
                       type="button"
@@ -1057,8 +1057,8 @@ export function ClientPortalDashboard() {
       </div>
 
       {signModalDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs px-4">
-          <div className="w-full max-w-md rounded-xl border border-[#D9D6CF] bg-white p-6 text-[#202A35] shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-[#D9D6CF] bg-white p-5 sm:p-6 text-[#202A35] shadow-2xl">
             <h3 className="font-serif text-lg font-bold text-[#06244B]">Electronic Signature Confirmation</h3>
             <p className="mt-1 text-xs text-[#667085]">
               Signing document: <span className="font-semibold text-[#A4432B]">{signModalDoc.title}</span>

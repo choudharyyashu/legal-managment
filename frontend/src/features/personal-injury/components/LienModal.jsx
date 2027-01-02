@@ -145,7 +145,7 @@ export function LienModal({ isOpen, onClose, onSave, lien, cases = [], defaultCa
 
         {/* Amounts & Calculations Grid */}
         <div className="bg-[#F5F0E5]/60 p-3.5 rounded border border-[#D9D6CF] space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="text-xs font-serif font-bold text-[#06244B] uppercase tracking-wider">
               Lien Financial Audit &amp; Reduction Modeling
             </h4>

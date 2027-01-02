@@ -4,6 +4,8 @@
  * the fields of the official PDFs that print them. The screen offers the same lines when an entry is saved.
  */
 
+import { COMPANY_CREDITOR_PARTS, COMPANY_LINES } from './company-lines.js';
+
 export interface Part {
   key: string;
   label: string;
@@ -16,6 +18,8 @@ export interface Part {
 
 export interface Line {
   code: string;
+  /** What the form calls the line, where the code says more. */
+  number?: string;
   label: string;
   parts?: Part[];
   /** Schedule A/B: part of the form, the No / Yes boxes of the line, and where its entries are printed. */
@@ -194,7 +198,9 @@ export const SCHEDULE_LINES: Record<string, Line[]> = {
   ] as Array<[string, string]>).map(([code, label]) => expense(code, label)),
 };
 
-export const findLine = (schedule: string, code?: string): Line | undefined => (code ? (SCHEDULE_LINES[schedule] || []).find((l) => l.code === code) : undefined);
+/** The lines of the schedules of an individual or of a company. Their codes differ, so a saved line always has one meaning. */
+export const scheduleLines = (company: boolean): Record<string, Line[]> => (company ? COMPANY_LINES : SCHEDULE_LINES);
+export const findLine = (schedule: string, code?: string): Line | undefined => (code ? [...(SCHEDULE_LINES[schedule] || []), ...(COMPANY_LINES[schedule] || [])].find((l) => l.code === code) : undefined);
 
 export const PRIORITY_KINDS: Array<[string, string, string]> = [
   ['support', 'Domestic support obligations', 'Domestic support obligations'],
@@ -214,6 +220,11 @@ export const LIEN_KINDS: Array<[string, string, string]> = [
   ['judgment', 'Judgment lien from a lawsuit', 'Judgment lien from a lawsuit'],
   ['other', 'Other, including a right to offset', 'Other including a right to offset'],
 ];
+/** Asked in an individual Chapter 11 case for the list of the 20 largest unsecured claims (Form 104). */
+const LARGEST: Part[] = [
+  { ...p('insider', 'The creditor is an insider, such as a relative or a company you control (11 U.S.C. § 101(31))', YES_NO), chapter: '11' },
+  { ...p('contact', 'Contact at the creditor for Form 104'), chapter: '11' }, { ...p('contactPhone', 'Telephone of that contact'), chapter: '11' },
+];
 const pairs = (kinds: Array<[string, string, string]>) => kinds.map(([v, l]) => [v, l] as [string, string]);
 
 const CLAIM = [
@@ -223,7 +234,7 @@ const CLAIM = [
 /** What the schedules ask about a claim beyond the creditor record. */
 export const CREDITOR_PARTS: Record<string, Part[]> = {
   secured: [
-    ...CLAIM, p('kind', 'Nature of the lien', pairs(LIEN_KINDS)),
+    ...CLAIM, ...LARGEST, p('kind', 'Nature of the lien', pairs(LIEN_KINDS)),
     p('intention', 'Chapter 7: what the debtor intends to do (Form 108)', [['surrender', 'Surrender the property'], ['redeem', 'Keep it and redeem it'], ['reaffirm', 'Keep it and sign a reaffirmation agreement'], ['explain', 'Keep it, other']]),
     p('explain', 'Explanation when “other” is chosen'), p('exempt', 'Property claimed as exempt on Schedule C', YES_NO),
     plan('plan', 'Place in the Chapter 13 plan', undefined, [
@@ -239,11 +250,12 @@ export const CREDITOR_PARTS: Record<string, Part[]> = {
     plan('planRate', 'Plan: interest rate (%)', ['plan', 'maintain', 'value', 'full', 'avoid']),
     plan('planMonthly', 'Plan: monthly payment by the plan ($). § 3.1: on the arrearage', ['plan', 'maintain', 'value', 'full', 'avoid']),
   ],
-  priority: [...CLAIM, p('kind', 'Type of priority claim', pairs(PRIORITY_KINDS)), p('priorityAmount', 'Priority part of the claim ($), if not all of it'), p('offset', 'Subject to offset', YES_NO), plan('planLess', 'Plan § 4.5: support owed to a government unit and paid less than in full: amount paid ($)', ['kind', 'support'])],
-  unsecured: [...CLAIM, p('kind', 'Type of claim', pairs(UNSECURED_KINDS)), p('offset', 'Subject to offset', YES_NO),
+  priority: [...CLAIM, ...LARGEST, p('kind', 'Type of priority claim', pairs(PRIORITY_KINDS)), p('priorityAmount', 'Priority part of the claim ($), if not all of it'), p('offset', 'Subject to offset', YES_NO), plan('planLess', 'Plan § 4.5: support owed to a government unit and paid less than in full: amount paid ($)', ['kind', 'support'])],
+  unsecured: [...CLAIM, ...LARGEST, p('kind', 'Type of claim', pairs(UNSECURED_KINDS)), p('offset', 'Subject to offset', YES_NO),
     plan('plan', 'Place in the Chapter 13 plan, if not with the other unsecured claims of § 5.1', undefined, [['maintain', '§ 5.2 Keep up the payments and cure the arrears'], ['separate', '§ 5.3 Separately classified']]),
     plan('planInstallment', 'Plan: current installment payment ($ a month)', ['plan', 'maintain']), plan('planPayer', 'Plan: who pays', ['plan', 'maintain'], PAYER), plan('planArrears', 'Plan: arrearage ($), 0 if none', ['plan', 'maintain']),
     plan('planBasis', 'Plan: basis for the separate classification and treatment', ['plan', 'separate']), plan('planAmount', 'Plan: amount to be paid on the claim ($)', ['plan', 'separate']),
     plan('planRate', 'Plan: interest rate (%)', ['plan', 'separate']), plan('planMonthly', 'Plan: monthly payment ($), needed with interest', ['plan', 'separate'])],
   notice: [p('part', 'The original creditor is listed in', [['1', 'Part 1, priority claims'], ['2', 'Part 2, nonpriority claims']]), p('line', 'Line of the original creditor, for example 4.1')],
 };
+export const creditorParts = (company: boolean): Record<string, Part[]> => (company ? COMPANY_CREDITOR_PARTS : CREDITOR_PARTS);

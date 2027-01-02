@@ -10,6 +10,7 @@ import { ANSWERS, readFormData } from '../../bankruptcy/bankruptcy-form-data.js'
 import { creditorGroup } from '../../bankruptcy/bankruptcy.service.js';
 
 import { questionFor } from './bankruptcy-questions.js';
+import { isCompany } from './company-lines.js';
 import type { FormSheet } from './form-sheet.js';
 import type { BankruptcyData, BkClaim, BkItem } from './bankruptcy-values.js';
 
@@ -97,9 +98,14 @@ const lastFour = (account: unknown): string => (text(account) === '****-0000' ? 
 export function bankruptcyData(c: any): BankruptcyData {
   const { details } = readFormData((c.schedules || []).find((s: any) => s.scheduleCode === ANSWERS));
   const numberOr = (v: any) => (v === null || v === undefined ? null : Number(v));
+  const placeOf = (x: any) => {
+    const split = text(x.city) ? null : splitAddress(x.address);
+    const place = split || { street: text(x.address), city: text(x.city), state: text(x.state), zip: text(x.zip) };
+    return { ...place, complete: Object.values(place).every(Boolean) };
+  };
   const claimOf = (x: any): BkClaim => ({
     id: x.id, name: text(x.creditorName), account: lastFour(x.accountNumber), claim: Number(x.claimAmount), collateral: text(x.collateralDescription), collateralValue: numberOr(x.collateralValue), kindText: text(x.claimType),
-    group: x.isNoticeOnly ? 'notice' : creditorGroup(x.claimType).group, d: details[x.id] || {},
+    group: x.isNoticeOnly ? 'notice' : creditorGroup(x.claimType).group, d: details[x.id] || {}, address: placeOf(x),
   });
   const itemOf = (s: any): BkItem => ({
     id: s.id, schedule: s.scheduleCode, description: text(s.description), value: Number(s.valueAmount), exempt: Number(s.exemptAmount || 0), law: text(s.statutoryExemptionLaw), d: details[s.id] || {},
@@ -255,7 +261,10 @@ export function matterFacts(matter: any, firm: any): MatterFacts {
 
   function bankruptcy() {
     const c = matter.bankruptcyCase;
-    putName('debtor', client.name);
+    // The name of a company has no first and last part.
+    const company = isCompany(c.debtorType);
+    if (company) put('debtor', { name: text(client.name) });
+    else putName('debtor', client.name);
     putContact('debtor', client);
     out.people.debtor = `${text(client.name)} (client record)`;
     const district = text(c.courtDistrict).match(/^(?:(\w+) )?District of (.+)$/i);
@@ -269,7 +278,7 @@ export function matterFacts(matter: any, firm: any): MatterFacts {
     const { facts: answers, details } = readFormData((c.schedules || []).find((s: any) => s.scheduleCode === ANSWERS));
     // What a record says counts more than an answer given to a form.
     out.facts = { ...answers, ...out.facts };
-    if (/joint|married|spouse/i.test(text(c.debtorType)) && answers['household.filing'] !== 'joint') {
+    if (!company && /joint|married|spouse/i.test(text(c.debtorType)) && answers['household.filing'] !== 'joint') {
       out.notes.push('This looks like a joint case. Choose “Married, filing together” and enter Debtor 2, or those fields stay open.');
     }
 
@@ -330,6 +339,7 @@ export function matterFacts(matter: any, firm: any): MatterFacts {
         }))
         // The same exemption saved under A/B and again under C is one line on the form.
         .filter((r, i, all) => all.findIndex((x) => x.key === r.key) === i),
+      companyNotice: creditors.filter((x) => x.isNoticeOnly && ['1', '2'].includes(details[x.id]?.part)).map(row),
       contracts: items('G').map((s) => ({ ...details[s.id], description: text(s.description) })),
       codebtors: items('H').map((s) => ({ ...details[s.id] })),
     };

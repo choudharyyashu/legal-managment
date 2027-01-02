@@ -11,6 +11,7 @@ import { AppError } from '../../errors/AppError.js';
 import { CredentialVaultService } from './credential-vault.service.js';
 import { OAuthTokenVaultService } from './oauth-token-vault.service.js';
 import { fetchWithRetry } from './http-retry.js';
+import { accountProblem, lawPayError, lawPayGet } from './lawpay-client.js';
 import {
   IntegrationProviderId,
   IntegrationStatusCode,
@@ -782,7 +783,7 @@ export class IntegrationsService {
         case 'lawpay': {
           const secKey = clientProvidedCredentials?.secretKey || env.LAWPAY_SECRET_KEY;
           const merchId = clientProvidedCredentials?.merchantId || env.LAWPAY_MERCHANT_ID;
-          const lawpayEnv = (clientProvidedCredentials?.env || env.LAWPAY_ENV || 'sandbox').toLowerCase();
+          const lawpayEnv = (clientProvidedCredentials?.env || clientProvidedCredentials?.environment || env.LAWPAY_ENV || 'sandbox').toLowerCase();
 
           if (!secKey || !merchId) {
             return {
@@ -803,31 +804,33 @@ export class IntegrationsService {
           }
 
           try {
-            const res = await fetch(`https://api.affinipay.com/v1/merchants/${encodeURIComponent(merchId)}`, {
-              headers: { Authorization: `Bearer ${secKey}` },
-              signal: AbortSignal.timeout(8000),
-            });
-
-            if (res.ok) {
+            const { ok, status, json } = await lawPayGet(secKey, '/v1/merchant');
+            const trustId = clientProvidedCredentials?.trustAccountId || env.LAWPAY_TRUST_ACCOUNT_ID;
+            const operatingId = clientProvidedCredentials?.operatingAccountId || env.LAWPAY_OPERATING_ACCOUNT_ID;
+            const problem = !ok
+              ? `LawPay verification failed (${status}): ${lawPayError(json)}`
+              : ![json.id, json.public_key].includes(merchId)
+                ? `The secret key belongs to merchant ${json.id}, not to the Merchant ID that was entered`
+                : (trustId && accountProblem(json, trustId, 'TRUST')) || (operatingId && accountProblem(json, operatingId, 'OPERATING')) || '';
+            if (problem) {
               return {
-                success: true,
-                status: 'CONNECTED',
-                message: `LawPay / AffiniPay Merchant Account "${CredentialVaultService.maskIdentifier(merchId)}" verified via AffiniPay API.`,
-                details: { providerId, testedAt, verified: true },
+                success: false,
+                status: 'ERROR',
+                message: `${problem}.`,
+                details: { providerId, testedAt, verified: false, errorCode: ok ? 'LAWPAY_SETTINGS_MISMATCH' : String(status) },
               };
             }
-            const errJson: any = await res.json().catch(() => ({}));
             return {
-              success: false,
-              status: 'ERROR',
-              message: `LawPay / AffiniPay verification failed (${res.status}): ${errJson.message || 'Invalid credentials or merchant unreachable'}.`,
-              details: { providerId, testedAt, verified: false, errorCode: String(res.status) },
+              success: true,
+              status: 'CONNECTED',
+              message: `LawPay merchant "${json.name || CredentialVaultService.maskIdentifier(merchId)}" verified. Check at LawPay that the secret key is the test-mode key; the gateway does not say so.`,
+              details: { providerId, testedAt, verified: true },
             };
           } catch (netErr: any) {
             return {
               success: false,
               status: 'ERROR',
-              message: `LawPay / AffiniPay network error: ${netErr.message}`,
+              message: `LawPay network error: ${netErr.message}`,
               details: { providerId, testedAt, verified: false, errorCode: 'NETWORK_TIMEOUT' },
             };
           }

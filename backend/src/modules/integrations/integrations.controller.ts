@@ -591,32 +591,33 @@ export class IntegrationsController {
   }
 
   static async handleLawPayWebhook(req: Request, res: Response): Promise<void> {
-    const webhookSecret = process.env.LAWPAY_WEBHOOK_SECRET || '';
-    const sig = req.get('x-affinipay-signature') || req.get('x-lawpay-signature') || '';
-    if (!webhookSecret || !sig) {
-      res.status(403).json({ success: false, error: { code: 'INVALID_LAWPAY_SIGNATURE', message: 'LawPay webhook secret/signature missing' } });
+    // LawPay does not sign its webhooks and says that anyone can post to this address. Only the event id is taken from
+    // the request; the event itself is read from LawPay with the firm's key.
+    const eventId = String(req.body?.id || '');
+    if (!/^[\w-]{6,64}$/.test(eventId)) {
+      res.status(400).json({ success: false, error: { code: 'INVALID_LAWPAY_EVENT', message: 'No event id' } });
       return;
     }
-    const rawBuf = (req as any).rawBody as Buffer | undefined;
-    const raw = rawBuf ? rawBuf.toString('utf8') : (typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}));
-    const expected = crypto.createHmac('sha256', webhookSecret).update(raw, 'utf8').digest('hex');
-    const a = Buffer.from(expected);
-    const b = Buffer.from(sig);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      res.status(403).json({ success: false, error: { code: 'INVALID_LAWPAY_SIGNATURE', message: 'LawPay HMAC verification failed' } });
-      return;
-    }
-
-    const txId = req.body?.id || req.body?.transactionId || null;
-    const eventName = String(req.body?.event || req.body?.status || 'received');
-    const eventKey = txId ? `lawpay:${txId}:${eventName}` : null;
-    if (eventKey && OAuthTokenVaultService.hasProcessedWebhookEvent(eventKey)) {
+    const eventKey = `lawpay:${eventId}`;
+    if (OAuthTokenVaultService.hasProcessedWebhookEvent(eventKey)) {
       res.status(200).json({ success: true, duplicate: true });
       return;
     }
-    if (eventKey) OAuthTokenVaultService.markWebhookEventProcessed(eventKey);
+    let event;
+    try {
+      event = await SandboxProvidersService.readLawPayEvent(eventId);
+    } catch (err: any) {
+      // Anything but 200 makes LawPay send the event again later.
+      res.status(err?.statusCode || 502).json({ success: false, error: { code: err?.code || 'LAWPAY_EVENT_NOT_CONFIRMED', message: 'The event was not confirmed by LawPay' } });
+      return;
+    }
+    const done = () => OAuthTokenVaultService.markWebhookEventProcessed(eventKey);
+    const payment = event.data;
+    const txId = payment.id || null;
+    const eventName = event.type;
+    const reference = String(payment.reference || '');
 
-    if (txId && /failed|declined|voided|refunded/i.test(eventName)) {
+    if (txId && /^transaction\.(failed|voided)$/.test(eventName)) {
       await prisma.auditLog
         .create({
           data: {
@@ -625,7 +626,7 @@ export class IntegrationsController {
             userRole: 'system',
             action: 'LAWPAY_PAYMENT_FAILED',
             resourceType: 'INVOICE',
-            resourceId: String(req.body?.invoiceId || txId),
+            resourceId: reference || String(txId),
             details: { transactionReference: String(txId), event: eventName } as any,
           },
         })
@@ -638,22 +639,24 @@ export class IntegrationsController {
         externalId: txId,
         details: `LawPay payment failed/declined event: ${eventName}`,
       });
+      done();
       res.status(200).json({ success: true, recorded: false, status: eventName });
       return;
     }
 
-    if (txId && /succeeded|completed|paid/i.test(eventName) && req.body?.invoiceId) {
-      const amountDollars = Number(req.body?.amountCents ? Number(req.body.amountCents) / 100 : req.body?.amount || 0);
+    // A refund is also a completed transaction; only a charge is a payment.
+    if (txId && eventName === 'transaction.completed' && payment.type === 'CHARGE' && reference) {
+      const amountDollars = Number(payment.amount || 0) / 100;
       if (amountDollars > 0) {
-        await prisma
-          .$transaction(async (tx) => {
+        try {
+          await prisma.$transaction(async (tx) => {
             const existingPayment = await tx.paymentRecord.findFirst({
               where: { transactionReference: String(txId) },
             });
             if (existingPayment) return;
 
-            const invoice = await tx.invoice.findUnique({
-              where: { id: String(req.body.invoiceId) },
+            const invoice = await tx.invoice.findFirst({
+              where: { OR: [{ id: reference }, { invoiceNumber: reference }] },
             });
             if (!invoice) return;
 
@@ -667,7 +670,7 @@ export class IntegrationsController {
                 clientId: invoice.clientId,
                 amount: amountDollars,
                 paymentMethod: 'LawPay Sandbox',
-                destinationAccount: req.body?.accountCategory === 'TRUST' ? 'TRUST' : 'OPERATING',
+                destinationAccount: process.env.LAWPAY_TRUST_ACCOUNT_ID && payment.account_id === process.env.LAWPAY_TRUST_ACCOUNT_ID ? 'TRUST' : 'OPERATING',
                 transactionReference: String(txId),
                 receivedDate: firmDate(),
                 recordedByUserId: fallbackUser.id,
@@ -705,8 +708,12 @@ export class IntegrationsController {
                 } as any,
               },
             });
-          })
-          .catch(() => {});
+          });
+        } catch {
+          // Not marked as done, so the payment is not lost: LawPay sends the event again.
+          res.status(500).json({ success: false, error: { code: 'LAWPAY_PAYMENT_NOT_RECORDED', message: 'The payment could not be recorded' } });
+          return;
+        }
       }
     }
 
@@ -717,6 +724,7 @@ export class IntegrationsController {
       externalId: txId,
       details: `LawPay webhook event: ${eventName}`,
     });
+    done();
     res.status(200).json({ success: true });
   }
 

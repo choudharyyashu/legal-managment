@@ -16,6 +16,11 @@ export const integrationService = {
     return res?.data?.data || res?.data;
   },
 
+  async lawPayTestCharge(payload) {
+    const res = await apiClient.post('/integrations/lawpay/sandbox/charge', payload);
+    return res?.data?.data || res?.data;
+  },
+
   async disconnect(providerId) {
     const res = await apiClient.post(`/integrations/${providerId}/disconnect`);
     return res?.data?.data || res?.data;

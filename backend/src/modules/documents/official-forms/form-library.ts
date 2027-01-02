@@ -36,9 +36,14 @@ export interface OfficialForm {
   confidential?: true;
   /** The court publishes the PDF without fields. */
   flat?: true;
+  /** Bankruptcy forms are for individuals unless this says otherwise. */
+  debtor?: 'company' | 'any';
 }
 
 const numbered = (from: number, to: number, slot: (i: number) => Record<string, string>) => Array.from({ length: to - from + 1 }, (_, i) => slot(from + i));
+
+/** Numbered lines of a form without fields: company-forms.ts prints them. */
+const printed = (count: number) => Array.from({ length: count }, () => ({}));
 
 export const OFFICIAL_FORMS: OfficialForm[] = [
   {
@@ -420,7 +425,7 @@ export const OFFICIAL_FORMS: OfficialForm[] = [
     key: 'b122b', catalogId: 'CAT-170', number: 'B 122B', practiceAreaId: 'pa-bk',
     title: 'Chapter 11 Statement of Your Current Monthly Income',
     edition: '12/21', page: 'https://www.uscourts.gov/forms-rules/forms/chapter-11-statement-your-current-monthly-income',
-    note: 'The court publishes this form without fillable fields. It is saved blank and is completed by hand.', flat: true,
+    note: 'Individuals in Chapter 11, except under Subchapter V. The court publishes this form without fillable fields, so the income lines are printed on it.', flat: true,
     sha256: '4b586063e5993a95b7843b9e1508f5575c27580452148aaa941d59bfc396af41',
     fields: {},
   },
@@ -486,7 +491,7 @@ export const OFFICIAL_FORMS: OfficialForm[] = [
     },
   },
   {
-    key: 'b2030', catalogId: 'CAT-159', number: 'B 2030', practiceAreaId: 'pa-bk', flat: true,
+    key: 'b2030', catalogId: 'CAT-159', number: 'B 2030', practiceAreaId: 'pa-bk', flat: true, debtor: 'any',
     title: 'Disclosure of Compensation of Attorney for Debtor',
     edition: '12/25', page: 'https://www.uscourts.gov/forms-rules/forms/disclosure-compensation-attorney-debtor-0',
     note: 'The court publishes this form without fillable fields. The heading and the amounts are printed on it.',
@@ -555,6 +560,110 @@ export const OFFICIAL_FORMS: OfficialForm[] = [
     edition: '12/17', page: 'https://www.uscourts.gov/forms-rules/forms/chapter-13-plan',
     note: 'The national form, which Utah Local Rule 2083-1(a) requires; the Utah court links to this file. It has no fillable fields, so the plan is printed on it. What does not fit goes to an attachment.',
     sha256: '633e8d822cc749e4e97994cf7b9a0c42958517782635286befab13e97a1bdbd1',
+    fields: {},
+  },
+  {
+    key: 'b104', catalogId: 'CAT-163', number: 'B 104', practiceAreaId: 'pa-bk',
+    title: 'For Individual Chapter 11 Cases: List of Creditors Who Have the 20 Largest Unsecured Claims Against You and Are Not Insiders',
+    edition: '12/15', page: 'https://www.uscourts.gov/forms-rules/forms/individual-chapter-11-cases-list-creditors-who-have-20-largest-unsecured-claims-against-you-who-are',
+    note: 'Only in an individual Chapter 11 case. The list is made from the saved claims: the unsecured part, without insiders, largest first.',
+    sha256: 'dae66a52f792293d0a5d87a2c7e9a43eb4af4f260e85d8b5271d98149322dc70',
+    fields: {
+      'debtor.name': 'Debtor 1',
+      'case.number': 'Case number',
+      'case.district': 'Bankruptcy District Information',
+    },
+  },
+  {
+    key: 'b201', catalogId: 'CAT-159', number: 'B 201', practiceAreaId: 'pa-bk', flat: true, debtor: 'company',
+    title: 'Voluntary Petition for Non-Individuals Filing for Bankruptcy',
+    edition: '11/26', page: 'https://www.uscourts.gov/forms-rules/forms/voluntary-petition-non-individuals-filing-bankruptcy',
+    note: 'For a company. The statements, the date and the signature on page 4 are for its authorized representative. The court publishes this form without fillable fields, so the answers are printed on it.',
+    sha256: '3437c73d711a36cfbcdd5dcafba34fd85e40b6d4f4c5bf69caa8c54830d0fd96',
+    fields: {},
+  },
+  {
+    key: 'b201a', catalogId: 'CAT-159', number: 'B 201A', practiceAreaId: 'pa-bk', flat: true, debtor: 'company',
+    title: 'Attachment to Voluntary Petition for Non-Individuals Filing for Bankruptcy Under Chapter 11',
+    edition: '12/15', page: 'https://www.uscourts.gov/forms-rules/forms/attachment-voluntary-petition-non-individuals-filing-bankruptcy-under-chapter-11',
+    note: 'Only in Chapter 11, when the company files periodic reports with the Securities and Exchange Commission. The court publishes this form without fillable fields, so the answers are printed on it.',
+    sha256: '413b14542b095fbaf1c29bc10e87823a99c6bc3c1388f9e0f7ad924b57762fbb',
+    fields: {},
+  },
+  {
+    key: 'b202', catalogId: 'CAT-174', number: 'B 202', practiceAreaId: 'pa-bk', flat: true, debtor: 'company',
+    title: 'Declaration Under Penalty of Perjury for Non-Individual Debtors',
+    edition: '12/15', page: 'https://www.uscourts.gov/forms-rules/forms/declaration-under-penalty-perjury-non-individual-debtors',
+    note: 'Signed by a person authorized to act for the company. The court publishes this form without fillable fields, so the answers are printed on it.',
+    sha256: 'a4b5a4c972e6e8fafc760125d8e40332afbd4a741b1bb3109778282a54ede855',
+    fields: {},
+  },
+  {
+    key: 'b204', catalogId: 'CAT-163', number: 'B 204', practiceAreaId: 'pa-bk', flat: true, debtor: 'company',
+    title: 'Chapter 11 or Chapter 9 Cases: List of Creditors Who Have the 20 Largest Unsecured Claims and Are Not Insiders',
+    edition: '12/15', page: 'https://www.uscourts.gov/forms-rules/forms/chapter-11-cases-list-creditors-who-have-20-largest-unsecured-claims-against-you-who-are-not',
+    note: 'Only in Chapter 11. The list is made from the saved claims: the unsecured part, without insiders, largest first. The court publishes this form without fillable fields, so the answers are printed on it.',
+    sha256: '83da5e8355b60a776f24cbd08e1799883f07f5dfd246c05eb092a5594949d9c8',
+    fields: {},
+  },
+  {
+    key: 'b206sum', catalogId: 'CAT-159', number: 'B 206Sum', practiceAreaId: 'pa-bk', flat: true, debtor: 'company',
+    title: 'Summary of Assets and Liabilities for Non-Individuals',
+    edition: '12/15', page: 'https://www.uscourts.gov/forms-rules/forms/a-summary-your-assets-and-liabilities-non-individuals',
+    note: 'The court publishes this form without fillable fields, so the answers are printed on it.',
+    sha256: '1db4595a98a5c2863e893c3ca6b2ef4b55cdcbcedec531f31c8c602f60975ef4',
+    fields: {},
+  },
+  {
+    key: 'b206ab', catalogId: 'CAT-160', number: 'B 206A/B', practiceAreaId: 'pa-bk', flat: true, debtor: 'company',
+    title: 'Schedule A/B: Assets, Real and Personal Property (Non-Individuals)',
+    edition: '12/15', page: 'https://www.uscourts.gov/forms-rules/forms/schedule-a-b-property-non-individuals',
+    note: 'Entries that do not fit are printed on an attachment and counted in the totals. The court publishes this form without fillable fields, so the answers are printed on it.',
+    sha256: 'd1e06887cf6246816c8d563538c3e54e1b49cba1283dfea5803ad64ccc608124',
+    fields: {},
+  },
+  {
+    key: 'b206d', catalogId: 'CAT-162', number: 'B 206D', practiceAreaId: 'pa-bk', flat: true, debtor: 'company',
+    title: 'Schedule D: Creditors Who Have Claims Secured by Property (Non-Individuals)',
+    edition: '12/15', page: 'https://www.uscourts.gov/forms-rules/forms/schedule-d-creditors-who-have-claims-secured-property-non-individuals',
+    note: 'The court publishes this form without fillable fields, so the answers are printed on it.',
+    sha256: 'dff3507e6755542aa7654f53bf4af395d224a30957fcd5b624aae9a6988ef3f5',
+    fields: {},
+    rows: [{ list: 'secured', slots: printed(4), continuation: 2 }],
+  },
+  {
+    key: 'b206ef', catalogId: 'CAT-163', number: 'B 206E/F', practiceAreaId: 'pa-bk', flat: true, debtor: 'company',
+    title: 'Schedule E/F: Creditors Who Have Unsecured Claims (Non-Individuals)',
+    edition: '12/15', page: 'https://www.uscourts.gov/forms-rules/forms/schedule-e-f-creditors-who-have-unsecured-claims-non-individuals',
+    note: 'The court publishes this form without fillable fields, so the answers are printed on it.',
+    sha256: 'b8cf2201a835ea93f89702bbdcbf0a1bca595292289fbcfab874a36cb734d242',
+    fields: {},
+    rows: [{ list: 'priority', slots: printed(7), continuation: 3 }, { list: 'unsecured', slots: printed(11), continuation: 6 }, { list: 'companyNotice', slots: printed(26), continuation: 12 }],
+  },
+  {
+    key: 'b206g', catalogId: 'CAT-164', number: 'B 206G', practiceAreaId: 'pa-bk', flat: true, debtor: 'company',
+    title: 'Schedule G: Executory Contracts and Unexpired Leases (Non-Individuals)',
+    edition: '12/15', page: 'https://www.uscourts.gov/forms-rules/forms/schedule-g-executory-contracts-and-unexpired-leases-non-individuals',
+    note: 'The court publishes this form without fillable fields, so the answers are printed on it.',
+    sha256: '04bdb202417d40a11d8276fe1ac1e50562e3513a7d3f285818698dce04bb1778',
+    fields: {},
+    rows: [{ list: 'contracts', slots: printed(12), continuation: 5 }],
+  },
+  {
+    key: 'b206h', catalogId: 'CAT-165', number: 'B 206H', practiceAreaId: 'pa-bk', flat: true, debtor: 'company',
+    title: 'Schedule H: Codebtors (Non-Individuals)',
+    edition: '12/15', page: 'https://www.uscourts.gov/forms-rules/forms/schedule-h-your-codebtors-non-individuals',
+    note: 'The court publishes this form without fillable fields, so the answers are printed on it.',
+    sha256: '18cbb68c1015627c03737240b1ae8b064e060af0119c1e862c21be28f4fc19df',
+    fields: {},
+    rows: [{ list: 'codebtors', slots: printed(14), continuation: 6 }],
+  },
+  {
+    key: 'b207', catalogId: 'CAT-168', number: 'B 207', practiceAreaId: 'pa-bk', flat: true, debtor: 'company',
+    title: 'Statement of Financial Affairs for Non-Individuals Filing for Bankruptcy',
+    edition: '04/25', page: 'https://www.uscourts.gov/forms-rules/forms/statement-financial-affairs-non-individuals-filing-bankruptcy',
+    note: 'Entries beyond the lines of the form are printed on an attachment. The court publishes this form without fillable fields, so the answers are printed on it.',
+    sha256: '7580cf8871e184414b79063634ab42aeafc64d3397a0bf505ca1df93898fbd63',
     fields: {},
   },
 ];

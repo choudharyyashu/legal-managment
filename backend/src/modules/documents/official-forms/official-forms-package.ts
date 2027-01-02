@@ -11,10 +11,27 @@ import { AppError } from '../../../errors/AppError.js';
 import { AuthenticatedUser } from '../../auth/auth.types.js';
 import { BankruptcyData, medianResult } from './bankruptcy-values.js';
 import { Facts, MatterFacts, splitAddress } from './form-facts.js';
+import { isCompany } from './company-lines.js';
 import { FORMS_CHECKED_ON, OFFICIAL_FORMS, OfficialForm } from './form-library.js';
 import { OfficialFormsService } from './official-forms.service.js';
 
 const SCHEDULES = ['b106sum', 'b106ab', 'b106c', 'b106d', 'b106ef', 'b106g', 'b106h', 'b106i', 'b106j'];
+
+/** The same for a company. */
+export function formsOfCompany(f: Facts): { keys: string[]; undecided: string[] } {
+  const chapter = f['case.chapter'];
+  const undecided: string[] = [];
+  const keys = ['b201'];
+  if (chapter === '11') {
+    if (f['co.ch11.periodic'] === 'yes') keys.push('b201a');
+    if (!f['co.ch11.periodic']) undecided.push('Whether the company files periodic reports with the SEC: decides on Form 201A');
+    keys.push('b204');
+    if (!f['ch11.small']) undecided.push('Whether the company is a small business debtor or chooses Subchapter V: decides on the financial documents to attach');
+  } else if (chapter === '13') undecided.push('A company cannot file under Chapter 13. Correct the chapter');
+  else if (chapter === '12') undecided.push('Chapter 12: the plan has no official form and is added by the attorney');
+  else if (chapter !== '7') undecided.push('The chapter is not saved');
+  return { keys: [...keys, 'b206sum', 'b206ab', 'b206d', 'b206ef', 'b206g', 'b206h', 'b202', 'b207', 'b2030'], undecided };
+}
 
 /** The forms of this case, and what has to be decided before the list is final. */
 export function formsOfCase(f: Facts, bk: BankruptcyData): { keys: string[]; undecided: string[] } {
@@ -38,7 +55,12 @@ export function formsOfCase(f: Facts, bk: BankruptcyData): { keys: string[]; und
     const m = medianResult(bk, f);
     if (m && !m.below) keys.push('b122a-2');
     if (!m) undecided.push('The means test is not complete, so Form 122A-2 may still be needed');
-  } else if (chapter === '11') keys.push('b122b');
+  } else if (chapter === '11') {
+    keys.push('b104');
+    // The form itself says that it is not used under Subchapter V.
+    if (f['ch11.small'] !== 'v') keys.push('b122b');
+    if (!f['ch11.small']) undecided.push('Whether the case is under Subchapter V: decides on Form 122B');
+  }
   else if (chapter === '13') {
     keys.push('b122c-1');
     const m = medianResult(bk, f, true);
@@ -88,14 +110,20 @@ function unanswered(form: OfficialForm, facts: Facts): string[] {
 }
 
 /** What nobody can print from the saved records, and who supplies it. */
-const fromOthers = (chapter: string, f: Facts) => [
+const fromOthers = (chapter: string, f: Facts, company = false) => (company ? [
+  'Corporate ownership statement (Bankruptcy Rules 1007(a)(1) and 7007.1): the company and the attorney',
+  'Resolution of the board or the members that authorizes the filing: the company',
+  ...(chapter === '11' ? ['List of equity security holders (Bankruptcy Rule 1007(a)(3)): the company'] : []),
+  ...(chapter === '11' && ['small', 'v'].includes(f['ch11.small']) ? ['Latest balance sheet, statement of operations, cash-flow statement and federal tax return (11 U.S.C. § 1116(1)), or a statement that there are none: the company'] : []),
+  'Every signature and date: the authorized representative of the company, and the attorney',
+] : [
   'Certificate of credit counseling: the approved counseling agency',
   'Pay stubs of the 60 days before filing: the employer, or a statement that there are none',
   'Tax return of the last year: the debtor or the IRS',
   ...(chapter === '7' || chapter === '13' ? ['Certificate of the financial management course, after filing: the course provider'] : []),
   ...(f['preparer.paid'] === 'yes' ? ['Form 119: the petition preparer'] : []),
   'Every signature and date: the debtor or debtors, and the attorney',
-];
+]);
 
 interface IndexEntry {
   form: OfficialForm;
@@ -146,10 +174,11 @@ const day = (d: Date) => d.toLocaleDateString('en-US', { timeZone: 'America/Denv
 const packageName = (matter: any) => `${matter.matterNumber}_bankruptcy_forms.zip`;
 
 export async function makePackage(matterId: string, user: AuthenticatedUser, context: { ipAddress?: string; userAgent?: string }) {
-  const { matter, data } = await OfficialFormsService.load(matterId, 'b101', user);
+  const { matter, data } = await OfficialFormsService.load(matterId, 'petition', user);
+  const company = isCompany(matter.bankruptcyCase.debtorType);
   const facts = data.facts;
   const bk = (data as MatterFacts).bankruptcy!;
-  const { keys, undecided } = formsOfCase(facts, bk);
+  const { keys, undecided } = company ? formsOfCompany(facts) : formsOfCase(facts, bk);
 
   const entries: IndexEntry[] = [];
   const zip = new PizZip();
@@ -178,11 +207,11 @@ export async function makePackage(matterId: string, user: AuthenticatedUser, con
       ['Effective date', filed ? `${filed.toISOString().slice(5, 7)}/${filed.toISOString().slice(8, 10)}/${filed.toISOString().slice(0, 4)}, the saved filing date` : ''],
       ['Prepared on', day(new Date())],
       ['Editions compared with uscourts.gov on', FORMS_CHECKED_ON['pa-bk']],
-      ['Median income', median ? `$${median.annual.toFixed(2)} a year against $${median.median.toFixed(2)} (${median.source})` : 'not compared'],
+      ...(company ? [] : [['Median income', median ? `$${median.annual.toFixed(2)} a year against $${median.median.toFixed(2)} (${median.source})` : 'not compared'] as [string, string]]),
     ],
     entries,
     [...undecided, ...data.notes],
-    fromOthers(facts['case.chapter'], facts),
+    fromOthers(facts['case.chapter'], facts, company),
     matrix
   );
   zip.file('Index.pdf', index);
@@ -195,8 +224,8 @@ export async function makePackage(matterId: string, user: AuthenticatedUser, con
 
 /** What a package would hold, without making it. */
 export async function previewPackage(matterId: string, user: AuthenticatedUser) {
-  const { data, matter } = await OfficialFormsService.load(matterId, 'b101', user);
-  const { keys, undecided } = formsOfCase(data.facts, data.bankruptcy!);
+  const { data, matter } = await OfficialFormsService.load(matterId, 'petition', user);
+  const { keys, undecided } = isCompany(matter.bankruptcyCase.debtorType) ? formsOfCompany(data.facts) : formsOfCase(data.facts, data.bankruptcy!);
   return {
     fileName: packageName(matter),
     chapter: data.facts['case.chapter'] || null,

@@ -29,6 +29,7 @@ import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
 import { integrationService } from '../../../services/integrationService';
+import { LawPayTestCharge } from '../components/LawPayTestCharge';
 import { matterService } from '../../../services/matterService';
 
 const DEFAULT_INTEGRATIONS = [
@@ -178,14 +179,13 @@ const DEFAULT_INTEGRATIONS = [
       separateProcessingFees: true,
     },
     fields: [
-      { key: 'environment', label: 'Gateway Environment', type: 'select', options: [{ value: 'sandbox', label: 'Sandbox / Test Mode (No Live Charges)' }, { value: 'production', label: 'Production (api.affinipay.com)' }] },
-      { key: 'merchantId', label: 'LawPay Merchant ID', type: 'text', placeholder: 'lp_merch_...', helper: 'AffiniPay / LawPay Merchant ID', required: true },
-      { key: 'publicKey', label: 'Publishable API Key', type: 'text', placeholder: 'pk_test_...', helper: 'Used for client-side card tokenization', required: true },
-      { key: 'secretKey', label: 'Secret API Key', type: 'password', placeholder: 'sk_test_...', helper: 'Kept confidential on backend server', required: true },
+      { key: 'environment', label: 'Gateway Environment', type: 'select', options: [{ value: 'sandbox', label: 'Sandbox / Test Mode (No Live Charges)' }, { value: 'production', label: 'Production (payments are refused)' }] },
+      { key: 'merchantId', label: 'LawPay Merchant ID', type: 'text', placeholder: 'Merchant ID or public key', helper: 'Compared with the merchant that the secret key belongs to', required: true },
+      { key: 'publicKey', label: 'Publishable API Key', type: 'text', placeholder: 'm_...', helper: 'LawPay public key, used for the test card', required: true },
+      { key: 'secretKey', label: 'Secret API Key', type: 'password', placeholder: 'Test-mode secret key', helper: 'Use only the test-mode key. It is kept on the server', required: true },
       { key: 'trustAccountId', label: 'AffiniPay IOLTA Trust Account ID', type: 'text', placeholder: 'acct_trust_...', helper: 'Dedicated sandbox/live Trust account ID (RPC 1.15)', required: false },
       { key: 'operatingAccountId', label: 'AffiniPay Operating Account ID', type: 'text', placeholder: 'acct_operating_...', helper: 'Dedicated Operating account ID for earned fees', required: false },
       { key: 'trustAccountRouting', label: 'Designated IOLTA Trust Account Label', type: 'text', placeholder: 'Zions Bank Trust #****4491', helper: 'Client retainer deposits label', required: false },
-      { key: 'webhookSecret', label: 'Webhook Secret (Optional)', type: 'password', placeholder: 'AffiniPay / LawPay webhook secret', helper: 'Used to verify incoming payment webhook events', required: false },
       { key: 'separateProcessingFees', label: 'Strict Fee Isolation (RPC 1.15)', type: 'checkbox', helper: 'Processing fees must NEVER be deducted from trust accounts; charge operating account only' }
     ]
   },
@@ -324,10 +324,10 @@ const PROVIDER_GUIDES = {
   lawpay: {
     title: 'LawPay / AffiniPay — How to Obtain & Connect Sandbox Credentials',
     steps: [
-      'Request Sandbox/Test credentials from your LawPay / AffiniPay Account Manager or Developer Support before connecting any live merchant keys (live keys sk_live_* are blocked in sandbox mode).',
-      'In the AffiniPay / LawPay dashboard, go to Settings > API Keys to copy your Sandbox Publishable Key (pk_test_...) and Secret Key (sk_test_...).',
+      'Request Sandbox/Test credentials from your LawPay / AffiniPay Account Manager or Developer Support (devsupport@8am.com). Never enter a live key, even for a test.',
+      'Copy the public key and the test-mode secret key from the Developers page of your LawPay account.',
       'Locate your Merchant ID, IOLTA Trust Account ID, and Operating Account ID under the Accounts section (required to enforce Utah RPC 1.15 Trust vs. Operating separation).',
-      'Configure a webhook in the dashboard pointing to https://<your-backend-domain>/api/v1/integrations/webhooks/lawpay and copy the Webhook Secret.',
+      'Under Developers > Webhooks, enter https://<your-backend-domain>/api/v1/integrations/webhooks/lawpay as the test URL. LawPay has no webhook secret; each event is checked with LawPay instead.',
       'In LegalPro, keep Gateway Environment set to "Sandbox / Test Mode", enter your credentials, click "Test Connection", and Save.',
     ],
   },
@@ -1154,6 +1154,8 @@ export function ExternalIntegrations() {
                 );
               })}
             </div>
+
+            {selectedIntegration.id === 'lawpay' && selectedIntegration.configuredSecrets?.includes('secretKey') && <LawPayTestCharge />}
 
             {/* Security Notice */}
             <div className="p-3 bg-amber-50 border border-amber-200 rounded text-[11px] text-amber-900 flex items-start gap-2 mt-4">

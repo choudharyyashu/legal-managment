@@ -17,6 +17,7 @@ import { factLabel, Facts, MatterFacts, matterFacts } from './form-facts.js';
 import { saveFormData } from '../../bankruptcy/bankruptcy-form-data.js';
 import { isAsked, longestAnswer, questionFor, questionsOf } from './bankruptcy-questions.js';
 import { bankruptcyValues, FormValues, page } from './bankruptcy-values.js';
+import { isCompany } from './company-lines.js';
 import { attachmentPdf } from './chapter13-plan.js';
 import { FieldValue, fillForm } from './form-filler.js';
 import { saveAnswers, splitNotes } from '../../immigration/immigration-form-data.js';
@@ -42,10 +43,14 @@ export function editionWarning(area: OfficialForm['practiceAreaId'], today = tod
   return age > 30 ? `The editions were last compared with the agency's pages ${age} days ago. Compare the edition before filing.` : null;
 }
 
+/** Individuals and companies file different bankruptcy forms. */
+export const fits = (form: OfficialForm, debtorType: unknown): boolean => form.practiceAreaId !== 'pa-bk' || form.debtor === 'any' || (form.debtor === 'company') === isCompany(debtorType);
+
 export class OfficialFormsService {
   static async list(matterId: string, user: AuthenticatedUser) {
     const matter = await MatterService.getMatterByIdOrNumber(matterId, user);
-    const forms = OFFICIAL_FORMS.filter((f) => f.practiceAreaId === matter.practiceAreaId);
+    const bankruptcy = matter.practiceAreaId === 'pa-bk' ? await prisma.bankruptcyCase.findFirst({ where: { matterId: matter.id }, select: { debtorType: true } }) : null;
+    const forms = OFFICIAL_FORMS.filter((f) => f.practiceAreaId === matter.practiceAreaId && fits(f, bankruptcy?.debtorType));
     const saved = forms.length
       ? await prisma.document.findMany({
           where: { matterId: matter.id, title: { in: forms.map((f) => this.titleOf(f)) } },
@@ -204,7 +209,7 @@ export class OfficialFormsService {
         saved.push({ documentId: kept.documentId, versionLabel: kept.versionLabel, ...more, filled: 0 });
       }
       if (built.attachments?.length) {
-        const pdf = await attachmentPdf([facts['debtor.name'], facts['household.filing'] === 'joint' ? [facts['debtor2.given'], facts['debtor2.family']].filter(Boolean).join(' ') : ''].filter(Boolean).join(' and '), facts['case.number'], built.attachments);
+        const pdf = await attachmentPdf([facts['debtor.name'], facts['household.filing'] === 'joint' ? [facts['debtor2.given'], facts['debtor2.family']].filter(Boolean).join(' ') : ''].filter(Boolean).join(' and '), facts['case.number'], built.attachments, `${form.number.replace(/^B /, '')}, ${form.title}`);
         const more = { title: `${title} (attachment)`, fileName: fileName.replace('.pdf', '_attachment.pdf'), pdf };
         const kept = await this.store(form, more.title, more.fileName, pdf, built.attachments.length, matter, user, context);
         saved.push({ documentId: kept.documentId, versionLabel: kept.versionLabel, ...more, filled: 0 });
@@ -310,7 +315,8 @@ export class OfficialFormsService {
     return blank;
   }
 
-  static async load(matterId: string, key: string, user: AuthenticatedUser) {
+  /** Reads the matter for one form; 'petition' is the petition that fits the debtor. */
+  static async load(matterId: string, asked: string, user: AuthenticatedUser) {
     const { id } = await MatterService.getMatterByIdOrNumber(matterId, user);
     const matter: any = await prisma.matter.findUnique({
       where: { id },
@@ -325,12 +331,15 @@ export class OfficialFormsService {
         immigrationCase: { include: { parties: { orderBy: { createdAt: 'asc' } } } },
       },
     });
+    const company = isCompany(matter?.bankruptcyCase?.debtorType);
+    const key = asked === 'petition' ? (company ? 'b201' : 'b101') : asked;
     const form = OFFICIAL_FORMS.find((f) => f.key === key.toLowerCase() && f.practiceAreaId === matter?.practiceAreaId);
     if (!form) throw AppError.notFound('Official form for the practice area of this matter', 'OFFICIAL_FORM_NOT_FOUND');
     if (form.practiceAreaId === 'pa-bk' && !matter.bankruptcyCase) throw AppError.badRequest('Save the bankruptcy case details first.', 'CASE_DETAILS_MISSING');
     if (form.practiceAreaId === 'pa-imm' && !matter.immigrationCase) throw AppError.badRequest('Save the immigration case details first.', 'CASE_DETAILS_MISSING');
-    if (/corp|company|business|entity|llc|partnership/i.test(matter.bankruptcyCase?.debtorType || '')) {
-      throw AppError.badRequest('These are the forms for individuals. A company files the 200-series forms, which are not in the system.', 'FORM_FOR_INDIVIDUALS');
+    if (!fits(form, matter.bankruptcyCase?.debtorType)) {
+      if (company) throw AppError.badRequest(`Form ${form.number} is for individuals. A company files the 200-series forms.`, 'FORM_FOR_INDIVIDUALS');
+      throw AppError.badRequest(`Form ${form.number} is for a company. The debtor of this case is saved as an individual.`, 'FORM_FOR_COMPANIES');
     }
     const firm = await prisma.firmSetting.findUnique({ where: { id: 'default' } });
     const data = matterFacts(matter, firm);

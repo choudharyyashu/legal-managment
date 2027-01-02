@@ -273,25 +273,34 @@ async function main() {
 
     process.env.LAWPAY_ENV = 'sandbox';
     process.env.LAWPAY_SECRET_KEY = 'sk_test_lawpay_123';
+    process.env.LAWPAY_PUBLIC_KEY = 'm_public';
     process.env.LAWPAY_TRUST_ACCOUNT_ID = 'acct_trust_1';
+    process.env.LAWPAY_OPERATING_ACCOUNT_ID = 'acct_oper_1';
+    const lawPay: Array<{ url: string; method: string; auth: string; body: any }> = [];
+    const merchant = { id: 'merch_1', name: 'Test Firm', public_key: 'm_public', merchant_accounts: [{ id: 'acct_trust_1', status: 'ACTIVE', trust_account: true }, { id: 'acct_oper_1', status: 'ACTIVE', trust_account: false }] };
+    let chargeAnswer: () => Response = () => jsonResponse({ id: 'ch-1', type: 'CHARGE', status: 'AUTHORIZED', account_id: 'acct_trust_1' });
 
     const origFindUnique = prisma.matter.findUnique;
     const origDocCreate = prisma.document.create;
     (prisma.matter as any).findUnique = async () => ({ id: 'm-1', matterNumber: '26-PI-0101' });
+    const origFindFirst = prisma.matter.findFirst;
+    (prisma.matter as any).findFirst = async () => ({ id: 'm-1', matterNumber: '26-PI-0101' });
     (prisma.document as any).create = async ({ data }: any) => ({ id: 'doc-1', ...data });
 
-    globalThis.fetch = (async (url: string) => {
+    globalThis.fetch = (async (url: string, init: any = {}) => {
+      if (url.startsWith('https://api.8am.com/')) {
+        lawPay.push({ url, method: init.method || 'GET', auth: Buffer.from(String(init.headers.Authorization).replace('Basic ', ''), 'base64').toString(), body: init.body ? JSON.parse(init.body) : null });
+        if (url.endsWith('/v1/merchant')) return jsonResponse(merchant);
+        if (url.endsWith('/v1/tokens')) return jsonResponse({ id: 'tok-1' });
+        if (url.endsWith('/v1/charges')) return chargeAnswer();
+        if (url.endsWith('/v1/transactions/ch-1')) return jsonResponse({ id: 'ch-1', status: 'COMPLETED', amount: 50000 });
+        return jsonResponse({ messages: [{ code: 'not_found', message: 'No such thing' }] }, 404);
+      }
       if (url.includes('/documents/combined')) {
         return new Response('SIGNED-PDF', { status: 200, headers: { 'content-type': 'application/pdf' } });
       }
       if (url.includes('/envelopes/env-1')) {
         return jsonResponse({ envelopeId: 'env-1', status: 'completed' });
-      }
-      if (url.includes('/payment_links')) {
-        return jsonResponse({ id: 'pl-1', url: 'https://sandbox.lawpay.com/pay/pl-1' });
-      }
-      if (url.includes('/charges/ch-1')) {
-        return jsonResponse({ id: 'ch-1', status: 'succeeded', amount: 50000 });
       }
       return jsonResponse({});
     }) as any;
@@ -305,22 +314,55 @@ async function main() {
     });
     assert.equal(signedDoc.documentId, 'doc-1');
 
-    const payLink = await SandboxProvidersService.createLawPaySandboxPaymentLink({
-      matterId: 'm-1',
-      amountCents: 50000,
-      accountCategory: 'TRUST',
-    });
-    assert.equal(payLink.paymentLinkId, 'pl-1');
+    // Each account is charged on its own, with the published test card, by Basic sign-in with an empty password.
+    const pay = (accountCategory: 'TRUST' | 'OPERATING', extra: any = {}) => SandboxProvidersService.initiateSandboxPayment({ matterId: 'm-1', amountCents: 50000, accountCategory, ...extra });
+    assert.equal((await pay('TRUST')).transactionId, 'ch-1');
+    await pay('OPERATING');
+    const tokens = lawPay.filter((c) => c.url.endsWith('/v1/tokens'));
+    const charges = lawPay.filter((c) => c.url.endsWith('/v1/charges'));
+    assert.deepEqual(charges.map((c) => c.body.account_id), ['acct_trust_1', 'acct_oper_1']);
+    assert.ok(charges.every((c) => c.auth === 'sk_test_lawpay_123:' && c.body.method === 'tok-1' && c.body.amount === 50000 && c.body.reference === 'TEST-26-PI-0101'));
+    assert.ok(tokens.every((c) => c.auth === 'm_public:' && c.body.number === '4242424242424242'));
+    assert.notEqual(charges[0].body.source_id, charges[1].body.source_id);
+
+    // A token of a person, a swapped account and an unknown account charge nothing.
+    await assert.rejects(() => pay('TRUST', { methodToken: 'tok-client' }), (e: any) => e.code === 'LAWPAY_TEST_CARD_ONLY');
+    await assert.rejects(() => pay('TRUST', { amountCents: 10.5 }), (e: any) => e.code === 'INVALID_AMOUNT');
+    process.env.LAWPAY_TRUST_ACCOUNT_ID = 'acct_oper_1';
+    await assert.rejects(() => pay('TRUST'), (e: any) => e.code === 'LAWPAY_ACCOUNT_MISMATCH' && /not a trust/.test(e.message));
+    process.env.LAWPAY_TRUST_ACCOUNT_ID = 'acct_unknown';
+    await assert.rejects(() => pay('TRUST'), (e: any) => e.code === 'LAWPAY_ACCOUNT_MISMATCH');
+    process.env.LAWPAY_TRUST_ACCOUNT_ID = 'acct_trust_1';
+    assert.equal(lawPay.filter((c) => c.url.endsWith('/v1/charges')).length, 2);
+
+    // The gateway's reason is passed on, and a charge without an answer is not sent again.
+    chargeAnswer = () => jsonResponse({ messages: [{ code: 'card_declined', message: 'Card was declined' }] }, 422);
+    await assert.rejects(() => pay('TRUST'), /Card was declined/);
+    chargeAnswer = () => { throw new Error('timeout'); };
+    await assert.rejects(() => pay('TRUST'), (e: any) => e.code === 'LAWPAY_RESULT_UNKNOWN');
+    assert.equal(lawPay.filter((c) => c.url.endsWith('/v1/charges')).length, 4);
 
     const txStatus = await SandboxProvidersService.getLawPaySandboxTransactionStatus('ch-1');
-    assert.equal(txStatus.status, 'succeeded');
+    assert.equal(txStatus.status, 'COMPLETED');
+    assert.equal(txStatus.amountCents, 50000);
+
+    const good = { secretKey: 'sk_test_lawpay_123', merchantId: 'merch_1', trustAccountId: 'acct_trust_1', operatingAccountId: 'acct_oper_1' };
+    assert.equal((await IntegrationsService.testConnection('lawpay', good)).success, true);
+    assert.match((await IntegrationsService.testConnection('lawpay', { ...good, merchantId: 'merch_2' })).message, /belongs to merchant merch_1/);
+    assert.match((await IntegrationsService.testConnection('lawpay', { ...good, trustAccountId: 'acct_oper_1' })).message, /not a trust/);
+
+    await assert.rejects(
+      () => SandboxProvidersService.createLawPaySandboxPaymentLink({ matterId: 'm-1', amountCents: 50000, accountCategory: 'TRUST' }),
+      (e: any) => e.code === 'LAWPAY_PAYMENT_LINK_NOT_AVAILABLE'
+    );
 
     // Verify live key guard
     process.env.LAWPAY_SECRET_KEY = 'sk_live_forbidden';
     await assert.rejects(
       () => SandboxProvidersService.createLawPaySandboxPaymentLink({ matterId: 'm-1', amountCents: 1000, accountCategory: 'TRUST' }),
-      /LIVE_PAYMENT_PROHIBITED|strictly prohibited/i
+      (e: any) => e.code === 'LIVE_PAYMENT_PROHIBITED'
     );
+    (prisma.matter as any).findFirst = origFindFirst;
 
     (prisma.matter as any).findUnique = origFindUnique;
     (prisma.document as any).create = origDocCreate;
@@ -476,8 +518,17 @@ async function main() {
     globalThis.fetch = originalFetch;
   });
 
-  await runTest('11. LawPay transactional webhook: partial/full invoice update, duplicate dedup, failed & unverified rejection', async () => {
-    process.env.LAWPAY_WEBHOOK_SECRET = 'lp-webhook-secret';
+  await runTest('11. LawPay transactional webhook: partial/full invoice update, duplicate dedup, failed & unconfirmed events', async () => {
+    process.env.LAWPAY_ENV = 'sandbox';
+    process.env.LAWPAY_SECRET_KEY = 'sk_test_lawpay_123';
+    process.env.LAWPAY_TRUST_ACCOUNT_ID = 'acct_trust_1';
+    // What LawPay itself says about each event.
+    const known = new Map<string, any>();
+    globalThis.fetch = (async (url: string) => {
+      const found = known.get(url.split('/v1/events/')[1]);
+      return found ? jsonResponse(found) : jsonResponse({ messages: [{ message: 'Not found' }] }, 404);
+    }) as any;
+    let databaseDown = false;
 
     const invoiceState = {
       id: 'inv-1',
@@ -491,6 +542,7 @@ async function main() {
     const origTx = prisma.$transaction;
 
     (prisma as any).$transaction = async (fn: any) => {
+      if (databaseDown) throw new Error('database down');
       const tx = {
         paymentRecord: {
           findFirst: async ({ where }: any) =>
@@ -501,7 +553,7 @@ async function main() {
           },
         },
         invoice: {
-          findUnique: async ({ where }: any) => (where.id === invoiceState.id ? { ...invoiceState } : null),
+          findFirst: async ({ where }: any) => (where.OR[0].id === invoiceState.id ? { ...invoiceState } : null),
           update: async ({ data }: any) => {
             Object.assign(invoiceState, data);
             return invoiceState;
@@ -517,16 +569,9 @@ async function main() {
       return fn(tx);
     };
 
-    const callWebhook = async (body: any, overrideSig?: string) => {
-      const raw = JSON.stringify(body);
-      const sig = overrideSig ?? crypto.createHmac('sha256', 'lp-webhook-secret').update(raw, 'utf8').digest('hex');
+    const callWebhook = async (body: any) => {
       let statusCode = 200;
       let jsonBody: any = null;
-      const req: any = {
-        body,
-        rawBody: Buffer.from(raw, 'utf8'),
-        get: (h: string) => (h.toLowerCase() === 'x-affinipay-signature' ? sig : undefined),
-      };
       const res: any = {
         status: (c: number) => {
           statusCode = c;
@@ -537,41 +582,55 @@ async function main() {
           return res;
         },
       };
-      await IntegrationsController.handleLawPayWebhook(req, res);
+      await IntegrationsController.handleLawPayWebhook({ body, get: () => undefined } as any, res);
       return { statusCode, jsonBody };
     };
+    const event = (id: string, type: string, data: any) => {
+      const e = { id, type, data: { type: 'CHARGE', reference: 'inv-1', account_id: 'acct_oper_1', ...data } };
+      known.set(id, e);
+      return e;
+    };
 
-    // Unverified signature -> 403
-    const badSig = await callWebhook({ id: 'tx-0', status: 'succeeded', invoiceId: 'inv-1', amountCents: 10000 }, 'bad-sig');
-    assert.equal(badSig.statusCode, 403);
+    // An event that LawPay does not know, or a request without an event id, changes nothing.
+    const forged = await callWebhook({ id: 'event-forged', type: 'transaction.completed', data: { id: 'tx-0', type: 'CHARGE', reference: 'inv-1', amount: 10000 } });
+    assert.equal(forged.statusCode, 404);
+    assert.equal((await callWebhook({ status: 'succeeded' })).statusCode, 400);
+    assert.equal(invoiceState.paidAmount, 0);
 
-    // Partial payment $400 -> Partially Paid, balanceDue 600
-    const partial = await callWebhook({ id: 'tx-1', status: 'succeeded', invoiceId: 'inv-1', amountCents: 40000, accountCategory: 'OPERATING' });
+    // The amount counts as LawPay states it, not as the request does. $400 -> Partially Paid, $600 due.
+    const first = event('event-1', 'transaction.completed', { id: 'tx-1', amount: 40000 });
+    databaseDown = true;
+    assert.equal((await callWebhook(first)).statusCode, 500);
+    databaseDown = false;
+    const partial = await callWebhook({ ...first, data: { ...first.data, amount: 99999 } });
     assert.equal(partial.statusCode, 200);
     assert.equal(invoiceState.paidAmount, 400);
     assert.equal(invoiceState.balanceDue, 600);
     assert.equal(invoiceState.status, 'Partially Paid');
 
-    // Duplicate webhook -> no double counting
-    const dup = await callWebhook({ id: 'tx-1', status: 'succeeded', invoiceId: 'inv-1', amountCents: 40000 });
-    assert.equal(dup.jsonBody?.duplicate, true);
+    // The same event again, and a second event about the same payment, are not counted twice.
+    assert.equal((await callWebhook(first)).jsonBody?.duplicate, true);
+    await callWebhook(event('event-1b', 'transaction.completed', { id: 'tx-1', amount: 40000 }));
     assert.equal(invoiceState.paidAmount, 400);
 
-    // Failed payment -> no invoice mutation
+    // A failed payment, a refund and an authorization are no payment.
     const origAuditCreate = prisma.auditLog.create;
     (prisma.auditLog as any).create = async () => ({ id: 'audit-fail' });
-    const failedPay = await callWebhook({ id: 'tx-fail', status: 'failed', invoiceId: 'inv-1', amountCents: 60000 });
+    const failedPay = await callWebhook(event('event-fail', 'transaction.failed', { id: 'tx-fail', amount: 60000 }));
     assert.equal(failedPay.jsonBody?.recorded, false);
+    await callWebhook(event('event-refund', 'transaction.completed', { id: 'tx-refund', type: 'REFUND', amount: 60000 }));
+    await callWebhook(event('event-auth', 'transaction.authorized', { id: 'tx-auth', amount: 60000 }));
     assert.equal(invoiceState.paidAmount, 400);
     (prisma.auditLog as any).create = origAuditCreate;
 
-    // Remaining $600 -> Paid, balanceDue 0
-    const full = await callWebhook({ id: 'tx-2', status: 'succeeded', invoiceId: 'inv-1', amountCents: 60000, accountCategory: 'TRUST' });
-    assert.equal(full.statusCode, 200);
+    // Remaining $600 -> Paid, nothing due
+    await callWebhook(event('event-2', 'transaction.completed', { id: 'tx-2', amount: 60000, account_id: 'acct_trust_1' }));
     assert.equal(invoiceState.paidAmount, 1000);
     assert.equal(invoiceState.balanceDue, 0);
     assert.equal(invoiceState.status, 'Paid');
+    assert.deepEqual(createdPayments.map((p) => p.destinationAccount), ['OPERATING', 'TRUST']);
 
+    globalThis.fetch = originalFetch;
     (prisma as any).$transaction = origTx;
   });
 

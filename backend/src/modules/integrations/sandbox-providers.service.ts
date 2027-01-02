@@ -14,6 +14,7 @@ import { AppError } from '../../errors/AppError.js';
 import { IntegrationsService } from './integrations.service.js';
 import { OAuthTokenVaultService } from './oauth-token-vault.service.js';
 import { fetchWithRetry, generatePkcePair } from './http-retry.js';
+import { chargeTestCard, lawPayError, lawPayGet } from './lawpay-client.js';
 import { StorageService } from '../documents/storage/storage.service.js';
 import fs from 'fs';
 import path from 'path';
@@ -547,149 +548,73 @@ export class SandboxProvidersService {
   // 2. LAWPAY / AFFINIPAY SANDBOX (NO LIVE CHARGES PERMITTED)
   // ===========================================================================
 
+  /** The saved test settings. Refuses anything that is set up, or named, as live. */
+  private static lawPayTestKeys() {
+    IntegrationsService.loadSavedConfigurations();
+    const secretKey = process.env.LAWPAY_SECRET_KEY || '';
+    if ((process.env.LAWPAY_ENV || 'sandbox').toLowerCase() !== 'sandbox' || secretKey.startsWith('sk_live_')) {
+      throw AppError.forbidden('SAFETY GUARD: LawPay is used in test mode only. Live keys and the production environment are refused.', 'LIVE_PAYMENT_PROHIBITED');
+    }
+    if (!secretKey) throw AppError.badRequest('The LawPay test secret key is not saved.', 'LAWPAY_SANDBOX_CREDENTIALS_MISSING');
+    return { secretKey, publicKey: process.env.LAWPAY_PUBLIC_KEY || '' };
+  }
+
+  /** Charges LawPay's published test card to the trust or the operating account. A card or token of a person is never taken. */
   static async initiateSandboxPayment(params: {
     matterId: string;
     amountCents: number;
-    methodToken: string;
+    methodToken?: string;
     accountCategory: 'TRUST' | 'OPERATING';
     reference?: string;
     userId?: string;
   }) {
-    IntegrationsService.loadSavedConfigurations();
-    const envName = (process.env.LAWPAY_ENV || 'sandbox').toLowerCase();
-    const secretKey = process.env.LAWPAY_SECRET_KEY || '';
-    const accountId =
-      params.accountCategory === 'TRUST'
-        ? process.env.LAWPAY_TRUST_ACCOUNT_ID || process.env.LAWPAY_MERCHANT_ID
-        : process.env.LAWPAY_OPERATING_ACCOUNT_ID || process.env.LAWPAY_MERCHANT_ID;
-
-    if (envName === 'production' || secretKey.startsWith('sk_live_')) {
-      throw AppError.forbidden(
-        'SAFETY GUARD: Live LawPay secret keys or production environment cannot be invoked for sandbox payment testing.',
-        'LIVE_PAYMENT_PROHIBITED'
-      );
+    const { secretKey, publicKey } = this.lawPayTestKeys();
+    if (params.methodToken) throw AppError.badRequest('A test charge uses only the test card that LawPay publishes. Do not send a payment token.', 'LAWPAY_TEST_CARD_ONLY');
+    const accountId = params.accountCategory === 'TRUST' ? process.env.LAWPAY_TRUST_ACCOUNT_ID : process.env.LAWPAY_OPERATING_ACCOUNT_ID;
+    if (!publicKey || !accountId) {
+      throw AppError.badRequest(`The LawPay public key and the ${params.accountCategory === 'TRUST' ? 'Trust' : 'Operating'} Account ID are required.`, 'LAWPAY_SANDBOX_CREDENTIALS_MISSING');
     }
+    if (!Number.isInteger(params.amountCents) || params.amountCents < 1) throw AppError.badRequest('The amount must be a whole number of cents.', 'INVALID_AMOUNT');
 
-    if (!secretKey || !accountId) {
-      throw AppError.badRequest(
-        'LawPay Sandbox Secret Key (test key) and Test Account ID are required.',
-        'LAWPAY_SANDBOX_CREDENTIALS_MISSING'
-      );
-    }
-
-    const matter = await prisma.matter.findUnique({ where: { id: params.matterId } });
+    const matter = await prisma.matter.findFirst({ where: { OR: [{ id: params.matterId }, { matterNumber: params.matterId }] }, select: { id: true, matterNumber: true } });
     if (!matter) throw AppError.notFound('Target matter not found.', 'MATTER_NOT_FOUND');
 
-    const res = await fetch('https://api.affinipay.com/v1/charges', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${secretKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        amount: Math.round(params.amountCents),
-        method: params.methodToken,
-        account_id: accountId,
-        reference: params.reference || `SANDBOX-${matter.matterNumber}`,
-      }),
-      signal: AbortSignal.timeout(10000),
-    });
-
-    const json: any = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw AppError.badRequest(
-        `AffiniPay Sandbox returned HTTP ${res.status}: ${json.messages?.[0]?.message || json.message || 'Charge rejected'}`,
-        'LAWPAY_SANDBOX_ERROR'
-      );
-    }
+    const reference = (params.reference || `TEST-${matter.matterNumber}`).slice(0, 128);
+    const charge = await chargeTestCard({ publicKey, secretKey, accountId, category: params.accountCategory, amountCents: params.amountCents, reference, sourceId: `legalpro:${crypto.randomUUID()}` });
 
     OAuthTokenVaultService.appendSyncLog({
       providerId: 'lawpay',
       operation: `SANDBOX_CHARGE_${params.accountCategory}`,
       status: 'SUCCESS',
       matterId: matter.id,
-      externalId: json.id,
-      details: `Sandbox ${params.accountCategory} charge ($${(params.amountCents / 100).toFixed(2)}) isolated to account ${accountId}`,
+      externalId: charge.id,
+      details: `Test ${params.accountCategory} charge ($${(params.amountCents / 100).toFixed(2)}) to account ${accountId}`,
     });
-
-    return {
-      transactionId: json.id,
-      status: json.status,
-      accountCategory: params.accountCategory,
-      isolatedAccountId: accountId,
-      environment: 'sandbox',
-    };
+    return { transactionId: charge.id, status: charge.status, accountCategory: params.accountCategory, isolatedAccountId: charge.account_id || accountId, reference, environment: 'sandbox' };
   }
 
-  static async createLawPaySandboxPaymentLink(params: {
-    matterId: string;
-    amountCents: number;
-    accountCategory: 'TRUST' | 'OPERATING';
-    description?: string;
-  }): Promise<{ paymentLinkId: string; url: string; accountCategory: string; environment: 'sandbox' }> {
-    IntegrationsService.loadSavedConfigurations();
-    const envName = (process.env.LAWPAY_ENV || 'sandbox').toLowerCase();
-    const secretKey = process.env.LAWPAY_SECRET_KEY || '';
-    const accountId = params.accountCategory === 'TRUST' ? process.env.LAWPAY_TRUST_ACCOUNT_ID : process.env.LAWPAY_OPERATING_ACCOUNT_ID;
-
-    if (envName === 'production' || secretKey.startsWith('sk_live_')) {
-      throw AppError.forbidden('SAFETY GUARD: Live LawPay payment links are strictly prohibited.', 'LIVE_PAYMENT_PROHIBITED');
-    }
-    if (!secretKey || !accountId) {
-      throw AppError.badRequest(`LawPay Sandbox Secret Key and ${params.accountCategory} Account ID are required.`, 'LAWPAY_SANDBOX_CREDENTIALS_MISSING');
-    }
-
-    const matter = await prisma.matter.findUnique({ where: { id: params.matterId } });
-    if (!matter) {
-      throw AppError.notFound(`Matter ${params.matterId} not found`, 'MATTER_NOT_FOUND');
-    }
-
-    const res = await fetchWithRetry('https://api.affinipay.com/v1/payment_links', {
-      method: 'POST',
-      headers: {
-        Authorization: `Basic ${Buffer.from(`${secretKey}:`).toString('base64')}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        amount: params.amountCents,
-        account_id: accountId,
-        reference: matter.matterNumber,
-        description: params.description || `Retainer / Invoice payment for ${matter.matterNumber}`,
-      }),
-    });
-
-    const json: any = await res.json().catch(() => ({}));
-    if (!res.ok || !json.id) {
-      throw AppError.badRequest(`LawPay payment link failed (${res.status}): ${json.message || 'Gateway error'}`, 'LAWPAY_PAYMENT_LINK_FAILED');
-    }
-
-    return {
-      paymentLinkId: json.id,
-      url: json.url || json.payment_url || '',
-      accountCategory: params.accountCategory,
-      environment: 'sandbox',
-    };
+  /**
+   * The gateway has no call that makes a payment link. Its payment pages are set up at LawPay and take live payments,
+   * so none is offered while only tests are permitted.
+   */
+  static async createLawPaySandboxPaymentLink(_params: { matterId: string; amountCents: number; accountCategory: 'TRUST' | 'OPERATING'; description?: string }): Promise<never> {
+    this.lawPayTestKeys();
+    throw new AppError('LawPay offers payment pages only for live payments, which are not permitted here. Use the test charge instead.', 501, 'LAWPAY_PAYMENT_LINK_NOT_AVAILABLE');
   }
 
   static async getLawPaySandboxTransactionStatus(transactionId: string): Promise<{ transactionId: string; status: string; amountCents?: number }> {
-    IntegrationsService.loadSavedConfigurations();
-    const envName = (process.env.LAWPAY_ENV || 'sandbox').toLowerCase();
-    const secretKey = process.env.LAWPAY_SECRET_KEY || '';
-    if (envName === 'production' || secretKey.startsWith('sk_live_')) {
-      throw AppError.forbidden('SAFETY GUARD: Live LawPay queries prohibited in sandbox mode.', 'LIVE_PAYMENT_PROHIBITED');
-    }
-    if (!secretKey) {
-      throw AppError.badRequest('LawPay Sandbox Secret Key is required.', 'LAWPAY_SANDBOX_CREDENTIALS_MISSING');
-    }
-
-    const res = await fetchWithRetry(`https://api.affinipay.com/v1/charges/${encodeURIComponent(transactionId)}`, {
-      headers: { Authorization: `Basic ${Buffer.from(`${secretKey}:`).toString('base64')}` },
-    });
-    const json: any = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw AppError.badRequest(`LawPay status query failed (${res.status}): ${json.message || 'Gateway error'}`, 'LAWPAY_STATUS_FAILED');
-    }
+    const { secretKey } = this.lawPayTestKeys();
+    const { ok, status, json } = await lawPayGet(secretKey, `/v1/transactions/${encodeURIComponent(transactionId)}`);
+    if (!ok) throw AppError.badRequest(`LawPay status query failed (${status}): ${lawPayError(json)}`, 'LAWPAY_STATUS_FAILED');
     return { transactionId: json.id || transactionId, status: json.status || 'unknown', amountCents: json.amount };
+  }
+
+  /** A webhook is not signed, so it only names an event. What happened is read from LawPay itself. */
+  static async readLawPayEvent(eventId: string): Promise<{ id: string; type: string; data: any }> {
+    const { secretKey } = this.lawPayTestKeys();
+    const { ok, status, json } = await lawPayGet(secretKey, `/v1/events/${encodeURIComponent(eventId)}`);
+    if (!ok) throw new AppError(`LawPay does not confirm this event (${status})`, status === 404 ? 404 : 502, 'LAWPAY_EVENT_NOT_CONFIRMED');
+    return { id: String(json.id || ''), type: String(json.type || ''), data: json.data || {} };
   }
 
   // ===========================================================================

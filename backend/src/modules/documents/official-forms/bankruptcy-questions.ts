@@ -5,6 +5,7 @@
  */
 
 import { YES_NO } from './bankruptcy-lines.js';
+import { COMPANY_QUESTIONS, SHARED_WITH_COMPANY } from './company-questions.js';
 
 /** A field that prints the answer, or for a choice: the tick box of each option, as "field", "field|export value" or "field|export value|page". */
 export type Target = string | string[] | Record<string, string | string[]>;
@@ -40,7 +41,7 @@ const counseling = (s: [string, string, string, string]) => ({
   waiver: `I certify that I asked for credit counseling${s[2]}`, exempt: `I am not required to receive a briefing about${s[3]}`,
 });
 
-const ALL_FORMS = ['b101', 'b106sum', 'b106ab', 'b106c', 'b106d', 'b106ef', 'b106g', 'b106h', 'b106i', 'b106j', 'b106j-2', 'b106dec', 'b107', 'b108', 'b122a-1', 'b122a-1supp', 'b122a-2', 'b122c-1', 'b122c-2', 'b101a', 'b101b', 'b103a', 'b103b', 'b121', 'b2030', 'b113'];
+const ALL_FORMS = ['b101', 'b106sum', 'b106ab', 'b106c', 'b106d', 'b106ef', 'b106g', 'b106h', 'b106i', 'b106j', 'b106j-2', 'b106dec', 'b107', 'b108', 'b122a-1', 'b122a-1supp', 'b122a-2', 'b122b', 'b122c-1', 'b122c-2', 'b101a', 'b101b', 'b103a', 'b103b', 'b121', 'b2030', 'b113'];
 const everywhere = (named: Record<string, Target>) => ({ ...Object.fromEntries(ALL_FORMS.map((k) => [k, [] as string[]])), ...named });
 
 const CMI: Array<[string, string, string, string, string, string]> = [
@@ -62,7 +63,7 @@ export const CMI_FIELDS: Record<string, Array<Record<string, string>>> = {
   'b122a-1': [Object.fromEntries(CMI.map((c) => [c[0], c[2]])), Object.fromEntries(CMI.map((c) => [c[0], c[3]]))],
   'b122c-1': [Object.fromEntries(CMI.map((c) => [c[0], c[4]])), Object.fromEntries(CMI.map((c) => [c[0], c[5]]))],
 };
-const CMI_FORMS = { 'b122a-1': [], 'b122a-2': [], 'b122c-1': [], 'b122c-2': [], b106sum: [] };
+const CMI_FORMS = { 'b122a-1': [], 'b122a-2': [], b122b: [], 'b122c-1': [], 'b122c-2': [], b106sum: [] };
 
 const sofa = (line: number, label: string, field = `check${line}`) => q('Financial affairs (Form 107)', `sofa.${line}`, `Line ${line}. ${label}`, { b107: yn(field) }, { options: YES_NO });
 const AFFAIRS = 'Financial affairs (Form 107)';
@@ -191,8 +192,9 @@ export const QUESTIONS: Question[] = [
   q('Means test', 'cmi.complete', 'The six months of income below are complete. The median is compared only then', CMI_FORMS, { options: YES_NO }),
   ...[1, 2].flatMap((who) =>
     CMI.map(([k, label]) => q('Means test', `cmi${who}.${k}`, `Debtor ${who}${who === 2 ? ' or spouse' : ''}: ${label}. One monthly average, or six months as 4000; 4100; …`, CMI_FORMS, who === 2 ? DEBTOR_2 : {}))),
-  q('Means test', 'cmi.otherSource', 'Source of the other income', { 'b122a-1': 'terrorism If necessary list other sources on a separate page and put the total below 1', 'b122c-1': '10a' }),
-  q('Means test', 'cmi1.socialSecurity', 'Debtor 1: Social Security unemployment benefit, shown but not counted', { 'b122a-1': 'Debto1.Quest8A', 'b122c-1': 'undefined_20' }),
+  q('Means test', 'cmi.otherSource', 'Source of the other income', { 'b122a-1': 'terrorism If necessary list other sources on a separate page and put the total below 1', b122b: [], 'b122c-1': '10a' }),
+  q('Means test', 'cmi1.socialSecurity', 'Debtor 1: Social Security unemployment benefit, shown but not counted', { 'b122a-1': 'Debto1.Quest8A', b122b: [], 'b122c-1': 'undefined_20' }),
+  q('Means test', 'cmi2.socialSecurity', 'Debtor 2: Social Security unemployment benefit, shown but not counted', { b122b: [] }, joint),
   ...['a', 'b', 'c'].flatMap((row) => [
     q('Means test', `marital.${row}Purpose`, `Spouse’s income not used for the household, ${row}: purpose`, { 'b122a-2': `Quest3${row.toUpperCase()}`, 'b122c-1': `13${row}`, 'b122c-2': [] }, { when: ['household.filing', 'together'] }),
     q('Means test', `marital.${row}Amount`, `Spouse’s income not used for the household, ${row}: monthly amount`, { 'b122a-2': `Quest3${row.toUpperCase()}1`, 'b122c-1': `undefined_${{ a: 34, b: 35, c: 36 }[row]}`, 'b122c-2': [] }, { when: ['household.filing', 'together'] }),
@@ -284,7 +286,10 @@ QUESTIONS.push(
   ].map((x): Question => (LONG.includes(x.fact) ? { ...x, long: true } : x))
 );
 
+QUESTIONS.push(...COMPANY_QUESTIONS);
+
 const BY_FACT = new Map(QUESTIONS.map((x) => [x.fact, x]));
+for (const [fact, keys] of Object.entries(SHARED_WITH_COMPANY)) for (const key of keys.split(' ')) BY_FACT.get(fact)!.forms[key] = [];
 export const questionFor = (fact: string): Question | undefined => BY_FACT.get(fact);
 export const questionsOf = (formKey: string): Question[] => QUESTIONS.filter((x) => x.forms[formKey]);
 /** False when an earlier answer makes the question pointless. */

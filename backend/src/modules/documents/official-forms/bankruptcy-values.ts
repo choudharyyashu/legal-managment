@@ -8,6 +8,8 @@
 
 import { compareWithUtahMedian } from '../../bankruptcy/utah-median-income.js';
 import { findLine, LIEN_KINDS, Line, PRIORITY_KINDS, REAL_ESTATE, SCHEDULE_LINES, UNSECURED_KINDS } from './bankruptcy-lines.js';
+import { companyValues, isCompanyForm } from './company-forms.js';
+import { largest104 } from './form104.js';
 import { CMI_FIELDS, isAsked, questionsOf } from './bankruptcy-questions.js';
 import { Attachment, PlanRecord, printPlan } from './chapter13-plan.js';
 import type { FieldValue, Print } from './form-filler.js';
@@ -28,6 +30,7 @@ export interface BkClaim {
   name: string;
   /** Last four digits. */
   account: string;
+  address: { street: string; city: string; state: string; zip: string; complete: boolean };
   claim: number;
   collateral: string;
   collateralValue: number | null;
@@ -175,6 +178,7 @@ export function medianResult(bk: BankruptcyData, f: Facts, adjusted = false) {
 }
 
 export function bankruptcyValues(key: string, f: Facts, bk: BankruptcyData, copy = 0, last = true): FormValues {
+  if (isCompanyForm(key)) return companyValues(key, f, bk, page, copy, last);
   const out: FormValues = { values: new Map(), prints: [], open: [], labels: new Map() };
   const put = (field: string | undefined, value: string | number | null | undefined, label?: string) => {
     if (!field || value === null || value === undefined || value === '') return;
@@ -206,7 +210,7 @@ export function bankruptcyValues(key: string, f: Facts, bk: BankruptcyData, copy
     b101: petition, b106sum: summary, b106ab: property, b106c: exemptions, b106d: secured, b106ef: unsecured, b106g: contracts, b106h: codebtors,
     b106i: income, b106j: () => expenses(false), 'b106j-2': () => expenses(true), b107: affairs, b108: intention, b121: () => undefined,
     'b122a-1': meansTest7, 'b122a-2': calculation7, 'b122c-1': meansTest13, 'b122c-2': calculation13, b103a: installments, b103b: waiver,
-    b101a: eviction, b2030: compensation, b113: plan,
+    b104: () => largest104(f, bk, out), b101a: eviction, b122b: income11, b2030: compensation, b113: plan,
   };
   if (isJoint(f) && !['b101', 'b121', 'b101a', 'b122b', 'b2030', 'b113'].includes(key)) put(key.startsWith('b122a') ? 'Debtor2.Name' : 'Debtor 2', f['debtor2.name']);
   handlers[key]?.();
@@ -618,6 +622,65 @@ export function bankruptcyValues(key: string, f: Facts, bk: BankruptcyData, copy
     put('13C', m.median);
     tick('14a', 'Line 14', [m.below ? '12b less or equal to 13' : '12b more than 13']);
     tick('CheckBox1', 'Presumption of abuse', [m.below ? 'No Abuse' : 'Presumption of abuse applies']);
+  }
+
+  /** Form 122B has no fields, so every answer is printed on it. A spouse who does not file has no column here. */
+  function income11() {
+    const cmi = currentMonthlyIncome(f);
+    const filing = f['household.filing'];
+    const columns = cmi.columns.slice(0, isJoint(f) ? 2 : 1);
+    const at = (page: number, x: number, y: number, v: number | null | undefined, size?: number) => {
+      if (v !== null && v !== undefined) out.prints.push({ page, x, y, text: dollars(v), ...(size ? { size } : {}) });
+    };
+    const person = (role: string, y: number, label: string) => {
+      if (f[`${role}.given`] && f[`${role}.family`]) {
+        ([['given', 95], ['middle', 184], ['family', 270]] as const).forEach(([part, x]) => f[`${role}.${part}`] && out.prints.push({ page: 1, x, y, text: f[`${role}.${part}`] }));
+      } else write(1, 95, y, f[`${role}.name`], label);
+    };
+    person('debtor', 737, 'Name of Debtor 1');
+    if (isJoint(f)) person('debtor2', 717, 'Name of Debtor 2');
+    // Utah is one district, so the part of the state may stay open.
+    if (f['case.districtRegion']) write(1, 172, 692, f['case.districtRegion'], '');
+    write(1, 302, 692, f['case.districtState'], 'District: state');
+    write(1, 95, 672, f['case.number'], 'Case number');
+    write(2, 90, 739, f['debtor.given'] && f['debtor.family'] ? ['given', 'middle', 'family'].map((k) => f[`debtor.${k}`]).filter(Boolean).join(' ') : f['debtor.name'], 'Name of Debtor 1');
+    write(2, 432, 739, f['case.number'], 'Case number');
+    write(1, 62, filing === 'single' ? 479 : filing === 'joint' ? 464 : 446, filing && 'X', 'Line 1: marital status and filing');
+
+    columns.forEach((c, i) => {
+      const line = (k: string) => c.lines[k] ?? (cmi.complete ? 0 : null);
+      const x1 = [391, 476][i];
+      const x2 = [378, 467][i];
+      at(1, x1, 311, line('wages'));
+      at(1, x1, 283, line('alimony'));
+      at(1, x1, 232, line('support'));
+      for (const [k, gross, costs, net, copied, copiedY] of [['business', 186, 172, 151, 151, 145], ['rent', 115, 100, 81, 81, 85]] as const) {
+        const total = (k === 'business' ? c.business : c.rent) ?? (cmi.complete ? 0 : null);
+        const small = [278, 322][i];
+        at(1, small, gross, line(`${k}Gross`), 7);
+        at(1, small, costs, line(`${k}Costs`), 7);
+        at(1, small, net, total, 7);
+        at(1, [393, 467][i], i ? copied - (k === 'business' ? 4 : -4) : copiedY, total);
+        if ((total || 0) < 0) out.open.push(`Debtor ${i + 1}: a business or property shows a loss. Counsel decides how it counts`);
+      }
+      at(2, x2, 658, line('interest'));
+      at(2, x2, 639, line('unemployment'));
+      at(2, x2, i ? 462 : 458, line('pension'));
+      at(2, x2, 368, line('other'));
+      const benefit = number(f[`cmi${i + 1}.socialSecurity`]);
+      at(2, 289, i ? 557 : 582, benefit);
+      if (cmi.complete) at(2, [378, 472][i], 274, c.total);
+      if (c.lines.other && !f['cmi.otherSource']) out.open.push('Line 10: the source of the other income');
+    });
+    if (columns.some((c) => c.lines.other) && f['cmi.otherSource']) out.prints.push({ page: 2, x: 68, y: 368, text: f['cmi.otherSource'], size: 8 });
+    out.open.push(...cmi.problems);
+    const all = sum(columns.map((c) => c.total));
+    if (cmi.complete) {
+      at(2, 538, 274, all);
+      if (bk.monthlyGrossIncome !== null && Math.abs(bk.monthlyGrossIncome - all) >= 0.01) out.open.push(`The case shows $${dollars(bk.monthlyGrossIncome)} of monthly gross income, these lines add up to $${dollars(all)}. Check which is right`);
+    } else out.open.push('The income is not confirmed as complete, so nothing is added up');
+    if (f['ch11.small'] === 'v') out.open.push('A case under Subchapter V does not use this form');
+    out.open.push('The debtor signs and dates the form');
   }
 
   function calculation7() {
