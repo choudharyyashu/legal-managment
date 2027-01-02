@@ -1,5 +1,5 @@
 /**
- * The 17 USCIS forms and the filing package, with a made-up family matter in which petitioner and sponsor differ.
+ * The 20 USCIS forms and the filing package, with a made-up family matter in which petitioner and sponsor differ.
  * The real blank PDFs are filled in and read back. No database is used.
  */
 import assert from 'node:assert/strict';
@@ -81,7 +81,7 @@ const FAMILY = ['g-28', 'i-130', 'i-130a', 'i-485', 'i-765', 'i-131', 'i-864', '
 async function main() {
   await test('before any answer no form is suggested; the questionnaire asks each person in both languages and never for an SSN', async () => {
     const before = await previewImmigrationPackage('m1', user);
-    assert.equal(before.forms.length, 17);
+    assert.equal(before.forms.length, 20);
     assert.ok(before.forms.every((f) => !f.suggested));
     const q = await readProfile('m1', user);
     assert.deepEqual(q.roles.map((r) => r.role), ['filing', 'petitioner', 'beneficiary', 'sponsor', 'household', 'interpreter', 'preparer', 'attorney']);
@@ -214,6 +214,21 @@ async function main() {
       const told = new Set(SIGNERS[form.key].map(([, page]) => page));
       assert.deepEqual(sheet.signatures.map((s) => s.page).filter((x) => !told.has(x)), [], form.key);
     }
+  });
+
+  await test('I-539A and the two I-918 supplements: the firm’s part is printed, the agency’s part and the certification are left open', async () => {
+    for (const key of ['i-539a', 'i-918supa', 'i-918supb']) {
+      const r: any = await OfficialFormsService.fill({ matterId: 'm1', key }, user);
+      assert.deepEqual(r.notPrinted, [], key);
+    }
+    const supB = Object.values(await typed(latest('Form I-918 Supp. B:').pdf));
+    assert.ok(supB.includes('Núñez de la Peña') && !supB.includes('Joan'), supB.slice(0, 30).join(' | '));
+    const sheet = await formSheet('i-918supb', () => OfficialFormsService.readBlank(OFFICIAL_FORMS.find((f) => f.key === 'i-918supb')!));
+    // The same fields that NOT_OURS in form-sheet.ts leaves to the agency.
+    const agency = sheet.fields.filter((f) => /^(?:Part2_|Pt2Line1_CertifyingAgency|Pt2Line2c_|Pt2Line3_|Pt2Line5_|StreetNumberName|AptSteFlrNumber|CityTown|P3_Line4c_Unit|Part5_|Part6_|P5_Line4_faxNumber|Pt1Line13_ApplicantSignature)/.test(f.seg));
+    assert.ok(agency.length > 20, String(agency.length));
+    const used = new Set([...sheet.questions.flatMap((q) => Object.values(q.fields)), ...sheet.texts.map((t) => t.field), ...sheet.picks.map((p) => p.field)]);
+    assert.deepEqual(agency.filter((f) => used.has(f.name)).map((f) => f.seg), []);
   });
 
   await test('an edition that may no longer be filed stops the whole package before anything is stored', async () => {

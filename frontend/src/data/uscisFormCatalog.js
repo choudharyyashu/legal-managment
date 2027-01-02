@@ -322,6 +322,42 @@ export const USCIS_STANDARD_FORMS = [
     ]
   },
   {
+    id: 'FORM-I-918-SUPP-A',
+    code: 'I-918 Supp. A',
+    title: 'Supplement A, Petition for Qualifying Family Member of U-1 Recipient',
+    agency: 'USCIS',
+    category: 'Humanitarian / Victims of Crime',
+    editionDate: '01/20/25',
+    filingFee: 0,
+    onlineFee: null,
+    biometricsFee: 0,
+    onlineFilingAvailable: false,
+    feeNote: 'No separate fee; filed with Form I-918.',
+    description: 'A qualifying family member of a victim who asks for U status together with the victim.',
+    mandatoryAttachments: [
+      'Copy of the family member’s identity document and birth certificate',
+      'The family member’s signature in ink and the date'
+    ]
+  },
+  {
+    id: 'FORM-I-918-SUPP-B',
+    code: 'I-918 Supp. B',
+    title: 'Supplement B, U Nonimmigrant Status Certification',
+    agency: 'USCIS',
+    category: 'Humanitarian / Victims of Crime',
+    editionDate: '01/20/25',
+    filingFee: 0,
+    onlineFee: null,
+    biometricsFee: 0,
+    onlineFilingAvailable: false,
+    feeNote: 'No fee; the certifying agency completes it.',
+    description: 'The certifying agency states that the victim has been, is being or is likely to be helpful in the investigation or prosecution.',
+    mandatoryAttachments: [
+      'Completed and signed by the certifying agency; the firm fills in only the victim’s part',
+      'Filed with Form I-918'
+    ]
+  },
+  {
     id: 'FORM-I-360',
     code: 'I-360',
     title: 'Petition for Amerasian, Widow(er), or Special Immigrant',

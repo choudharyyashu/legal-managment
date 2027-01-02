@@ -67,8 +67,8 @@ const dataOf = (area: string) => matterFacts(area === 'pa-bk' ? bankruptcy : imm
 async function main() {
   const wanted = OFFICIAL_FORMS.map((f) => f.key);
 
-  await test('56 forms; each file is the checked one and shows the edition in the list', async () => {
-    assert.equal(new Set(wanted).size, 56);
+  await test('59 forms; each file is the checked one and shows the edition in the list', async () => {
+    assert.equal(new Set(wanted).size, 59);
     for (const form of OFFICIAL_FORMS) {
       const doc = await openForm(await OfficialFormsService.readBlank(form));
       const text = (await (await doc.getPage(1)).getTextContent()).items.map((i: any) => i.str).join('').replace(/\s+/g, '');
@@ -102,7 +102,8 @@ async function main() {
       const { values, prints } = OfficialFormsService.build(form, data.facts, data);
       const { pdf, filled, refused } = await fillForm(blank, values, prints);
       assert.deepEqual(refused, [], form.key);
-      assert.ok(filled.length + prints.length >= 3, `${form.key}: ${filled.length}`);
+      // I-539A and Supplement A take their answers only from the questions of the form, so the test fixture leaves them empty.
+      assert.ok(filled.length + prints.length >= 3 || ['i-539a', 'i-918supa'].includes(form.key), `${form.key}: ${filled.length}`);
       if (process.env.OFFICIAL_FORMS_OUT) fs.writeFileSync(path.join(process.env.OFFICIAL_FORMS_OUT, `${form.key}.pdf`), pdf);
       const [before, after] = [await openForm(blank), await openForm(pdf)];
       const [old, now] = [await formFields(before), await formFields(after)];
